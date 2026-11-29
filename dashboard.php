@@ -89,6 +89,9 @@ foreach (daily_games() as $key => $cfg) {
         'started'    => (bool)$attempt,
         'finished'   => $finished,
         'score'      => $finished ? (int)$attempt['score_value'] : null,
+        'score_text' => $finished ? daily_value($key, (int)$attempt['score_value']) : null,
+        'score_label'=> (string)$cfg['score_label'],
+        'levels'     => (int)($cfg['levels'] ?? 0),
         'points'     => $finished ? (int)$attempt['points'] : null,
         'rank'       => $finished ? daily_rank($key, (string)$challenge['challenge_date'], $attempt) : null,
         'url'        => game_url($key),
@@ -137,7 +140,7 @@ page_header([
             <div class="daily-head">
                 <div>
                     <h3>📅 Tägliche Challenge</h3>
-                    <p>Ein Versuch pro Tag · gleiche Level für alle</p>
+                    <p>Ein Versuch pro Tag · Wertung nach dem letzten Level</p>
                 </div>
                 <div class="daily-meta">
                     <span class="daily-chip">🔥 <strong><?= nf($dailyStreak['current']) ?></strong> Tage Serie</span>
@@ -152,17 +155,17 @@ page_header([
                         <strong><?= e($d['label']) ?> <span class="badge badge-<?= e($d['difficulty']) ?>"><?= e(difficulty_label($d['difficulty'])) ?></span></strong>
                         <span>
                             <?php if ($d['finished']): ?>
-                                Gewertet · Rang #<?= nf($d['rank']) ?> · <?= nf($d['points']) ?> Punkte
+                                Gewertet · Rang #<?= nf($d['rank']) ?> · <?= e($d['score_text']) ?> <?= e($d['score_label']) ?> · <?= nf($d['points']) ?> Punkte
                             <?php elseif ($d['started']): ?>
                                 Versuch läuft – heute nicht neu startbar
                             <?php else: ?>
-                                Noch offen – jetzt deinen Versuch starten
+                                Noch offen – <?= $d['levels'] > 0 ? (int)$d['levels'] . ' Level, Wertung automatisch' : 'jetzt deinen Versuch starten' ?>
                             <?php endif; ?>
                         </span>
                     </div>
                     <div class="daily-result">
                         <?php if ($d['finished']): ?>
-                            <span class="daily-score"><?= nf($d['score']) ?></span>
+                            <span class="daily-score"><?= e($d['score_text']) ?></span>
                             <a class="btn btn-ghost btn-sm" href="<?= url('daily.php?game=' . urlencode($d['key'])) ?>">Rangliste</a>
                         <?php elseif ($d['started']): ?>
                             <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>">Fortsetzen ▶</a>

@@ -133,7 +133,7 @@ function evaluate_and_award(string $token, array $result): array
             ]);
 
         // Tages-Challenge-Versuch abschließen (gleiche Transaktion).
-        daily_finish($pdo, $session, $eval);
+        $dailyResult = daily_finish($pdo, $session, $eval);
 
         // User-Statistiken + Level atomar aktualisieren
         $stats = db_row('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE', [$user['id']]);
@@ -189,6 +189,7 @@ function evaluate_and_award(string $token, array $result): array
             'level_up'     => (int)$final['level'] > $oldLevel,
             'personal_best'=> $recordBroken,
             'achievements' => $newAchievements,
+            'daily_result' => $dailyResult,
             'elo'          => $eval['elo'] ?? null,
             'ratings'      => $eval['ratings'] ?? null,
         ];
@@ -639,6 +640,13 @@ function score_blockfill(array $session, array $result, int $serverDuration): ar
 
     $levels = (int)$replay['levels'];
 
+    // Tägliche Challenge: feste Levelzahl, danach wird automatisch gewertet.
+    $isDaily = daily_session_date($session) !== null;
+    $dailyLevels = max(1, (int)($state['daily_levels'] ?? 3));
+    if ($isDaily && $levels !== $dailyLevels) {
+        json_error('Die Tages-Challenge umfasst genau ' . $dailyLevels . ' Level.', 422);
+    }
+
     // Sterne aus den serverseitig gezählten Hinweisen je Level.
     $hintsByLevel = is_array($state['hints'] ?? null) ? $state['hints'] : [];
     $stars = 0;
@@ -659,6 +667,9 @@ function score_blockfill(array $session, array $result, int $serverDuration): ar
     $cleared = $levels >= BLOCKFILL_CLEAR_LEVELS;
     $noHints = $cleared && $hintsTotal === 0;
     $fast    = $levels >= 15 && $serverDuration <= 900;
+    // Ein abgeschlossenes Daily ist ein Sieg – unabhängig von der normalen
+    // 10-Level-Grenze.
+    $won     = $isDaily || $cleared;
 
     $points = $levels * 14 + $stars * 2;
     if ($cleared) $points += 40;
@@ -676,15 +687,16 @@ function score_blockfill(array $session, array $result, int $serverDuration): ar
         'xp'          => (int)ceil($points / 2),
         'score_value' => $levels,                     // Leaderboard: meiste Level
         'aux_value'   => $flags,
-        'won'         => $cleared,
-        'reason'      => 'Blockfill: ' . $levels . ' Level, ' . $stars . ' Sterne',
+        'won'         => $won,
+        'reason'      => 'Blockfill: ' . $levels . ' Level, ' . $stars . ' Sterne' . ($isDaily ? ' (Daily)' : ''),
         'detail'      => [
             'levels' => $levels, 'stars' => $stars, 'perfect' => $perfect,
             'hints' => $hintsTotal, 'duration' => $serverDuration, 'moves' => (int)$replay['moves'],
             'cleared' => $cleared, 'no_hints' => $noHints, 'fast' => $fast,
+            'daily' => $isDaily, 'daily_levels' => $isDaily ? $dailyLevels : null,
             'verified' => 'server',
         ],
-        'outcome'     => $cleared ? 'win' : 'loss',
+        'outcome'     => $won ? 'win' : 'loss',
     ];
 }
 

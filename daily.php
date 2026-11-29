@@ -16,6 +16,10 @@ $myRank    = $finished ? daily_rank($gameKey, $date, $attempt) : null;
 $board     = $gameKey !== '' ? daily_leaderboard($gameKey, $date, 20) : [];
 $streak    = daily_streak((int)$user['id']);
 $endsIn    = daily_ends_in();
+$levels    = $cfg ? (int)($cfg['levels'] ?? 0) : 0;
+$rule      = $levels > 0
+    ? $levels . ' Level · schnellste Serverzeit gewinnt'
+    : 'gleicher Seed für alle';
 
 page_header([
     'title' => 'Tägliche Challenge – ' . APP_NAME,
@@ -28,7 +32,7 @@ page_header([
     <div class="section-head">
       <div>
         <h2>Tägliche Challenge</h2>
-        <p class="sub">Ein Versuch pro Tag · gleicher Seed für alle · ein abgebrochener Versuch verbraucht den Tag</p>
+        <p class="sub">Ein Versuch pro Tag · <?= e($rule) ?> · ein abgebrochener Versuch verbraucht den Tag</p>
       </div>
       <a class="btn btn-ghost btn-sm" href="<?= url('games.php') ?>">🎮 Alle Spiele</a>
     </div>
@@ -73,13 +77,14 @@ page_header([
           <h3><?= game_icon($gameKey) ?> <?= e($cfg['label']) ?></h3>
           <p>
             Schwierigkeit <span class="badge badge-<?= e($challenge['difficulty']) ?>"><?= e(difficulty_label($challenge['difficulty'])) ?></span>
-            · alle Spieler erhalten dieselben Level
+            · <?= $levels > 0 ? $levels . ' Level für alle' : 'alle Spieler erhalten dieselben Level' ?>
+            · Wertung automatisch nach dem letzten Level
           </p>
         </div>
         <div class="daily-result">
           <?php if ($finished): ?>
             <span class="badge badge-level">Rang #<?= nf($myRank) ?></span>
-            <strong><?= nf($attempt['score_value']) ?> <?= e($cfg['score_label']) ?></strong>
+            <strong><?= daily_value($gameKey, (int)$attempt['score_value']) ?> <?= e($cfg['score_label']) ?></strong>
             <span class="text-muted">· <?= nf($attempt['points']) ?> Punkte</span>
           <?php elseif ($attempt): ?>
             <span class="badge badge-medium">Versuch läuft</span>
@@ -122,7 +127,7 @@ page_header([
                     </span>
                   </div>
                 </td>
-                <td><strong style="color:var(--accent-2)"><?= nf($r['score_value']) ?></strong></td>
+                <td><strong style="color:var(--accent-2)"><?= daily_value($gameKey, (int)$r['score_value']) ?></strong></td>
                 <td><?= nf($r['points']) ?></td>
                 <td title="Längste Serie">🔥 <?= nf($r['longest_streak']) ?></td>
                 <td class="text-muted"><?= date('H:i', strtotime($r['finished_at'])) ?></td>
@@ -137,7 +142,7 @@ page_header([
     <?php if ($finished && $myRank > count($board)): ?>
     <div class="card mt-2 flex items-center gap-2 flex-wrap">
       <strong>📍 Deine Position: #<?= nf($myRank) ?></strong>
-      <span class="text-muted">mit <?= nf($attempt['score_value']) ?> <?= e($cfg['score_label']) ?> und <?= nf($attempt['points']) ?> Punkten</span>
+      <span class="text-muted">mit <?= daily_value($gameKey, (int)$attempt['score_value']) ?> <?= e($cfg['score_label']) ?> und <?= nf($attempt['points']) ?> Punkten</span>
     </div>
     <?php endif; ?>
     <?php endif; ?>

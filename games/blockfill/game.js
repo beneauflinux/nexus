@@ -21,6 +21,7 @@
   const P = window.Platform;
   const $ = (id) => document.getElementById(id);
   const MAX_ROUND_LEVELS = 200;
+  const DAILY_LEVELS = 3;
 
   const DIFFS = {
     easy:   { n: 6, min: 16, max: 22, label: 'Leicht' },
@@ -64,6 +65,7 @@
     levelLog: [],
     serverLevels: false,
     daily: false,
+    dailyLevels: DAILY_LEVELS,
     dailyMeta: null,
     timerId: null,
     saveTimerId: null,
@@ -393,10 +395,13 @@
 
   function updateHud() {
     const level = S.completed ? S.solved : S.solved + 1;
-    $('bf-level').textContent = String(level);
+    $('bf-level').textContent = S.daily
+      ? Math.min(level, S.dailyLevels) + ' / ' + S.dailyLevels
+      : String(level);
     $('bf-stars').textContent = String(S.totalStars);
     $('bf-time').textContent = P.formatTime(S.duration);
     $('bf-undo').disabled = S.finished || S.completed || S.path.length <= 1;
+    $('bf-finish').hidden = !!S.daily;
     $('bf-finish').disabled = S.finished || S.solved === 0;
     $('bf-hint').disabled = S.finished || S.completed || S.hintPending;
     $('bf-reset').disabled = S.finished || S.completed;
@@ -686,6 +691,10 @@
   }
 
   async function nextLevel() {
+    if (S.daily && S.solved >= S.dailyLevels) {
+      finishRound('daily');
+      return;
+    }
     let puzzle = await puzzleForLevel(S.solved + 1);
     if (!puzzle) {
       // Kein Server-Level (z. B. offline): lokal weiterspielen, ohne Wertung.
@@ -723,6 +732,12 @@
     updateMessage();
     saveCompleted();
 
+    // Daily: nach dem letzten Level automatisch werten.
+    if (S.daily && S.solved >= S.dailyLevels) {
+      finishRound('daily');
+      return;
+    }
+
     showOverlay({
       icon: '⭐',
       title: 'Level ' + completedLevel + ' gelöst!',
@@ -733,21 +748,32 @@
         ['Züge', String(S.moves)],
         ['Zeit', P.formatTime(S.levelTime)],
       ],
-      actions: [
-        {
-          label: 'Weiter ▶ Level ' + (completedLevel + 1),
-          cls: 'btn btn-primary',
-          onClick: () => {
-            $('bf-overlay').hidden = true;
-            nextLevel();
-          },
-        },
-        {
-          label: '🏁 Runde beenden',
-          cls: 'btn btn-ghost',
-          onClick: () => finishRound('manual'),
-        },
-      ],
+      actions: S.daily
+        ? [
+            {
+              label: 'Weiter ▶ Level ' + (completedLevel + 1),
+              cls: 'btn btn-primary',
+              onClick: () => {
+                $('bf-overlay').hidden = true;
+                nextLevel();
+              },
+            },
+          ]
+        : [
+            {
+              label: 'Weiter ▶ Level ' + (completedLevel + 1),
+              cls: 'btn btn-primary',
+              onClick: () => {
+                $('bf-overlay').hidden = true;
+                nextLevel();
+              },
+            },
+            {
+              label: '🏁 Runde beenden',
+              cls: 'btn btn-ghost',
+              onClick: () => finishRound('manual'),
+            },
+          ],
     });
   }
 
@@ -815,6 +841,10 @@
     if (!meta) return;
     const entry = dailyEntry(meta);
 
+    if (entry && Number.isFinite(Number(entry.levels)) && Number(entry.levels) > 0) {
+      S.dailyLevels = Math.max(1, Math.min(20, Number(entry.levels)));
+    }
+
     const streak = $('bf-daily-streak');
     if (streak && meta.streak) streak.textContent = String(meta.streak.current || 0);
 
@@ -826,6 +856,16 @@
 
     const diff = $('bf-daily-diff');
     if (diff && entry && DIFFS[entry.difficulty]) diff.textContent = DIFFS[entry.difficulty].label;
+
+    const levelEl = $('bf-daily-level');
+    if (levelEl) {
+      const shown = S.completed ? S.solved : S.solved + 1;
+      levelEl.textContent = String(Math.min(Math.max(1, shown), S.dailyLevels));
+    }
+    const levelsEl = $('bf-daily-levels');
+    if (levelsEl) levelsEl.textContent = String(S.dailyLevels);
+
+    updateHud();
   }
 
   async function loadDailyMeta() {
@@ -842,8 +882,11 @@
     const entry = dailyEntry(meta);
     let sub;
     if (finished) {
+      const valueText = entry && entry.value_format === 'time'
+        ? P.formatTime(Number(entry.score_value) || 0)
+        : entry ? entry.score_value + ' Level' : '';
       sub = entry && entry.rank
-        ? 'Dein heutiger Versuch ist gewertet: ' + entry.score_value + ' Level · ' + entry.points + ' Punkte · Rang #' + entry.rank + '.'
+        ? 'Dein heutiger Versuch ist gewertet: ' + valueText + ' · ' + entry.points + ' Punkte · Rang #' + entry.rank + '.'
         : 'Dein heutiger Versuch ist bereits gewertet.';
     } else {
       sub = 'Dein Versuch für heute ist bereits gestartet – ein Versuch pro Tag. Ohne Spielstand lässt er sich nicht fortsetzen.';
@@ -898,29 +941,51 @@
       });
     }
 
+    const isDaily = S.daily;
+    const serverTime = awarded && awarded.daily_result && awarded.daily_result.value_format === 'time'
+      ? Number(awarded.daily_result.score_value)
+      : null;
+    const timeText = Number.isFinite(serverTime) && serverTime > 0
+      ? P.formatTime(serverTime)
+      : P.formatTime(S.duration);
+
     showOverlay({
-      icon: S.solved > 0 ? '🏁' : '🧱',
-      title: 'Runde beendet',
-      sub: S.solved + ' Level geschafft · ' + S.totalStars + ' Sterne',
+      icon: isDaily ? '📅' : (S.solved > 0 ? '🏁' : '🧱'),
+      title: isDaily ? 'Tages-Challenge abgeschlossen' : 'Runde beendet',
+      sub: isDaily
+        ? S.solved + ' / ' + S.dailyLevels + ' Level · Zeit ' + timeText
+        : S.solved + ' Level geschafft · ' + S.totalStars + ' Sterne',
       stars: '',
-      facts: [
-        ['Level', String(S.solved)],
-        ['Sterne', String(S.totalStars)],
-        ['Hinweise', String(S.hints)],
-        ['Zeit', P.formatTime(S.duration)],
-      ],
-      actions: [
-        {
-          label: '🔄 Neue Runde',
-          cls: 'btn btn-primary',
-          onClick: () => startRun(S.difficulty),
-        },
-        {
-          label: '📚 Zur Spieleübersicht',
-          cls: 'btn btn-ghost',
-          href: P.url('games.php'),
-        },
-      ],
+      facts: isDaily
+        ? [
+            ['Level', S.solved + ' / ' + S.dailyLevels],
+            ['Sterne', String(S.totalStars)],
+            ['Zeit', timeText],
+          ]
+        : [
+            ['Level', String(S.solved)],
+            ['Sterne', String(S.totalStars)],
+            ['Hinweise', String(S.hints)],
+            ['Zeit', P.formatTime(S.duration)],
+          ],
+      actions: isDaily
+        ? [
+            { label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php') },
+            { label: '🧱 Normale Runde', cls: 'btn btn-ghost', onClick: () => startRun(S.difficulty) },
+            { label: '📚 Zur Spieleübersicht', cls: 'btn btn-ghost', href: P.url('games.php') },
+          ]
+        : [
+            {
+              label: '🔄 Neue Runde',
+              cls: 'btn btn-primary',
+              onClick: () => startRun(S.difficulty),
+            },
+            {
+              label: '📚 Zur Spieleübersicht',
+              cls: 'btn btn-ghost',
+              href: P.url('games.php'),
+            },
+          ],
     });
 
     if (reward) {
@@ -980,6 +1045,7 @@
       token: S.token || null,
       serverLevels: S.serverLevels,
       daily: S.daily,
+      dailyLevels: S.dailyLevels,
       levelLog: S.levelLog,
     };
   }
@@ -1015,6 +1081,7 @@
 
     S.difficulty = DIFFS[difficulty] ? difficulty : 'medium';
     S.daily = !!daily && !P.isGuest;
+    S.dailyLevels = DAILY_LEVELS;
     S.dailyMeta = null;
     S.started = true;
     S.finished = false;
@@ -1070,12 +1137,27 @@
     S.levelLog = Array.isArray(state.levelLog) ? state.levelLog : [];
     S.serverLevels = !P.isGuest && !!state.serverLevels;
     S.daily = !P.isGuest && !!state.daily;
+    S.dailyLevels = Math.max(1, Math.min(20, parseInt(state.dailyLevels, 10) || DAILY_LEVELS));
+
+    // Ein alter Daily-Spielstand kann mehr als die feste Levelzahl enthalten.
+    // Für die neue Wertung zählen nur die ersten Level.
+    if (S.daily) {
+      S.solved = Math.min(S.solved, S.dailyLevels);
+      S.levelLog = S.levelLog.slice(0, S.dailyLevels);
+    }
 
     // Gespeicherte Serversitzung weiterverwenden – sonst gehören die Level
     // nicht mehr zu den serverseitig erzeugten.
     if (typeof state.token === 'string' && state.token) {
       S.token = state.token;
       S.tokenPromise = Promise.resolve(S.token);
+    }
+
+    // Alle Daily-Level bereits geschafft (z. B. nach Neuladen des Tabs):
+    // sofort werten, statt ein viertes Level zu starten.
+    if (S.daily && S.solved >= S.dailyLevels) {
+      finishRound('daily');
+      return;
     }
 
     const n = parseInt(state.n, 10);
@@ -1106,8 +1188,13 @@
       setPath(path);
       if (path.length >= cells.length) {
         if (shapeDegree(path[path.length - 1], set, n) === 1) {
-          // Bereits abgeschlossen gespeichert → direkt weiter zum nächsten Level.
-          nextLevel();
+          // Bereits abgeschlossen gespeichert → weiter zum nächsten Level
+          // bzw. bei der Daily sofort werten.
+          if (S.daily && S.solved >= S.dailyLevels) {
+            finishRound('daily');
+          } else {
+            nextLevel();
+          }
         } else {
           S.badEnd = true;
           S.endCell = path[path.length - 1];
@@ -1283,8 +1370,12 @@
           && (P.isGuest || (typeof state.token === 'string' && state.token))
           && (parseInt(state.solved, 10) || 0) < MAX_ROUND_LEVELS) {
         const lvl = (parseInt(state.solved, 10) || 0) + 1;
+        const savedDailyLevels = Math.max(1, parseInt(state.dailyLevels, 10) || DAILY_LEVELS);
+        const prompt = state.daily
+          ? 'Deine gespeicherte Tages-Challenge (Level ' + Math.min(lvl, savedDailyLevels) + '/' + savedDailyLevels + ') wurde gefunden – fortsetzen?'
+          : 'Dein gespeichertes Blockfill-Spiel (Level ' + lvl + ') wurde gefunden – fortsetzen?';
         const go = await P.confirm(
-          'Dein gespeichertes Blockfill-Spiel (Level ' + lvl + ') wurde gefunden – fortsetzen?',
+          prompt,
           { title: 'Spielstand gefunden', okLabel: 'Fortsetzen ▶', cancelLabel: 'Neu beginnen' }
         );
         if (go) {

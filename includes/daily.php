@@ -7,6 +7,10 @@
  * "ein Versuch pro Tag" durch den Primärschlüssel garantiert und ein
  * abgebrochener Versuch verbraucht den Tag.
  *
+ * Blockfill läuft über genau drei Level; nach dem letzten Level wird
+ * automatisch gewertet. Die Tagesrangliste sortiert nach der serverseitig
+ * gemessenen Dauer (schnellste Zeit gewinnt), nicht nach Levelzahl.
+ *
  * Punkte: die normale, serverseitig geprüfte Bewertung des Spiels plus
  *   - Tagesbonus 20 % (höchstens 60 Punkte)
  *   - Serienbonus 10 Punkte je Folgetag (höchstens 50)
@@ -18,13 +22,27 @@
 function daily_games(): array
 {
     return [
-        'blockfill' => ['label' => 'Blockfill', 'difficulty' => 'medium', 'order' => 'desc', 'score_label' => 'Level'],
+        'blockfill' => [
+            'label'        => 'Blockfill',
+            'difficulty'   => 'medium',
+            'order'        => 'asc',
+            'score_label'  => 'Zeit',
+            'value_format' => 'time',
+            'levels'       => 3,
+        ],
     ];
 }
 
 function daily_config(string $gameKey): ?array
 {
     return daily_games()[$gameKey] ?? null;
+}
+
+/** Anzeige eines Daily-Werts (Zeit oder Zahl). */
+function daily_value(string $gameKey, int $value): string
+{
+    $cfg = daily_config($gameKey);
+    return ($cfg['value_format'] ?? '') === 'time' ? format_time($value) : nf($value);
 }
 
 /** Heutiges Datum aus der Datenbank (eine Zeitquelle für alle Prüfungen). */
@@ -64,10 +82,14 @@ function daily_challenge(string $gameKey): ?array
 /** Rundenkontext für ein Spiel (Seed + Tagesmarke). */
 function daily_meta(string $gameKey, string $date, int $seed): array
 {
+    $meta = ['daily' => $date];
     if ($gameKey === 'blockfill') {
-        return ['seed' => $seed, 'levels' => [], 'daily' => $date];
+        $cfg = daily_config($gameKey);
+        $meta['seed'] = $seed;
+        $meta['levels'] = [];
+        $meta['daily_levels'] = max(1, (int)($cfg['levels'] ?? 3));
     }
-    return ['daily' => $date];
+    return $meta;
 }
 
 /** Tagesmarke einer Session (null = normale Runde). */
@@ -217,24 +239,51 @@ function daily_apply_bonus(PDO $pdo, array $session, array $eval): array
     return $eval;
 }
 
-/** Versuch nach der Bewertung abschließen (gleiche Transaktion). */
-function daily_finish(PDO $pdo, array $session, array $eval): void
+/**
+ * Versuch nach der Bewertung abschließen (gleiche Transaktion).
+ * Bei zeitbasierten Dailies zählt die serverseitige Dauer, nicht die
+ * Levelzahl aus der normalen Spielwertung.
+ *
+ * @return array{score_value:int,value_format:string,score_label:string}|null
+ */
+function daily_finish(PDO $pdo, array $session, array $eval): ?array
 {
     $date = daily_session_date($session);
-    if ($date === null) return;
+    if ($date === null) return null;
+
+    $cfg = daily_config((string)$session['game_key']);
+    $isTime = ($cfg['value_format'] ?? '') === 'time';
+
+    $scoreValue = (int)$eval['score_value'];
+    if ($isTime) {
+        $scoreValue = (int)($eval['detail']['duration'] ?? 0);
+        if ($scoreValue <= 0) {
+            $scoreValue = (int)db_val(
+                'SELECT TIMESTAMPDIFF(SECOND, started_at, NOW()) FROM game_sessions WHERE id = ?',
+                [(int)$session['id']]
+            );
+        }
+        $scoreValue = max(0, $scoreValue);
+    }
 
     $pdo->prepare(
         'UPDATE daily_attempts
             SET finished_at = NOW(), score_value = ?, points = ?, detail_json = ?
           WHERE challenge_date = ? AND game_key = ? AND user_id = ? AND finished_at IS NULL'
     )->execute([
-        (int)$eval['score_value'],
+        $scoreValue,
         (int)$eval['points'],
         json_encode($eval['detail'], JSON_UNESCAPED_UNICODE),
         $date,
         $session['game_key'],
         (int)$session['user_id'],
     ]);
+
+    return [
+        'score_value'  => $scoreValue,
+        'value_format' => $cfg['value_format'] ?? 'number',
+        'score_label'  => $cfg['score_label'] ?? 'Wert',
+    ];
 }
 
 /** Beste abgeschlossene Versuche eines Tages. */
@@ -261,10 +310,13 @@ function daily_leaderboard(string $gameKey, string $date, int $limit = 10): arra
 function daily_rank(string $gameKey, string $date, array $attempt): ?int
 {
     if ($attempt['finished_at'] === null) return null;
+
+    $cfg = daily_config($gameKey);
+    $cmp = ($cfg['order'] ?? 'desc') === 'asc' ? '<' : '>';
     $better = (int)db_val(
         'SELECT COUNT(*) FROM daily_attempts
           WHERE challenge_date = ? AND game_key = ? AND finished_at IS NOT NULL
-            AND (score_value > ? OR (score_value = ? AND finished_at < ?))',
+            AND (score_value ' . $cmp . ' ? OR (score_value = ? AND finished_at < ?))',
         [$date, $gameKey, (int)$attempt['score_value'], (int)$attempt['score_value'], $attempt['finished_at']]
     );
     return $better + 1;

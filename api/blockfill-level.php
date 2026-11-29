@@ -53,6 +53,16 @@ try {
         json_error('Diese Runde wurde nicht serverseitig gestartet. Bitte starte eine neue Runde.', 409);
     }
 
+    // Die Tages-Challenge hat eine feste Levelzahl. Auch ein manipulierter
+    // Client kann damit kein viertes Level anfordern.
+    if (!empty($state['daily'])) {
+        $dailyLevels = max(1, (int)($state['daily_levels'] ?? 3));
+        if ($levelNo > $dailyLevels) {
+            $pdo->rollBack();
+            json_error('Die Tages-Challenge umfasst genau ' . $dailyLevels . ' Level.', 409);
+        }
+    }
+
     $levels = $state['levels'];
     if ($levelNo > count($levels)) {
         if ($levelNo !== count($levels) + 1) {

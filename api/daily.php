@@ -39,10 +39,13 @@ foreach (daily_games() as $key => $cfg) {
     $finished = $attempt && $attempt['finished_at'] !== null;
 
     $entry = [
-        'game_key'    => $key,
-        'label'       => $cfg['label'],
-        'difficulty'  => (string)$challenge['difficulty'],
-        'seed_hash'   => substr(hash('sha256', (string)$challenge['seed']), 0, 16),
+        'game_key'     => $key,
+        'label'        => $cfg['label'],
+        'difficulty'   => (string)$challenge['difficulty'],
+        'levels'       => isset($cfg['levels']) ? (int)$cfg['levels'] : null,
+        'score_label'  => $cfg['score_label'] ?? 'Wert',
+        'value_format' => $cfg['value_format'] ?? 'number',
+        'seed_hash'    => substr(hash('sha256', (string)$challenge['seed']), 0, 16),
         'started'     => (bool)$attempt,
         'finished'    => $finished,
         'score_value' => $finished ? (int)$attempt['score_value'] : null,

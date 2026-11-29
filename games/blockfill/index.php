@@ -2,6 +2,8 @@
 require_once __DIR__ . '/../../includes/init.php';
 
 $gameKey = 'blockfill';
+$dailyCfg = daily_config($gameKey);
+$dailyLevels = (int)($dailyCfg['levels'] ?? 3);
 $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
 if (!$game) { http_response_code(404); die('Spiel nicht gefunden.'); }
 
@@ -25,11 +27,12 @@ page_header([
         <span class="daily-banner-icon">📅</span>
         <div>
           <strong>Tages-Challenge</strong>
-          <span class="daily-banner-sub">Ein Versuch pro Tag · gleiche Level für alle</span>
+          <span class="daily-banner-sub">Ein Versuch pro Tag · <?= $dailyLevels ?> Level · Wertung nach dem letzten Level</span>
         </div>
       </div>
       <div class="daily-banner-meta">
         <span>🔥 <strong id="bf-daily-streak">0</strong> Tage Serie</span>
+        <span>Level <strong id="bf-daily-level">1</strong>/<strong id="bf-daily-levels"><?= $dailyLevels ?></strong></span>
         <span>Endet in <strong id="bf-daily-countdown" data-countdown data-ends-in="0">–</strong></span>
         <span class="badge badge-medium" id="bf-daily-diff">Mittel</span>
       </div>

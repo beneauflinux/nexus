@@ -5,7 +5,7 @@ NEXUS Arcade ist eine Browsergaming-Plattform mit acht Spielen, täglicher Chall
 ## Funktionen
 
 - **Acht Spiele:** Sudoku, Tic-Tac-Toe (Bot und 1v1), Memory, 2048, Schach (Stockfish-Bot, Bot-Elo, Zeitkontrollen, 1v1 und Elo), Blockfill, Labyrinth malen und Block Blast.
-- **Tägliche Challenge:** ein Versuch pro Tag und Spiel, serverseitiger Seed, Tages- und Serienbonus sowie Tagesrangliste. Aktuell ist Blockfill als Daily verfügbar.
+- **Tägliche Challenge:** ein Versuch pro Tag und Spiel, serverseitiger Seed, drei feste Level bei Blockfill, automatische Wertung nach dem letzten Level, schnellste Serverzeit gewinnt, Tages- und Serienbonus sowie Tagesrangliste.
 - **Erfolge:** 46 Achievements inklusive Daily-, Schach- und Minispiel-Erfolgen, XP-Belohnungen und Freischalt-Hinweisen.
 - **Fortschritt:** Punkte, XP, Level, globale, spielbezogene und Freundes-Ranglisten sowie persönliche Bestwerte.
 - **Community:** Spielersuche, Freundschaftsanfragen, Profile und Einladungen zu 1v1-Partien.
@@ -174,6 +174,6 @@ Eine frische Installation benötigt keine Migrationen – `database.sql` enthäl
 
 ## Status
 
-- Aktuelle Version: 1.11.0
-- Die Tägliche Challenge umfasst derzeit nur Blockfill; weitere Spiele sind vorbereitet.
+- Aktuelle Version: 1.12.0
+- Die Tägliche Challenge umfasst derzeit nur Blockfill. Sie läuft über genau drei Level; die Tagesrangliste sortiert nach serverseitig gemessener Zeit.
 - Es gibt keine automatisierte Testsuite. `check.php` prüft die Installation, die Spiele und Kernabläufe werden manuell im Browser getestet.
