@@ -1,0 +1,191 @@
+/* ============================================================================
+   2048 – Spielseiten-Styles (Namespace .gp-2048)
+   ========================================================================== */
+
+.gp-2048 { max-width: 500px; margin-inline: auto; }
+
+.gp-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+/* ---------------------------------------------------------------- Brett */
+
+.gp-board-wrap { position: relative; }
+
+.gp-board {
+  --gap: 10px;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--gap);
+  padding: var(--gap);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  touch-action: none;              /* Swipe-Gesten, kein Scrollen */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gp-bg {
+  aspect-ratio: 1;
+  background: var(--surface-3);
+  border-radius: 10px;
+  opacity: .55;
+}
+
+/* Kachel-Ebene über den Hintergrund-Zellen */
+.gp-tiles {
+  position: absolute;
+  inset: var(--gap);
+  pointer-events: none;
+}
+
+.gp-tile {
+  /* Größe: Viertel der Innenfläche minus Gap-Anteile */
+  --cs: calc((100% - 3 * var(--gap)) / 4);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--cs);
+  height: var(--cs);
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  color: #5f5636;
+  transition: transform .11s ease-in-out;
+  will-change: transform;
+  z-index: 2;
+}
+
+/* Position: ein Schritt = Kachelbreite (100%) + Gap.
+   translate-% bezieht sich auf die Elementgröße = --cs. */
+.gp-tile {
+  transform: translate(calc(var(--c) * (100% + var(--gap))),
+                       calc(var(--r) * (100% + var(--gap))));
+}
+
+/* ------------------------------------------------ Kachel-Palette */
+
+.gp-tile.t2     { background: #eee4da; }
+.gp-tile.t4     { background: #ede0c8; }
+.gp-tile.t8     { background: #f2b179; color: #fff; }
+.gp-tile.t16    { background: #f59563; color: #fff; }
+.gp-tile.t32    { background: #f67c5f; color: #fff; }
+.gp-tile.t64    { background: #f65e3b; color: #fff; }
+.gp-tile.t128   { background: #edcf72; color: #fff; box-shadow: 0 0 18px rgba(237, 207, 114, .35); }
+.gp-tile.t256   { background: #edcc61; color: #fff; box-shadow: 0 0 20px rgba(237, 204, 97, .4); }
+.gp-tile.t512   { background: #edc850; color: #fff; box-shadow: 0 0 22px rgba(237, 200, 80, .45); }
+.gp-tile.t1024  { background: #edc53f; color: #fff; box-shadow: 0 0 24px rgba(237, 197, 63, .5); }
+.gp-tile.t2048  {
+  background: linear-gradient(135deg, #edc22e, #f59e0b);
+  color: #fff;
+  box-shadow: 0 0 30px rgba(237, 194, 46, .65);
+}
+.gp-tile.t8192  {
+  background: linear-gradient(135deg, #8b5cf6, #22d3ee);
+  color: #fff;
+  box-shadow: 0 0 34px rgba(139, 92, 246, .6);
+}
+
+/* Schriftgrößen */
+.gp-tile { font-size: clamp(20px, 7vw, 34px); }
+.gp-tile.t1024, .gp-tile.t2048 { font-size: clamp(15px, 5.4vw, 26px); }
+.gp-tile.t8192 { font-size: clamp(13px, 4.6vw, 22px); }
+
+/* ------------------------------------------------ Animationen */
+
+/* Spawn: Kachel erscheint an Ort und Stelle (translate bleibt, scale wächst) */
+.gp-tile.spawn {
+  animation: gp-spawn .16s ease-out;
+}
+@keyframes gp-spawn {
+  from { transform: translate(calc(var(--c) * (100% + var(--gap))),
+                              calc(var(--r) * (100% + var(--gap)))) scale(0); opacity: 0; }
+}
+
+/* Merge: kurzer Pop an der (bereits erreichten) Position */
+.gp-tile.merged {
+  animation: gp-merge .18s ease-out;
+  z-index: 3;
+}
+@keyframes gp-merge {
+  0%   { transform: translate(calc(var(--c) * (100% + var(--gap))),
+                              calc(var(--r) * (100% + var(--gap)))) scale(1); }
+  40%  { transform: translate(calc(var(--c) * (100% + var(--gap))),
+                              calc(var(--r) * (100% + var(--gap)))) scale(1.18); }
+  100% { transform: translate(calc(var(--c) * (100% + var(--gap))),
+                              calc(var(--r) * (100% + var(--gap)))) scale(1); }
+}
+
+/* ---------------------------------------------------------------- D-Pad */
+
+.gp-dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 64px);
+  grid-template-areas: ". up ." "left down right";
+  gap: 8px;
+  justify-content: center;
+  margin-top: 18px;
+}
+
+.gp-dpad button {
+  width: 64px; height: 52px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--accent-2);
+  font-size: 1.15rem;
+  cursor: pointer;
+  transition: background .12s, transform .12s;
+}
+.gp-dpad button:hover { background: var(--surface-2); transform: translateY(-2px); }
+.gp-dpad button:active { transform: translateY(0); }
+.gp-dpad button:nth-child(1) { grid-area: up; }
+.gp-dpad button:nth-child(2) { grid-area: left; }
+.gp-dpad button:nth-child(3) { grid-area: down; }
+.gp-dpad button:nth-child(4) { grid-area: right; }
+
+/* ---------------------------------------------------------------- Overlay */
+
+.gp-result {
+  position: fixed;
+  inset: 0;
+  z-index: 800;
+  background: rgba(5, 6, 10, 0.78);
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.gp-result-box {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 30px;
+  width: min(440px, 100%);
+  text-align: center;
+  box-shadow: var(--shadow);
+}
+
+.gp-result-box .stat-card { align-items: center; }
+.gp-result-box .stat-value { font-size: 1.15rem; }
+
+/* ---------------------------------------------------------------- Responsive */
+
+@media (max-width: 420px) {
+  .gp-board { --gap: 7px; }
+  .gp-dpad { display: grid; }
+}
+
+@media (min-width: 900px) {
+  .gp-dpad { display: none; }      /* Desktop: Tastatur reicht */
+}

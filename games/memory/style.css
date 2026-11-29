@@ -1,0 +1,425 @@
+/* ============================================================================
+   MEMORY – Nexus Arcade
+   Eigene Spiel-Styles · komplett unter dem Namespace .gp-memory
+   Nutzt die globalen Design-Tokens aus assets/css/style.css.
+   ========================================================================== */
+
+/* ------------------------------------------------------------- Namespace-Root */
+
+.gp-memory {
+  --mem-gap: 10px; /* Abstand zwischen den Karten */
+}
+
+/* Versteckte Elemente (hidden-Attribut) immer wirklich ausblenden,
+   auch wenn display später per Klasse überschrieben wird. */
+.gp-memory [hidden] { display: none !important; }
+
+/* ------------------------------------------------------------- Titelzeile */
+
+.gp-memory .gp-memory-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 3.4vw, 2.1rem);
+  font-weight: 800;
+  letter-spacing: 1px;
+  margin: 0;
+}
+
+.gp-memory .gp-memory-title .grad {
+  background: var(--gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.gp-memory .gp-memory-sub {
+  color: var(--muted);
+  font-size: .95rem;
+  margin: 4px 0 0;
+}
+
+/* ------------------------------------------------------------- Setup-Panel */
+
+.gp-memory .gp-memory-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.gp-memory .gp-setup-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 20px;
+}
+
+.gp-memory .gp-setup-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gp-memory .gp-setup-label {
+  font-size: .82rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+/* Auswahl-Chips (Kartenset & Schwierigkeit) */
+.gp-memory .gp-chips {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gp-memory .gp-chip {
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-family: var(--font);
+  font-weight: 700;
+  font-size: .92rem;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s, transform .15s, box-shadow .15s;
+}
+
+.gp-memory .gp-chip:hover {
+  border-color: var(--accent);
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+.gp-memory .gp-chip.is-active {
+  background: var(--gradient);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 4px 16px rgba(99, 102, 241, .4);
+}
+
+.gp-memory .gp-chip:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+
+.gp-memory .gp-setup-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.gp-memory .gp-setup-hint {
+  margin: 0;
+  font-size: .88rem;
+  color: var(--muted);
+}
+
+/* ------------------------------------------------------------- Spielfeld */
+
+.gp-memory .gp-memory-game {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* HUD zentrieren, Modus-Chip etwas dezenter */
+.gp-memory .gp-memory-hud { justify-content: center; }
+
+.gp-memory .gp-hud-mode .gp-hud-mode-value {
+  font-family: var(--font);
+  font-size: .95rem;
+  color: var(--accent-2);
+}
+
+/* Karten-Grid: Spaltenzahl über data-cols steuerbar, responsive per Media Query */
+.gp-memory .gp-memory-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--mem-cols, 4), minmax(0, 1fr));
+  gap: var(--mem-gap);
+  width: 100%;
+  margin-inline: auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gp-memory .gp-memory-grid[data-cols="4"] { --mem-cols: 4; max-width: 560px; }
+.gp-memory .gp-memory-grid[data-cols="6"] { --mem-cols: 6; max-width: 800px; }
+
+/* ------------------------------------------------------------ Karten (2D-Flip) */
+
+/*
+ * WICHTIG: Der Flip bewusst OHNE CSS-3D (preserve-3d / backface-visibility /
+ * rotateY) umgesetzt. Diese 3D-Transforms werden von manchen Browser-/GPU-
+ * Kombinationen (z. B. deaktivierte Hardwarebeschleunigung, ältere Grafik-
+ * treiber) zwar im DOM gesetzt, aber NICHT GEZEICHNET – die Karte bleibt
+ * sichtbar auf der Rückseite. Die 2D-Crossfade-Variante (Opacity + Scale)
+ * funktioniert dagegen auf jedem System zuverlässig.
+ */
+
+.gp-memory .gp-card {
+  position: relative;
+  aspect-ratio: 1 / 1;      /* quadratische Karten */
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation; /* verhindert Double-Tap-Zoom auf Touch */
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .15s ease;
+  animation: gp-mem-in .3s ease backwards;
+}
+
+.gp-memory .gp-card:hover:not(.flipped):not(.matched) { transform: translateY(-3px); }
+
+.gp-memory .gp-card:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 3px;
+  border-radius: var(--radius);
+}
+
+.gp-memory .gp-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.gp-memory .gp-card-face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius);
+  transition: opacity .22s ease, transform .22s ease;
+}
+
+/* Rückseite: einheitliches Netz-Logo mit dezenter Musterung */
+.gp-memory .gp-card-back {
+  border: 1px solid var(--border-strong);
+  background:
+    repeating-linear-gradient(45deg, rgba(139, 92, 246, .07) 0 9px, transparent 9px 18px),
+    linear-gradient(150deg, var(--surface-2), var(--surface-3));
+  box-shadow: inset 0 0 20px rgba(139, 92, 246, .14), var(--shadow-sm);
+}
+
+.gp-memory .gp-card-logo {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: clamp(1rem, calc(56vw / var(--mem-cols, 4)), 1.9rem);
+  line-height: 1;
+  padding: .3em .38em;
+  border-radius: 12px;
+  border: 1px solid rgba(139, 92, 246, .35);
+  background: var(--gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Vorderseite: Symbol (versteckt, bis die Karte aufgedeckt wird) */
+.gp-memory .gp-card-front {
+  opacity: 0;
+  transform: scale(.82);
+  border: 1px solid rgba(139, 92, 246, .35);
+  background: linear-gradient(160deg, var(--surface-3), var(--surface-2));
+  font-size: clamp(1.3rem, calc(62vw / var(--mem-cols, 4)), 2.5rem);
+  line-height: 1;
+}
+
+/* Aufgedeckt (flipped) bzw. gefunden (matched): Vorderseite zeigen */
+.gp-memory .gp-card.flipped .gp-card-front,
+.gp-memory .gp-card.matched .gp-card-front { opacity: 1; transform: scale(1); }
+
+.gp-memory .gp-card.flipped .gp-card-back,
+.gp-memory .gp-card.matched .gp-card-back { opacity: 0; }
+
+/* Gefundenes Paar: grüner Rahmen + Puls-Animation */
+.gp-memory .gp-card.matched { cursor: default; }
+
+.gp-memory .gp-card.matched .gp-card-front {
+  border-color: var(--success);
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, .6), 0 0 20px rgba(52, 211, 153, .28);
+  animation: gp-mem-pulse .55s ease;
+}
+
+@keyframes gp-mem-pulse {
+  0%   { transform: scale(1); }
+  45%  { transform: scale(1.09); }
+  100% { transform: scale(1); }
+}
+
+@keyframes gp-mem-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.gp-memory .gp-memory-foot {
+  display: flex;
+  justify-content: center;
+}
+
+/* ------------------------------------------------------------- Ergebnis-Overlay */
+
+.gp-memory .gp-memory-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(5, 6, 10, .78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .25s ease;
+}
+
+.gp-memory .gp-memory-overlay.show {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.gp-memory .gp-memory-overlay-box {
+  width: min(480px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 30px 26px;
+  text-align: center;
+  box-shadow: var(--shadow);
+  transform: translateY(12px) scale(.97);
+  transition: transform .25s ease;
+}
+
+.gp-memory .gp-memory-overlay.show .gp-memory-overlay-box {
+  transform: translateY(0) scale(1);
+}
+
+.gp-memory .gp-win-icon {
+  font-size: 3rem;
+  line-height: 1;
+  margin-bottom: 10px;
+}
+
+.gp-memory .gp-win-title {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  letter-spacing: .5px;
+  margin-bottom: 18px;
+}
+
+/* Statistik-Kästchen im Overlay */
+.gp-memory .gp-win-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.gp-memory .gp-win-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 8px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.gp-memory .gp-win-stat-label {
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.gp-memory .gp-win-stat-value {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+/* Belohnungs-Kasten (Punkte / XP / Level / Rekord) */
+.gp-memory .gp-win-reward {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border: 1px solid rgba(139, 92, 246, .4);
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, rgba(139, 92, 246, .14), rgba(34, 211, 238, .08));
+}
+
+.gp-memory .gp-win-points {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 1.25rem;
+  background: var(--gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.gp-memory .gp-win-badges {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.gp-memory .gp-win-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  font-size: .8rem;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+
+.gp-memory .gp-win-badge.gp-badge-success {
+  background: var(--success-soft);
+  border-color: rgba(52, 211, 153, .4);
+  color: #6ee7b7;
+}
+
+.gp-memory .gp-win-badge.gp-badge-accent {
+  background: var(--accent-soft);
+  border-color: rgba(139, 92, 246, .4);
+  color: #c4b5fd;
+}
+
+.gp-memory .gp-win-note {
+  margin: 0 0 18px;
+  font-size: .88rem;
+  color: var(--muted);
+}
+
+.gp-memory .gp-win-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+/* ------------------------------------------------------------- Responsive */
+
+@media (max-width: 620px) {
+  /* 6-Spalten-Layouts werden auf Mobil zu 4 Spalten (Karten bleiben groß genug) */
+  .gp-memory .gp-memory-grid[data-cols="6"] { --mem-cols: 4; max-width: 540px; }
+  .gp-memory .gp-memory-grid { --mem-gap: 8px; }
+  .gp-memory .gp-memory-overlay-box { padding: 24px 18px; }
+  .gp-memory .gp-setup-actions { flex-direction: column; align-items: stretch; text-align: center; }
+}
+
+@media (max-width: 400px) {
+  .gp-memory .gp-memory-hud { gap: 8px; }
+}

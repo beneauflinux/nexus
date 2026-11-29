@@ -1,0 +1,524 @@
+/**
+ * NEXUS Arcade – Sudoku
+ * Vollständige Spiellogik: Generator mit eindeutiger Lösung, Notizen, Hinweise,
+ * Timer, Pause, Auto-Speichern (Plattform-API) und Ergebnis-Overlay.
+ */
+(function () {
+    'use strict';
+
+    const root = document.querySelector('.gp-sudoku');
+    if (!root) return;
+
+    const GAME_KEY = 'sudoku';
+    const $ = (id) => document.getElementById(id);
+    const P = window.Platform;
+
+    // ------------------------------------------------------------- Konstanten
+    const TARGETS = { easy: 38, medium: 32, hard: 28 };   // Ziel-Anzahl Vorgaben
+    const MIN_GIVENS = 22;
+
+    // ------------------------------------------------------------- Zustand
+    const S = {
+        diff: 'easy',
+        board: new Array(81).fill(0),   // aktueller Stand (0 = leer)
+        given: new Array(81).fill(false),
+        solution: new Array(81).fill(0),
+        notes: new Array(81).fill(0),   // Bitmaske: Bit d-1 = Notiz d
+        sel: -1,
+        noteMode: false,
+        time: 0,
+        running: false,                 // Timer-Tick aktiv
+        paused: false,
+        finished: false,
+        errors: 0,
+        hintsUsed: 0,
+        token: null,
+        loaded: false,
+    };
+
+    let timerId = null;
+    let saveTimerId = null;
+
+    // ============================================================= GENERATOR
+
+    /** Kandidaten für eine Zelle (Zeile/Spalte/Block beachten) */
+    function candidates(board, idx) {
+        const r = Math.floor(idx / 9), c = idx % 9;
+        const used = new Set();
+        for (let i = 0; i < 9; i++) {
+            used.add(board[r * 9 + i]);
+            used.add(board[i * 9 + c]);
+        }
+        const br = Math.floor(r / 3) * 3, bc = Math.floor(c / 3) * 3;
+        for (let i = 0; i < 3; i++)
+            for (let j = 0; j < 3; j++)
+                used.add(board[(br + i) * 9 + bc + j]);
+        const out = [];
+        for (let d = 1; d <= 9; d++) if (!used.has(d)) out.push(d);
+        return out;
+    }
+
+    /** Füllt das Gitter per Backtracking mit zufälliger Kandidatenreihenfolge. */
+    function fillGrid(board) {
+        const idx = board.indexOf(0);
+        if (idx === -1) return true;
+        const cands = candidates(board, idx);
+        for (let i = cands.length - 1; i > 0; i--) {          // Fisher-Yates
+            const j = Math.floor(Math.random() * (i + 1));
+            [cands[i], cands[j]] = [cands[j], cands[i]];
+        }
+        for (const d of cands) {
+            board[idx] = d;
+            if (fillGrid(board)) return true;
+            board[idx] = 0;
+        }
+        return false;
+    }
+
+    /** Zählt Lösungen (Abbruch bei Limit) – für Eindeutigkeitsprüfung. */
+    function countSolutions(board, limit) {
+        let count = 0;
+        const idx = board.indexOf(0);
+        if (idx === -1) return 1;
+        const cands = candidates(board, idx);
+        for (const d of cands) {
+            board[idx] = d;
+            count += countSolutions(board, limit - count);
+            board[idx] = 0;
+            if (count >= limit) return count;
+        }
+        return count;
+    }
+
+    /** Erzeugt Rätsel mit eindeutiger Lösung. */
+    function generate(diff) {
+        const solution = new Array(81).fill(0);
+        fillGrid(solution);
+
+        const board = solution.slice();
+        const positions = [];
+        for (let i = 0; i < 81; i++) positions.push(i);
+        for (let i = positions.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [positions[i], positions[j]] = [positions[j], positions[i]];
+        }
+
+        let givens = 81;
+        const target = Math.max(TARGETS[diff] || 32, MIN_GIVENS);
+        for (const pos of positions) {
+            if (givens <= target) break;
+            const backup = board[pos];
+            board[pos] = 0;
+            if (countSolutions(board, 2) !== 1) board[pos] = backup;
+            else givens--;
+        }
+        return { board, solution };
+    }
+
+    /** Serverseitiges Rätsel der Session laden (nur Vorgaben, ohne Lösung). */
+    async function loadServerPuzzle(token) {
+        try {
+            return await P.post('/sudoku-puzzle.php', { token: token });
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /** Lösung zu den Vorgaben finden (das Server-Rätsel ist eindeutig). */
+    function solvePuzzle(puzzle) {
+        const grid = puzzle.slice();
+        if (!fillGrid(grid)) return new Array(81).fill(0);
+        return grid;
+    }
+
+    // ============================================================= UI-AUFBAU
+
+    const boardEl = $('board');
+    const cells = [];
+
+    function buildBoard() {
+        boardEl.innerHTML = '';
+        for (let i = 0; i < 81; i++) {
+            const cell = document.createElement('div');
+            cell.className = 'gp-cell';
+            cell.dataset.i = i;
+            cell.addEventListener('click', () => selectCell(i));
+            boardEl.appendChild(cell);
+            cells.push(cell);
+        }
+    }
+
+    function render() {
+        for (let i = 0; i < 81; i++) {
+            const cell = cells[i];
+            const v = S.board[i];
+            const r = Math.floor(i / 9), c = i % 9;
+
+            cell.classList.toggle('given', S.given[i]);
+            cell.classList.toggle('selected', i === S.sel);
+            cell.classList.toggle('wrong', !S.given[i] && v !== 0 && v !== S.solution[i]);
+            cell.classList.toggle('peer', S.sel >= 0 && i !== S.sel &&
+                (r === Math.floor(S.sel / 9) || c === (S.sel % 9) || sameBox(i, S.sel)));
+            cell.classList.toggle('same', S.sel >= 0 && v !== 0 && v === S.board[S.sel]);
+
+            // Inhalt: Wert oder Notizen
+            if (v !== 0) {
+                cell.textContent = v;
+            } else {
+                cell.textContent = '';
+                if (S.notes[i] !== 0) {
+                    const notes = document.createElement('div');
+                    notes.className = 'gp-notes';
+                    for (let d = 1; d <= 9; d++) {
+                        const span = document.createElement('span');
+                        span.textContent = (S.notes[i] & (1 << (d - 1))) ? d : '';
+                        notes.appendChild(span);
+                    }
+                    cell.appendChild(notes);
+                }
+            }
+        }
+        $('hud-time').textContent = P.formatTime(S.time);
+        $('hud-errors').textContent = S.errors;
+        $('hud-hints').textContent = 3 - S.hintsUsed;
+        $('hint-left').textContent = 3 - S.hintsUsed;
+        $('btn-hint').disabled = S.hintsUsed >= 3 || S.finished;
+    }
+
+    function sameBox(a, b) {
+        return Math.floor(a / 27) === Math.floor(b / 27) &&
+            Math.floor((a % 9) / 3) === Math.floor((b % 9) / 3);
+    }
+
+    // ============================================================= AKTIONEN
+
+    function selectCell(i) {
+        if (S.finished || S.paused) return;
+        S.sel = i;
+        render();
+    }
+
+    function inputDigit(d) {
+        if (S.finished || S.paused || S.sel < 0) return;
+        const i = S.sel;
+        if (S.given[i]) return;
+        startTimer();
+
+        if (d === 0) {                                   // löschen
+            S.board[i] = 0;
+            S.notes[i] = 0;
+        } else if (S.noteMode && S.board[i] === 0) {     // Notiz setzen/entfernen
+            S.notes[i] ^= (1 << (d - 1));
+        } else {                                         // echter Wert
+            const prev = S.board[i];
+            S.board[i] = d;
+            S.notes[i] = 0;
+            if (d !== S.solution[i]) {
+                if (prev !== d) { S.errors++; }
+            } else {
+                removeNoteFromPeers(i, d);
+                if (isSolved()) { win(); return; }
+            }
+        }
+        scheduleSave();
+        render();
+    }
+
+    function removeNoteFromPeers(idx, d) {
+        const r = Math.floor(idx / 9), c = idx % 9;
+        const br = Math.floor(r / 3) * 3, bc = Math.floor(c / 3) * 3;
+        for (let k = 0; k < 81; k++) {
+            if (k === idx) continue;
+            const kr = Math.floor(k / 9), kc = k % 9;
+            if (kr === r || kc === c || (Math.floor(kr / 3) === br / 3 && Math.floor(kc / 3) === bc / 3)) {
+                S.notes[k] &= ~(1 << (d - 1));
+            }
+        }
+    }
+
+    function isSolved() {
+        for (let i = 0; i < 81; i++) {
+            if (S.board[i] !== S.solution[i]) return false;
+        }
+        return true;
+    }
+
+    function useHint() {
+        if (S.finished || S.paused || S.hintsUsed >= 3) return;
+        let idx = S.sel;
+        if (idx < 0 || S.given[idx] || S.board[idx] === S.solution[idx]) {
+            idx = -1;
+            for (let i = 0; i < 81; i++) {
+                if (!S.given[i] && S.board[i] !== S.solution[i]) { idx = i; break; }
+            }
+            if (idx === -1) return;
+        }
+        S.board[idx] = S.solution[idx];
+        S.notes[idx] = 0;
+        S.hintsUsed++;
+        S.sel = idx;
+        removeNoteFromPeers(idx, S.solution[idx]);
+        P.toast('💡 Hinweis eingesetzt (' + (3 - S.hintsUsed) + ' übrig)', 'info');
+        scheduleSave();
+        render();
+        if (isSolved()) win();
+    }
+
+    // ============================================================= TIMER / PAUSE
+
+    function startTimer() {
+        if (S.running || S.finished) return;
+        S.running = true;
+        timerId = setInterval(() => {
+            if (S.paused || S.finished) return;
+            S.time++;
+            $('hud-time').textContent = P.formatTime(S.time);
+        }, 1000);
+    }
+
+    function stopTimer() {
+        S.running = false;
+        if (timerId) { clearInterval(timerId); timerId = null; }
+    }
+
+    function setPaused(p) {
+        if (S.finished) return;
+        S.paused = p;
+        $('pause-overlay').hidden = !p;
+        $('btn-pause').textContent = p ? '▶ Weiter' : '⏸ Pause';
+        render();
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden && !S.paused && !S.finished && S.loaded) {
+            setPaused(true);
+            saveNow();
+        }
+    });
+
+    // ============================================================= SPEICHERN
+
+    function snapshot() {
+        return {
+            difficulty: S.diff,
+            board: S.board.slice(),
+            given: S.given.slice(),
+            solution: S.solution.slice(),
+            notes: S.notes.slice(),
+            time: S.time,
+            errors: S.errors,
+            hintsUsed: S.hintsUsed,
+            token: S.token,
+        };
+    }
+
+    let savePending = false;
+    function scheduleSave() {
+        if (saveTimerId) return;
+        saveTimerId = setTimeout(() => { saveTimerId = null; saveNow(); }, 800);
+    }
+
+    function saveNow() {
+        if (S.finished) return;
+        Platform_save(snapshot());
+    }
+
+    function Platform_save(state) {
+        P.saveGame(GAME_KEY, state).catch(() => {});
+    }
+
+    function restoreState(state) {
+        S.diff = ['easy', 'medium', 'hard'].includes(state.difficulty) ? state.difficulty : 'easy';
+        S.board = state.board.slice();
+        S.given = state.given.slice();
+        S.solution = state.solution.slice();
+        S.notes = (state.notes || []).slice();
+        while (S.notes.length < 81) S.notes.push(0);
+        S.time = Math.max(0, state.time | 0);
+        S.errors = Math.max(0, state.errors | 0);
+        S.hintsUsed = Math.max(0, Math.min(3, state.hintsUsed | 0));
+        S.token = typeof state.token === 'string' ? state.token : null;
+        S.sel = -1;
+    }
+
+    // ============================================================= SPIELFLUSS
+
+    async function newGame(diff, skipConfirm) {
+        const inProgress = !S.finished && S.board.some((v, i) => !S.given[i] && v !== 0);
+        if (!skipConfirm && inProgress) {
+            const go = await P.confirm('Neues Rätsel starten? Dein aktueller Fortschritt geht verloren.', {
+                title: 'Neues Rätsel', okLabel: 'Neu starten', danger: true,
+            });
+            if (!go) return;
+        }
+
+        S.diff = diff;
+        S.finished = false;
+        S.paused = false;
+        S.errors = 0;
+        S.hintsUsed = 0;
+        S.time = 0;
+        S.sel = -1;
+        S.token = null;
+
+        document.querySelectorAll('#diff-picker .diff-btn').forEach(b =>
+            b.classList.toggle('active', b.dataset.diff === diff));
+
+        stopTimer();
+        $('result-overlay').hidden = true;
+        $('pause-overlay').hidden = true;
+        $('btn-pause').textContent = '⏸ Pause';
+
+        // Angemeldet: Rätsel kommt vom Server (eindeutige Lösung), damit die
+        // Lösung serverseitig geprüft werden kann. Gäste spielen lokal.
+        let puzzle = null;
+        let solution = null;
+        if (!P.isGuest) {
+            const token = await P.startSession(GAME_KEY, diff);
+            if (token) {
+                const res = await loadServerPuzzle(token);
+                if (res && res.ok && Array.isArray(res.puzzle) && res.puzzle.length === 81) {
+                    S.token = token;
+                    puzzle = res.puzzle.map(v => parseInt(v, 10) || 0);
+                    solution = solvePuzzle(puzzle);
+                }
+            }
+        }
+
+        if (!puzzle) {
+            const gen = generate(diff);
+            puzzle = gen.board;
+            solution = gen.solution;
+            if (!P.isGuest) P.toast('Rätsel konnte nicht geladen werden – Runde wird nicht gewertet.', 'error');
+        }
+
+        S.board = puzzle.slice();
+        S.solution = solution.slice();
+        S.given = puzzle.map(v => v !== 0);
+        S.notes = new Array(81).fill(0);
+
+        startTimer();
+        saveNow();
+        render();
+    }
+
+    async function win() {
+        S.finished = true;
+        stopTimer();
+
+        // Spielstand löschen – Rätsel ist gelöst
+        P.clearSave(GAME_KEY).catch(() => {});
+
+        let awarded = null;
+        if (S.token) {
+            // Server prüft das Gitter und nimmt die Zeit aus der Session.
+            awarded = await P.submitResult(S.token, { grid: S.board.slice() });
+            S.token = null;
+        }
+
+        $('res-time').textContent = P.formatTime(S.time);
+        $('res-errors').textContent = S.errors;
+        $('res-hints').textContent = S.hintsUsed;
+
+        const reward = $('res-reward');
+        if (awarded && awarded.points > 0) {
+            let html = '💠 <strong>+' + awarded.points + ' Punkte</strong> · +' + awarded.xp + ' XP';
+            if (awarded.personal_best) html += '<br>🚀 Neuer persönlicher Rekord!';
+            if (awarded.level_up) html += '<br>⭐ Level-Up! Du bist jetzt Level ' + awarded.level + '!';
+            (awarded.achievements || []).forEach(a => { html += '<br>' + a.icon + ' Achievement: <strong>' + a.name + '</strong>'; });
+            reward.innerHTML = html;
+            reward.hidden = false;
+        } else {
+            reward.hidden = true;
+        }
+
+        $('result-overlay').hidden = false;
+        render();
+    }
+
+    // ============================================================= EVENTS
+
+    buildBoard();
+    document.querySelectorAll('#diff-picker .diff-btn').forEach(btn =>
+        btn.addEventListener('click', () => newGame(btn.dataset.diff)));
+
+    $('btn-new').addEventListener('click', () => newGame(S.diff));
+    $('btn-again').addEventListener('click', () => newGame(S.diff));
+    $('btn-change-diff').addEventListener('click', () => {
+        $('result-overlay').hidden = true;
+        document.querySelector('#diff-picker .diff-btn').focus();
+    });
+
+    $('btn-pause').addEventListener('click', () => setPaused(!S.paused));
+    $('btn-resume').addEventListener('click', () => setPaused(false));
+    $('btn-hint').addEventListener('click', useHint);
+
+    const notesBtn = $('btn-notes');
+    notesBtn.addEventListener('click', () => {
+        S.noteMode = !S.noteMode;
+        notesBtn.classList.toggle('active', S.noteMode);
+        notesBtn.setAttribute('aria-pressed', S.noteMode ? 'true' : 'false');
+        notesBtn.innerHTML = S.noteMode ? '✏️ Notizen: AN' : '✏️ Notizen';
+    });
+
+    root.querySelectorAll('#numpad .gp-num').forEach(btn =>
+        btn.addEventListener('click', () => inputDigit(parseInt(btn.dataset.num, 10))));
+
+    document.addEventListener('keydown', (e) => {
+        if (root.offsetParent === null) return;             // Seite nicht sichtbar
+        if (S.finished || S.paused) return;
+        const tag = (e.target.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+        if (e.key >= '1' && e.key <= '9') { inputDigit(parseInt(e.key, 10)); e.preventDefault(); return; }
+        if (e.key === '0' || e.key === 'Backspace' || e.key === 'Delete') { inputDigit(0); e.preventDefault(); return; }
+
+        const moves = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -9, ArrowDown: 9 };
+        if (e.key in moves) {
+            if (S.sel < 0) S.sel = 40;
+            else {
+                const next = S.sel + moves[e.key];
+                if (next >= 0 && next < 81) {
+                    // Zeilensprung bei Links/Rechts verhindern? Sudoku-üblich: erlaubt.
+                    S.sel = next;
+                }
+            }
+            render();
+            e.preventDefault();
+        }
+    });
+
+    // ============================================================= START
+
+    (async function init() {
+        // Gespeicherten Spielstand anbieten
+        try {
+            const state = await P.loadGame(GAME_KEY);
+            if (state && state.board && state.solution) {
+                const hasProgress = state.board.some((v, i) => !state.given[i] && v !== 0);
+                if (hasProgress) {
+                    const go = await P.confirm(
+                        'Dein gespeichertes Sudoku (' + (state.difficulty || 'easy') + ') wurde gefunden – möchtest du fortsetzen?',
+                        { title: 'Spielstand gefunden', okLabel: 'Fortsetzen ▶', cancelLabel: 'Neues Rätsel' }
+                    );
+                    if (go) {
+                        restoreState(state);
+                        S.finished = false;
+                        document.querySelectorAll('#diff-picker .diff-btn').forEach(b =>
+                            b.classList.toggle('active', b.dataset.diff === S.diff));
+                        startTimer();
+                        render();
+                        S.loaded = true;
+                        return;
+                    } else {
+                        P.clearSave(GAME_KEY).catch(() => {});
+                    }
+                }
+            }
+        } catch (e) { /* fallback: neues Spiel */ }
+
+        S.loaded = true;
+        newGame('easy', true);
+    })();
+
+})();

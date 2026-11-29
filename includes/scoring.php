@@ -1,0 +1,911 @@
+<?php
+/**
+ * Zentrales Punktesystem.
+ *
+ * Ablauf:
+ *  1. Spielstart:  start_game_session() erzeugt ein einmaliges, in der DB
+ *     gespeichertes Token (user + spiel + schwierigkeit + startzeit).
+ *  2. Spielende:   evaluate_and_award() prüft das Token, validiert das
+ *     Ergebnis SERVERSEITIG gegen Plausibilitätsregeln, berechnet Punkte/XP
+ *     nach festen Regeln und schreibt alles atomar in die DB.
+ *
+ *  JavaScript kann niemals beliebige Punktzahlen übermitteln – es sendet
+ *  nur Spielresultate; die Bewertung erfolgt ausschließlich im PHP-Code.
+ */
+
+require_once __DIR__ . '/game2048.php';
+require_once __DIR__ . '/sudoku.php';
+require_once __DIR__ . '/memory.php';
+require_once __DIR__ . '/chess.php';
+require_once __DIR__ . '/blockfill.php';
+require_once __DIR__ . '/daily.php';
+
+// ------------------------------------------------------------------ Session
+
+/**
+ * Neue Spielsession erzeugen (einmaliges Token). Gibt Token zurück.
+ *
+ * $state wird als serverseitiger Rundenkontext in state_json abgelegt, damit
+ * die Bewertung später keine Client-Angaben mehr braucht (z. B. Bot-Elo und
+ * Zeitkontrolle einer Schach-Partie).
+ */
+function start_game_session(string $gameKey, string $difficulty, array $state = []): string
+{
+    $user = current_user();
+    if (!$user) json_error('Nicht eingeloggt.', 401);
+    csrf_check();
+    if (!valid_difficulty($difficulty)) json_error('Ungültiger Schwierigkeitsgrad.');
+
+    $game = db_row('SELECT id FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
+    if (!$game) json_error('Unbekanntes Spiel.');
+
+    $token = bin2hex(random_bytes(32));
+    dbq(
+        'INSERT INTO game_sessions (user_id, game_id, difficulty, token, state_json, started_at, status)
+         VALUES (?, ?, ?, ?, ?, NOW(), "active")',
+        [$user['id'], $game['id'], $difficulty, $token, $state ? json_encode($state, JSON_UNESCAPED_UNICODE) : null]
+    );
+    return $token;
+}
+
+// ------------------------------------------------------------------ Bewertung
+
+/**
+ * Ergebnis bewerten und Belohnungen vergeben.
+ * @param string $token  Session-Token aus start_game_session()
+ * @param array  $result Spielresultat (je Spiel unterschiedliche Felder)
+ * @return array awarded = [points, xp, level, level_up, old_level, achievements[], personal_best]
+ */
+function evaluate_and_award(string $token, array $result): array
+{
+    $user = current_user();
+    if (!$user) json_error('Nicht eingeloggt.', 401);
+    csrf_check();
+
+    if (!preg_match('/^[a-f0-9]{64}$/', $token)) json_error('Ungültiges Spielsitzungs-Token.');
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        // Session sperrend lesen (verhindert doppelte Belohnung bei parallelen Requests)
+        $stmt = $pdo->prepare('SELECT gs.*, g.game_key FROM game_sessions gs JOIN games g ON g.id = gs.game_id
+                                WHERE gs.token = ? FOR UPDATE');
+        $stmt->execute([$token]);
+        $session = $stmt->fetch();
+
+        if (!$session || (int)$session['user_id'] !== (int)$user['id']) {
+            $pdo->rollBack();
+            json_error('Spielsitzung nicht gefunden.');
+        }
+        if ($session['status'] !== 'active') {
+            $pdo->rollBack();
+            json_error('Diese Spielsitzung wurde bereits abgerechnet.', 409);
+        }
+
+        $serverDuration = max(0, time() - strtotime($session['started_at']));
+        if ($serverDuration > 86400) {
+            $pdo->rollBack();
+            json_error('Spielsitzung abgelaufen. Bitte starte das Spiel neu.');
+        }
+
+        // Kennzeichnet, ob ein persönlicher Rekord gebrochen wurde (für Achievement)
+        $recordBroken = false;
+
+        switch ($session['game_key']) {
+            case 'sudoku':      $eval = score_sudoku($session, $result, $serverDuration);      break;
+            case 'tic-tac-toe': $eval = score_tictactoe($session, $result, $serverDuration);   break;
+            case 'memory':      $eval = score_memory($session, $result, $serverDuration);      break;
+            case 'g2048':       $eval = score_2048($session, $result, $serverDuration, $recordBroken); break;
+            case 'chess':       $eval = score_chess($session, $result, $serverDuration);      break;
+            case 'blockfill':   $eval = score_blockfill($session, $result, $serverDuration); break;
+            case 'maze':        $eval = score_maze($session, $result, $serverDuration); break;
+            case 'blockblast':  $eval = score_blockblast($session, $result, $serverDuration, $recordBroken); break;
+            default:
+                $pdo->rollBack();
+                json_error('Unbekanntes Spiel.');
+        }
+
+        // Tägliche Challenge: Versuch prüfen, Serie fortschreiben, Boni addieren
+        // (vor dem Tageslimit, damit die Boni mit hineinlaufen).
+        $eval = daily_apply_bonus($pdo, $session, $eval);
+
+        // Tageslimit gegen Punktes-Farming: heute bereits verdiente Punkte abziehen
+        $eval = apply_daily_cap($user['id'], $eval);
+
+        // Session als abgerechnet markieren (einmalig, atomar)
+        $upd = $pdo->prepare('UPDATE game_sessions SET status = "finished", finished_at = NOW()
+                               WHERE id = ? AND status = "active"');
+        $upd->execute([$session['id']]);
+        if ($upd->rowCount() === 0) {
+            $pdo->rollBack();
+            json_error('Spielsitzung wurde bereits abgerechnet.', 409);
+        }
+
+        // Ergebnis protokollieren
+        $pdo->prepare('INSERT INTO game_scores
+                          (user_id, game_id, difficulty, score_value, aux_value, won, points_earned, xp_earned, detail, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())')
+            ->execute([
+                $user['id'], $session['game_id'], $session['difficulty'],
+                $eval['score_value'], $eval['aux_value'],
+                $eval['won'] ? 1 : 0, $eval['points'], $eval['xp'],
+                json_encode($eval['detail'], JSON_UNESCAPED_UNICODE),
+            ]);
+
+        // Tages-Challenge-Versuch abschließen (gleiche Transaktion).
+        daily_finish($pdo, $session, $eval);
+
+        // User-Statistiken + Level atomar aktualisieren
+        $stats = db_row('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE', [$user['id']]);
+        $oldXp = (int)$stats['total_xp'];
+        $newXp = $oldXp + $eval['xp'];
+        $oldLevel = (int)$stats['level'];
+        [$newLevel] = level_from_xp($newXp);
+
+        $pdo->prepare('UPDATE user_stats SET
+                          total_points = total_points + ?,
+                          total_xp     = total_xp + ?,
+                          level        = ?,
+                          games_played = games_played + 1,
+                          wins         = wins + ?,
+                          losses       = losses + ?,
+                          draws        = draws + ?,
+                          updated_at   = NOW()
+                        WHERE user_id = ?')
+            ->execute([
+                $eval['points'], $eval['xp'], $newLevel,
+                $eval['won'] ? 1 : 0,
+                ($eval['outcome'] ?? '') === 'loss' ? 1 : 0,
+                ($eval['outcome'] ?? '') === 'draw' ? 1 : 0,
+                $user['id'],
+            ]);
+
+        // Transaktionshistorie
+        $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, game_id, created_at)
+                        VALUES (?, ?, ?, ?, NOW())')
+            ->execute([$user['id'], $eval['points'], $eval['reason'], $session['game_id']]);
+        $pdo->prepare('INSERT INTO xp_transactions (user_id, delta, reason, game_id, created_at)
+                        VALUES (?, ?, ?, ?, NOW())')
+            ->execute([$user['id'], $eval['xp'], $eval['reason'], $session['game_id']]);
+        // Persönlicher Rekord gebrochen? (vor Achievement-Check, damit es zählt)
+        if ($recordBroken) {
+            unlock_achievement($pdo, $user['id'], 'record_break', $eval['reason']);
+        }
+
+        // Achievements prüfen & freischalten (innerhalb derselben Transaktion)
+        $newAchievements = check_achievements($pdo, (int)$user['id']);
+
+        // Finale Werte (inkl. Achievement-Boni) für die Antwort laden
+        $final = db_row('SELECT total_points, total_xp, level FROM user_stats WHERE user_id = ?', [$user['id']]);
+
+        $pdo->commit();
+
+        return [
+            'ok'           => true,
+            'points'       => $eval['points'],
+            'xp'           => $eval['xp'],
+            'level'        => (int)$final['level'],
+            'old_level'    => $oldLevel,
+            'level_up'     => (int)$final['level'] > $oldLevel,
+            'personal_best'=> $recordBroken,
+            'achievements' => $newAchievements,
+            'elo'          => $eval['elo'] ?? null,
+            'ratings'      => $eval['ratings'] ?? null,
+        ];
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('[GamingPlatform] evaluate_and_award: ' . $e->getMessage());
+        json_error('Interner Fehler bei der Punktevergabe.', 500);
+    }
+}
+
+// ------------------------------------------------------------------ Spielregeln
+
+/**
+ * Tageslimit für verdiente Punkte (POINTS_DAILY_CAP).
+ * Überschreitet die Belohnung das Tageslimit, wird sie proportional gekürzt.
+ */
+function apply_daily_cap(int $userId, array $eval): array
+{
+    if ($eval['points'] <= 0) return $eval;
+
+    $earnedToday = (int)db_val(
+        'SELECT COALESCE(SUM(delta), 0) FROM point_transactions
+          WHERE user_id = ? AND delta > 0 AND created_at >= CURDATE()',
+        [$userId]
+    );
+    $remaining = max(0, POINTS_DAILY_CAP - $earnedToday);
+    if ($eval['points'] <= $remaining) return $eval;
+
+    if ($remaining <= 0) {
+        $eval['points'] = 0;
+        $eval['xp'] = 0;
+        $eval['reason'] .= ' (Tageslimit erreicht)';
+    } else {
+        $ratio = $remaining / $eval['points'];
+        $eval['xp'] = max(1, (int)ceil($eval['xp'] * $ratio));
+        $eval['points'] = $remaining;
+        $eval['reason'] .= ' (Tageslimit reduziert)';
+    }
+    return $eval;
+}
+
+/** Int-Validierung mit Range */
+function validate_int($v, int $min, int $max, string $field): int
+{
+    if (!is_numeric($v)) json_error("Ungültiger Wert für {$field}.");
+    $v = (int)$v;
+    if ($v < $min || $v > $max) json_error("Wert für {$field} außerhalb des gültigen Bereichs.");
+    return $v;
+}
+
+/** Sudoku-Ergebnis bewerten */
+/**
+ * Sudoku: Das Rätsel kommt vom Server (state_json: Vorgaben + Lösung).
+ * Geprüft wird das eingereichte Lösungsgitter (Regeln + Vorgaben), die Zeit
+ * stammt aus der Session. Client-Angaben zu Fehlern/Hinweisen werden nicht
+ * übernommen, weil sie nicht überprüfbar sind.
+ */
+function score_sudoku(array $session, array $result, int $serverDuration): array
+{
+    $state = null;
+    if (!empty($session['state_json'])) {
+        $decoded = json_decode((string)$session['state_json'], true);
+        if (is_array($decoded) && isset($decoded['puzzle'])) $state = $decoded;
+    }
+    if ($state === null) {
+        json_error('Diese Runde wurde nicht serverseitig gespielt. Bitte starte ein neues Rätsel.', 409);
+    }
+
+    $grid = $result['grid'] ?? null;
+    if (!is_array($grid) || count($grid) !== 81) json_error('Lösungsgitter fehlt.');
+
+    $cells = [];
+    foreach ($grid as $v) {
+        if (!is_numeric($v)) json_error('Ungültiges Lösungsgitter.');
+        $n = (int)$v;
+        if ($n < 1 || $n > 9) json_error('Ungültiges Lösungsgitter.');
+        $cells[] = $n;
+    }
+    if (!sudoku_grid_is_valid($cells, array_map('intval', $state['puzzle']))) {
+        json_error('Die Lösung ist nicht korrekt.', 422);
+    }
+
+    // Session muss mindestens 20 Sekunden existieren (verhindert Rapid-Fire-Farming)
+    if ($serverDuration < 20) json_error('Ergebnis zu schnell eingereicht.');
+
+    $diff   = $session['difficulty'];
+    $base   = ['easy' => 80, 'medium' => 150, 'hard' => 260][$diff] ?? 80;
+    $target = ['easy' => 300, 'medium' => 900, 'hard' => 1800][$diff] ?? 900;
+
+    $points = $base;
+    if ($serverDuration <= $target) $points += 20;
+
+    return [
+        'points'      => $points,
+        'xp'          => (int)ceil($points / 2),
+        'score_value' => $serverDuration,   // Leaderboard: schnellste Zeit (Serverzeit)
+        'aux_value'   => null,
+        'won'         => true,
+        'reason'      => 'Sudoku gelöst (' . difficulty_label($diff) . ')',
+        'detail'      => [
+            'time' => $serverDuration,
+            'givens' => (int)($state['givens'] ?? 0),
+            'verified' => 'server',
+        ],
+        'outcome'     => 'win',
+    ];
+}
+
+/**
+ * Tic-Tac-Toe-Ergebnis bewerten.
+ *
+ * Der Client kann kein Ergebnis mehr melden: Ausgewertet wird ausschließlich
+ * der serverseitige Zustand aus game_sessions.state_json (Brett, Symbol,
+ * Gewinner), den api/ttt-move.php führt. Ein direktes Submit ohne gespielte
+ * Runde wird abgelehnt.
+ */
+function score_tictactoe(array $session, array $result, int $serverDuration): array
+{
+    $diff = (string)$session['difficulty'];
+
+    $state = null;
+    if (!empty($session['state_json'])) {
+        $decoded = json_decode((string)$session['state_json'], true);
+        if (is_array($decoded)) $state = $decoded;
+    }
+
+    if (!$state || ($state['status'] ?? '') !== 'finished' || empty($state['winner'])) {
+        json_error('Diese Runde wurde nicht serverseitig gespielt. Bitte starte eine neue Runde.', 409);
+    }
+
+    if ($serverDuration < 3) json_error('Runde zu kurz – Ergebnis ungültig.');
+
+    $winner = (string)$state['winner'];
+    $player = (string)($state['player'] ?? 'X');
+    $outcome = $winner === 'draw' ? 'draw' : ($winner === $player ? 'win' : 'loss');
+
+    // Plausibler Verlauf: Sieg ab 5 Zügen, Remis genau 9 Zügen.
+    $moves = (int)($state['moves'] ?? 0);
+    if ($moves < 5 || $moves > 9) json_error('Spielverlauf unplausibel.');
+    if ($outcome === 'draw' && $moves !== 9) json_error('Spielverlauf unplausibel.');
+
+    $map = [
+        'win'  => ['easy' => 15, 'medium' => 30, 'hard' => 50],
+        'draw' => ['easy' => 5,  'medium' => 10, 'hard' => 20],
+        'loss' => ['easy' => 2,  'medium' => 3,  'hard' => 5],
+    ];
+    $points = $map[$outcome][$diff] ?? 0;
+
+    return [
+        'points'      => $points,
+        'xp'          => $points,
+        'score_value' => $points,
+        'aux_value'   => null,
+        'won'         => $outcome === 'win',
+        'reason'      => 'Tic-Tac-Toe: ' . ['win' => 'Sieg', 'draw' => 'Unentschieden', 'loss' => 'Niederlage'][$outcome]
+                          . ' (' . difficulty_label($diff) . ')',
+        'detail'      => ['outcome' => $outcome, 'moves' => $moves, 'verified' => 'server'],
+        'outcome'     => $outcome,
+    ];
+}
+
+/** Memory-Ergebnis bewerten */
+/**
+ * Memory: Seed + Aufdeck-Log werden serverseitig nachgespielt. Züge und
+ * gefundene Paare stammen aus dem Replay, die Zeit aus der Session.
+ */
+function score_memory(array $session, array $result, int $serverDuration): array
+{
+    $diff  = $session['difficulty'];
+    $pairs = memory_pairs($diff);
+
+    $set = (string)($result['set'] ?? '');
+    if (!isset(memory_sets()[$set])) json_error('Unbekanntes Kartenset.');
+    if (!isset($result['seed'])) json_error('Seed fehlt – Ergebnis nicht prüfbar.');
+    $seed = validate_int($result['seed'], 0, 4294967295, 'Seed');
+
+    $reveals = $result['reveals'] ?? null;
+    if (!is_array($reveals)) {
+        json_error('Zugfolge fehlt – Ergebnis nicht prüfbar.');
+    }
+    $log = [];
+    foreach ($reveals as $v) {
+        if (!is_numeric($v)) json_error('Ungültige Zugfolge.');
+        $log[] = (int)$v;
+    }
+
+    if ($serverDuration < 3) json_error('Runde zu kurz – Ergebnis ungültig.');
+
+    $replay = memory_replay($set, $pairs, $seed, $log);
+    if (!$replay['ok']) {
+        json_error('Ergebnis nicht nachvollziehbar: ' . $replay['error'] . '.', 422);
+    }
+
+    $moves = (int)$replay['moves'];
+    $time  = $serverDuration; // >= 3 s, siehe Prüfung oben
+
+    $base = ['easy' => 60, 'medium' => 110, 'hard' => 180][$diff] ?? 60;
+    $eff  = $pairs / max($pairs, $moves);              // 1.0 = perfekte Effizienz
+    $tf   = min(1.15, ($pairs * 10) / $time);          // Zeitbonus
+    $tf   = max(0.35, $tf);
+    $points = (int)round($base * $eff * $tf);
+
+    return [
+        'points'      => $points,
+        'xp'          => (int)ceil($points / 2),
+        'score_value' => $points,    // Leaderboard: beste Punkte (Zeit+Züge kombiniert)
+        'aux_value'   => null,
+        'won'         => true,
+        'reason'      => 'Memory gelöst (' . difficulty_label($diff) . ')',
+        'detail'      => [
+            'moves' => $moves, 'time' => $time, 'pairs' => $pairs,
+            'set' => $set, 'verified' => 'server',
+        ],
+        'outcome'     => 'win',
+    ];
+}
+
+/**
+ * 2048-Ergebnis bewerten – per Seed-Replay.
+ *
+ * Der Client sendet Seed + Zugfolge; der Server spielt die Partie nach und
+ * berechnet Score und höchste Kachel selbst. Weicht der gemeldete Score vom
+ * nachgespielten ab, wird das Ergebnis abgelehnt.
+ */
+function score_2048(array $session, array $result, int $serverDuration, bool &$recordBroken): array
+{
+    $claimedScore = validate_int($result['score'] ?? null, 0, 2000000, 'Score');
+    $duration     = validate_int($result['duration_seconds'] ?? null, 0, 86400, 'Spieldauer');
+
+    // Kurze Mindestdauer gegen Rapid-Fire-Farming; die eigentliche Prüfung
+    // ist das Replay, deshalb bewusst niedrig (ehrliche kurze Partien zählen).
+    // Die gemeldete Spieldauer wird nicht geprüft: beim Fortsetzen zählt sie
+    // kumuliert aus dem Spielstand, die Session ist aber neu.
+    if ($serverDuration < 5) json_error('Ergebnis zu schnell eingereicht.');
+
+    if (!isset($result['seed'])) {
+        json_error('Seed fehlt – Ergebnis nicht prüfbar.');
+    }
+    $rawMoves = $result['moves'] ?? null;
+    if (!is_array($rawMoves) || count($rawMoves) < 1) {
+        json_error('Zugfolge fehlt – Ergebnis nicht prüfbar.');
+    }
+    $seed = validate_int($result['seed'], 0, 4294967295, 'Seed');
+    if (count($rawMoves) > 100000) json_error('Zugfolge zu lang.');
+
+    $moves = [];
+    foreach ($rawMoves as $m) {
+        if (!is_numeric($m)) json_error('Ungültige Zugfolge.');
+        $dir = (int)$m;
+        if ($dir < 0 || $dir > 3) json_error('Ungültige Zugfolge.');
+        $moves[] = $dir;
+    }
+
+    [$score, $maxTile] = replay2048($seed, $moves);
+
+    if ($score !== $claimedScore) {
+        json_error('Ergebnis nicht nachvollziehbar: Der nachgespielte Score (' . nf($score) . ') weicht von der Meldung ab.', 422);
+    }
+
+    $points = min(150, intdiv($score, 20));
+    if ($maxTile >= 2048) $points += 80;
+
+    // Persönlicher Bestwert (höchster 2048-Score)?
+    $prevBest = (int)db_val(
+        'SELECT COALESCE(MAX(score_value), 0) FROM game_scores gs
+           JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ? AND g.game_key = "g2048"',
+        [$session['user_id']]
+    );
+    if ($score > $prevBest && $prevBest > 0) {
+        $recordBroken = true;
+    }
+
+    return [
+        'points'      => $points,
+        'xp'          => (int)ceil($points / 2) + 5,
+        'score_value' => $score,     // Leaderboard: höchster Score
+        'aux_value'   => $maxTile,   // Achievement: 2048-Kachel erreicht
+        'won'         => $maxTile >= 2048,
+        'reason'      => '2048 gespielt (' . nf($score) . ' Punkte)',
+        'detail'      => ['score' => $score, 'max_tile' => $maxTile],
+        'outcome'     => $maxTile >= 2048 ? 'win' : 'loss',
+    ];
+}
+
+// ------------------------------------------------------------------ Schach
+
+/**
+ * Schach gegen den Bot bewerten – per Server-Replay.
+ *
+ * Der Client sendet nur die vollständige Zugliste ({from, to, promo} in
+ * Feldnamen). Der Server spielt sie mit der Engine aus includes/chess.php
+ * nach und leitet Ausgang, Matt-Art und Sonderzüge selbst daraus ab.
+ *
+ * Bot-Stärke und Zeitkontrolle stehen in game_sessions.state_json und werden
+ * beim Spielstart festgeschrieben; Angaben im Submit werden ignoriert.
+ *
+ * Elo gibt es für Bot-Partien nicht: Die Spielstärke des Browser-Bots ist
+ * serverseitig nicht überprüfbar, ein Spieler könnte die Partie selbst
+ * durchspielen. Elo wird nur im servergeprüften 1v1 vergeben.
+ */
+function score_chess(array $session, array $result, int $serverDuration): array
+{
+    $state = null;
+    if (!empty($session['state_json'])) {
+        $decoded = json_decode((string)$session['state_json'], true);
+        if (is_array($decoded) && isset($decoded['bot_elo'])) $state = $decoded;
+    }
+    if ($state === null) {
+        json_error('Diese Partie wurde nicht serverseitig gestartet. Bitte starte eine neue.', 409);
+    }
+
+    $elo = validate_int($state['bot_elo'] ?? null, 500, 2800, 'Bot-Elo');
+
+    $rawMoves = $result['moves'] ?? null;
+    if (!is_array($rawMoves)) {
+        json_error('Zugliste fehlt – Ergebnis nicht prüfbar.');
+    }
+    if (count($rawMoves) > 600) json_error('Zugliste zu lang.');
+
+    // Partie ab dem Startstellung nachspielen. Weiß ist immer der Spieler.
+    $pos = chess_parse_fen(chess_start_fen());
+    $keys = [chess_position_key($pos)];
+    $flags = 0;
+    $plies = 0;
+    $status = ['over' => false];
+
+    foreach ($rawMoves as $item) {
+        if (!is_array($item)) json_error('Ungültige Zugliste.');
+        $from = chess_square_index((string)($item['from'] ?? ''));
+        $to   = chess_square_index((string)($item['to'] ?? ''));
+        // chess_find_move() normalisiert die Umwandlungsfigur selbst und
+        // lehnt unbekannte Buchstaben als nicht regelkonform ab.
+        $promo = is_string($item['promo'] ?? null) ? $item['promo'] : null;
+
+        $move = chess_find_move($pos, $from, $to, $promo);
+        if (!$move) {
+            json_error('Zug ' . ($plies + 1) . ' ist nicht regelkonform.', 422);
+        }
+        if (!empty($move['ep'])) $flags |= 1;
+        if (!empty($move['castle'])) $flags |= 2;
+        if (!empty($move['promotion'])) $flags |= 4;
+
+        $pos = chess_apply($pos, $move);
+        $keys[] = chess_position_key($pos);
+        $plies++;
+        $status = chess_status($pos, $keys);
+        if ($status['over']) break;
+    }
+
+    if ($plies !== count($rawMoves)) {
+        json_error('Zugliste enthält Züge nach dem Partieende.', 422);
+    }
+
+    $claimed = (string)($result['reason'] ?? '');
+
+    if ($status['over']) {
+        // Ausgang kommt ausschließlich aus der nachgespielten Stellung.
+        $reason = $status['reason'];
+        $winner = $status['winner'];
+    } else {
+        // Nur Abbrüche, die das Brett nicht hergibt, darf der Client melden.
+        if ($claimed === 'resign' || $claimed === 'timeout') {
+            $reason = $claimed;
+            $winner = 'b';
+        } elseif ($claimed === 'draw') {
+            if ($plies < 2) json_error('Remis ohne Züge ist nicht wertbar.', 422);
+            $reason = 'draw';
+            $winner = null;
+        } else {
+            json_error('Die Zugliste endet ohne Partieende.', 422);
+        }
+    }
+
+    $outcome = $winner === null ? 'draw' : ($winner === 'w' ? 'win' : 'loss');
+    if ($outcome === 'win' && $reason === 'checkmate') {
+        if ($plies < 3) json_error('Matt in weniger als drei Halbzügen ist unmöglich.', 422);
+        $flags |= 8;
+    }
+
+    if ($serverDuration < 5) json_error('Partie zu kurz – Ergebnis ungültig.');
+    if ($serverDuration + 15 < (int)ceil($plies * 0.3)) json_error('Spieldauer unplausibel.');
+
+    // Grundwert aus der Bot-Stärke ableiten (Elo/22 ≈ 36 … 127 Punkte)
+    $winPoints  = max(12, min(140, (int)round($elo / 22)));
+    $drawPoints = max(4, (int)round($winPoints / 3));
+    $lossPoints = max(2, (int)round($winPoints / 12));
+
+    $points = $outcome === 'win' ? $winPoints : ($outcome === 'draw' ? $drawPoints : $lossPoints);
+
+    return [
+        'points'      => $points,
+        'xp'          => (int)ceil($points / 2) + ($outcome === 'win' ? 5 : 0),
+        'score_value' => $points,
+        'aux_value'   => $flags,     // Achievement: Sonderzüge (en passant, Rochade, …)
+        'won'         => $outcome === 'win',
+        'reason'      => 'Schach gegen Bot (' . $elo . ' Elo): '
+                          . ['win' => 'Sieg', 'draw' => 'Remis', 'loss' => 'Niederlage'][$outcome],
+        'detail'      => [
+            'outcome' => $outcome, 'moves' => $plies, 'bot_elo' => $elo,
+            'flags' => $flags, 'reason' => $reason, 'verified' => 'server',
+        ],
+        'outcome'     => $outcome,
+    ];
+}
+
+// ------------------------------------------------------------------ Kleine Spiele
+
+/**
+ * Endlos-Level: Es gibt keine feste Obergrenze mehr. Die Werte hier sind
+ * reine Plausibilitätsgrenzen für eine einzelne Runde (Fortsetzen über
+ * Autosave ist erlaubt, deshalb bewusst großzügig).
+ */
+if (!defined('MAZE_MAX_LEVELS')) define('MAZE_MAX_LEVELS', 250);
+/** Ab dieser Leistung gilt eine Runde als "gewonnen" (Achievements/Flags). */
+if (!defined('BLOCKFILL_CLEAR_LEVELS')) define('BLOCKFILL_CLEAR_LEVELS', 10);
+if (!defined('MAZE_CLEAR_LEVELS'))      define('MAZE_CLEAR_LEVELS', 10);
+
+/**
+ * Blockfill: Ein-Linien-Puzzle mit serverseitig erzeugten Leveln.
+ *
+ * Der Client sendet je Level die gezeichnete Linie. Der Server prüft jede
+ * Linie gegen die gespeicherten Level und zählt Level und Züge selbst; die
+ * Zeit stammt aus der Session, die Hinweise aus api/blockfill-hint.php.
+ * Sterne (3 ohne Hinweis, 2 bei höchstens zwei, 1 sonst) und der No-Hint-Bonus
+ * hängen damit ausschließlich an serverseitigen Werten. Client-Angaben wie
+ * "Sterne", "Fehlversuche" oder "Hinweise" im Submit werden ignoriert.
+ *
+ * Flags (aux_value):
+ *  1 = mindestens 10 Level in einer Runde
+ *  2 = mindestens 10 Level ohne Hinweis
+ *  4 = mindestens 15 Level in unter 15 Minuten
+ */
+function score_blockfill(array $session, array $result, int $serverDuration): array
+{
+    $state = blockfill_state($session['state_json'] ?? null);
+    if ($state === null) {
+        json_error('Diese Runde wurde nicht serverseitig gestartet. Bitte starte eine neue Runde.', 409);
+    }
+
+    $entries = $result['levels'] ?? null;
+    if (!is_array($entries)) json_error('Level-Liste fehlt – Ergebnis nicht prüfbar.');
+
+    $replay = blockfill_replay($state['levels'], $entries);
+    if (!$replay['ok']) {
+        json_error('Ergebnis nicht nachvollziehbar: ' . $replay['error'] . '.', 422);
+    }
+
+    $levels = (int)$replay['levels'];
+
+    // Sterne aus den serverseitig gezählten Hinweisen je Level.
+    $hintsByLevel = is_array($state['hints'] ?? null) ? $state['hints'] : [];
+    $stars = 0;
+    $perfect = 0;
+    $hintsTotal = 0;
+    for ($i = 1; $i <= $levels; $i++) {
+        $h = max(0, (int)($hintsByLevel[$i] ?? 0));
+        $hintsTotal += $h;
+        $s = blockfill_stars($h);
+        $stars += $s;
+        if ($s === 3) $perfect++;
+    }
+
+    if ($serverDuration < 10) json_error('Ergebnis zu schnell eingereicht.');
+    // Jedes Level braucht mindestens 3 Sekunden Serverzeit.
+    if ($serverDuration < $levels * 3) json_error('Spieldauer unplausibel.');
+
+    $cleared = $levels >= BLOCKFILL_CLEAR_LEVELS;
+    $noHints = $cleared && $hintsTotal === 0;
+    $fast    = $levels >= 15 && $serverDuration <= 900;
+
+    $points = $levels * 14 + $stars * 2;
+    if ($cleared) $points += 40;
+    if ($noHints) $points += 25;
+    if ($fast) $points += 25;
+    $points = max(0, min(420, $points));
+
+    $flags = 0;
+    if ($cleared) $flags |= 1;
+    if ($noHints) $flags |= 2;
+    if ($fast) $flags |= 4;
+
+    return [
+        'points'      => $points,
+        'xp'          => (int)ceil($points / 2),
+        'score_value' => $levels,                     // Leaderboard: meiste Level
+        'aux_value'   => $flags,
+        'won'         => $cleared,
+        'reason'      => 'Blockfill: ' . $levels . ' Level, ' . $stars . ' Sterne',
+        'detail'      => [
+            'levels' => $levels, 'stars' => $stars, 'perfect' => $perfect,
+            'hints' => $hintsTotal, 'duration' => $serverDuration, 'moves' => (int)$replay['moves'],
+            'cleared' => $cleared, 'no_hints' => $noHints, 'fast' => $fast,
+            'verified' => 'server',
+        ],
+        'outcome'     => $cleared ? 'win' : 'loss',
+    ];
+}
+
+/**
+ * Labyrinth malen: Slide-Paint-Labyrinthe, die zur Laufzeit erzeugt werden.
+ *
+ * Flags (aux_value):
+ *  1 = mindestens ein Level mit 3 Sternen
+ *  2 = mindestens 10 Level, alle mit 3 Sternen
+ *  4 = mindestens 15 Labyrinthe in einer Runde
+ */
+function score_maze(array $session, array $result, int $serverDuration): array
+{
+    $levels  = validate_int($result['levels'] ?? null, 0, MAZE_MAX_LEVELS, 'Level');
+    $moves   = validate_int($result['moves'] ?? null, 0, 200000, 'Züge');
+    $stars   = validate_int($result['stars'] ?? null, 0, MAZE_MAX_LEVELS * 3, 'Sterne');
+    $perfect = validate_int($result['perfect_levels'] ?? 0, 0, MAZE_MAX_LEVELS, 'Perfekte Level');
+    $time    = validate_int($result['duration_seconds'] ?? null, 0, 86400, 'Spieldauer');
+
+    if ($serverDuration < 10) json_error('Ergebnis zu schnell eingereicht.');
+    if ($time > $serverDuration + 86400) json_error('Spieldauer unplausibel.');
+    if ($levels > 0 && $moves < $levels) json_error('Züge unplausibel.');
+    if ($levels > 0 && $stars < $levels) json_error('Sterne unplausibel.');
+    if ($stars > $levels * 3) json_error('Sterne unplausibel.');
+    if ($perfect > $levels) json_error('Perfekte Level unplausibel.');
+    if ($levels > 0 && $time < $levels * 3) json_error('Spieldauer unplausibel.');
+
+    $cleared = $levels >= MAZE_CLEAR_LEVELS;
+    $points = $levels * 16 + $stars * 3;
+    if ($cleared) $points += 45;
+    if ($levels === 0) $points = 3;
+    $points = max(0, min(450, $points));
+
+    $flags = 0;
+    if ($perfect > 0) $flags |= 1;                          // mindestens ein 3-Sterne-Level
+    if ($levels >= 10 && $perfect === $levels) $flags |= 2; // 10 Level, alle perfekt
+    if ($levels >= 15) $flags |= 4;                         // 15 Labyrinthe in einer Runde
+
+    return [
+        'points'      => $points,
+        'xp'          => (int)ceil($points / 2),
+        'score_value' => $levels,                     // Leaderboard: meiste Labyrinthe
+        'aux_value'   => $flags,
+        'won'         => $cleared,
+        'reason'      => 'Labyrinth malen: ' . $levels . ' Labyrinthe, ' . $stars . ' Sterne',
+        'detail'      => [
+            'levels' => $levels, 'moves' => $moves, 'stars' => $stars,
+            'perfect_levels' => $perfect, 'duration' => $time, 'cleared' => $cleared,
+        ],
+        'outcome'     => $cleared ? 'win' : 'loss',
+    ];
+}
+
+/**
+ * Block Blast: Endlos-Blockpuzzle mit Reihen räumen und Combos.
+ * Sieg = mindestens 20 geräumte Reihen in einer Runde.
+ *
+ * Score, Reihen und maximale Räumung stammen ausschließlich aus dem
+ * serverseitigen Zustand (game_sessions.state_json, geführt von
+ * api/blockblast-move.php). Angaben des Clients werden ignoriert.
+ */
+function score_blockblast(array $session, array $result, int $serverDuration, bool &$recordBroken): array
+{
+    $state = null;
+    if (!empty($session['state_json'])) {
+        $decoded = json_decode((string)$session['state_json'], true);
+        if (is_array($decoded) && isset($decoded['board'], $decoded['score'])) {
+            $state = $decoded;
+        }
+    }
+    if ($state === null) {
+        json_error('Diese Runde wurde nicht serverseitig gespielt. Bitte starte eine neue Runde.', 409);
+    }
+
+    $score    = (int)$state['score'];
+    $lines    = (int)$state['lines'];
+    $pieces   = (int)$state['pieces'];
+    $maxClear = (int)$state['max_clear'];
+
+    if ($pieces < 1) json_error('Noch kein Block gesetzt – Runde nicht wertbar.', 409);
+    if ($serverDuration < 1) json_error('Runde zu kurz – Ergebnis ungültig.');
+
+    $win = $lines >= 20;
+    $points = min(220, intdiv($score, 25));
+    if ($maxClear >= 2) $points += 10;
+    if ($maxClear >= 4) $points += 20;
+    if ($win) $points += 40;
+    $points = max(0, min(300, $points));
+
+    $prevBest = (int)db_val(
+        'SELECT COALESCE(MAX(score_value), 0) FROM game_scores gs
+           JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ? AND g.game_key = "blockblast"',
+        [$session['user_id']]
+    );
+    if ($score > $prevBest && $prevBest > 0) $recordBroken = true;
+
+    $flags = 0;
+    if ($maxClear >= 2) $flags |= 1;
+    if ($maxClear >= 3) $flags |= 2;
+    if ($maxClear >= 4) $flags |= 4;
+    if ($win) $flags |= 8;
+
+    return [
+        'points'      => $points,
+        'xp'          => (int)ceil($points / 2),
+        'score_value' => $score,                      // Leaderboard: höchster Score
+        'aux_value'   => $flags,
+        'won'         => $win,
+        'reason'      => 'Block Blast: ' . nf($score) . ' Punkte, ' . $lines . ' Reihen',
+        'detail'      => [
+            'score' => $score, 'lines' => $lines, 'pieces' => $pieces,
+            'max_clear' => $maxClear, 'duration' => $serverDuration, 'win' => $win,
+            'verified' => 'server',
+        ],
+        'outcome'     => $win ? 'win' : 'loss',
+    ];
+}
+
+// ------------------------------------------------------------------ Multiplayer (1v1)
+
+/**
+ * Ergebnis einer 1v1-Partie abwickeln (SIEG/REMIS für alle Teilnehmer).
+ * Muss INNERHALB einer laufenden Transaktion aufgerufen werden.
+ *
+ * @param PDO      $pdo        aktive Transaktion
+ * @param int      $gameId     games.id
+ * @param string   $gameKey    games.game_key (für den Begründungstext)
+ * @param string   $gameName   Anzeigename (z. B. "Tic-Tac-Toe")
+ * @param int[]    $playerIds  alle Teilnehmer (wer tropfenweise gesperrt)
+ * @param int|null $winnerId   Sieger-User-ID oder NULL = Unentschieden
+ * @param array    $meta       optional: record (bool), difficulty, aux_value, detail
+ * @return array awards = [user_id => ['points' => int, 'xp' => int]]
+ */
+function award_multiplayer_result(PDO $pdo, int $gameId, string $gameKey, string $gameName, array $playerIds, ?int $winnerId, array $meta = []): array
+{
+    // Feste Sperr-Reihenfolge (aufsteigende User-IDs) gegen Deadlocks
+    $playerIds = array_values(array_unique(array_map('intval', $playerIds)));
+    sort($playerIds);
+
+    // Punkte je Ausgang (gleiche Größenordnung wie die KI-Modi von Tic-Tac-Toe)
+    $map = ['win' => 30, 'draw' => 10, 'loss' => 3];
+    $outcomeWord = ['win' => 'Sieg', 'draw' => 'Unentschieden', 'loss' => 'Niederlage'];
+
+    $awards = [];
+    foreach ($playerIds as $uid) {
+        $outcome = $winnerId === null ? 'draw' : ($winnerId === $uid ? 'win' : 'loss');
+        $eval = apply_daily_cap($uid, [
+            'points'  => $map[$outcome],
+            'xp'      => $map[$outcome],
+            'reason'  => $gameName . ' 1v1: ' . $outcomeWord[$outcome],
+            'outcome' => $outcome,
+        ]);
+
+        // Statistiken atomar aktualisieren (Zeile sperren gegen Parallel-Requests)
+        $stmt = $pdo->prepare('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE');
+        $stmt->execute([$uid]);
+        $stats = $stmt->fetch();
+        if (!$stats) {
+            $pdo->prepare('INSERT INTO user_stats (user_id) VALUES (?)')->execute([$uid]);
+            $stmt->execute([$uid]);
+            $stats = $stmt->fetch();
+        }
+
+        $oldXp = (int)$stats['total_xp'];
+        $newXp = $oldXp + $eval['xp'];
+        $oldLevel = (int)$stats['level'];
+        [$newLevel] = level_from_xp($newXp);
+
+        $pdo->prepare('UPDATE user_stats SET
+                          total_points = total_points + ?,
+                          total_xp     = total_xp + ?,
+                          level        = ?,
+                          games_played = games_played + 1,
+                          wins         = wins + ?,
+                          losses       = losses + ?,
+                          draws        = draws + ?,
+                          updated_at   = NOW()
+                        WHERE user_id = ?')
+            ->execute([
+                $eval['points'], $eval['xp'], $newLevel,
+                $outcome === 'win' ? 1 : 0,
+                $outcome === 'loss' ? 1 : 0,
+                $outcome === 'draw' ? 1 : 0,
+                $uid,
+            ]);
+
+        $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, game_id, created_at)
+                        VALUES (?, ?, ?, ?, NOW())')
+            ->execute([$uid, $eval['points'], $eval['reason'], $gameId]);
+        $pdo->prepare('INSERT INTO xp_transactions (user_id, delta, reason, game_id, created_at)
+                        VALUES (?, ?, ?, ?, NOW())')
+            ->execute([$uid, $eval['xp'], $eval['reason'], $gameId]);
+
+        // Optional: 1v1-Partie auch in game_scores protokollieren
+        // (Leaderboard, "Spiele gespielt"- und Schach-Achievements).
+        if (!empty($meta['record'])) {
+            $aux = isset($meta['aux_by_user'][$uid])
+                ? (int)$meta['aux_by_user'][$uid]
+                : (isset($meta['aux_value']) ? (int)$meta['aux_value'] : null);
+            $pdo->prepare('INSERT INTO game_scores
+                              (user_id, game_id, difficulty, score_value, aux_value, won, points_earned, xp_earned, detail, created_at)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())')
+                ->execute([
+                    $uid, $gameId, (string)($meta['difficulty'] ?? 'medium'),
+                    (int)$eval['points'],
+                    $aux,
+                    $outcome === 'win' ? 1 : 0,
+                    $eval['points'], $eval['xp'],
+                    json_encode([
+                        'mode'     => '1v1',
+                        'outcome'  => $outcome,
+                    ] + (is_array($meta['detail'] ?? null) ? $meta['detail'] : []), JSON_UNESCAPED_UNICODE),
+                ]);
+        }
+
+        // Achievements für beide Spieler prüfen (in derselben Transaktion)
+        check_achievements($pdo, $uid);
+
+        $awards[$uid] = ['points' => (int)$eval['points'], 'xp' => (int)$eval['xp']];
+    }
+
+    return $awards;
+}

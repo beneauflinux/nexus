@@ -1,0 +1,2 @@
+# includes/ enthält nur PHP-Klassen und Templates – kein direkter HTTP-Zugriff
+Require all denied

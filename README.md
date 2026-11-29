@@ -1,0 +1,179 @@
+# NEXUS Arcade
+
+NEXUS Arcade ist eine Browsergaming-Plattform mit acht Spielen, täglicher Challenge, Erfolgen, Ranglisten und Freundesystem. Sie läuft auf normalem PHP-Webhosting mit MySQL/MariaDB – ohne Composer, Node.js oder Build-Schritt.
+
+## Funktionen
+
+- **Acht Spiele:** Sudoku, Tic-Tac-Toe (Bot und 1v1), Memory, 2048, Schach (Stockfish-Bot, Bot-Elo, Zeitkontrollen, 1v1 und Elo), Blockfill, Labyrinth malen und Block Blast.
+- **Tägliche Challenge:** ein Versuch pro Tag und Spiel, serverseitiger Seed, Tages- und Serienbonus sowie Tagesrangliste. Aktuell ist Blockfill als Daily verfügbar.
+- **Erfolge:** 46 Achievements inklusive Daily-, Schach- und Minispiel-Erfolgen, XP-Belohnungen und Freischalt-Hinweisen.
+- **Fortschritt:** Punkte, XP, Level, globale, spielbezogene und Freundes-Ranglisten sowie persönliche Bestwerte.
+- **Community:** Spielersuche, Freundschaftsanfragen, Profile und Einladungen zu 1v1-Partien.
+- **Administration:** Nutzerverwaltung, Nutzungsanalyse und System-Check (`check.php`).
+- **PWA:** Manifest und Service Worker für die Installation auf Android und iOS.
+- **Datenschutz:** optionale, widerrufbare Nutzungsanalyse nur mit Einwilligung.
+
+## Technik
+
+| Bereich | Verwendung |
+|---|---|
+| Backend | PHP 8.0+ (empfohlen: PHP 8.2/8.3), PDO |
+| Datenbank | MySQL 5.7+ / MariaDB 10.3+ |
+| Frontend | HTML5, CSS3, Vanilla JavaScript |
+| Webserver | Apache 2.4 mit `.htaccess` oder Nginx |
+| Abhängigkeiten | keine (kein Composer, kein npm) |
+
+## Installation
+
+### Voraussetzungen
+
+- PHP 8.0 oder neuer mit den Erweiterungen `pdo_mysql`, `mbstring`, `json`, `session`, `filter` und `hash`
+- MySQL 5.7+ oder MariaDB 10.3+
+- HTTPS (für sichere Cookies und die PWA-Installation)
+- Schreibrechte auf `storage/logs/` und `storage/uploads/`
+
+### 1. Repository klonen
+
+```bash
+git clone https://github.com/beneauflinux/nexus.git
+cd nexus
+```
+
+### 2. Konfiguration anlegen
+
+```bash
+cp includes/config.example.php includes/config.php
+```
+
+Danach `includes/config.php` bearbeiten:
+
+- `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` auf die eigene Datenbank setzen
+- `APP_URL` im Live-Betrieb auf die vollständige HTTPS-Adresse setzen (leer = automatische Erkennung)
+- `APP_DEBUG` auf `false` und `APP_ENV` auf `production` lassen
+
+`includes/config.php` wird von Git ignoriert und darf niemals eingecheckt werden.
+
+### 3. Datenbank importieren
+
+```bash
+mysql -u BENUTZER -p -e "CREATE DATABASE nexus CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+mysql -u BENUTZER -p nexus < database/database.sql
+```
+
+> **Wichtig:** `database/database.sql` löscht vorhandene Tabellen und legt die komplette Struktur samt Seed-Daten neu an. Nur für eine frische Datenbank verwenden – niemals ungeprüft über eine Live-Installation importieren.
+
+Für bestehende Installationen siehe [Update](#update-einer-bestehenden-installation).
+
+### 4. Schreibrechte setzen
+
+```bash
+chmod 775 storage/logs storage/uploads
+chmod 640 includes/config.php
+```
+
+Unter Windows sind diese Schritte in der Regel nicht nötig.
+
+### 5. Webserver einrichten
+
+**Apache:** Das Projektverzeichnis ist das `DocumentRoot`. `AllowOverride All` muss aktiv sein, damit die `.htaccess`-Regeln greifen.
+
+**Nginx:** Die geschützten Verzeichnisse und Dateitypen zusätzlich sperren:
+
+```nginx
+location ~ ^/(includes|storage|database)/ { deny all; }
+location ~* \.(sql|log|ini|md)$ { deny all; }
+```
+
+Die `.htaccess` blockiert den direkten Zugriff auf `includes/`, `storage/` und `database/`. Bei Nginx muss das oben entsprechend nachgebaut werden.
+
+### 6. Installation prüfen
+
+`https://deine-domain.tld/check.php` aufrufen. Die Seite prüft Datenbankverbindung, Tabellen, PHP-Erweiterungen, Schreibrechte und HTTPS.
+
+Solange noch kein Admin existiert, ist `check.php` erreichbar. Danach sehen sie nur noch Admins.
+
+### 7. Erstes Konto zum Admin machen
+
+Zuerst normal registrieren, dann in der Datenbank ausführen:
+
+```sql
+UPDATE users SET role = 'admin' WHERE username = 'DEIN_BENUTZERNAME';
+```
+
+Danach ist der Admin-Bereich unter `/admin/` erreichbar. `check.php` kann nach erfolgreicher Einrichtung optional vom Server entfernt werden.
+
+## Lokale Entwicklung
+
+```bash
+php -S 127.0.0.1:8080 -t .
+```
+
+Danach `http://127.0.0.1:8080` öffnen. Falls `pdo_mysql` unter Windows nicht standardmäßig geladen ist:
+
+```bash
+php -d extension=pdo_mysql -S 127.0.0.1:8080 -t .
+```
+
+Der PHP-Entwicklungsserver ignoriert `.htaccess` und ist nicht für den Produktivbetrieb gedacht.
+
+## Update einer bestehenden Installation
+
+1. Datenbank und Dateien sichern.
+2. Neue Dateien hochladen bzw. das Repository aktualisieren.
+3. Nur bei einer bestehenden Datenbank die Migrationen in dieser Reihenfolge importieren:
+
+```text
+database/migration-1.3.0-roles-admin.sql   (nur einmalig, falls die Rolle fehlt)
+database/migrate-chess.sql
+database/migrate-chess-elo.sql
+database/migrate-minigames.sql
+database/migrate-consent-analytics.sql
+database/migrate-server-authoritative.sql
+database/migrate-chess-selfassessment.sql
+database/migrate-daily-challenges.sql
+database/migrate-daily-achievements.sql
+```
+
+Eine frische Installation benötigt keine Migrationen – `database.sql` enthält den aktuellen Stand. Vor jedem Update ein Backup anlegen.
+
+## Projektstruktur
+
+```text
+.
+├── admin/          Admin-Bereich (Übersicht, Nutzer, Analyse)
+├── api/            JSON-Endpunkte für Spiele, Daily, Freunde und Einladungen
+├── assets/         CSS, JavaScript, Icons und PWA-Grafiken
+├── database/       Kompletter SQL-Dump und Migrationen
+├── games/          Die acht Spiele (PHP, JavaScript, CSS)
+├── includes/       Bootstrap, Konfiguration, Auth, Scoring, Achievements
+├── storage/        Logs und Uploads (nicht öffentlich)
+├── index.php       Startseite
+├── games.php       Spieleübersicht
+├── dashboard.php   Persönliches Dashboard
+├── daily.php       Tägliche Challenge
+├── leaderboard.php Ranglisten
+├── friends.php     Freundesystem
+├── profile.php     Profile und Erfolge
+├── check.php       Installations- und Systemprüfung
+└── sw.js           Service Worker
+```
+
+## Sicherheit
+
+- `includes/config.php` niemals committen oder weitergeben.
+- Im Live-Betrieb ausschließlich HTTPS verwenden.
+- Den ersten Admin-Account sofort mit einem starken Passwort sichern.
+- Regelmäßig Datenbank und Dateien sichern.
+- PHP und MySQL aktuell halten.
+- Die Zugriffssperren für `includes/`, `storage/` und `database/` auch bei Nginx einrichten.
+- Analyse-Daten werden nur nach ausdrücklicher Einwilligung erfasst.
+
+## Drittanbieter
+
+- **Stockfish** (Schach-Engine) liegt unter `games/chess/engine/` und steht unter der GNU General Public License v3. Der Lizenztext befindet sich in `games/chess/engine/COPYING.txt`.
+
+## Status
+
+- Aktuelle Version: 1.11.0
+- Die Tägliche Challenge umfasst derzeit nur Blockfill; weitere Spiele sind vorbereitet.
+- Es gibt keine automatisierte Testsuite. `check.php` prüft die Installation, die Spiele und Kernabläufe werden manuell im Browser getestet.

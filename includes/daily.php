@@ -1,0 +1,271 @@
+<?php
+/**
+ * Tägliche Challenge.
+ * ============================================================================
+ * Pro Tag und Spiel gibt es genau einen Seed, den alle Spieler gemeinsam
+ * nutzen. Der Versuch wird beim Start in daily_attempts angelegt – damit ist
+ * "ein Versuch pro Tag" durch den Primärschlüssel garantiert und ein
+ * abgebrochener Versuch verbraucht den Tag.
+ *
+ * Punkte: die normale, serverseitig geprüfte Bewertung des Spiels plus
+ *   - Tagesbonus 20 % (höchstens 60 Punkte)
+ *   - Serienbonus 10 Punkte je Folgetag (höchstens 50)
+ * Die Serie (user_daily_streaks) ist global über alle Spiele: der erste
+ * Abschluss eines Tages verlängert sie, weitere Spiele am selben Tag nicht.
+ */
+
+/** Spiele mit Tages-Challenge (nur serverseitig erzeugte Runden). */
+function daily_games(): array
+{
+    return [
+        'blockfill' => ['label' => 'Blockfill', 'difficulty' => 'medium', 'order' => 'desc', 'score_label' => 'Level'],
+    ];
+}
+
+function daily_config(string $gameKey): ?array
+{
+    return daily_games()[$gameKey] ?? null;
+}
+
+/** Heutiges Datum aus der Datenbank (eine Zeitquelle für alle Prüfungen). */
+function daily_today(): string
+{
+    return (string)db_val('SELECT CURDATE()');
+}
+
+/** Sekunden bis Mitternacht (Serverzeit). */
+function daily_ends_in(): int
+{
+    return max(0, (int)db_val('SELECT TIMESTAMPDIFF(SECOND, NOW(), CURDATE() + INTERVAL 1 DAY)'));
+}
+
+/** Tageszeile lesen, beim ersten Aufruf mit zufälligem Seed anlegen. */
+function daily_challenge(string $gameKey): ?array
+{
+    $cfg = daily_config($gameKey);
+    if (!$cfg) return null;
+
+    $date = daily_today();
+    $row = db_row('SELECT * FROM daily_challenges WHERE challenge_date = ? AND game_key = ?', [$date, $gameKey]);
+    if ($row) return $row;
+
+    try {
+        dbq(
+            'INSERT INTO daily_challenges (challenge_date, game_key, difficulty, seed, created_at)
+             VALUES (?, ?, ?, ?, NOW())',
+            [$date, $gameKey, $cfg['difficulty'], random_int(0, 4294967295)]
+        );
+    } catch (PDOException $e) {
+        // Paralleler Request hat die Zeile bereits angelegt – unten neu lesen.
+    }
+    return db_row('SELECT * FROM daily_challenges WHERE challenge_date = ? AND game_key = ?', [$date, $gameKey]);
+}
+
+/** Rundenkontext für ein Spiel (Seed + Tagesmarke). */
+function daily_meta(string $gameKey, string $date, int $seed): array
+{
+    if ($gameKey === 'blockfill') {
+        return ['seed' => $seed, 'levels' => [], 'daily' => $date];
+    }
+    return ['daily' => $date];
+}
+
+/** Tagesmarke einer Session (null = normale Runde). */
+function daily_session_date(array $session): ?string
+{
+    if (empty($session['state_json'])) return null;
+    $state = json_decode((string)$session['state_json'], true);
+    if (!is_array($state) || empty($state['daily']) || !is_string($state['daily'])) return null;
+    return $state['daily'];
+}
+
+/** Versuch eines Spielers für heute (optional anderes Spiel). */
+function daily_attempt(int $userId, string $gameKey, ?string $date = null): ?array
+{
+    return db_row(
+        'SELECT * FROM daily_attempts WHERE challenge_date = ? AND game_key = ? AND user_id = ?',
+        [$date ?? daily_today(), $gameKey, $userId]
+    );
+}
+
+/** Serie eines Spielers (0/0, wenn noch keine). */
+function daily_streak(int $userId): array
+{
+    $row = db_row('SELECT * FROM user_daily_streaks WHERE user_id = ?', [$userId]);
+    return [
+        'current' => $row ? (int)$row['current_streak'] : 0,
+        'longest' => $row ? (int)$row['longest_streak'] : 0,
+        'last_date' => $row['last_date'] ?? null,
+    ];
+}
+
+/**
+ * Tages-Challenge starten: Versuch anlegen und Session mit Tagesseed erzeugen.
+ * Ein zweiter Start am selben Tag wird abgelehnt (auch nach Abbruch).
+ */
+function daily_start(string $gameKey): string
+{
+    $user = current_user();
+    if (!$user) json_error('Nicht eingeloggt.', 401);
+    if (!daily_config($gameKey)) json_error('Für dieses Spiel gibt es keine Tages-Challenge.', 400);
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $challenge = daily_challenge($gameKey);
+        if (!$challenge) {
+            $pdo->rollBack();
+            json_error('Tages-Challenge konnte nicht geladen werden.', 503);
+        }
+        $date = (string)$challenge['challenge_date'];
+
+        if (daily_attempt((int)$user['id'], $gameKey, $date)) {
+            $pdo->rollBack();
+            json_error('Du hast die Tages-Challenge heute schon gestartet – ein Versuch pro Tag.', 409);
+        }
+
+        $token = start_game_session(
+            $gameKey,
+            (string)$challenge['difficulty'],
+            daily_meta($gameKey, $date, (int)$challenge['seed'])
+        );
+        $sessionId = (int)db_val('SELECT id FROM game_sessions WHERE token = ?', [$token]);
+
+        try {
+            $pdo->prepare(
+                'INSERT INTO daily_attempts (challenge_date, game_key, user_id, session_id, started_at)
+                 VALUES (?, ?, ?, ?, NOW())'
+            )->execute([$date, $gameKey, (int)$user['id'], $sessionId]);
+        } catch (PDOException $e) {
+            $pdo->rollBack();
+            json_error('Du hast die Tages-Challenge heute schon gestartet – ein Versuch pro Tag.', 409);
+        }
+
+        $pdo->commit();
+        return $token;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('[GamingPlatform] daily_start: ' . $e->getMessage());
+        json_error('Tages-Challenge konnte nicht gestartet werden.', 500);
+    }
+}
+
+/**
+ * Versuch prüfen, Serie fortschreiben und Boni auf die Bewertung addieren.
+ * Muss innerhalb der Transaktion von evaluate_and_award laufen.
+ */
+function daily_apply_bonus(PDO $pdo, array $session, array $eval): array
+{
+    $date = daily_session_date($session);
+    if ($date === null) return $eval;
+
+    if ($date !== daily_today()) {
+        json_error('Die Tages-Challenge ist abgelaufen – der Versuch zählt nur am selben Tag.', 422);
+    }
+
+    $stmt = $pdo->prepare(
+        'SELECT * FROM daily_attempts
+          WHERE challenge_date = ? AND game_key = ? AND user_id = ? FOR UPDATE'
+    );
+    $stmt->execute([$date, $session['game_key'], (int)$session['user_id']]);
+    $attempt = $stmt->fetch();
+    if (!$attempt || (int)$attempt['session_id'] !== (int)$session['id']) {
+        json_error('Tages-Challenge-Versuch nicht gefunden.', 409);
+    }
+    if ($attempt['finished_at'] !== null) {
+        json_error('Die Tages-Challenge wurde bereits gewertet.', 409);
+    }
+
+    // Serie global: nur der erste Abschluss eines Tages zählt.
+    $stmt = $pdo->prepare('SELECT * FROM user_daily_streaks WHERE user_id = ? FOR UPDATE');
+    $stmt->execute([(int)$session['user_id']]);
+    $streak = $stmt->fetch() ?: null;
+
+    $today = daily_today();
+    $yesterday = (string)db_val('SELECT DATE_SUB(?, INTERVAL 1 DAY)', [$today]);
+    $firstToday = !$streak || (string)$streak['last_date'] !== $today;
+
+    $current = $streak ? (int)$streak['current_streak'] : 0;
+    if ($firstToday) {
+        $current = ($streak && (string)$streak['last_date'] === $yesterday) ? $current + 1 : 1;
+    }
+    $longest = max($streak ? (int)$streak['longest_streak'] : 0, $current);
+    $lastDate = $firstToday ? $today : (string)$streak['last_date'];
+
+    if ($streak) {
+        $pdo->prepare('UPDATE user_daily_streaks SET current_streak = ?, longest_streak = ?, last_date = ? WHERE user_id = ?')
+            ->execute([$current, $longest, $lastDate, (int)$session['user_id']]);
+    } else {
+        $pdo->prepare('INSERT INTO user_daily_streaks (user_id, current_streak, longest_streak, last_date) VALUES (?, ?, ?, ?)')
+            ->execute([(int)$session['user_id'], $current, $longest, $lastDate]);
+    }
+
+    $dailyBonus  = min(60, (int)floor($eval['points'] * 0.2));
+    $streakBonus = $firstToday ? min(50, 10 * max(0, $current - 1)) : 0;
+    $bonus = $dailyBonus + $streakBonus;
+
+    $eval['points'] += $bonus;
+    $eval['xp'] += (int)ceil($bonus / 2);
+    $eval['reason'] .= ' · Tages-Challenge +' . $bonus;
+    $eval['detail']['daily'] = [
+        'date' => $today,
+        'streak' => $current,
+        'bonus' => $bonus,
+        'daily_bonus' => $dailyBonus,
+        'streak_bonus' => $streakBonus,
+    ];
+    return $eval;
+}
+
+/** Versuch nach der Bewertung abschließen (gleiche Transaktion). */
+function daily_finish(PDO $pdo, array $session, array $eval): void
+{
+    $date = daily_session_date($session);
+    if ($date === null) return;
+
+    $pdo->prepare(
+        'UPDATE daily_attempts
+            SET finished_at = NOW(), score_value = ?, points = ?, detail_json = ?
+          WHERE challenge_date = ? AND game_key = ? AND user_id = ? AND finished_at IS NULL'
+    )->execute([
+        (int)$eval['score_value'],
+        (int)$eval['points'],
+        json_encode($eval['detail'], JSON_UNESCAPED_UNICODE),
+        $date,
+        $session['game_key'],
+        (int)$session['user_id'],
+    ]);
+}
+
+/** Beste abgeschlossene Versuche eines Tages. */
+function daily_leaderboard(string $gameKey, string $date, int $limit = 10): array
+{
+    $cfg = daily_config($gameKey);
+    $dir = ($cfg['order'] ?? 'desc') === 'asc' ? 'ASC' : 'DESC';
+    $limit = max(1, min(50, $limit));
+
+    return dbq(
+        'SELECT da.user_id, u.username, u.avatar, da.score_value, da.points, da.finished_at,
+                COALESCE(ds.longest_streak, 0) AS longest_streak
+           FROM daily_attempts da
+           JOIN users u ON u.id = da.user_id
+           LEFT JOIN user_daily_streaks ds ON ds.user_id = da.user_id
+          WHERE da.challenge_date = ? AND da.game_key = ? AND da.finished_at IS NOT NULL
+          ORDER BY da.score_value ' . $dir . ', da.finished_at ASC
+          LIMIT ' . $limit,
+        [$date, $gameKey]
+    )->fetchAll();
+}
+
+/** Platz eines abgeschlossenen Versuchs in der Tageswertung. */
+function daily_rank(string $gameKey, string $date, array $attempt): ?int
+{
+    if ($attempt['finished_at'] === null) return null;
+    $better = (int)db_val(
+        'SELECT COUNT(*) FROM daily_attempts
+          WHERE challenge_date = ? AND game_key = ? AND finished_at IS NOT NULL
+            AND (score_value > ? OR (score_value = ? AND finished_at < ?))',
+        [$date, $gameKey, (int)$attempt['score_value'], (int)$attempt['score_value'], $attempt['finished_at']]
+    );
+    return $better + 1;
+}

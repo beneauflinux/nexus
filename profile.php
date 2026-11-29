@@ -1,0 +1,391 @@
+<?php
+require_once __DIR__ . '/includes/init.php';
+
+$me = current_user();
+$param = trim($_GET['u'] ?? '');
+
+// ---- Wen zeigen wir? ----
+if ($param !== '') {
+    $profile = db_row(
+        'SELECT u.id, u.username, u.avatar, u.created_at, u.last_seen,
+                s.total_points, s.total_xp, s.level, s.games_played, s.wins, s.losses, s.draws
+           FROM users u JOIN user_stats s ON s.user_id = u.id
+          WHERE u.username = ? AND u.is_active = 1',
+        [$param]
+    );
+    if (!$profile) {
+        page_header(['title' => 'Profil nicht gefunden – ' . APP_NAME]);
+        echo '<main><div class="container section card center"><h1>😠 Profil nicht gefunden</h1>
+              <p class="text-muted">Der Spieler "' . e($param) . '" existiert nicht.</p>
+              <a class="btn btn-primary" href="' . url('leaderboard.php') . '">Zum Leaderboard</a></div></main>';
+        page_footer();
+        exit;
+    }
+} elseif ($me) {
+    $profile = $me;
+} else {
+    redirect('login.php?redirect=' . urlencode('profile.php'));
+}
+
+$isOwn = $me && (int)$me['id'] === (int)$profile['id'];
+
+// ---- Eigene Bearbeitung: Avatar & Passwort ----
+$notice = $error = '';
+if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_check();
+    $action = $_POST['action'] ?? '';
+
+    if ($action === 'avatar') {
+        $preset = $_POST['preset'] ?? '';
+        if (in_array($preset, avatar_presets(), true)) {
+            dbq('UPDATE users SET avatar = ? WHERE id = ?', [$preset, $me['id']]);
+            $notice = 'Profilbild aktualisiert.';
+            // Profil-Daten neu laden
+            $profile['avatar'] = $preset;
+            $me['avatar'] = $preset;
+        }
+    } elseif ($action === 'password') {
+        $current = $_POST['current_password'] ?? '';
+        $new = $_POST['new_password'] ?? '';
+        $new2 = $_POST['new_password_confirm'] ?? '';
+        $row = db_row('SELECT password_hash FROM users WHERE id = ?', [$me['id']]);
+
+        if (!$row || !password_verify($current, $row['password_hash'])) {
+            $error = 'Das aktuelle Passwort ist falsch.';
+        } elseif (strlen($new) < 8) {
+            $error = 'Das neue Passwort muss mindestens 8 Zeichen lang sein.';
+        } elseif ($new !== $new2) {
+            $error = 'Die neuen Passwörter stimmen nicht überein.';
+        } else {
+            dbq('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($new, PASSWORD_DEFAULT), $me['id']]);
+            $notice = 'Passwort erfolgreich geändert.';
+        }
+    } elseif ($action === 'analytics') {
+        if (!consent_schema_ready()) {
+            $error = 'Die Datenbank-Migration für Einwilligungen fehlt. Bitte den Administrator informieren.';
+        } else {
+            $enabled = !empty($_POST['analytics_consent']) ? 1 : 0;
+            dbq(
+                'UPDATE users SET analytics_consent = ?, analytics_consent_at = CASE WHEN ? = 1 THEN NOW() ELSE NULL END
+                  WHERE id = ?',
+                [$enabled, $enabled, $me['id']]
+            );
+            if (!$enabled && analytics_schema_ready()) {
+                // Widerruf: noch nicht aggregierte Rohdaten sofort entfernen.
+                dbq('DELETE FROM analytics_pageviews WHERE user_id = ?', [$me['id']]);
+            }
+            $profile['analytics_consent'] = $enabled;
+            $me['analytics_consent'] = $enabled;
+            $notice = $enabled
+                ? 'Analyse-Tracking aktiviert. Vielen Dank – du hilfst uns, die Seite zu verbessern.'
+                : 'Analyse-Tracking deaktiviert. Es werden keine Nutzungsdaten mehr erfasst.';
+        }
+    }
+}
+
+// ---- Daten für das Profil ----
+[$lvl, $xpIn, $xpNeed, $xpPct] = level_from_xp((int)$profile['total_xp']);
+$rank = 1 + (int)db_val('SELECT COUNT(*) FROM user_stats WHERE total_points > ?', [(int)$profile['total_points']]);
+
+// Bestwerte pro Spiel
+$games = dbq('SELECT * FROM games WHERE is_active = 1 ORDER BY sort_order')->fetchAll();
+$bests = [];
+foreach ($games as $g) {
+    if ($g['score_mode'] === 'sum') {
+        $val = db_val('SELECT COALESCE(SUM(points_earned), 0) FROM game_scores WHERE user_id = ? AND game_id = ?', [$profile['id'], $g['id']]);
+    } elseif ($g['score_direction'] === 'asc') {
+        $val = db_val('SELECT MIN(score_value) FROM game_scores WHERE user_id = ? AND game_id = ?', [$profile['id'], $g['id']]);
+    } else {
+        $val = db_val('SELECT MAX(score_value) FROM game_scores WHERE user_id = ? AND game_id = ?', [$profile['id'], $g['id']]);
+    }
+    if ($val !== null) {
+        $bests[$g['id']] = [
+            'game' => $g,
+            'value' => $g['game_key'] === 'sudoku' ? format_time((int)$val) : nf($val),
+            'rounds' => (int)db_val('SELECT COUNT(*) FROM game_scores WHERE user_id = ? AND game_id = ?', [$profile['id'], $g['id']]),
+        ];
+    }
+}
+
+// Achievements
+$allAch = dbq('SELECT * FROM achievements ORDER BY sort_order, id')->fetchAll();
+$unlockedMap = [];
+$rows = dbq('SELECT achievement_id, unlocked_at FROM user_achievements WHERE user_id = ?', [$profile['id']])->fetchAll();
+foreach ($rows as $r) $unlockedMap[(int)$r['achievement_id']] = $r['unlocked_at'];
+
+// Letzte Partien
+$recentGames = dbq(
+    'SELECT g.name, g.game_key, g.cover_key, gs.difficulty, gs.score_value, gs.won, gs.created_at, g.score_label, g.score_direction
+       FROM game_scores gs JOIN games g ON g.id = gs.game_id
+      WHERE gs.user_id = ?
+      ORDER BY gs.created_at DESC
+      LIMIT 10',
+    [$profile['id']]
+)->fetchAll();
+
+// Freundschaftsstatus (für Profil anderer Spieler)
+$relation = 'none';
+$friendRelId = (int)$profile['id'];
+if ($me && !$isOwn) {
+    $rel = db_row(
+        'SELECT user_id_a, user_id_b, status FROM friendships
+          WHERE (user_id_a = ? AND user_id_b = ?) OR (user_id_a = ? AND user_id_b = ?)',
+        [$me['id'], $friendRelId, $friendRelId, $me['id']]
+    );
+    if ($rel) {
+        if ($rel['status'] === 'accepted') $relation = 'friends';
+        elseif ($rel['status'] === 'pending') $relation = ((int)$rel['user_id_a'] === (int)$me['id']) ? 'outgoing' : 'incoming';
+    }
+}
+
+page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, 'nav' => 'profile']);
+?>
+
+<main>
+    <div class="container section">
+
+        <?php if ($notice): ?><div class="alert alert-success">✔ <?= e($notice) ?></div><?php endif; ?>
+        <?php if ($error): ?><div class="alert alert-error">⚠ <?= e($error) ?></div><?php endif; ?>
+
+        <!-- Profil-Kopf -->
+        <div class="card mb-3">
+            <div class="profile-head">
+                <?= avatar_html($profile, 88) ?>
+                <div class="ph-info">
+                    <h1 class="flex items-center gap-1">
+                        <?= e($profile['username']) ?>
+                        <?php if (!$isOwn): ?>
+                        <span class="online-dot <?= is_online($profile['last_seen']) ? '' : 'offline' ?>" title="<?= is_online($profile['last_seen']) ? 'Online' : 'Offline · ' . time_ago($profile['last_seen']) ?>"></span>
+                        <?php endif; ?>
+                    </h1>
+                    <p class="ph-meta">
+                        Level <?= (int)$profile['level'] ?> ·
+                        Rang <strong style="color:var(--accent-2)">#<?= nf($rank) ?></strong> ·
+                        Mitglied seit <?= date('d.m.Y', strtotime($profile['created_at'])) ?>
+                        <?php if (!$isOwn): ?> · <?= is_online($profile['last_seen']) ? '🟢 online' : 'zuletzt online ' . time_ago($profile['last_seen']) ?><?php endif; ?>
+                    </p>
+                    <div class="progress mt-1" style="max-width:420px;">
+                        <div class="bar" style="width:<?= $xpPct ?>%"></div>
+                    </div>
+                    <div class="text-muted mt-1" style="font-size:.83rem;"><?= nf($xpIn) ?> / <?= nf($xpNeed) ?> XP bis Level <?= $lvl + 1 ?></div>
+                </div>
+                <?php if (!$isOwn && $me): ?>
+                <div id="friend-action-box">
+                    <?php if ($relation === 'friends'): ?>
+                        <button class="btn btn-success" disabled>✔ Freunde</button>
+                        <button class="btn btn-primary" id="btn-challenge" data-uid="<?= (int)$profile['id'] ?>" title="Zu Tic-Tac-Toe 1v1 herausfordern">🎮 Tic-Tac-Toe</button>
+                    <?php elseif ($relation === 'outgoing'): ?>
+                        <button class="btn btn-ghost" disabled>Anfrage gesendet ⏳</button>
+                    <?php elseif ($relation === 'incoming'): ?>
+                        <a class="btn btn-secondary" href="<?= url('friends.php') ?>">Anfrage beantworten →</a>
+                    <?php else: ?>
+                        <button class="btn btn-primary" id="btn-add-friend" data-uid="<?= (int)$profile['id'] ?>">+ Freund hinzufügen</button>
+                    <?php endif; ?>
+                </div>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <!-- Statistik -->
+        <div class="stats-grid mb-3">
+            <div class="stat-card"><span class="stat-icon">💠</span><span class="stat-value"><?= nf($profile['total_points']) ?></span><span class="stat-label">Punkte</span></div>
+            <div class="stat-card"><span class="stat-icon">🎯</span><span class="stat-value"><?= nf($profile['games_played']) ?></span><span class="stat-label">Partien</span></div>
+            <div class="stat-card"><span class="stat-icon">🥇</span><span class="stat-value"><?= nf($profile['wins']) ?></span><span class="stat-label">Siege</span></div>
+            <div class="stat-card"><span class="stat-icon">📉</span><span class="stat-value"><?= nf($profile['losses']) ?></span><span class="stat-label">Niederlagen</span></div>
+            <div class="stat-card"><span class="stat-icon">🤝</span><span class="stat-value"><?= nf($profile['draws']) ?></span><span class="stat-label">Unentschieden</span></div>
+            <div class="stat-card"><span class="stat-icon">🏆</span><span class="stat-value"><?= count($unlockedMap) ?>/<?= count($allAch) ?></span><span class="stat-label">Achievements</span></div>
+        </div>
+
+        <!-- Schach-Elo -->
+        <?php $chessElo = chess_ratings_public((int)$profile['id']); ?>
+        <div class="card mb-3">
+            <h3 style="margin-bottom:14px;">♟️ Schach-Elo <span class="text-muted" style="font-size:.8rem; font-weight:500;">Bullet · Blitz · Schnellschach</span></h3>
+            <div class="chess-elo-row">
+                <?php foreach ([['bullet', 'Bullet'], ['blitz', 'Blitz'], ['rapid', 'Schnellschach']] as [$eloKey, $eloLabel]): ?>
+                <div class="chess-elo-item">
+                    <span><?= e($eloLabel) ?></span>
+                    <strong><?= $chessElo['provisional'] ? '–' : (int)$chessElo[$eloKey] ?></strong>
+                    <small><?= (int)$chessElo['games'][$eloKey] === 1 ? '1 Partie' : (int)$chessElo['games'][$eloKey] . ' Partien' ?></small>
+                </div>
+                <?php endforeach; ?>
+                <div class="chess-elo-item total">
+                    <span>Gesamt</span>
+                    <strong><?= $chessElo['provisional'] ? '–' : (int)$chessElo['overall'] ?></strong>
+                    <small>Durchschnitt</small>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid-2">
+            <div>
+                <!-- Bestleistungen -->
+                <div class="card mb-3">
+                    <h3 style="margin-bottom:14px;">🏅 Persönliche Bestleistungen</h3>
+                    <?php if ($bests): ?>
+                    <div class="table-scroll">
+                    <table class="lb-table">
+                        <tbody>
+                        <?php foreach ($bests as $b): ?>
+                            <tr>
+                                <td style="width:52px;"><span style="font-size:1.5rem;"><?= game_icon($b['game']['cover_key']) ?></span></td>
+                                <td><a href="<?= game_url($b['game']['game_key']) ?>"><strong><?= e($b['game']['name']) ?></strong></a><br>
+                                    <span class="text-muted" style="font-size:.8rem;"><?= (int)$b['rounds'] ?> Partien · <?= e($b['game']['score_label']) ?></span></td>
+                                <td style="text-align:right;"><strong style="color:var(--accent-2); font-size:1.05rem;"><?= $b['value'] ?></strong></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                    </div>
+                    <?php else: ?>
+                    <p class="text-muted mb-0">Noch keine Partien gespielt.</p>
+                    <?php endif; ?>
+                </div>
+
+                <!-- Letzte Partien -->
+                <div class="card">
+                    <h3 style="margin-bottom:14px;">⏱️ Letzte Partien</h3>
+                    <?php if ($recentGames): ?>
+                    <div class="table-scroll">
+                    <table class="lb-table">
+                        <tbody>
+                        <?php foreach ($recentGames as $g): ?>
+                            <tr>
+                                <td style="width:44px;"><span style="font-size:1.25rem;"><?= game_icon($g['cover_key']) ?></span></td>
+                                <td>
+                                    <strong><?= e($g['name']) ?></strong>
+                                    <span class="badge badge-<?= e($g['difficulty']) ?>" style="margin-left:6px;"><?= e(difficulty_label($g['difficulty'])) ?></span><br>
+                                    <span class="text-muted" style="font-size:.8rem;"><?= time_ago($g['created_at']) ?></span>
+                                </td>
+                                <td style="text-align:right;">
+                                    <strong><?= $g['game_key'] === 'sudoku' ? format_time((int)$g['score_value']) : nf($g['score_value']) ?></strong><br>
+                                    <span class="text-success" style="font-size:.8rem;"><?= $g['won'] ? '✔ gewonnen' : '' ?></span>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                    </div>
+                    <?php else: ?>
+                    <p class="text-muted mb-0">Noch keine Partien gespielt.</p>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+            <div>
+                <!-- Achievements -->
+                <div class="card mb-3">
+                    <h3 style="margin-bottom:14px;">🏆 Achievements (<?= count($unlockedMap) ?>/<?= count($allAch) ?>)</h3>
+                    <div class="ach-grid">
+                        <?php foreach ($allAch as $a): $unlocked = isset($unlockedMap[(int)$a['id']]); ?>
+                        <div class="ach-card <?= $unlocked ? '' : 'locked' ?>" title="<?= $unlocked ? 'Freigeschaltet am ' . date('d.m.Y', strtotime($unlockedMap[(int)$a['id']])) : 'Noch gesperrt' ?>">
+                            <div class="ach-icon"><?= $unlocked ? $a['icon'] : '🔒' ?></div>
+                            <div>
+                                <h4><?= e($a['name']) ?></h4>
+                                <p><?= e($a['description']) ?></p>
+                                <span class="ach-xp">+<?= (int)$a['xp_reward'] ?> XP</span>
+                            </div>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+
+                <?php if ($isOwn): ?>
+                <!-- Eigene Einstellungen -->
+                <div class="card mb-3">
+                    <h3 style="margin-bottom:14px;">🎨 Profilbild wählen</h3>
+                    <form method="post" action="<?= url('profile.php') ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="avatar">
+                        <div class="flex gap-1 flex-wrap">
+                            <?php foreach (avatar_presets() as $p):
+                                $pv = $profile; $pv['avatar'] = $p; ?>
+                            <label style="cursor:pointer; position:relative;">
+                                <input type="radio" name="preset" value="<?= e($p) ?>" <?= $profile['avatar'] === $p ? 'checked' : '' ?> style="position:absolute; opacity:0; inset:0; cursor:pointer;">
+                                <?= avatar_html($pv, 46) ?>
+                            </label>
+                            <?php endforeach; ?>
+                        </div>
+                        <button type="submit" class="btn btn-secondary btn-sm mt-2">Speichern</button>
+                    </form>
+                </div>
+
+                <?php if (consent_schema_ready()): ?>
+                <div class="card mb-3">
+                    <h3 style="margin-bottom:14px;">🛡️ Daten &amp; Privatsphäre</h3>
+                    <p class="text-muted" style="font-size:.85rem; margin-top:0;">
+                        Geburtsdatum: <strong><?= !empty($profile['birthdate']) ? e(date('d.m.Y', strtotime($profile['birthdate']))) : '–' ?></strong>
+                        <?php if (!empty($profile['birthdate'])): ?>· Volljährigkeit bestätigt<?php endif; ?>
+                    </p>
+                    <form method="post" action="<?= url('profile.php') ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="analytics">
+                        <label class="checkbox-row consent-check" style="margin-bottom:12px;">
+                            <input type="checkbox" name="analytics_consent" value="1" <?= !empty($profile['analytics_consent']) ? 'checked' : '' ?>>
+                            <span><strong>Analyse-Tracking erlauben</strong> (freiwillig): anonyme Seitenaufrufe, Gerät, Browser, Bildschirmgröße und grobe Region. Keine Werbung, keine Weitergabe an Dritte. Jederzeit widerrufbar.</span>
+                        </label>
+                        <button type="submit" class="btn btn-secondary btn-sm">Einstellung speichern</button>
+                        <a class="btn btn-ghost btn-sm" href="<?= url('datenschutz.php') ?>">Datenschutz</a>
+                    </form>
+                </div>
+                <?php endif; ?>
+
+                <div class="card">
+                    <h3 style="margin-bottom:14px;">🔑 Passwort ändern</h3>
+                    <form method="post" action="<?= url('profile.php') ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="password">
+                        <div class="field"><label>Aktuelles Passwort</label>
+                            <input class="input" type="password" name="current_password" required></div>
+                        <div class="field"><label>Neues Passwort (mind. 8 Zeichen)</label>
+                            <input class="input" type="password" name="new_password" minlength="8" required></div>
+                        <div class="field"><label>Neues Passwort bestätigen</label>
+                            <input class="input" type="password" name="new_password_confirm" minlength="8" required></div>
+                        <button type="submit" class="btn btn-primary btn-sm">Passwort ändern</button>
+                    </form>
+                </div>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+</main>
+
+<?php if (!$isOwn && $me && $relation === 'none'): ?>
+<script>
+document.getElementById('btn-add-friend')?.addEventListener('click', async function () {
+    const btn = this;
+    btn.disabled = true;
+    btn.textContent = 'Sende…';
+    const res = await Platform.post('/friends.php', { action: 'send', user_id: <?= (int)$profile['id'] ?> });
+    if (res.ok) {
+        Platform.toast(res.message || 'Anfrage gesendet!', 'success');
+        btn.textContent = 'Anfrage gesendet ⏳';
+    } else {
+        Platform.toast(res.error || 'Fehler beim Senden.', 'error');
+        btn.disabled = false;
+        btn.textContent = '+ Freund hinzufügen';
+    }
+});
+</script>
+<?php endif; ?>
+
+<?php if (!$isOwn && $me && $relation === 'friends'): ?>
+<script>
+document.getElementById('btn-challenge')?.addEventListener('click', async function () {
+    const btn = this;
+    btn.disabled = true;
+    btn.textContent = 'Fordere heraus…';
+    const res = await Platform.post('/invites.php', { action: 'send', user_id: <?= (int)$profile['id'] ?>, game_key: 'tic-tac-toe' });
+    if (res.ok) {
+        Platform.toast(res.message || 'Herausforderung gesendet!', 'success');
+        btn.textContent = '🎮 Tic-Tac-Toe';
+        btn.disabled = false;
+    } else {
+        Platform.toast(res.error || 'Fehler beim Senden.', 'error');
+        btn.textContent = '🎮 Tic-Tac-Toe';
+        btn.disabled = false;
+    }
+});
+</script>
+<?php endif; ?>
+
+<?php page_footer();

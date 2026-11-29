@@ -1,0 +1,286 @@
+<?php
+/**
+ * Globale Hilfsfunktionen: Escaping, URLs, CSRF, Level-Berechnung,
+ * Avatare, JSON-Ausgabe und kleine Utilities.
+ */
+
+/** HTML-Escaping (XSS-Schutz) */
+function e(?string $s): string
+{
+    return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+/** Prüft, ob eine Tabelle existiert (für rückwärtskompatible Migrationen). */
+function db_table_exists(string $table): bool
+{
+    static $cache = [];
+    $name = str_replace('`', '', $table);
+    if (array_key_exists($name, $cache)) return $cache[$name];
+    try {
+        $row = db_row(
+            'SELECT 1 FROM information_schema.TABLES
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+              LIMIT 1',
+            [$name]
+        );
+        $cache[$name] = (bool)$row;
+    } catch (Throwable $e) {
+        $cache[$name] = false;
+    }
+    return $cache[$name];
+}
+
+/** Prüft, ob eine Spalte existiert (für rückwärtskompatible Migrationen). */
+function db_table_has_column(string $table, string $column): bool
+{
+    static $cache = [];
+    $key = $table . '.' . $column;
+    if (array_key_exists($key, $cache)) return $cache[$key];
+    try {
+        $row = db_row(
+            'SELECT 1 FROM information_schema.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
+              LIMIT 1',
+            [str_replace('`', '', $table), $column]
+        );
+        $cache[$key] = (bool)$row;
+    } catch (Throwable $e) {
+        $cache[$key] = false;
+    }
+    return $cache[$key];
+}
+
+/** Absolute URL innerhalb der Plattform (funktioniert auch in Unterverzeichnissen). */
+function url(string $path = ''): string
+{
+    return BASE_URL . '/' . ltrim($path, '/');
+}
+
+/** URL zu einem Spiel. Der Ordnername kann vom game_key abweichen (z. B. "g2048" → Ordner "2048"). */
+function game_url(string $gameKey): string
+{
+    static $folderMap = [
+        'g2048'      => '2048',
+        'maze'       => 'labyrinth',
+        'blockblast' => 'block-blast',
+    ];
+    $folder = $folderMap[$gameKey] ?? $gameKey;
+    return url('games/' . $folder . '/');
+}
+
+/** Weiterleitung (relativ zum Projekt-Root) */
+function redirect(string $path): void
+{
+    header('Location: ' . url($path));
+    exit;
+}
+
+/** JSON-Antwort beenden */
+function json_out(array $data, int $status = 200): void
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($data, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+/** JSON-Fehlerantwort */
+function json_error(string $message, int $status = 400): void
+{
+    json_out(['ok' => false, 'error' => $message], $status);
+}
+
+// ---------------------------------------------------------------- CSRF
+
+/** Aktuelles CSRF-Token (wird pro Session erzeugt) */
+function csrf_token(): string
+{
+    if (empty($_SESSION['csrf_token'])) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['csrf_token'];
+}
+
+/** Hidden-Input für klassische Formulare */
+function csrf_field(): string
+{
+    return '<input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '">';
+}
+
+/** CSRF-Prüfung: Header X-CSRF-Token (AJAX) oder POST-Feld csrf_token */
+function csrf_check(): void
+{
+    $sent = $_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+    if (empty($_SESSION['csrf_token']) || !hash_equals($_SESSION['csrf_token'], (string)$sent)) {
+        json_error('Ungültiges Sicherheitstoken (CSRF). Bitte Seite neu laden.', 403);
+    }
+}
+
+// ---------------------------------------------------------------- Level / XP
+
+/** XP, die für das Erreichen von Level $level nötig sind (kumulativ) */
+function xp_for_level(int $level): int
+{
+    if ($level <= 1) return 0;
+    return XP_BASE_STEP * ($level - 1) * $level / 2;
+}
+
+/**
+ * Level aus Gesamt-XP berechnen.
+ * @return array{0:int,1:int,2:int,3:int} [level, xpInAktuellemLevel, xpFürNächstesLevel, fortschrittProzent]
+ */
+function level_from_xp(int $xp): array
+{
+    $level = 1;
+    while ($level < 999 && $xp >= xp_for_level($level + 1)) {
+        $level++;
+    }
+    $start = xp_for_level($level);
+    $end   = xp_for_level($level + 1);
+    $in    = $xp - $start;
+    $need  = max(1, $end - $start);
+    $pct   = (int)round($in / $need * 100);
+    return [$level, $in, $need, min(100, $pct)];
+}
+
+// ---------------------------------------------------------------- Avatar
+
+/** Verfügbare Avatar-Farbverläufe */
+function avatar_presets(): array
+{
+    return ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'];
+}
+
+/** Avatar-HTML: Farbverlauf-Kreis mit Initiale */
+function avatar_html(?array $user, int $size = 40): string
+{
+    $name    = $user['username'] ?? '?';
+    $initial = mb_strtoupper(mb_substr($name, 0, 1, 'UTF-8'), 'UTF-8');
+    $preset  = $user['avatar'] ?? null;
+    if (!in_array($preset, avatar_presets(), true)) {
+        $preset = 'a' . ((crc32($name) % 6) + 1);
+    }
+    $fs = (int)round($size * 0.42);
+    return '<span class="avatar ' . e($preset) . '" style="width:' . $size . 'px;height:' . $size . 'px;font-size:' . $fs . 'px">' . e($initial) . '</span>';
+}
+
+// ---------------------------------------------------------------- Utilities
+
+/** Zeitstempel "vor X Minuten" */
+function time_ago(?string $datetime): string
+{
+    if (!$datetime) return 'unbekannt';
+    $ts  = strtotime($datetime);
+    if ($ts === false) return 'unbekannt';
+    $diff = time() - $ts;
+    if ($diff < 60)      return 'gerade eben';
+    if ($diff < 3600)    return 'vor ' . floor($diff / 60) . ' Min.';
+    if ($diff < 86400)   return 'vor ' . floor($diff / 3600) . ' Std.';
+    if ($diff < 604800)  return 'vor ' . floor($diff / 86400) . ' Tagen';
+    return date('d.m.Y', $ts);
+}
+
+/** Ist ein Nutzer online? (letzte Aktivität innerhalb der Schwelle) */
+function is_online(?string $lastSeen): bool
+{
+    if (!$lastSeen) return false;
+    return (time() - strtotime($lastSeen)) < (ONLINE_THRESHOLD_MINUTES * 60);
+}
+
+/** Sekunden als mm:ss formatieren */
+function format_time(int $seconds): string
+{
+    $m = intdiv($seconds, 60);
+    $s = $seconds % 60;
+    if ($m >= 60) {
+        return sprintf('%d:%02d:%02d', intdiv($m, 60), $m % 60, $s);
+    }
+    return sprintf('%d:%02d', $m, $s);
+}
+
+/** Deutsche Zahlenformatierung */
+function nf($number): string
+{
+    return number_format((float)$number, 0, ',', '.');
+}
+
+/** Nur erlaubte Schwierigkeitsgrade durchlassen */
+function valid_difficulty(?string $d): bool
+{
+    return in_array($d, ['easy', 'medium', 'hard'], true);
+}
+
+/** XSS/JSON-sicheres Einbetten von Daten in HTML-Attribute */
+function json_attr(array $data): string
+{
+    return e(json_encode($data, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP));
+}
+
+/** Deutsche Schwierigkeits-Labels */
+function difficulty_label(string $d): string
+{
+    return ['easy' => 'Leicht', 'medium' => 'Mittel', 'hard' => 'Schwer'][$d] ?? $d;
+}
+
+/** Spiel-Icon (Emoji) passend zum cover_key */
+function game_icon(string $coverKey): string
+{
+    $map = [
+        'sudoku'      => '🔢',
+        'tic-tac-toe' => '⭕',
+        'memory'      => '🃏',
+        'g2048'       => '🧊',
+        'chess'       => '♟️',
+        'blockfill'   => '🧱',
+        'maze'        => '🎨',
+        'blockblast'  => '💥',
+        'default'     => '🎮',
+    ];
+    return $map[$coverKey] ?? $map['default'];
+}
+
+/** Spielkarte (wird auf Landingpage und Spiele-Seite verwendet) */
+function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?bool $hasSave = null): string
+{
+    $plays = $stats['plays'] ?? 0;
+    ob_start(); ?>
+    <article class="game-card card-hover">
+        <div class="game-cover cover-<?= e($game['cover_key']) ?>">
+            <span class="cover-icon"><?= game_icon($game['cover_key']) ?></span>
+        </div>
+        <div class="card-body">
+            <div class="card-tags">
+                <span class="badge badge-cat"><?= e($game['category']) ?></span>
+                <?php if ($myBest !== null): ?>
+                <span class="badge badge-level">Mein Bestwert: <?= e($myBest) ?></span>
+                <?php endif; ?>
+            </div>
+            <h3><?= e($game['name']) ?></h3>
+            <p class="game-desc"><?= e($game['description']) ?></p>
+            <div class="card-foot">
+                <span class="plays">🎯 <?= nf($plays) ?> Partien</span>
+                <a class="btn btn-primary btn-sm" href="<?= game_url($game['game_key']) ?>">
+                    <?= ($hasSave ?? false) ? 'Weiter spielen ▶' : 'Jetzt spielen' ?>
+                </a>
+            </div>
+        </div>
+    </article>
+    <?php
+    return ob_get_clean();
+}
+
+// ------------------------------------------------------------------ Kompatibilität
+
+/** PHP-8-Helfer für ältere PHP-7.4-Installationen (Achievements nutzen sie). */
+if (!function_exists('str_starts_with')) {
+    function str_starts_with(string $haystack, string $needle): bool
+    {
+        return $needle === '' || strncmp($haystack, $needle, strlen($needle)) === 0;
+    }
+}
+if (!function_exists('str_contains')) {
+    function str_contains(string $haystack, string $needle): bool
+    {
+        return $needle === '' || strpos($haystack, $needle) !== false;
+    }
+}

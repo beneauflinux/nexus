@@ -1,0 +1,2 @@
+# storage/ enthält Logs und interne Daten – kein direkter HTTP-Zugriff
+Require all denied

@@ -1,0 +1,89 @@
+<?php
+require_once __DIR__ . '/includes/init.php';
+
+if (is_logged_in()) redirect('dashboard.php');
+
+$error = '';
+$identity = '';
+
+if (($_GET['age'] ?? '') === 'blocked') {
+    $error = 'Dein Account wurde gesperrt und gelöscht, da die Nutzung erst ab 18 Jahren möglich ist.';
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_check();
+    $identity = trim($_POST['identity'] ?? '');
+    $password = $_POST['password'] ?? '';
+    $remember = !empty($_POST['remember']);
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+
+    // --- Rate-Limiting ---
+    $lockRemaining = login_lock_remaining($ip, mb_strtolower($identity));
+    if ($lockRemaining > 0) {
+        $mins = (int)ceil($lockRemaining / 60);
+        $error = "Zu viele fehlgeschlagene Anmeldeversuche. Bitte warte {$mins} Minute(n).";
+    } else {
+        $user = db_row(
+            'SELECT id, password_hash FROM users
+              WHERE (LOWER(username) = ? OR LOWER(email) = ?) AND is_active = 1',
+            [mb_strtolower($identity), mb_strtolower($identity)]
+        );
+
+        if ($user && password_verify($password, $user['password_hash'])) {
+            clear_login_attempts($ip, mb_strtolower($identity));
+            login_user((int)$user['id'], $remember);
+
+            // Sichere Weiterleitung (nur relative Pfade innerhalb der Plattform)
+            $red = $_POST['redirect'] ?? ($_GET['redirect'] ?? '');
+            if (is_string($red) && preg_match('#^/?[A-Za-z0-9_\-./]+\.php#', $red) && !str_contains($red, '..')) {
+                redirect(ltrim($red, '/'));
+            }
+            redirect('dashboard.php');
+        } else {
+            log_login_attempt($ip, mb_strtolower($identity));
+            $error = 'Benutzername/E-Mail oder Passwort ist falsch.';
+        }
+    }
+}
+
+page_header(['title' => 'Login – ' . APP_NAME, 'nav' => 'login']);
+?>
+
+<main>
+    <div class="container section">
+        <div class="card form-card">
+            <h1 class="center">👋 Willkommen zurück</h1>
+            <p class="center text-muted">Melde dich an, um Punkte zu sammeln und gegen Freunde anzutreten.</p>
+
+            <?php if ($error): ?>
+            <div class="alert alert-error">⚠ <?= e($error) ?></div>
+            <?php endif; ?>
+
+            <form method="post" action="<?= url('login.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="redirect" value="<?= e($_GET['redirect'] ?? '') ?>">
+                <div class="field">
+                    <label for="identity">Benutzername oder E-Mail</label>
+                    <input class="input" type="text" id="identity" name="identity" required
+                           value="<?= e($identity) ?>" placeholder="z. B. PixelHunter" autofocus>
+                </div>
+                <div class="field">
+                    <label for="password">Passwort</label>
+                    <input class="input" type="password" id="password" name="password" required>
+                </div>
+                <div class="field">
+                    <label class="checkbox-row">
+                        <input type="checkbox" name="remember" value="1"> Angemeldet bleiben (30 Tage)
+                    </label>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block btn-lg">Anmelden</button>
+            </form>
+
+            <p class="center mt-2 text-muted">
+                Noch kein Account? <a href="<?= url('register.php') ?>">Jetzt registrieren</a>
+            </p>
+        </div>
+    </div>
+</main>
+
+<?php page_footer();

@@ -1,0 +1,12 @@
+# NEXUS Arcade – Apache-Konfiguration (Webhosting-tauglich)
+
+# Verzeichnislisten deaktivieren
+Options -Indexes
+
+# Direktzugriff auf sensible Ordner blocken (Apache 2.4)
+RedirectMatch 403 ^/?(includes|storage|database)/.*$
+
+# Kein Zugriff auf SQL-/Log-/Ini-Dateien
+<FilesMatch "\.(sql|log|ini|md)$">
+    Require all denied
+</FilesMatch>

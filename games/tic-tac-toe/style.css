@@ -1,0 +1,563 @@
+/* ============================================================================
+   NEXUS Arcade – Tic-Tac-Toe
+   Eigenes Styling, komplett unter dem Namespace .gp-tictactoe.
+   Nutzt die Design-Tokens aus assets/css/style.css (CSS-Variablen).
+   ========================================================================== */
+
+/* ------------------------------------------------------------------ Layout */
+
+.gp-tictactoe .ttt-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(250px, 0.9fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.gp-tictactoe .ttt-side {
+  display: grid;
+  gap: 18px;
+}
+
+.gp-tictactoe .ttt-side h2 {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin: 0 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gp-tictactoe .ttt-side h2::before {
+  content: '';
+  width: 5px;
+  height: 16px;
+  border-radius: 3px;
+  background: var(--gradient);
+}
+
+/* -------------------------------------------------- Schwierigkeitsauswahl */
+
+.gp-tictactoe .ttt-diff-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.gp-tictactoe .ttt-diff-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--muted);
+}
+
+.gp-tictactoe .diff-group {
+  display: inline-flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-radius: 999px;
+}
+
+.gp-tictactoe .diff-group.ttt-pulse {
+  animation: ttt-pulse 1.2s ease;
+}
+
+/* ------------------------------------------------------------ Zug-Status */
+
+.gp-tictactoe .ttt-status {
+  text-align: center;
+  font-weight: 700;
+  font-size: 1.02rem;
+  letter-spacing: 0.3px;
+  min-height: 1.6em;
+  margin-bottom: 14px;
+}
+
+.gp-tictactoe .ttt-status.is-player { color: var(--text); }
+.gp-tictactoe .ttt-status.is-ai    { color: var(--accent-2); }
+.gp-tictactoe .ttt-status.is-done  { color: var(--muted); }
+
+.gp-tictactoe .ttt-sym { color: var(--accent-2); }
+
+/* Denkpause-Punkte (KI denkt ...) */
+.gp-tictactoe .ttt-dots {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+.gp-tictactoe .ttt-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  animation: ttt-blink 1s infinite;
+}
+
+.gp-tictactoe .ttt-dots i:nth-child(2) { animation-delay: 0.18s; }
+.gp-tictactoe .ttt-dots i:nth-child(3) { animation-delay: 0.36s; }
+
+/* ------------------------------------------------------------- Spielbrett */
+
+.gp-tictactoe .ttt-board {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  width: min(430px, 100%);
+  margin-inline: auto;
+}
+
+.gp-tictactoe .ttt-cell {
+  aspect-ratio: 1 / 1;
+  min-height: 64px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-size: clamp(2.4rem, 10vw, 3.6rem);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text);
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, opacity 0.3s;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.gp-tictactoe .ttt-cell:hover:not(.filled) {
+  background: var(--surface-3);
+  border-color: rgba(139, 92, 246, 0.5);
+}
+
+.gp-tictactoe .ttt-cell:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 3px;
+}
+
+/* Gesperrt (KI denkt / Runde beendet): kein Hover-Effekt */
+.gp-tictactoe .ttt-board.ttt-locked .ttt-cell { cursor: default; }
+
+.gp-tictactoe .ttt-board.ttt-locked .ttt-cell:hover:not(.filled) {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+
+/* Faint Hover-Vorschau des Symbols, das als nächstes gesetzt würde */
+.gp-tictactoe .ttt-board:not(.ttt-locked)[data-turn="X"] .ttt-cell:not(.filled):hover::after {
+  content: 'X';
+  opacity: 0.22;
+  color: #c4b5fd;
+}
+
+.gp-tictactoe .ttt-board:not(.ttt-locked)[data-turn="O"] .ttt-cell:not(.filled):hover::after {
+  content: 'O';
+  opacity: 0.22;
+  color: var(--accent-2);
+}
+
+/* Markierungen: X = Akzent-Verlauf, O = Cyan mit Glow */
+.gp-tictactoe .ttt-mark {
+  display: block;
+  animation: ttt-pop 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.gp-tictactoe .ttt-mark-x {
+  background: var(--gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  filter: drop-shadow(0 4px 14px rgba(139, 92, 246, 0.35));
+}
+
+.gp-tictactoe .ttt-mark-o {
+  color: var(--accent-2);
+  text-shadow: 0 0 18px rgba(34, 211, 238, 0.4);
+}
+
+/* Gewinnlinie hervorheben, übrige Zellen abdunkeln */
+.gp-tictactoe .ttt-board.ttt-has-winner .ttt-cell:not(.ttt-win) { opacity: 0.4; }
+.gp-tictactoe .ttt-board.ttt-draw .ttt-cell { opacity: 0.8; }
+
+.gp-tictactoe .ttt-cell.ttt-win.is-player {
+  border-color: var(--success);
+  box-shadow: 0 0 0 1px var(--success), 0 0 26px rgba(52, 211, 153, 0.4);
+  animation: ttt-win 1.1s ease-in-out infinite;
+}
+
+.gp-tictactoe .ttt-cell.ttt-win.is-ai {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger), 0 0 26px rgba(248, 113, 113, 0.4);
+  animation: ttt-win 1.1s ease-in-out infinite;
+}
+
+/* ------------------------------------------------- Aktionen & Legende */
+
+.gp-tictactoe .ttt-board-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.gp-tictactoe .ttt-legend {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-top: 10px;
+}
+
+.gp-tictactoe .ttt-legend b.you { color: #c4b5fd; }
+.gp-tictactoe .ttt-legend b.ki  { color: var(--accent-2); }
+
+/* ---------------------------------------------------------- Ergebnispanel */
+
+.gp-tictactoe .ttt-result {
+  margin-top: 18px;
+  padding: 20px 22px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  text-align: center;
+  animation: ttt-fade-up 0.3s ease both;
+}
+
+.gp-tictactoe .ttt-result.win  { border-color: rgba(52, 211, 153, 0.4);  background: var(--success-soft); }
+.gp-tictactoe .ttt-result.loss { border-color: rgba(248, 113, 113, 0.4); background: var(--danger-soft); }
+.gp-tictactoe .ttt-result.draw { border-color: rgba(251, 191, 36, 0.35); background: var(--warning-soft); }
+
+.gp-tictactoe .ttt-result-title {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.gp-tictactoe .ttt-result.win  .ttt-result-title { color: var(--success); }
+.gp-tictactoe .ttt-result.loss .ttt-result-title { color: var(--danger); }
+.gp-tictactoe .ttt-result.draw .ttt-result-title { color: var(--warning); }
+
+.gp-tictactoe .ttt-result-points {
+  color: var(--text-dim);
+  font-size: 0.92rem;
+  font-weight: 600;
+  margin-bottom: 16px;
+  min-height: 1.4em;
+}
+
+.gp-tictactoe .ttt-result-points.has-points { color: var(--success); }
+
+.gp-tictactoe .ttt-result-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ------------------------------------------------------------ Statistiken */
+
+.gp-tictactoe .ttt-stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.gp-tictactoe .ttt-stat {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px 8px;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.gp-tictactoe .ttt-diamond {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  transform: rotate(45deg); /* Karo-Form */
+  display: inline-block;
+}
+
+.gp-tictactoe .ttt-diamond.d-win  { background: var(--success); box-shadow: 0 0 10px rgba(52, 211, 153, 0.55); }
+.gp-tictactoe .ttt-diamond.d-draw { background: var(--warning); box-shadow: 0 0 10px rgba(251, 191, 36, 0.55); }
+.gp-tictactoe .ttt-diamond.d-loss { background: var(--danger);  box-shadow: 0 0 10px rgba(248, 113, 113, 0.55); }
+
+.gp-tictactoe .ttt-stat-num {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+
+.gp-tictactoe .ttt-stat-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--muted);
+}
+
+.gp-tictactoe .ttt-stat-hint {
+  color: var(--muted);
+  font-size: 0.82rem;
+  margin-top: 12px;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------ Info-Kasten */
+
+.gp-tictactoe .ttt-info ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-dim);
+  font-size: 0.9rem;
+}
+
+.gp-tictactoe .ttt-info li { margin-bottom: 8px; }
+.gp-tictactoe .ttt-info li:last-child { margin-bottom: 0; }
+.gp-tictactoe .ttt-info strong { color: var(--text); }
+
+/* ------------------------------------------------------- Modus-Tabs (KI/1v1) */
+
+.gp-tictactoe .ttt-modes {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 0 auto 22px;
+  padding: 6px;
+  width: fit-content;
+  max-width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.gp-tictactoe .ttt-mode-btn {
+  padding: 9px 20px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s, box-shadow 0.15s;
+  white-space: nowrap;
+}
+
+.gp-tictactoe .ttt-mode-btn:hover { color: var(--text); }
+
+.gp-tictactoe .ttt-mode-btn.active {
+  background: var(--gradient);
+  color: #fff;
+  box-shadow: 0 4px 16px rgba(139, 92, 246, 0.35);
+}
+
+/* --------------------------------------------------------------- 1v1-Lobby */
+
+.gp-tictactoe .ttt-vs-list {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.gp-tictactoe .ttt-vs-list-head {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+.gp-tictactoe .ttt-vs-sub {
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--muted);
+  margin: 4px 0 12px;
+}
+
+.gp-tictactoe .ttt-vs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.gp-tictactoe .ttt-vs-user {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.gp-tictactoe .ttt-vs-user:hover strong { color: var(--accent-2); }
+
+.gp-tictactoe .ttt-vs-user-meta {
+  display: grid;
+  line-height: 1.35;
+  min-width: 0;
+}
+
+.gp-tictactoe .ttt-vs-user-meta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gp-tictactoe .ttt-vs-row-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+/* ----------------------------------------------------------- 1v1-Spielerleiste */
+
+.gp-tictactoe .ttt-vs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.gp-tictactoe .ttt-vs-player {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
+}
+
+.gp-tictactoe .ttt-vs-player.active {
+  border-color: rgba(139, 92, 246, 0.55);
+  box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.35), 0 0 22px rgba(139, 92, 246, 0.25);
+  transform: translateY(-1px);
+}
+
+.gp-tictactoe .ttt-vs-player.winner {
+  border-color: rgba(52, 211, 153, 0.55);
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.35);
+}
+
+.gp-tictactoe .ttt-vs-player-meta {
+  display: grid;
+  line-height: 1.35;
+  min-width: 0;
+}
+
+.gp-tictactoe .ttt-vs-player-meta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 160px;
+}
+
+.gp-tictactoe .ttt-vs-sym {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.gp-tictactoe .ttt-vs-sym.sx {
+  background: var(--accent-soft);
+  color: #c4b5fd;
+}
+
+.gp-tictactoe .ttt-vs-sym.so {
+  background: rgba(34, 211, 238, 0.12);
+  color: var(--accent-2);
+}
+
+.gp-tictactoe .ttt-vs-sep {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--muted);
+}
+
+/* 1v1: Gesperrte Zellen & Gewinnlinien-Glow (geteilter Blick) */
+.gp-tictactoe .ttt-cell.ttt-locked { cursor: default; }
+
+.gp-tictactoe #ttt-vs-board .ttt-cell.ttt-win {
+  border-color: var(--success);
+  box-shadow: 0 0 0 1px var(--success), 0 0 26px rgba(52, 211, 153, 0.4);
+  animation: ttt-win 1.1s ease-in-out infinite;
+}
+
+/* ------------------------------------------------------------ Animationen */
+
+@keyframes ttt-pop {
+  from { transform: scale(0.25); opacity: 0; }
+  to   { transform: scale(1);    opacity: 1; }
+}
+
+@keyframes ttt-win {
+  50%  { transform: scale(1.05); }
+}
+
+@keyframes ttt-blink {
+  0%, 100% { opacity: 0.15; }
+  50%      { opacity: 1; }
+}
+
+@keyframes ttt-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(139, 92, 246, 0); }
+  40%      { box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.45); }
+}
+
+@keyframes ttt-fade-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* -------------------------------------------------------------- Responsiv */
+
+@media (max-width: 940px) {
+  .gp-tictactoe .ttt-layout { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 480px) {
+  .gp-tictactoe .ttt-diff-wrap { justify-content: center; }
+  .gp-tictactoe .ttt-result-actions .btn { width: 100%; }
+  .gp-tictactoe .ttt-result { padding: 16px; }
+  .gp-tictactoe .ttt-vs-row { flex-direction: column; align-items: stretch; }
+  .gp-tictactoe .ttt-vs-row-actions { justify-content: stretch; }
+  .gp-tictactoe .ttt-vs-row-actions .btn { flex: 1; }
+  .gp-tictactoe .ttt-vs-player-meta strong { max-width: 110px; }
+}

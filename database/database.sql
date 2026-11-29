@@ -1,0 +1,508 @@
+-- ============================================================================
+--  NEXUS Arcade – Browsergaming-Plattform
+--  Vollständige Datenbankstruktur + Seed-Daten
+--  Import: phpMyAdmin → Datenbank auswählen → Reiter "Importieren" → Datei wählen
+--  Kompatibel: MySQL 5.7+ / MariaDB 10.3+
+-- ============================================================================
+
+SET NAMES utf8mb4;
+SET FOREIGN_KEY_CHECKS = 0;
+
+-- --------------------------------------------------------------------------
+-- Alte Tabellen entfernen (in FK-Abhängigkeits-Reihenfolge)
+-- --------------------------------------------------------------------------
+DROP TABLE IF EXISTS multiplayer_matches, game_participants, game_invitations,
+  game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts,
+  remember_tokens, friendships, xp_transactions, point_transactions, game_sessions,
+  chess_rating_history, chess_ratings, game_saves, game_scores, games, user_stats, users,
+  analytics_pageviews, analytics_daily;
+
+SET FOREIGN_KEY_CHECKS = 1;
+
+-- --------------------------------------------------------------------------
+-- Benutzerkonten
+-- --------------------------------------------------------------------------
+CREATE TABLE users (
+  id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  username      VARCHAR(24)  NOT NULL,
+  email         VARCHAR(190) NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  avatar        VARCHAR(4)   NOT NULL DEFAULT '',
+  birthdate     DATE         NULL DEFAULT NULL,               -- Pflicht bei Registrierung (18+)
+  terms_accepted_at DATETIME NULL DEFAULT NULL,               -- Zustimmung zu Nutzungsbedingungen/Datenschutz
+  analytics_consent TINYINT(1) NOT NULL DEFAULT 0,            -- freiwillige, widerrufbare Statistik-Einwilligung
+  analytics_consent_at DATETIME NULL DEFAULT NULL,
+  is_active     TINYINT(1)   NOT NULL DEFAULT 1,
+  role          ENUM('user','admin') NOT NULL DEFAULT 'user',  -- Rollen: "user" oder "admin"
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_seen     DATETIME     NULL DEFAULT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_users_username (username),
+  UNIQUE KEY uq_users_email (email),
+  KEY idx_users_last_seen (last_seen)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Allgemeine Statistiken pro Benutzer
+-- --------------------------------------------------------------------------
+CREATE TABLE user_stats (
+  user_id      INT UNSIGNED NOT NULL,
+  total_points INT NOT NULL DEFAULT 0,
+  total_xp     INT NOT NULL DEFAULT 0,
+  level        INT NOT NULL DEFAULT 1,
+  games_played INT NOT NULL DEFAULT 0,
+  wins         INT NOT NULL DEFAULT 0,
+  losses       INT NOT NULL DEFAULT 0,
+  draws        INT NOT NULL DEFAULT 0,
+  updated_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id),
+  CONSTRAINT fk_stats_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  KEY idx_stats_points (total_points),
+  KEY idx_stats_xp (total_xp)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Schach-Elo (je Zeitkategorie) + Verlauf
+-- --------------------------------------------------------------------------
+CREATE TABLE chess_ratings (
+  user_id      INT UNSIGNED NOT NULL,
+  bullet       INT NOT NULL DEFAULT 1200,
+  blitz        INT NOT NULL DEFAULT 1200,
+  rapid        INT NOT NULL DEFAULT 1200,
+  bullet_games INT NOT NULL DEFAULT 0,
+  blitz_games  INT NOT NULL DEFAULT 0,
+  rapid_games  INT NOT NULL DEFAULT 0,
+  assessed_at  DATETIME NULL DEFAULT NULL,
+  updated_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id),
+  CONSTRAINT fk_chess_rating_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE chess_rating_history (
+  id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id          INT UNSIGNED NOT NULL,
+  category         VARCHAR(10) NOT NULL,
+  rating_before    INT NOT NULL,
+  rating_after     INT NOT NULL,
+  delta            INT NOT NULL,
+  opponent_rating  INT NOT NULL,
+  opponent_user_id INT UNSIGNED NULL,
+  match_id         BIGINT UNSIGNED NULL,
+  result           ENUM('win','draw','loss') NOT NULL,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_chess_hist_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_chess_hist_opponent FOREIGN KEY (opponent_user_id) REFERENCES users (id) ON DELETE SET NULL,
+  KEY idx_chess_hist_user (user_id, created_at),
+  KEY idx_chess_hist_match (match_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Spiele (zentrale Spielregistrierung - hier werden neue Spiele eingetragen)
+-- --------------------------------------------------------------------------
+CREATE TABLE games (
+  id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  game_key       VARCHAR(40)  NOT NULL,            -- interner Schlüssel, z.B. "sudoku"
+  name           VARCHAR(80)  NOT NULL,
+  description    TEXT         NULL,
+  category       VARCHAR(60)  NOT NULL DEFAULT 'Arcade',
+  cover_key      VARCHAR(40)  NOT NULL DEFAULT 'default',
+  score_label    VARCHAR(60)  NOT NULL DEFAULT 'Bestleistung',
+  score_mode     ENUM('best','sum')  NOT NULL DEFAULT 'best',
+  score_direction ENUM('asc','desc') NOT NULL DEFAULT 'desc',
+  is_active      TINYINT(1)   NOT NULL DEFAULT 1,
+  sort_order     INT          NOT NULL DEFAULT 0,
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_games_key (game_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Spielergebnisse (jede abgeschlossene Runde wird hier protokolliert)
+-- --------------------------------------------------------------------------
+CREATE TABLE game_scores (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id       INT UNSIGNED    NOT NULL,
+  game_id       INT UNSIGNED    NOT NULL,
+  difficulty    ENUM('easy','medium','hard') NOT NULL DEFAULT 'easy',
+  score_value   INT             NOT NULL DEFAULT 0,   -- Leaderboard-Wert (Zeit, Punkte, Score)
+  aux_value     INT             NULL,                 -- Zusatzmetrik (z.B. höchste 2048-Kachel)
+  won           TINYINT(1)      NOT NULL DEFAULT 0,
+  points_earned INT             NOT NULL DEFAULT 0,
+  xp_earned     INT             NOT NULL DEFAULT 0,
+  detail        TEXT            NULL,                 -- rohes Spielresultat (JSON)
+  created_at    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_scores_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_scores_game FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE CASCADE,
+  KEY idx_scores_user_game (user_id, game_id),
+  KEY idx_scores_lb (game_id, difficulty, score_value),
+  KEY idx_scores_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Gespeicherte Spielstände (Slots: "auto", "manual", ...)
+-- --------------------------------------------------------------------------
+CREATE TABLE game_saves (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id    INT UNSIGNED    NOT NULL,
+  game_id    INT UNSIGNED    NOT NULL,
+  slot       VARCHAR(20)     NOT NULL DEFAULT 'auto',
+  state      MEDIUMTEXT      NOT NULL,               -- Spielzustand als JSON
+  updated_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_save_slot (user_id, game_id, slot),
+  CONSTRAINT fk_saves_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_saves_game FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Spielsessions (Anti-Cheat: einmalige, serverseitige Spielrunden-Tokens)
+-- --------------------------------------------------------------------------
+CREATE TABLE game_sessions (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id     INT UNSIGNED    NOT NULL,
+  game_id     INT UNSIGNED    NOT NULL,
+  difficulty  ENUM('easy','medium','hard') NOT NULL DEFAULT 'easy',
+  state_json  MEDIUMTEXT      NULL DEFAULT NULL,
+  token       CHAR(64)        NOT NULL,
+  status      ENUM('active','finished') NOT NULL DEFAULT 'active',
+  started_at  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  finished_at DATETIME        NULL DEFAULT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_sessions_token (token),
+  CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_sessions_game FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE CASCADE,
+  KEY idx_sessions_user_status (user_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Tägliche Challenge: ein Seed pro Tag und Spiel, ein Versuch pro Spieler
+-- --------------------------------------------------------------------------
+CREATE TABLE daily_challenges (
+  challenge_date DATE         NOT NULL,
+  game_key       VARCHAR(40)  NOT NULL,
+  difficulty     ENUM('easy','medium','hard') NOT NULL DEFAULT 'medium',
+  seed           INT UNSIGNED NOT NULL,
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (challenge_date, game_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE daily_attempts (
+  challenge_date DATE            NOT NULL,
+  game_key       VARCHAR(40)     NOT NULL,
+  user_id        INT UNSIGNED    NOT NULL,
+  session_id     BIGINT UNSIGNED NOT NULL,
+  started_at     DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  finished_at    DATETIME        NULL DEFAULT NULL,
+  score_value    INT             NULL DEFAULT NULL,
+  points         INT             NULL DEFAULT NULL,
+  detail_json    JSON            NULL,
+  PRIMARY KEY (challenge_date, game_key, user_id),
+  UNIQUE KEY uq_daily_session (session_id),
+  KEY idx_daily_rank (challenge_date, game_key, score_value),
+  CONSTRAINT fk_daily_attempt_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_daily_attempt_session FOREIGN KEY (session_id) REFERENCES game_sessions (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE user_daily_streaks (
+  user_id        INT UNSIGNED NOT NULL,
+  current_streak INT UNSIGNED NOT NULL DEFAULT 0,
+  longest_streak INT UNSIGNED NOT NULL DEFAULT 0,
+  last_date      DATE         NULL DEFAULT NULL,
+  PRIMARY KEY (user_id),
+  CONSTRAINT fk_daily_streak_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Punkt- und XP-Historie (vollständige Nachvollziehbarkeit)
+-- --------------------------------------------------------------------------
+CREATE TABLE point_transactions (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id    INT UNSIGNED    NOT NULL,
+  delta      INT             NOT NULL,
+  reason     VARCHAR(190)    NOT NULL,
+  game_id    INT UNSIGNED    NULL,
+  created_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_ptx_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_ptx_game FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE SET NULL,
+  KEY idx_ptx_user (user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE xp_transactions (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id    INT UNSIGNED    NOT NULL,
+  delta      INT             NOT NULL,
+  reason     VARCHAR(190)    NOT NULL,
+  game_id    INT UNSIGNED    NULL,
+  created_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_xtx_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_xtx_game FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE SET NULL,
+  KEY idx_xtx_user (user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Freundschaften (a = Anfrage-Sender, b = Empfänger)
+-- --------------------------------------------------------------------------
+CREATE TABLE friendships (
+  id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id_a    INT UNSIGNED NOT NULL,
+  user_id_b    INT UNSIGNED NOT NULL,
+  status       ENUM('pending','accepted','declined') NOT NULL DEFAULT 'pending',
+  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  responded_at DATETIME NULL DEFAULT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_friendship (user_id_a, user_id_b),
+  CONSTRAINT fk_fr_a FOREIGN KEY (user_id_a) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_fr_b FOREIGN KEY (user_id_b) REFERENCES users (id) ON DELETE CASCADE,
+  KEY idx_fr_b_status (user_id_b, status),
+  KEY idx_fr_a_status (user_id_a, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- "Angemeldet bleiben"-Tokens
+-- --------------------------------------------------------------------------
+CREATE TABLE remember_tokens (
+  id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id    INT UNSIGNED NOT NULL,
+  selector   CHAR(16)     NOT NULL,
+  token_hash CHAR(64)     NOT NULL,
+  expires_at DATETIME     NOT NULL,
+  created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_rt_selector (selector),
+  CONSTRAINT fk_rt_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  KEY idx_rt_user (user_id),
+  KEY idx_rt_expires (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Rate-Limiting für Logins
+-- --------------------------------------------------------------------------
+CREATE TABLE login_attempts (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  ip           VARCHAR(45)  NOT NULL,
+  username     VARCHAR(190) NOT NULL DEFAULT '',
+  attempted_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_la_lookup (ip, username, attempted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Anonyme Nutzungsstatistik (nur nach ausdrücklicher Einwilligung)
+-- Rohdaten werden nach 90 Tagen zu analytics_daily verdichtet und gelöscht.
+-- --------------------------------------------------------------------------
+CREATE TABLE analytics_pageviews (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id       INT UNSIGNED    NOT NULL,
+  visitor_hash  CHAR(32)        NOT NULL,             -- pseudonymer Session-Hash, keine IP
+  path          VARCHAR(190)    NOT NULL,
+  referrer_host VARCHAR(190)    NULL DEFAULT NULL,
+  region        VARCHAR(64)     NOT NULL DEFAULT 'Unbekannt',
+  language      VARCHAR(16)     NULL DEFAULT NULL,
+  timezone      VARCHAR(64)     NULL DEFAULT NULL,
+  device        VARCHAR(16)     NOT NULL DEFAULT 'Desktop',
+  browser       VARCHAR(32)     NOT NULL DEFAULT 'Andere',
+  os            VARCHAR(16)     NOT NULL DEFAULT 'Andere',
+  screen_w      SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  screen_h      SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  created_at    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_an_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  KEY idx_an_created (created_at),
+  KEY idx_an_path (path),
+  KEY idx_an_user (user_id, created_at),
+  KEY idx_an_visitor (visitor_hash, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE analytics_daily (
+  day      DATE          NOT NULL,
+  path     VARCHAR(190)  NOT NULL,
+  region   VARCHAR(64)   NOT NULL DEFAULT 'Unbekannt',
+  device   VARCHAR(16)   NOT NULL DEFAULT 'Desktop',
+  browser  VARCHAR(32)   NOT NULL DEFAULT 'Andere',
+  screen   VARCHAR(16)   NOT NULL DEFAULT '0x0',
+  views    INT UNSIGNED  NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, path, region, device, browser, screen),
+  KEY idx_an_daily_day (day)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Achievements
+-- --------------------------------------------------------------------------
+CREATE TABLE achievements (
+  id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  ach_key         VARCHAR(40)  NOT NULL,
+  name            VARCHAR(80)  NOT NULL,
+  description     VARCHAR(190) NOT NULL,
+  icon            VARCHAR(16)  NOT NULL DEFAULT '🏆',
+  condition_type  VARCHAR(40)  NOT NULL,             -- z.B. "stat:wins", "gamecount:sudoku"
+  condition_value INT          NOT NULL DEFAULT 1,
+  points_reward   INT          NOT NULL DEFAULT 0,
+  xp_reward       INT          NOT NULL DEFAULT 0,
+  sort_order      INT          NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_ach_key (ach_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE user_achievements (
+  user_id        INT UNSIGNED NOT NULL,
+  achievement_id INT UNSIGNED NOT NULL,
+  unlocked_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, achievement_id),
+  CONSTRAINT fk_ua_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_ua_ach  FOREIGN KEY (achievement_id) REFERENCES achievements (id) ON DELETE CASCADE,
+  KEY idx_ua_ach (achievement_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Ranglisten-Cache (optional, für zukünftige periodische Boards)
+-- --------------------------------------------------------------------------
+CREATE TABLE leaderboard_cache (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  board_key    VARCHAR(80)  NOT NULL,
+  period       ENUM('all','week','month') NOT NULL DEFAULT 'all',
+  user_id      INT UNSIGNED NOT NULL,
+  position     INT          NOT NULL,
+  score_value  INT          NOT NULL DEFAULT 0,
+  generated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_lb_board (board_key, period, position),
+  CONSTRAINT fk_lb_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================================
+--  VORBEREITUNG FÜR MULTIPLAYER (Phase 6 – Architektur bereits angelegt)
+-- ============================================================================
+
+-- Spielräume
+CREATE TABLE game_rooms (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  game_id    INT UNSIGNED    NOT NULL,
+  host_id    INT UNSIGNED    NOT NULL,
+  join_code  CHAR(8)         NOT NULL,                -- Einladungscode zum Beitreten
+  title      VARCHAR(80)     NOT NULL DEFAULT '',
+  settings_json TEXT         NULL,                    -- z. B. Zeitkontrolle/Wertung (Schach)
+  is_private TINYINT(1)      NOT NULL DEFAULT 1,
+  max_players TINYINT UNSIGNED NOT NULL DEFAULT 2,
+  status     ENUM('waiting','playing','finished','cancelled') NOT NULL DEFAULT 'waiting',
+  created_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_room_code (join_code),
+  CONSTRAINT fk_room_game FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE CASCADE,
+  CONSTRAINT fk_room_host FOREIGN KEY (host_id) REFERENCES users (id) ON DELETE CASCADE,
+  KEY idx_room_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Spieleinladungen
+CREATE TABLE game_invitations (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  room_id    BIGINT UNSIGNED NOT NULL,
+  from_user  INT UNSIGNED    NOT NULL,
+  to_user    INT UNSIGNED    NOT NULL,
+  status     ENUM('pending','accepted','declined','expired') NOT NULL DEFAULT 'pending',
+  created_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  responded_at DATETIME      NULL DEFAULT NULL,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_inv_room FOREIGN KEY (room_id) REFERENCES game_rooms (id) ON DELETE CASCADE,
+  CONSTRAINT fk_inv_from FOREIGN KEY (from_user) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_inv_to FOREIGN KEY (to_user) REFERENCES users (id) ON DELETE CASCADE,
+  KEY idx_inv_to (to_user, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Teilnehmer pro Spielraum
+CREATE TABLE game_participants (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  room_id    BIGINT UNSIGNED NOT NULL,
+  user_id    INT UNSIGNED    NOT NULL,
+  is_host    TINYINT(1)      NOT NULL DEFAULT 0,
+  result     ENUM('pending','win','loss','draw') NOT NULL DEFAULT 'pending',
+  joined_at  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_participant (room_id, user_id),
+  CONSTRAINT fk_part_room FOREIGN KEY (room_id) REFERENCES game_rooms (id) ON DELETE CASCADE,
+  CONSTRAINT fk_part_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Multiplayer-Partien (Ergebnisse pro Raum)
+CREATE TABLE multiplayer_matches (
+  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  room_id        BIGINT UNSIGNED NOT NULL,
+  game_id        INT UNSIGNED    NOT NULL,
+  status         ENUM('active','finished','aborted') NOT NULL DEFAULT 'active',
+  state          MEDIUMTEXT      NULL,               -- geteilter Spielzustand (JSON)
+  winner_user_id INT UNSIGNED    NULL,
+  created_at     DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  finished_at    DATETIME        NULL DEFAULT NULL,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_match_room FOREIGN KEY (room_id) REFERENCES game_rooms (id) ON DELETE CASCADE,
+  CONSTRAINT fk_match_game FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE CASCADE,
+  CONSTRAINT fk_match_winner FOREIGN KEY (winner_user_id) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================================
+--  SEED-DATEN
+-- ============================================================================
+
+-- Spiele
+INSERT INTO games (game_key, name, description, category, cover_key, score_label, score_mode, score_direction, sort_order) VALUES
+('sudoku', 'Sudoku', 'Klassisches 9x9-Zahlenrätsel mit eindeutiger Lösung. Drei Schwierigkeitsgrade, Notizen, Hinweise, Timer und automatisches Speichern.', 'Logik & Denken', 'sudoku', 'Bestzeit', 'best', 'asc', 1),
+('tic-tac-toe', 'Tic-Tac-Toe', 'Drei gewinnt gegen die KI! Drei Schwierigkeitsgrade – vom Zufallsgegner bis zur perfekten Minimax-Strategie.', 'Strategie', 'tic-tac-toe', 'Punkte', 'sum', 'desc', 2),
+('memory', 'Memory', 'Finde alle Kartenpaare so schnell und mit so wenigen Zügen wie möglich. Verschiedene Kartensets und Spielfeldgrößen.', 'Gedächtnis', 'memory', 'Bestleistung', 'best', 'desc', 3),
+('g2048', '2048', 'Verschiebe Kacheln, kombiniere gleiche Zahlen und erreiche die begehrte 2048-Kachel. Mit Touch-Steuerung und Spielstand-Speicherung.', 'Puzzle', 'g2048', 'Höchster Score', 'best', 'desc', 4),
+('chess', 'Schach', 'Klassisches Schach gegen Stockfish oder Freunde – mit Bullet-, Blitz- und Schnellschach-Elo, eigener Zeitkontrolle, Übungs- und Freundschaftsspielen.', 'Strategie', 'chess', 'Punkte', 'sum', 'desc', 5),
+('blockfill', 'Blockfill', 'Zeichne eine durchgehende Linie vom Start durch jedes graue Feld – ohne Kreuzung, bis zur Sackgasse. Jedes Level wird frisch erzeugt und ist garantiert lösbar.', 'Puzzle', 'blockfill', 'Gemeisterte Level', 'best', 'desc', 6),
+('maze', 'Labyrinth malen', 'Eine Bewegung läuft immer bis zur nächsten Wand. Bemale jeden Boden des Labyrinths – übermalen ist erlaubt, jede Extrarunde kostet Sterne.', 'Logik & Denken', 'maze', 'Gemeisterte Labyrinthe', 'best', 'desc', 7),
+('blockblast', 'Block Blast', 'Lege drei Blöcke pro Runde auf das 8×8-Feld und räume volle Reihen. Combos bringen extra Punkte – wie lange hältst du durch?', 'Arcade', 'blockblast', 'Höchster Score', 'best', 'desc', 8);
+
+-- Achievements
+INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
+('first_game',   'Erste Runde',        'Schließe dein erstes Spiel ab.',                       '🎮', 'stat:games_played', 1,     20,  20,  1),
+('games_10',     'Fleißiger Spieler',  'Spiele 10 Partien.',                                   '🕹️', 'stat:games_played', 10,    50,  50,  2),
+('games_100',    'Vollblut-Gamer',     'Spiele 100 Partien.',                                  '💯', 'stat:games_played', 100,  200, 200,  3),
+('first_win',    'Erster Sieg',        'Gewinne dein erstes Spiel.',                           '🥇', 'stat:wins', 1,            25,  25,  4),
+('wins_10',      'Gewinner',           'Erziele 10 Siege.',                                    '🏅', 'stat:wins', 10,           60,  60,  5),
+('wins_100',     'Serien-Sieger',      'Erziele 100 Siege.',                                   '👑', 'stat:wins', 100,         250, 250,  6),
+('points_1000',  'Punktesammler',      'Sammle insgesamt 1.000 Punkte.',                       '💠', 'stat:total_points', 1000,  50,  50,  7),
+('points_10000', 'Punktemagnat',       'Sammle insgesamt 10.000 Punkte.',                      '💎', 'stat:total_points', 10000, 150, 150,  8),
+('level_10',     'Aufsteiger',         'Erreiche Level 10.',                                   '📈', 'stat:level', 10,          100, 100,  9),
+('level_25',     'Veteran',            'Erreiche Level 25.',                                   '⭐', 'stat:level', 25,          300, 300, 10),
+('sudoku_first', 'Sudoku-Einsteiger',  'Löse dein erstes Sudoku.',                             '🔢', 'gamecount:sudoku', 1,     30,  30, 11),
+('sudoku_10',    'Sudoku-Fan',         'Löse 10 Sudokus.',                                     '🧩', 'gamecount:sudoku', 10,    80,  80, 12),
+('sudoku_hard',  'Sudoku-Meister',     'Löse ein Sudoku im Schwierigkeitsgrad "Schwer".',      '🧠', 'gamecount_hard:sudoku', 1, 120, 120, 13),
+('ttt_hard_win', 'KI-Besieger',        'Schlage die KI im Tic-Tac-Toe-Modus "Schwer".',        '🤖', 'gamecount_hard:tic-tac-toe', 1, 100, 100, 14),
+('memory_first', 'Gedächtnis-Training','Löse dein erstes Memory-Spiel.',                       '🃏', 'gamecount:memory', 1,     30,  30, 15),
+('memory_hard',  'Elefantengedächtnis','Löse ein Memory-Spiel im Schwierigkeitsgrad "Schwer".','🐘', 'gamecount_hard:memory', 1,  120, 120, 16),
+('t2048_reach',  'Die 2048-Kachel',    'Erreiche die 2048-Kachel in 2048.',                    '🟨', 'auxmax:g2048', 2048,      150, 150, 17),
+('record_break', 'Rekordbrecher',      'Brich einen deiner persönlichen Bestwerte.',           '🚀', 'record_break', 1,         60,  60, 18),
+('friends_first','Sozialisierung',     'Schließe deine erste Freundschaft.',                   '🤝', 'stat:friends', 1,         30,  30, 19),
+('friends_10',   'Community-Held',     'Habe 10 Freunde auf der Plattform.',                   '👥', 'stat:friends', 10,        100, 100, 20),
+('chess_first',  'Schach-Novize',      'Spiele deine erste Schachpartie.',                      '♟️', 'gameplays:chess', 1,      30,  30, 21),
+('chess_win',    'Erster Schach-Sieg', 'Gewinne deine erste Schachpartie.',                     '🏆', 'gamecount:chess', 1,      50,  50, 22),
+('chess_wins_10','Schachstratege',     'Gewinne 10 Schachpartien.',                             '♜', 'gamecount:chess', 10,     120, 120, 23),
+('chess_hard',   'Stockfish-Bezwinger','Schlage den Bot im Schach-Modus "Schwer".',             '🤖', 'gamecount_hard:chess', 1, 150, 150, 24),
+('chess_ep',     'En passant',         'Schlage einen Bauern en passant.',                      '👻', 'flagcount:chess:1', 1,    80,  80, 25),
+('chess_castle', 'Rochade-Meister',    'Führe eine Rochade aus.',                               '🏰', 'flagcount:chess:2', 1,    40,  40, 26),
+('chess_promo',  'Beförderung',        'Wandle einen Bauern in eine Dame um.',                  '👑', 'flagcount:chess:4', 1,    50,  50, 27),
+('chess_mate',   'Matt-Setzer',        'Gewinne eine Schachpartie durch Schachmatt.',           '⚔️', 'flagcount:chess:8', 1,   100, 100, 28),
+('blockfill_first', 'Blockfüller',      'Spiele deine erste Runde Blockfill.',                    '🧱', 'gameplays:blockfill', 1,    30,  30, 29),
+('blockfill_5',  'Blockfill-Tüftler',  'Fülle in einer Runde 5 Blockfill-Level.',                '🔲', 'gamemaxscore:blockfill', 5, 80,  80, 30),
+('blockfill_all','Alles voll',         'Meistere in einer Runde 10 Blockfill-Level.',             '🏁', 'flagcount:blockfill:1', 1, 150, 150, 31),
+('blockfill_nohint','Ohne Hilfe',      'Meistere 10 Blockfill-Level in einer Runde ohne Hinweis.', '💡', 'flagcount:blockfill:2', 1, 100, 100, 32),
+('maze_first',   'Pinsel in die Hand', 'Spiele deine erste Runde Labyrinth malen.',              '🎨', 'gameplays:maze', 1,         30,  30, 33),
+('maze_5',       'Labyrinth-Maler',    'Meistere in einer Runde 5 Labyrinthe.',                  '🖌️', 'gamemaxscore:maze', 5,     80,  80, 34),
+('maze_all',     'Labyrinth-Künstler', 'Bemale in einer Runde 15 Labyrinthe.',                   '🏆', 'flagcount:maze:4', 1,     150, 150, 35),
+('maze_3stars',  'Perfekte Route',     'Hole in einem Labyrinth alle 3 Sterne.',                 '⭐', 'flagcount:maze:1', 1,      60,  60, 36),
+('maze_perfect', 'Sternenmeister',     'Meistere 10 Labyrinthe in einer Runde mit je 3 Sternen.', '🌟', 'flagcount:maze:2', 1,     200, 200, 37),
+('blast_first',  'Block-Blast-Einsteiger','Spiele deine erste Runde Block Blast.',               '💥', 'gameplays:blockblast', 1,   30,  30, 38),
+('blast_double', 'Doppel-Blaster',     'Räume in Block Blast 2 Reihen gleichzeitig.',            '✌️', 'flagcount:blockblast:1', 1, 50,  50, 39),
+('blast_triple', 'Triple-Threat',      'Räume in Block Blast 3 Reihen gleichzeitig.',            '🔥', 'flagcount:blockblast:2', 1, 80,  80, 40),
+('blast_quad',   'Vierfach-Blast',     'Räume in Block Blast 4 Reihen gleichzeitig.',            '💣', 'flagcount:blockblast:4', 1, 120, 120, 41),
+('blast_win',    'Blast-Veteran',      'Gewinne 10 Runden Block Blast (20+ Reihen).',            '🏅', 'gamecount:blockblast', 10, 150, 150, 42),
+('daily_first',  'Daily-Einstieg',     'Schließe deine erste Tägliche Challenge ab.',            '📅', 'daily:completed', 1,        30,  30, 43),
+('daily_week',   'Wochenserie',        'Halte deine Daily-Serie 7 Tage lang.',                   '🔥', 'daily:streak', 7,          100, 100, 44),
+('daily_month',  'Monatsserie',        'Halte deine Daily-Serie 30 Tage lang.',                  '🏅', 'daily:streak', 30,         250, 250, 45),
+('daily_all',    'Daily-Allrounder',   'Schließe die Tägliche Challenge in allen Daily-Spielen ab.', '🧩', 'daily:all', 1,             80,  80, 46);

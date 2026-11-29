@@ -1,0 +1,13 @@
+# Zeilenenden im Repository vereinheitlichen
+* text=auto eol=lf
+
+# Binärdateien nicht konvertieren
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.wasm binary

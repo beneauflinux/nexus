@@ -1,0 +1,623 @@
+/**
+ * NEXUS Arcade – Zentrale Plattform-Schnittstelle
+ * =================================================
+ * Wird von header.php eingebunden und stellt allen Spielen bereit:
+ *
+ *   Platform.user            → eingeloggter Benutzer (oder null = Gast)
+ *   Platform.isGuest
+ *   Platform.startSession(gameKey, difficulty)  → Token | null
+ *   Platform.submitResult(token, result)        → {points, xp, level, ...} | null
+ *   Platform.saveGame(gameKey, state)           → Promise<boolean>
+ *   Platform.loadGame(gameKey)                  → state | null
+ *   Platform.clearSave(gameKey)
+ *   Platform.toast(message, type)
+ *   Platform.confirm(message, opts)             → Promise<boolean>
+ *   Platform.formatTime(seconds)
+ */
+(function () {
+  'use strict';
+
+  const userEl = document.getElementById('platform-user');
+  let user = null;
+  try {
+    user = userEl && userEl.textContent ? JSON.parse(userEl.textContent) : null;
+  } catch (e) { user = null; }
+
+  const Platform = {
+    user: user,
+    isGuest: !user,
+    apiBase: (document.querySelector('meta[name="api-base"]') || {}).content || '/api',
+  };
+
+  /** Absolute URL innerhalb der Plattform (funktioniert auch in Unterverzeichnissen). */
+  Platform.url = function (path) {
+    return Platform.apiBase.replace(/\/api\/?$/, '') + '/' + String(path || '').replace(/^\/+/, '');
+  };
+
+  // ---------------------------------------------------------------- fetch helper
+
+  async function api(path, data, method) {
+    const opts = {
+      method: method || (data ? 'POST' : 'GET'),
+      headers: { 'X-CSRF-Token': getCsrf(), 'X-Requested-With': 'fetch' },
+      credentials: 'same-origin',
+    };
+    if (data) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(data);
+    }
+    let res;
+    try {
+      res = await fetch(Platform.apiBase + path, opts);
+    } catch (e) {
+      return { ok: false, error: 'Netzwerkfehler – bist du online?' };
+    }
+    let json;
+    try {
+      json = await res.json();
+    } catch (e) {
+      return { ok: false, error: 'Ungültige Server-Antwort (HTTP ' + res.status + ')' };
+    }
+    return json;
+  }
+
+  function getCsrf() {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.content : '';
+  }
+
+  // ---------------------------------------------------------------- Sessions & Punkte
+
+  /** Direkter POST an die API (mit CSRF). Für gelegentliche Aktionen außerhalb der Spiele. */
+  Platform.post = async function (path, data) {
+    return api(path, data);
+  };
+
+  /** Direkter GET an die API (mit CSRF-Header, ohne Body). */
+  Platform.get = async function (path) {
+    return api(path, null);
+  };
+
+  /**
+   * Spielsession starten. Gibt Token zurück oder null (Gast / Fehler).
+   * extra: zusätzliche Server-Angaben (z. B. bot_elo + time_control bei Schach).
+   */
+  Platform.startSession = async function (gameKey, difficulty, extra) {
+    if (Platform.isGuest) return null;
+    const payload = Object.assign({ game_key: gameKey, difficulty: difficulty }, extra || {});
+    const res = await api('/start-game.php', payload);
+    if (!res.ok) {
+      Platform.toast(res.error || 'Spielsitzung konnte nicht gestartet werden.', 'error');
+      return null;
+    }
+    return res.token;
+  };
+
+  /** Ergebnis einreichen. Zeigt automatisch Toasts. Gibt awarded-Objekt oder null zurück. */
+  Platform.submitResult = async function (token, result) {
+    if (!token) return null;
+    const res = await api('/submit-score.php', { token: token, result: result });
+    if (!res.ok) {
+      Platform.toast(res.error || 'Punkte konnten nicht gespeichert werden.', 'error');
+      return null;
+    }
+    const a = res;
+    if (a.points > 0) {
+      Platform.toast('+' + a.points + ' Punkte  ·  +' + a.xp + ' XP', 'success');
+    }
+    if (a.personal_best) {
+      Platform.toast('🚀 Neuer persönlicher Rekord!', 'achievement');
+    }
+    if (a.level_up) {
+      Platform.toast('⭐ Level-Up! Du bist jetzt Level ' + a.level + '!', 'achievement');
+    }
+    (a.achievements || []).forEach(function (ach, i) {
+      setTimeout(function () {
+        Platform.toast(ach.icon + ' Achievement freigeschaltet: ' + ach.name, 'achievement');
+      }, 600 + i * 700);
+    });
+    return a;
+  };
+
+  // ---------------------------------------------------------------- Spielstände
+
+  /**
+   * Spielstand speichern.
+   * Eingeloggte User: zentral in MySQL. Gäste: localStorage (Fallback).
+   */
+  Platform.saveGame = async function (gameKey, state) {
+    const json = JSON.stringify(state);
+    if (Platform.isGuest) {
+      try { localStorage.setItem('nxs_save_' + gameKey, json); return true; } catch (e) { return false; }
+    }
+    const res = await api('/save-game.php', { game_key: gameKey, state: state });
+    return !!res.ok;
+  };
+
+  /** Spielstand laden (MySQL bei Login, sonst localStorage). */
+  Platform.loadGame = async function (gameKey) {
+    if (Platform.isGuest) {
+      try {
+        const raw = localStorage.getItem('nxs_save_' + gameKey);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) { return null; }
+    }
+    const res = await api('/load-game.php?game_key=' + encodeURIComponent(gameKey));
+    if (!res.ok) return null;
+    return res.state || null;
+  };
+
+  /** Gespeicherten Spielstand löschen (z.B. nach "Neu starten"). */
+  Platform.clearSave = async function (gameKey) {
+    if (Platform.isGuest) {
+      try { localStorage.removeItem('nxs_save_' + gameKey); } catch (e) {}
+      return true;
+    }
+    const res = await api('/save-game.php', { action: 'delete', game_key: gameKey });
+    return !!res.ok;
+  };
+
+  // ---------------------------------------------------------------- UI: Toasts
+
+  function ensureToastContainer() {
+    let c = document.getElementById('platform-toasts');
+    if (!c) {
+      c = document.createElement('div');
+      c.id = 'platform-toasts';
+      c.className = 'toast-container';
+      document.body.appendChild(c);
+    }
+    return c;
+  }
+
+  Platform.toast = function (message, type) {
+    type = type || 'info';
+    const container = ensureToastContainer();
+    const el = document.createElement('div');
+    el.className = 'toast toast-' + type;
+    el.setAttribute('role', 'status');
+    el.innerHTML = message; // nur mit Plattform-eigenen, kontrollierten Texten verwenden
+    container.appendChild(el);
+    requestAnimationFrame(function () { el.classList.add('show'); });
+    setTimeout(function () {
+      el.classList.remove('show');
+      setTimeout(function () { el.remove(); }, 400);
+    }, type === 'achievement' ? 4200 : 3000);
+  };
+
+  // ---------------------------------------------------------------- UI: Modal
+
+  function buildModal() {
+    let m = document.getElementById('platform-modal');
+    if (m) return m;
+    m = document.createElement('div');
+    m.id = 'platform-modal';
+    m.className = 'modal-backdrop';
+    m.innerHTML =
+      '<div class="modal-box" role="dialog" aria-modal="true">' +
+      '  <div class="modal-content"></div>' +
+      '  <div class="modal-actions"></div>' +
+      '</div>';
+    document.body.appendChild(m);
+    return m;
+  }
+
+  /**
+   * Bestätigungs-Dialog. resolve(true) bei Bestätigen, false bei Abbrechen.
+   * opts: { title, okLabel, cancelLabel, danger, html (freier Inhalt) }
+   */
+  Platform.confirm = function (message, opts) {
+    opts = opts || {};
+    return new Promise(function (resolve) {
+      const m = buildModal();
+      const content = m.querySelector('.modal-content');
+      const actions = m.querySelector('.modal-actions');
+      const title = opts.title || 'Bestätigen';
+      content.innerHTML = '<h3>' + escapeHtml(title) + '</h3>' +
+        (opts.html ? '<div class="modal-html">' + opts.html + '</div>'
+                   : '<p>' + escapeHtml(message) + '</p>');
+      actions.innerHTML = '';
+
+      const ok = document.createElement('button');
+      ok.className = 'btn btn-primary' + (opts.danger ? ' btn-danger' : '');
+      ok.textContent = opts.okLabel || opts.ok || 'Bestätigen';
+      const cancel = document.createElement('button');
+      cancel.className = 'btn btn-ghost';
+      cancel.textContent = opts.cancelLabel || opts.cancel || 'Abbrechen';
+
+      actions.appendChild(cancel);
+      actions.appendChild(ok);
+
+      function close(result) {
+        m.classList.remove('open');
+        document.removeEventListener('keydown', onKey);
+        setTimeout(function () { m.remove(); }, 200);
+        resolve(result);
+      }
+      function onKey(e) { if (e.key === 'Escape') close(false); }
+
+      ok.addEventListener('click', function () { close(true); });
+      cancel.addEventListener('click', function () { close(false); });
+      m.addEventListener('click', function (e) { if (e.target === m) close(false); });
+      document.addEventListener('keydown', onKey);
+
+      requestAnimationFrame(function () { m.classList.add('open'); });
+      setTimeout(function () { ok.focus(); }, 50);
+    });
+  };
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  // ---------------------------------------------------------------- Utilities
+
+  Platform.formatTime = function (seconds) {
+    seconds = Math.max(0, Math.floor(seconds));
+    const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
+    const mm = String(m).padStart(2, '0'), ss = String(s).padStart(2, '0');
+    return h > 0 ? h + ':' + mm + ':' + ss : m + ':' + ss;
+  };
+
+  Platform.escapeHtml = escapeHtml;
+
+  // ---------------------------------------------------------------- Navigation (mobil)
+
+  /**
+   * Callback erst ausführen, wenn das DOM steht. Wichtig, weil platform.js
+   * bereits im <head> geladen wird – Elemente der Navbar existieren dort
+   * noch nicht, und der Handler würde sonst NIE gebunden werden (Bug:
+   * Hamburger-Menü reagiert im Hochformat nicht).
+   */
+  function onReady(fn) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', fn, { once: true });
+    } else {
+      fn();
+    }
+  }
+
+  onReady(function () {
+    const navToggle = document.querySelector('.nav-toggle');
+    const navLinks = document.querySelector('.nav-links');
+    if (!navToggle || !navLinks) return;
+
+    navToggle.addEventListener('click', function (e) {
+      e.stopPropagation();
+      const open = navLinks.classList.toggle('open');
+      navToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    // Klick auf einen Link schließt das Menü wieder
+    navLinks.addEventListener('click', function (e) {
+      if (e.target.tagName === 'A') navLinks.classList.remove('open');
+    });
+    // Klick außerhalb schließt das Menü
+    document.addEventListener('click', function (e) {
+      if (navLinks.classList.contains('open') && !navLinks.contains(e.target) && e.target !== navToggle) {
+        navLinks.classList.remove('open');
+        navToggle.setAttribute('aria-expanded', 'false');
+      }
+    });
+  });
+
+  // ---------------------------------------------------------------- Benachrichtigungen (Einladungen & laufende Partien)
+
+  /** Match-ID der gerade offenen 1v1-Seite (von versus.js gesetzt) – unterdrückt das Banner dort. */
+  Platform.currentMatchId = null;
+
+  const seenMatchBanners = new Set();
+
+  function ensureMatchBanner() {
+    let b = document.getElementById('platform-match-banner');
+    if (!b) {
+      b = document.createElement('div');
+      b.id = 'platform-match-banner';
+      b.className = 'match-banner';
+      b.hidden = true;
+      document.body.appendChild(b);
+    }
+    return b;
+  }
+
+  /** Badge + Partie-Banner aktualisieren. */
+  Platform.refreshNotifications = async function () {
+    if (Platform.isGuest || !document.body) return null;
+    const res = await api('/invites.php?action=poll', null, 'GET');
+    if (!res || !res.ok) return res;
+
+    const link = document.getElementById('nav-invites');
+    const badge = document.getElementById('nav-invite-badge');
+    const n = (res.incoming_count || 0) | 0;
+    const matches = res.active_matches || [];
+    if (link && badge) {
+      link.hidden = (n === 0 && matches.length === 0);
+      badge.hidden = n === 0;
+      badge.textContent = n > 9 ? '9+' : String(n);
+    }
+
+    // Banner für laufende Partien (jeweils einmal pro Seitenaufruf)
+    matches.forEach(function (m) {
+      if (seenMatchBanners.has(m.match_id)) return;
+      if (String(Platform.currentMatchId) === String(m.match_id)) return;
+      seenMatchBanners.add(m.match_id);
+      const b = ensureMatchBanner();
+      b.innerHTML = '<span>🎮 Deine Partie gegen <b>' + escapeHtml(m.opponent_name) + '</b> läuft!</span>' +
+        '<a class="btn btn-primary btn-sm" href="' + encodeURI(m.url) + '">Zum Spiel →</a>';
+      b.hidden = false;
+    });
+
+    return res;
+  };
+
+  /** Polling starten (nur für eingeloggte Nutzer, alle 20 s). */
+  Platform.startNotifications = function () {
+    if (Platform._notifTimer || Platform.isGuest) return;
+    const tick = function () { Platform.refreshNotifications().catch(function () {}); };
+    const begin = function () {
+      tick();
+      Platform._notifTimer = setInterval(tick, 20000);
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', begin, { once: true });
+    } else {
+      begin();
+    }
+  };
+
+  Platform.startNotifications();
+
+  // ---------------------------------------------------------------- Cookie-Hinweis
+
+  /**
+   * Notwendige Cookies (Session + optional Remember-Me) sind immer aktiv.
+   * Die anonyme Nutzungsstatistik ist freiwillig und wird nur nach
+   * ausdrücklicher Einwilligung erfasst – für Gäste gar nicht.
+   */
+  function cookieNoticeBase() {
+    let base = '';
+    if (Platform.apiBase) base = Platform.apiBase.replace(/\/api\/?$/, '');
+    return base;
+  }
+
+  function cookieChoice() {
+    try { return localStorage.getItem('nexus_cookie_notice_v2') || ''; } catch (e) { return ''; }
+  }
+
+  function setCookieChoice(value) {
+    try { localStorage.setItem('nexus_cookie_notice_v2', value); } catch (e) { /* ignore */ }
+  }
+
+  function showCookieNotice() {
+    const consentMeta = document.querySelector('meta[name="analytics-consent"]');
+    if (consentMeta && consentMeta.content === '1') return; // bereits eingewilligt
+    if (cookieChoice() !== '' || !document.body || document.getElementById('cookie-notice')) return;
+
+    const base = cookieNoticeBase();
+    const loggedIn = !Platform.isGuest;
+    const bar = document.createElement('div');
+    bar.id = 'cookie-notice';
+    bar.setAttribute('role', 'dialog');
+    bar.setAttribute('aria-label', 'Cookie- und Datenschutz-Hinweis');
+
+    const text = document.createElement('span');
+    text.className = 'cookie-notice-text';
+    text.innerHTML =
+      '🍪 <strong>Notwendig:</strong> Anmelde-Session und optional „Angemeldet bleiben“. ' +
+      'Die <strong>anonyme Nutzungsstatistik</strong> (Seitenaufrufe, Gerät, Browser, Bildschirmgröße, ' +
+      'grobe Region aus Zeitzone/Sprache – keine IP, keine Werbung, keine Drittanbieter) ist freiwillig. ' +
+      'Mehr in der <a href="' + escapeHtml(base + '/datenschutz.php') + '">Datenschutzerklärung</a> und den ' +
+      '<a href="' + escapeHtml(base + '/nutzungsbedingungen.php') + '">Nutzungsbedingungen</a>.';
+
+    const actions = document.createElement('div');
+    actions.className = 'cookie-notice-actions';
+
+    const close = function (choice) {
+      setCookieChoice(choice);
+      bar.classList.remove('open');
+      setTimeout(function () { bar.remove(); }, 250);
+    };
+
+    if (loggedIn) {
+      const deny = document.createElement('button');
+      deny.type = 'button';
+      deny.className = 'btn btn-ghost btn-sm';
+      deny.textContent = 'Nur notwendige';
+      deny.addEventListener('click', function () { close('necessary'); });
+
+      const allow = document.createElement('button');
+      allow.type = 'button';
+      allow.className = 'btn btn-primary btn-sm';
+      allow.textContent = 'Statistik erlauben';
+      allow.addEventListener('click', async function () {
+        allow.disabled = true;
+        allow.textContent = 'Speichere…';
+        const res = await Platform.post('/analytics-consent.php', { consent: true });
+        if (res.ok) {
+          setCookieChoice('granted');
+          bar.classList.remove('open');
+          setTimeout(function () { location.reload(); }, 200);
+        } else {
+          allow.disabled = false;
+          allow.textContent = 'Statistik erlauben';
+          Platform.toast(res.error || 'Einwilligung konnte nicht gespeichert werden.', 'error');
+        }
+      });
+
+      actions.appendChild(deny);
+      actions.appendChild(allow);
+    } else {
+      const ok = document.createElement('button');
+      ok.type = 'button';
+      ok.className = 'btn btn-primary btn-sm';
+      ok.textContent = 'Verstanden';
+      ok.addEventListener('click', function () { close('necessary'); });
+      actions.appendChild(ok);
+    }
+
+    bar.appendChild(text);
+    bar.appendChild(actions);
+    document.body.appendChild(bar);
+    requestAnimationFrame(function () { bar.classList.add('open'); });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', showCookieNotice, { once: true });
+  } else {
+    showCookieNotice();
+  }
+
+  // ---------------------------------------------------------------- PWA: App-Installation
+
+  const INSTALL_KEY = 'nexus_install_prompt';   // Zeitstempel der letzten Abweisung
+  const INSTALL_RETRY_DAYS = 14;                // Nach Ablehnen frühestens so oft wieder fragen
+
+  let deferredInstallEvent = null;
+
+  function installBase() {
+    let base = '';
+    if (Platform.apiBase) base = Platform.apiBase.replace(/\/api\/?$/, '');
+    return base;
+  }
+
+  function isStandalone() {
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  }
+
+  /** 'ios' | 'android' (alle Chromium-Browser mit Install-Event) | null */
+  function installKind() {
+    if (deferredInstallEvent) return 'android';
+    const ua = navigator.userAgent || '';
+    const isIOS = /iphone|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+    if (isIOS) return 'ios';
+    return null;
+  }
+
+  function installSnoozed() {
+    let last = 0;
+    try { last = parseInt(localStorage.getItem(INSTALL_KEY) || '0', 10) || 0; } catch (e) {}
+    return (Date.now() - last) < INSTALL_RETRY_DAYS * 86400000;
+  }
+
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    deferredInstallEvent = e;
+    scheduleInstallBanner();
+  });
+
+  window.addEventListener('appinstalled', function () {
+    hideInstallBanner();
+    try { localStorage.setItem(INSTALL_KEY, String(Date.now())); } catch (e) {}
+    Platform.toast('🎮 NEXUS Arcade wurde installiert!', 'success');
+  });
+
+  function hideInstallBanner() {
+    const el = document.getElementById('install-banner');
+    if (el) el.remove();
+  }
+
+  const SHARE_ICON =
+    '<svg class="install-inline-icon" viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">' +
+    '<path d="M12 1.8l4.4 4.4h-2.8v7.4h-3.2V6.2H7.6L12 1.8z"/>' +
+    '<path d="M6.2 8.6H3.4v13.6h17.2V8.6h-2.8v2.2h.6v9.2H5.6v-9.2h.6V8.6z"/></svg>';
+
+  /**
+   * Install-Hinweis zeigen.
+   * kind='android': eigener Button → beforeinstallprompt.prompt()
+   * kind='ios'    : Anleitung (Teilen → "Zum Home-Bildschirm"), da Safari
+   *                 kein beforeinstallprompt unterstützt.
+   */
+  function showInstallBanner(kind) {
+    if (!document.body || isStandalone() || document.getElementById('install-banner')) return;
+
+    const bar = document.createElement('div');
+    bar.id = 'install-banner';
+    bar.setAttribute('role', 'dialog');
+    bar.setAttribute('aria-label', 'App installieren');
+    const icon = document.createElement('img');
+    icon.className = 'install-icon';
+    icon.src = installBase() + '/assets/img/icon-192.png';
+    icon.alt = '';
+    bar.appendChild(icon);
+
+    const copy = document.createElement('div');
+    copy.className = 'install-copy';
+    if (kind === 'ios') {
+      copy.innerHTML =
+        '<b>Zum Home-Bildschirm hinzufügen</b>' +
+        '<span>In Safari ' + SHARE_ICON + ' <b>Teilen</b> tippen und dann <b>„Zum Home-Bildschirm“</b> wählen.</span>';
+    } else {
+      copy.innerHTML =
+        '<b>NEXUS Arcade als App installieren</b>' +
+        '<span>Voller Bildschirm, Icon auf dem Startbildschirm – wie eine echte App.</span>';
+    }
+    bar.appendChild(copy);
+
+    if (kind === 'android') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-primary btn-sm';
+      btn.textContent = 'Installieren';
+      btn.addEventListener('click', async function () {
+        if (!deferredInstallEvent) return;
+        deferredInstallEvent.prompt();
+        try {
+          const choice = await deferredInstallEvent.userChoice;
+          if (choice && choice.outcome === 'accepted') {
+            hideInstallBanner();
+            return; // appinstalled-Event erledigt den Rest
+          }
+        } catch (e) { /* Nutzer abgebrochen */ }
+        dismissInstall();
+      });
+      bar.appendChild(btn);
+    }
+
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'install-close';
+    close.setAttribute('aria-label', 'Schließen');
+    close.textContent = '✕';
+    close.addEventListener('click', dismissInstall);
+    bar.appendChild(close);
+
+    document.body.appendChild(bar);
+    // Über dem Cookie-Hinweis stapeln, falls beide gleichzeitig sichtbar sind
+    const cookieBar = document.getElementById('cookie-notice');
+    if (cookieBar) {
+      bar.style.bottom = Math.round(cookieBar.getBoundingClientRect().height + 34) + 'px';
+    }
+    requestAnimationFrame(function () { bar.classList.add('open'); });
+  }
+
+  function dismissInstall() {
+    try { localStorage.setItem(INSTALL_KEY, String(Date.now())); } catch (e) {}
+    const el = document.getElementById('install-banner');
+    if (el) {
+      el.classList.remove('open');
+      setTimeout(function () { el.remove(); }, 250);
+    }
+  }
+
+  /** Automatisch zeigen (leicht verzögert, damit die Seite zuerst lädt). */
+  function scheduleInstallBanner() {
+    const kind = installKind();
+    if (!kind || isStandalone() || installSnoozed()) return;
+    setTimeout(function () { showInstallBanner(kind); }, 2200);
+  }
+
+  /** Test-/Debug-Hook (auch nützlich für Support). */
+  Platform.showInstallBanner = function (kind) { showInstallBanner(kind === 'ios' ? 'ios' : 'android'); };
+
+  // Service Worker registrieren (localhost & HTTPS; still scheitern erlaubt)
+  if ('serviceWorker' in navigator) {
+    onReady(function () {
+      const host = location.hostname;
+      if (location.protocol !== 'https:' && host !== 'localhost' && host !== '127.0.0.1') return;
+      navigator.serviceWorker.register(installBase() + '/sw.js').catch(function () {});
+    });
+  }
+
+  window.Platform = Platform;
+})();

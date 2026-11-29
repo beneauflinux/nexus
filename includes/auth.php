@@ -1,0 +1,234 @@
+<?php
+/**
+ * Authentifizierung: Sessions, Login/Logout, "Angemeldet bleiben",
+ * Rate-Limiting und Current-User-Verwaltung.
+ */
+
+/**
+ * Angemeldeten Benutzer laden (Session oder Remember-Me-Cookie).
+ * Aktualisiert last_seen gedrosselt (max. 1x pro Minute).
+ */
+function current_user(): ?array
+{
+    static $user = null;
+    static $loaded = false;
+    if ($loaded) return $user;
+    $loaded = true;
+
+    // 1) Session
+    $userId = $_SESSION['user_id'] ?? null;
+
+    // 2) Remember-Me-Cookie
+    if (!$userId && !empty($_COOKIE['nexus_remember'])) {
+        $cookie = $_COOKIE['nexus_remember'];
+        if (preg_match('/^[a-f0-9]{16}:[a-f0-9]{64}$/', $cookie)) {
+            [$selector, $validator] = explode(':', $cookie);
+            $row = db_row(
+                'SELECT rt.user_id, rt.token_hash, rt.expires_at, u.username
+                   FROM remember_tokens rt JOIN users u ON u.id = rt.user_id
+                  WHERE rt.selector = ? AND rt.expires_at > NOW()',
+                [$selector]
+            );
+            if ($row && hash_equals($row['token_hash'], hash('sha256', $validator))) {
+                $userId = (int)$row['user_id'];
+                // Rotation: neuen Validator erzeugen
+                $newValidator = bin2hex(random_bytes(32));
+                dbq(
+                    'UPDATE remember_tokens SET token_hash = ? WHERE selector = ?',
+                    [hash('sha256', $newValidator), $selector]
+                );
+                set_remember_cookie($selector . ':' . $newValidator);
+                $_SESSION['user_id'] = $userId;
+            } else {
+                // Ungültiger Cookie → weg damit
+                setcookie('nexus_remember', '', ['expires' => time() - 3600, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
+            }
+        } else {
+            setcookie('nexus_remember', '', ['expires' => time() - 3600, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
+        }
+    }
+
+    if (!$userId) return null;
+
+    // Einzelne Spalten prüfen, damit auch eine teilweise eingespielte
+    // Migration die Anmeldung nicht blockiert.
+    $consentFields = implode(', ', [
+        db_table_has_column('users', 'birthdate')
+            ? 'u.birthdate' : 'NULL AS birthdate',
+        db_table_has_column('users', 'terms_accepted_at')
+            ? 'u.terms_accepted_at' : 'NULL AS terms_accepted_at',
+        db_table_has_column('users', 'analytics_consent')
+            ? 'u.analytics_consent' : '0 AS analytics_consent',
+    ]);
+
+    $user = db_row(
+        'SELECT u.id, u.username, u.email, u.avatar, u.created_at, u.last_seen, u.is_active, u.role,
+                ' . $consentFields . ',
+                s.total_points, s.total_xp, s.level, s.games_played, s.wins, s.losses, s.draws
+           FROM users u JOIN user_stats s ON s.user_id = u.id
+          WHERE u.id = ? AND u.is_active = 1',
+        [$userId]
+    );
+    if (!$user) {
+        unset($_SESSION['user_id']);
+        return null;
+    }
+
+    // Online-Status gedrosselt aktualisieren
+    if (empty($_SESSION['last_seen_updated']) || time() - $_SESSION['last_seen_updated'] > 60) {
+        dbq('UPDATE users SET last_seen = NOW() WHERE id = ?', [$userId]);
+        $_SESSION['last_seen_updated'] = time();
+    }
+
+    return $user;
+}
+
+/** Ist jemand eingeloggt? */
+function is_logged_in(): bool
+{
+    return current_user() !== null;
+}
+
+/** Hat der angemeldete Nutzer Admin-Rechte? */
+function is_admin(): bool
+{
+    $u = current_user();
+    return $u !== null && (($u['role'] ?? 'user') === 'admin');
+}
+
+/**
+ * Admin erzwingen (für Admin-Panel-Seiten und Admin-Aktionen).
+ * Gäste werden zum Login weitergeleitet, eingeloggte Nicht-Admins
+ * sehen eine neutrale "Kein Zugriff"-Seite (HTTP 403).
+ */
+function require_admin(): void
+{
+    if (!is_logged_in()) {
+        require_login();
+        return;
+    }
+    if (!is_admin()) {
+        if (is_api_request()) {
+            json_error('Kein Zugriff. Dieser Bereich ist Administratoren vorbehalten.', 403);
+        }
+        http_response_code(403);
+        die('<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Kein Zugriff</title>'
+            . '<style>body{background:#0b0d14;color:#e6e8f0;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}'
+            . '.box{max-width:520px;text-align:center;padding:40px}h1{color:#8b5cf6}a{color:#22d3ee}</style></head>'
+            . '<body><div class="box"><h1>&#128274; Kein Zugriff</h1>'
+            . '<p>Dieser Bereich ist Administratoren vorbehalten.</p>'
+            . '<p><a href="' . e(BASE_URL . '/index.php') . '">&larr; Zur Startseite</a></p></div></body></html>');
+    }
+}
+
+/** Login erzwingen (für Dashboard, Freunde, API-Endpunkte) */
+function require_login(): void
+{
+    if (!is_logged_in()) {
+        if (is_api_request()) {
+            json_error('Nicht eingeloggt. Bitte melde dich an.', 401);
+        }
+        redirect('login.php?redirect=' . urlencode($_SERVER['REQUEST_URI'] ?? 'dashboard.php'));
+    }
+}
+
+/** AJAX-Erkennung */
+function is_api_request(): bool
+{
+    $accept = $_SERVER['HTTP_ACCEPT'] ?? '';
+    return str_contains($_SERVER['REQUEST_URI'] ?? '', '/api/')
+        || str_contains($accept, 'application/json');
+}
+
+/** Remember-Me-Cookie setzen */
+function set_remember_cookie(string $value): void
+{
+    $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+    setcookie('nexus_remember', $value, [
+        'expires'  => time() + REMEMBER_ME_DAYS * 86400,
+        'path'     => '/',
+        'domain'   => '',
+        'secure'   => $secure,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
+
+/** Benutzer einloggen: Session-Regeneration + Remember-Me-Token */
+function login_user(int $userId, bool $remember = false): void
+{
+    session_regenerate_id(true);
+    $_SESSION['user_id'] = $userId;
+    $_SESSION['last_seen_updated'] = time();
+
+    if ($remember) {
+        $selector   = bin2hex(random_bytes(8));
+        $validator  = bin2hex(random_bytes(32));
+        dbq(
+            'INSERT INTO remember_tokens (user_id, selector, token_hash, expires_at)
+             VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL ? DAY))',
+            [$userId, $selector, hash('sha256', $validator), REMEMBER_ME_DAYS]
+        );
+        set_remember_cookie($selector . ':' . $validator);
+    }
+
+    dbq('UPDATE users SET last_seen = NOW() WHERE id = ?', [$userId]);
+}
+
+/** Ausloggen: Session + Remember-Me löschen */
+function logout_user(): void
+{
+    // Alle Remember-Tokens des Users entfernen
+    if (!empty($_SESSION['user_id'])) {
+        dbq('DELETE FROM remember_tokens WHERE user_id = ?', [$_SESSION['user_id']]);
+    }
+    $_SESSION = [];
+    if (ini_get('session.use_cookies')) {
+        $p = session_get_cookie_params();
+        setcookie(session_name(), '', [
+            'expires'  => time() - 42000,
+            'path'     => $p['path'],
+            'domain'   => $p['domain'],
+            'secure'   => $p['secure'],
+            'httponly' => $p['httponly'],
+            'samesite' => 'Lax',
+        ]);
+    }
+    session_destroy();
+}
+
+// ---------------------------------------------------------------- Rate-Limiting
+
+/** Prüfen, ob Login für IP/Username aktuell gesperrt ist. Gibt verbleibende Sekunden zurück (0 = erlaubt). */
+function login_lock_remaining(string $ip, string $identity): int
+{
+    $row = db_val(
+        'SELECT COUNT(*) FROM login_attempts
+          WHERE ip = ? AND (username = ? OR username = "")
+            AND attempted_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)',
+        [$ip, $identity, LOGIN_LOCK_MINUTES]
+    );
+    if ((int)$row < LOGIN_MAX_ATTEMPTS) return 0;
+    $oldest = db_val(
+        'SELECT MIN(attempted_at) FROM login_attempts
+          WHERE ip = ? AND (username = ? OR username = "")
+            AND attempted_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)',
+        [$ip, $identity, LOGIN_LOCK_MINUTES]
+    );
+    $unlockAt = strtotime((string)$oldest) + LOGIN_LOCK_MINUTES * 60;
+    return max(1, $unlockAt - time());
+}
+
+/** Fehlversuch protokollieren */
+function log_login_attempt(string $ip, string $identity): void
+{
+    dbq('INSERT INTO login_attempts (ip, username, attempted_at) VALUES (?, ?, NOW())', [$ip, $identity]);
+    // Aufräumen: alte Einträge löschen
+    dbq('DELETE FROM login_attempts WHERE attempted_at < DATE_SUB(NOW(), INTERVAL 1 DAY)');
+}
+
+/** Erfolgreiche Versuche des Nutzers löschen */
+function clear_login_attempts(string $ip, string $identity): void
+{
+    dbq('DELETE FROM login_attempts WHERE ip = ? AND username = ?', [$ip, $identity]);
+}

@@ -1,0 +1,83 @@
+<?php
+/**
+ * API: Sudoku-Rätsel der Spielsession.
+ *
+ * POST { token }  → { ok, difficulty, puzzle[81], givens }
+ *
+ * Das Rätsel wird beim ersten Aufruf serverseitig erzeugt (eindeutige Lösung)
+ * und in game_sessions.state_json abgelegt. Die Lösung bleibt auf dem Server.
+ */
+require_once __DIR__ . '/../includes/init.php';
+require_once __DIR__ . '/../includes/sudoku.php';
+
+header('Content-Type: application/json; charset=utf-8');
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    json_error('Nur POST erlaubt.', 405);
+}
+
+require_login();
+csrf_check();
+
+$input = json_decode(file_get_contents('php://input'), true) ?? [];
+$token = (string)($input['token'] ?? '');
+
+if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
+    json_error('Ungültiges Spielsitzungs-Token.');
+}
+if (!db_table_has_column('game_sessions', 'state_json')) {
+    json_error('Serverseitige Spielstände fehlen – bitte database/migrate-server-authoritative.sql importieren.', 503);
+}
+
+$user = current_user();
+$pdo  = db();
+$pdo->beginTransaction();
+
+try {
+    $stmt = $pdo->prepare(
+        'SELECT gs.*, g.game_key
+           FROM game_sessions gs JOIN games g ON g.id = gs.game_id
+          WHERE gs.token = ? FOR UPDATE'
+    );
+    $stmt->execute([$token]);
+    $session = $stmt->fetch();
+
+    if (!$session || (int)$session['user_id'] !== (int)$user['id']) {
+        $pdo->rollBack();
+        json_error('Spielsitzung nicht gefunden.', 404);
+    }
+    if ($session['game_key'] !== 'sudoku') {
+        $pdo->rollBack();
+        json_error('Diese Spielsitzung gehört nicht zu Sudoku.', 400);
+    }
+    if ($session['status'] !== 'active') {
+        $pdo->rollBack();
+        json_error('Diese Spielsitzung ist bereits abgeschlossen.', 409);
+    }
+
+    $state = null;
+    if (!empty($session['state_json'])) {
+        $decoded = json_decode((string)$session['state_json'], true);
+        if (is_array($decoded) && isset($decoded['puzzle'])) {
+            $state = $decoded;
+        }
+    }
+
+    if ($state === null) {
+        $state = sudoku_generate((string)$session['difficulty']);
+        $pdo->prepare('UPDATE game_sessions SET state_json = ? WHERE id = ?')
+            ->execute([json_encode($state, JSON_UNESCAPED_UNICODE), (int)$session['id']]);
+    }
+
+    $pdo->commit();
+    json_out([
+        'ok'         => true,
+        'difficulty' => (string)$session['difficulty'],
+        'puzzle'     => $state['puzzle'],
+        'givens'     => (int)$state['givens'],
+    ]);
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    error_log('[GamingPlatform] sudoku-puzzle: ' . $e->getMessage());
+    json_error('Interner Fehler beim Erzeugen des Rätsels.', 500);
+}

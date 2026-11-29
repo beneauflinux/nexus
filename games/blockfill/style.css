@@ -1,0 +1,485 @@
+/* ============================================================================
+   BLOCKFILL – Nexus Arcade (Ein-Linien-Puzzle)
+   Namespace: .gp-blockfill
+   ========================================================================== */
+
+.gp-blockfill {
+  max-width: 980px;
+  margin-inline: auto;
+}
+
+.gp-blockfill [hidden] { display: none !important; }
+
+.gp-blockfill .bf-sub {
+  color: var(--muted);
+  font-size: .95rem;
+  margin: 6px 0 0;
+  max-width: 68ch;
+}
+
+/* ------------------------------------------------------------------ Toolbar */
+
+.gp-blockfill .bf-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.gp-blockfill .bf-diff-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: .8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .5px;
+}
+
+.gp-blockfill .bf-diff-wrap .diff-group {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gp-blockfill .bf-diff-wrap .diff-btn {
+  padding: 7px 12px;
+  font-size: .82rem;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.gp-blockfill .bf-message {
+  margin-bottom: 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--warning-soft);
+  border: 1px solid rgba(251, 191, 36, .35);
+  color: #fcd34d;
+  font-size: .9rem;
+  font-weight: 600;
+}
+
+/* -------------------------------------------------------------------- Bühne */
+
+.gp-blockfill .bf-stage {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.gp-blockfill .bf-board-wrap {
+  flex: 0 1 520px;
+  width: min(94vw, 520px);
+}
+
+.gp-blockfill .bf-levelbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.gp-blockfill .bf-level-badge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 7px 15px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(139, 92, 246, .35);
+  color: var(--text-dim);
+  font-size: .8rem;
+  font-weight: 800;
+  letter-spacing: .8px;
+  text-transform: uppercase;
+}
+
+.gp-blockfill .bf-level-badge strong {
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  letter-spacing: 0;
+}
+
+.gp-blockfill .bf-diff-label {
+  color: var(--accent-2);
+  font-size: .78rem;
+  font-weight: 800;
+  letter-spacing: .8px;
+  text-transform: uppercase;
+}
+
+.gp-blockfill .bf-board {
+  --bf-cols: 7;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--bf-cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--bf-cols), minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Durchgehende Linie über den Feldmitten – zeigt den Verlauf der Route. */
+.gp-blockfill .bf-line {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.gp-blockfill .bf-line-glow,
+.gp-blockfill .bf-line-core,
+.gp-blockfill .bf-line-flow {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.gp-blockfill .bf-line-glow {
+  stroke: rgba(34, 211, 238, .55);
+  stroke-width: 12;
+  filter: blur(3px);
+}
+
+.gp-blockfill .bf-line-core {
+  stroke: #ecfeff;
+  stroke-width: 4.5;
+  filter: drop-shadow(0 0 3px rgba(34, 211, 238, .95));
+}
+
+.gp-blockfill .bf-line-flow {
+  stroke: rgba(255, 255, 255, .9);
+  stroke-width: 2;
+  stroke-dasharray: 2 12;
+  animation: bf-flow 1.1s linear infinite;
+}
+
+@keyframes bf-flow {
+  to { stroke-dashoffset: -14; }
+}
+
+.gp-blockfill .bf-cell {
+  position: relative;
+  border-radius: 9px;
+  transition: background .12s ease, box-shadow .12s ease, transform .12s ease;
+}
+
+/* Freie Fläche: bleibt dunkel und ist nicht Teil des Rätsels. */
+.gp-blockfill .bf-cell.is-gap {
+  background: rgba(255, 255, 255, .025);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .02);
+}
+
+/* Graue Rätselfelder – deutlich heller als der Hintergrund. */
+.gp-blockfill .bf-cell.is-playable {
+  background: linear-gradient(145deg, #5a6488, #3b4464);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28), inset 0 -3px 0 rgba(0, 0, 0, .24);
+  cursor: crosshair;
+}
+
+/* Gezeichnete Linie */
+.gp-blockfill .bf-cell.is-path {
+  background: linear-gradient(135deg, #22d3ee, #7c3aed);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .42), 0 0 14px rgba(34, 211, 238, .5);
+  cursor: pointer;
+}
+
+/* Startfeld: markierter Kreis */
+.gp-blockfill .bf-cell.is-start::after {
+  content: '';
+  position: absolute;
+  inset: 22%;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, .95);
+  background: rgba(11, 13, 20, .55);
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, .45), 0 0 12px rgba(34, 211, 238, .65);
+  z-index: 2;
+}
+
+.gp-blockfill .bf-cell.is-start.is-path::after {
+  background: rgba(11, 13, 20, .35);
+}
+
+/* Aktuelles Linienende */
+.gp-blockfill .bf-cell.is-current::after {
+  content: '';
+  position: absolute;
+  inset: 30%;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 10px #22d3ee, 0 0 20px rgba(34, 211, 238, .75);
+  animation: bf-pulse 1.15s ease-in-out infinite;
+  z-index: 2;
+}
+
+@keyframes bf-pulse {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(.72); }
+}
+
+/* Fertige Linie: Stern am Sackgassen-Ende */
+.gp-blockfill .bf-cell.is-finish {
+  background: linear-gradient(135deg, #fbbf24, #f59e0b);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .45), 0 0 18px rgba(251, 191, 36, .65);
+}
+
+.gp-blockfill .bf-cell.is-finish::after {
+  content: '★';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff7d6;
+  font-size: clamp(1rem, 3.2vw, 1.6rem);
+  text-shadow: 0 0 8px rgba(255, 255, 255, .9);
+  z-index: 2;
+}
+
+/* Fehlerhafte Enden */
+.gp-blockfill .bf-cell.is-bad {
+  background: linear-gradient(135deg, #f87171, #b91c1c);
+  box-shadow: inset 0 0 0 2px rgba(254, 202, 202, .8), 0 0 16px rgba(248, 113, 113, .55);
+}
+
+.gp-blockfill .bf-cell.is-dead {
+  background: linear-gradient(135deg, #fb923c, #c2410c);
+  box-shadow: inset 0 0 0 2px rgba(254, 215, 170, .7), 0 0 14px rgba(251, 146, 60, .5);
+}
+
+.gp-blockfill .bf-cell.is-hint {
+  animation: bf-hint 1s ease-in-out infinite;
+}
+
+@keyframes bf-hint {
+  0%, 100% { box-shadow: inset 0 0 0 2px rgba(251, 191, 36, .9), 0 0 10px rgba(251, 191, 36, .35); }
+  50%      { box-shadow: inset 0 0 0 3px #fbbf24, 0 0 22px rgba(251, 191, 36, .75); }
+}
+
+.gp-blockfill .bf-board.is-shake { animation: bf-shake .22s ease; }
+
+@keyframes bf-shake {
+  0%, 100% { transform: translateX(0); }
+  25%      { transform: translateX(-5px); }
+  75%      { transform: translateX(5px); }
+}
+
+/* ------------------------------------------------------------------ Fortschritt */
+
+.gp-blockfill .bf-progress {
+  position: relative;
+  height: 30px;
+  margin-top: 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.gp-blockfill .bf-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  background: linear-gradient(90deg, #7c3aed, #22d3ee);
+  box-shadow: 0 0 18px rgba(34, 211, 238, .45);
+  transition: width .2s ease;
+}
+
+.gp-blockfill .bf-progress-label {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-size: .78rem;
+  font-weight: 800;
+  letter-spacing: .5px;
+  color: #fff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .6);
+}
+
+/* -------------------------------------------------------------------- Seite */
+
+.gp-blockfill .bf-side {
+  flex: 1 1 280px;
+  max-width: 340px;
+  min-width: 250px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.gp-blockfill .bf-side-title {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  margin: 0 0 12px;
+}
+
+.gp-blockfill .bf-rules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 11px;
+  color: var(--text-dim);
+  font-size: .86rem;
+  line-height: 1.5;
+}
+
+.gp-blockfill .bf-rules li {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+}
+
+.gp-blockfill .bf-legend {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  border-radius: 4px;
+  display: inline-block;
+}
+
+.gp-blockfill .bf-legend-start {
+  border-radius: 50%;
+  border: 3px solid #fff;
+  background: #0b0d14;
+  box-shadow: 0 0 6px rgba(34, 211, 238, .7);
+}
+
+.gp-blockfill .bf-legend-path { background: linear-gradient(135deg, #22d3ee, #7c3aed); }
+.gp-blockfill .bf-legend-finish { background: linear-gradient(135deg, #fbbf24, #f59e0b); }
+
+.gp-blockfill .bf-tip {
+  margin: 16px 0 0;
+  font-size: .79rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.gp-blockfill .bf-starinfo {
+  display: grid;
+  gap: 4px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: .76rem;
+}
+
+/* ------------------------------------------------------------------ Overlay */
+
+.gp-blockfill .bf-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(5, 7, 14, .78);
+  backdrop-filter: blur(6px);
+  animation: bf-fade .2s ease;
+}
+
+@keyframes bf-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.gp-blockfill .bf-modal {
+  width: min(470px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  padding: 28px 26px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  text-align: center;
+  animation: bf-pop .25s cubic-bezier(.2, .8, .3, 1.2);
+}
+
+@keyframes bf-pop {
+  from { opacity: 0; transform: translateY(18px) scale(.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.gp-blockfill .bf-ov-icon { font-size: 3rem; line-height: 1; }
+
+.gp-blockfill .bf-modal h2 {
+  font-family: var(--font-display);
+  margin: 10px 0 6px;
+  font-size: 1.4rem;
+}
+
+.gp-blockfill .bf-ov-sub {
+  color: var(--muted);
+  margin: 0 0 10px;
+  font-size: .92rem;
+}
+
+.gp-blockfill .bf-ov-stars {
+  font-size: 2rem;
+  letter-spacing: 6px;
+  margin: 4px 0 2px;
+  filter: drop-shadow(0 0 12px rgba(251, 191, 36, .5));
+}
+
+.gp-blockfill .bf-ov-facts {
+  display: flex;
+  justify-content: center;
+  gap: 22px;
+  flex-wrap: wrap;
+  margin: 16px 0 18px;
+  color: var(--text-dim);
+  font-size: .85rem;
+}
+
+.gp-blockfill .bf-ov-facts strong {
+  display: block;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+}
+
+.gp-blockfill .bf-ov-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+/* ---------------------------------------------------------------- Responsiv */
+
+@media (max-width: 760px) {
+  .gp-blockfill .bf-stage { flex-direction: column; align-items: center; }
+  .gp-blockfill .bf-side { width: min(94vw, 520px); max-width: none; }
+  .gp-blockfill .bf-toolbar .btn { flex: 1 1 40%; }
+  .gp-blockfill .bf-diff-wrap { margin-left: 0; width: 100%; justify-content: space-between; }
+  .gp-blockfill .bf-diff-wrap .diff-group { flex: 1; justify-content: flex-end; }
+  .gp-blockfill .bf-diff-wrap .diff-btn { flex: 1 1 auto; }
+}
+
+@media (max-width: 420px) {
+  .gp-blockfill .bf-board { gap: 4px; padding: 7px; }
+  .gp-blockfill .bf-cell { border-radius: 7px; }
+}
