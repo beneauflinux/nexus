@@ -456,7 +456,8 @@ INSERT INTO games (game_key, name, description, category, cover_key, score_label
 ('chess', 'Schach', 'Klassisches Schach gegen Stockfish oder Freunde – mit Bullet-, Blitz- und Schnellschach-Elo, eigener Zeitkontrolle, Übungs- und Freundschaftsspielen.', 'Strategie', 'chess', 'Punkte', 'sum', 'desc', 5),
 ('blockfill', 'Blockfill', 'Zeichne eine durchgehende Linie vom Start durch jedes graue Feld – ohne Kreuzung, bis zur Sackgasse. Jedes Level wird frisch erzeugt und ist garantiert lösbar.', 'Puzzle', 'blockfill', 'Gemeisterte Level', 'best', 'desc', 6),
 ('maze', 'Labyrinth malen', 'Eine Bewegung läuft immer bis zur nächsten Wand. Bemale jeden Boden des Labyrinths – übermalen ist erlaubt, jede Extrarunde kostet Sterne.', 'Logik & Denken', 'maze', 'Gemeisterte Labyrinthe', 'best', 'desc', 7),
-('blockblast', 'Block Blast', 'Lege drei Blöcke pro Runde auf das 8×8-Feld und räume volle Reihen. Combos bringen extra Punkte – wie lange hältst du durch?', 'Arcade', 'blockblast', 'Höchster Score', 'best', 'desc', 8);
+('blockblast', 'Block Blast', 'Lege drei Blöcke pro Runde auf das 8×8-Feld und räume volle Reihen. Combos bringen extra Punkte – wie lange hältst du durch?', 'Arcade', 'blockblast', 'Höchster Score', 'best', 'desc', 8),
+('flappy', 'Flattervogel', 'Ein Flügelschlag, ein Tipp zu viel – fliege durch die Lücken zwischen den Röhren und sammle so viele wie möglich. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'flappy', 'Höchste Röhrenzahl', 'best', 'desc', 9);
 
 -- Achievements
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
@@ -505,4 +506,8 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('daily_first',  'Daily-Einstieg',     'Schließe deine erste Tägliche Challenge ab.',            '📅', 'daily:completed', 1,        30,  30, 43),
 ('daily_week',   'Wochenserie',        'Halte deine Daily-Serie 7 Tage lang.',                   '🔥', 'daily:streak', 7,          100, 100, 44),
 ('daily_month',  'Monatsserie',        'Halte deine Daily-Serie 30 Tage lang.',                  '🏅', 'daily:streak', 30,         250, 250, 45),
-('daily_all',    'Daily-Allrounder',   'Schließe die Tägliche Challenge in allen Daily-Spielen ab.', '🧩', 'daily:all', 1,             80,  80, 46);
+('daily_all',    'Daily-Allrounder',   'Schließe die Tägliche Challenge in allen Daily-Spielen ab.', '🧩', 'daily:all', 1,             80,  80, 46),
+('flappy_first', 'Erster Flug',        'Spiele deine erste Runde Flattervogel.',                  '🐤', 'gameplays:flappy', 1,     30,  30, 47),
+('flappy_10',    'Röhrenflieger',      'Flog in einer Runde durch 10 Röhren.',                    '🪶', 'gamemaxscore:flappy', 10, 70,  70, 48),
+('flappy_25',    'Windläufer',         'Flog in einer Runde durch 25 Röhren.',                    '💨', 'gamemaxscore:flappy', 25, 120, 120, 49),
+('flappy_50',    'Röhrenlegende',      'Flog in einer Runde durch 50 Röhren.',                    '🏆', 'flagcount:flappy:1', 1,  180, 180, 50);

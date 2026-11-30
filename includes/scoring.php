@@ -18,6 +18,7 @@ require_once __DIR__ . '/sudoku.php';
 require_once __DIR__ . '/memory.php';
 require_once __DIR__ . '/chess.php';
 require_once __DIR__ . '/blockfill.php';
+require_once __DIR__ . '/flappy.php';
 require_once __DIR__ . '/daily.php';
 
 // ------------------------------------------------------------------ Session
@@ -99,6 +100,7 @@ function evaluate_and_award(string $token, array $result): array
             case 'chess':       $eval = score_chess($session, $result, $serverDuration);      break;
             case 'blockfill':   $eval = score_blockfill($session, $result, $serverDuration); break;
             case 'maze':        $eval = score_maze($session, $result, $serverDuration); break;
+            case 'flappy':      $eval = score_flappy($session, $result, $serverDuration); break;
             case 'blockblast':  $eval = score_blockblast($session, $result, $serverDuration, $recordBroken); break;
             default:
                 $pdo->rollBack();
@@ -757,6 +759,85 @@ function score_maze(array $session, array $result, int $serverDuration): array
             'perfect_levels' => $perfect, 'duration' => $time, 'cleared' => $cleared,
         ],
         'outcome'     => $cleared ? 'win' : 'loss',
+    ];
+}
+
+/**
+ * Flattervogel: Endlos-Flug durch Röhren, vollständig serverseitig geprüft.
+ *
+ * Der Client sendet nur die Frames seiner Flügelschläge. Röhren, Kollision,
+ * Röhrenzahl und Dauer entstehen ausschließlich aus dem Replay in
+ * includes/flappy.php (Seed aus game_sessions.state_json).
+ *
+ * Flags (aux_value):
+ *  1 = mindestens 50 Röhren in einer Runde
+ */
+function score_flappy(array $session, array $result, int $serverDuration): array
+{
+    $cfg = flappy_config();
+
+    $state = null;
+    if (!empty($session['state_json'])) {
+        $decoded = json_decode((string)$session['state_json'], true);
+        if (is_array($decoded) && isset($decoded['seed'])) $state = $decoded;
+    }
+    if ($state === null) {
+        json_error('Diese Runde wurde nicht serverseitig gestartet. Bitte starte eine neue Runde.', 409);
+    }
+    $seed = validate_int($state['seed'] ?? null, 0, 4294967295, 'Seed');
+
+    $flaps = $result['flaps'] ?? null;
+    if (!is_array($flaps)) json_error('Flügelschläge fehlen – Ergebnis nicht prüfbar.');
+    if (count($flaps) > 1200) json_error('Zu viele Flügelschläge.');
+
+    $list = [];
+    $prev = -1;
+    foreach ($flaps as $v) {
+        if (!is_numeric($v)) json_error('Ungültige Flügelschläge.');
+        $frame = (int)$v;
+        if ($frame <= $prev) json_error('Flügelschläge sind nicht aufsteigend.');
+        $list[] = $frame;
+        $prev = $frame;
+    }
+
+    if ($serverDuration < 3) json_error('Ergebnis zu schnell eingereicht.');
+
+    $replay = flappy_replay($seed, $list);
+    if (!$replay['ok']) {
+        json_error('Ergebnis nicht nachvollziehbar: ' . $replay['error'] . '.', 422);
+    }
+    // Läuft die Runde bis zur harten Obergrenze (max_frames), wird sie mit
+    // dieser Dauer gewertet – ein extrem langer Flug ist kein Betrug.
+    $frames  = (int)$replay['frames'];
+    $pipes   = (int)$replay['pipes'];
+    $seconds = (int)ceil($frames / max(1, (int)$cfg['fps']));
+
+    // Das Replay kann nicht länger gedauert haben als die Serverzeit
+    // (plus Toleranz für Laden und Rundenstart).
+    if ($frames > ($serverDuration + 5) * (int)$cfg['fps']) {
+        json_error('Spieldauer unplausibel.', 422);
+    }
+
+    $won    = $pipes >= 10;
+    $points = $pipes * 4;
+    if ($pipes >= 20) $points += 30;
+    $points = max(0, min(300, $points));
+
+    $flags = 0;
+    if ($pipes >= 50) $flags |= 1;
+
+    return [
+        'points'      => $points,
+        'xp'          => (int)ceil($points / 2),
+        'score_value' => $pipes,                     // Leaderboard: meiste Röhren
+        'aux_value'   => $flags,
+        'won'         => $won,
+        'reason'      => 'Flattervogel: ' . $pipes . ' Röhren',
+        'detail'      => [
+            'pipes' => $pipes, 'frames' => $frames, 'duration' => $seconds,
+            'flaps' => count($list), 'seed' => $seed, 'verified' => 'server',
+        ],
+        'outcome'     => $won ? 'win' : 'loss',
     ];
 }
 

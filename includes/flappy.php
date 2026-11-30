@@ -1,0 +1,146 @@
+<?php
+/**
+ * Flattervogel – serverseitige, deterministische Spielsimulation.
+ * ============================================================================
+ * Der Client bekommt beim Start einen Seed und baut daraus dieselben Röhren.
+ * Beim Abschluss sendet er NUR die Frames seiner Flügelschläge. Der Server
+ * spielt die Runde damit komplett neu ab, zählt die passierten Röhren selbst
+ * und erkennt den Absturz – Punkte lassen sich also nicht fälschen.
+ *
+ * Determinismus: 60 feste Schritte pro Sekunde und Ganzzahl-Physik in
+ * 1/16 Pixeln (FLAPPY_SCALE). JS und PHP rechnen dadurch bit-identisch.
+ * Röhren kommen aus rng2048_next() (mulberry32), das im Client identisch
+ * nachgebaut ist.
+ *
+ * Einheiten: Längen in 1/16 px, Geschwindigkeiten in 1/16 px pro Frame,
+ * Beschleunigung in 1/16 px pro Frame².
+ */
+
+require_once __DIR__ . '/game2048.php'; // rng2048_next (mulberry32)
+
+/** Spielkonstanten – werden auch an den Client ausgeliefert. */
+function flappy_config(): array
+{
+    return [
+        'fps'         => 60,
+        'scale'       => 16,      // 1 px = 16 Einheiten
+
+        'world_w'     => 360,     // logische Breite in px
+        'world_h'     => 640,     // logische Höhe in px
+        'ground_h'    => 80,      // Bodenbereich in px
+
+        'bird_x'      => 96,      // feste x-Position des Vogels in px
+        'bird_y'      => 300,     // Startposition in px
+        'bird_r'      => 12,      // halbe Trefferbox in px
+
+        'gravity'     => 8,       // +0,5 px/Frame²
+        'flap'        => -120,    // Sprung auf -7,5 px/Frame
+        'max_fall'    => 200,     // max. 12,5 px/Frame
+        'scroll'      => 36,      // 2,25 px/Frame
+
+        'pipe_w'      => 60,      // px
+        'gap_h'       => 150,     // px
+        'interval'    => 96,      // Frames zwischen zwei Röhren
+        'margin'      => 64,      // Mindestabstand der Lücke zu Decke/Boden
+
+        'max_frames'  => 21600,   // 6 Minuten – harte Obergrenze fürs Replay
+    ];
+}
+
+/**
+ * Runde nachspielen.
+ *
+ * @param int   $seed  Seed der Session
+ * @param int[] $flaps Frames mit Flügelschlag (aufsteigend)
+ * @return array{ok:bool,error?:string,pipes?:int,frames?:int,died?:bool}
+ */
+function flappy_replay(int $seed, array $flaps): array
+{
+    $cfg = flappy_config();
+
+    $scale    = (int)$cfg['scale'];
+    $maxFrames = (int)$cfg['max_frames'];
+    $gravity  = (int)$cfg['gravity'];
+    $flapV    = (int)$cfg['flap'];
+    $maxFall  = (int)$cfg['max_fall'];
+    $scroll   = (int)$cfg['scroll'];
+    $interval = (int)$cfg['interval'];
+
+    $birdX  = (int)$cfg['bird_x'] * $scale;
+    $birdR  = (int)$cfg['bird_r'] * $scale;
+    $pipeW  = (int)$cfg['pipe_w'] * $scale;
+    $gapH   = (int)$cfg['gap_h'] * $scale;
+    $margin = (int)$cfg['margin'] * $scale;
+    $spawnX = (int)$cfg['world_w'] * $scale;
+    $floorY = ((int)$cfg['world_h'] - (int)$cfg['ground_h']) * $scale;
+    $span   = ($floorY - $gapH - $margin) - $margin + 1;
+
+    // Flügelschläge als Set; Frames außerhalb der Runde sind ungültig.
+    $flapSet = [];
+    foreach ($flaps as $f) {
+        $f = (int)$f;
+        if ($f < 0 || $f >= $maxFrames) {
+            return ['ok' => false, 'error' => 'Flügelschlag liegt außerhalb der Runde'];
+        }
+        $flapSet[$f] = true;
+    }
+
+    $rng    = $seed & 0xFFFFFFFF;
+    $y      = (int)$cfg['bird_y'] * $scale;
+    $vy     = 0;
+    $pipes  = [];   // ['x' => int, 'gap' => int, 'passed' => bool]
+    $passed = 0;
+    $frames = 0;
+    $died   = false;
+
+    for ($frame = 0; $frame < $maxFrames; $frame++) {
+        $frames = $frame + 1;
+
+        if (isset($flapSet[$frame])) $vy = $flapV;
+
+        $vy += $gravity;
+        if ($vy > $maxFall) $vy = $maxFall;
+        $y += $vy;
+
+        foreach ($pipes as $i => $p) {
+            $pipes[$i]['x'] = $p['x'] - $scroll;
+        }
+
+        if ($frame % $interval === 0) {
+            // rng2048_next() liefert [0,1) – die Lücke bleibt so im Bereich.
+            $pipes[] = [
+                'x'      => $spawnX,
+                'gap'    => $margin + (int)floor(rng2048_next($rng) * $span),
+                'passed' => false,
+            ];
+        }
+
+        foreach ($pipes as $i => $p) {
+            if (!$p['passed'] && $p['x'] + $pipeW <= $birdX - $birdR) {
+                $pipes[$i]['passed'] = true;
+                $passed++;
+            }
+        }
+
+        $top    = $y - $birdR;
+        $bottom = $y + $birdR;
+        $left   = $birdX - $birdR;
+        $right  = $birdX + $birdR;
+
+        if ($bottom >= $floorY || $top <= 0) {
+            $died = true;
+            break;
+        }
+
+        foreach ($pipes as $p) {
+            if ($right > $p['x'] && $left < $p['x'] + $pipeW) {
+                if ($top < $p['gap'] || $bottom > $p['gap'] + $gapH) {
+                    $died = true;
+                    break 2;
+                }
+            }
+        }
+    }
+
+    return ['ok' => true, 'pipes' => $passed, 'frames' => $frames, 'died' => $died];
+}

@@ -1,0 +1,241 @@
+/* ============================================================================
+   FLATTERVOGEL – Nexus Arcade
+   Namespace: .gp-flappy
+   ============================================================================ */
+
+.gp-flappy {
+  position: relative;
+  display: grid;
+  gap: 18px;
+  /* Fallback; game.js überschreibt den Wert mit der gemessenen Kopfhöhe. */
+  --flappy-head: 290px;
+}
+
+.gp-flappy [hidden] { display: none !important; }
+
+.gp-flappy .gb-short { display: none; }
+
+.gp-flappy .flappy-sub {
+  color: var(--text-muted, #9aa3b2);
+  max-width: 62ch;
+  margin: 6px 0 0;
+}
+
+.gp-flappy .flappy-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.gp-flappy .flappy-hint {
+  color: var(--text-muted, #9aa3b2);
+  font-size: 0.875rem;
+}
+
+/* ------------------------------------------------------------------ Bühne */
+
+/* Bühne in jeder Breite höhenbegrenzt: Höhe = Viewport minus Kopfbereich
+   (Navbar, Titel/HUD, Werkzeugleiste), Breite folgt aus 9:16. Auf sehr
+   flachen Querformat-Viewports greift die Mindestbreite; dann scrollt die
+   Seite, statt das Feld auf Briefmarkengröße zu schrumpfen. */
+.gp-flappy .flappy-stage {
+  position: relative;
+  width: max(240px, min(100%, calc((100dvh - var(--flappy-head)) * 9 / 16)));
+  max-width: 420px;
+  margin: 0 auto;
+  aspect-ratio: 9 / 16;
+  border: 1px solid var(--border, rgba(255, 255, 255, .12));
+  border-radius: var(--radius-lg, 18px);
+  overflow: hidden;
+  background: #0b1026;
+}
+
+/* Absolut, damit der Canvas der Bühne in jeder Größe exakt folgt – auch im
+   Vollbild, wo sich Breite und Höhe unabhängig vom 9:16-Feld verhalten. */
+.gp-flappy .flappy-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: pointer;
+}
+
+/* Vollbild: Bühne füllt den Bildschirm. Ohne Breiten- und Höhenbegrenzung des
+   Feldes zeigt game.js dadurch mehr Level, statt zu letterboxen. */
+.gp-flappy .flappy-stage:fullscreen {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+}
+
+/* ------------------------------------------------------------------ Seitenleiste */
+
+.gp-flappy .flappy-side {
+  border: 1px solid var(--border, rgba(255, 255, 255, .12));
+  border-radius: var(--radius-lg, 18px);
+  background: var(--surface, rgba(255, 255, 255, .03));
+  padding: 18px 20px;
+}
+
+.gp-flappy .flappy-side-title {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+
+.gp-flappy .flappy-rules {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.gp-flappy .flappy-tip {
+  margin: 14px 0 0;
+  font-size: 0.85rem;
+  color: var(--text-muted, #9aa3b2);
+}
+
+/* ------------------------------------------------------------------ Overlay */
+
+/* Fixed, damit das Modal im Viewport zentriert ist – der Container ist auf
+   dem Handy deutlich höher als der Bildschirm. */
+.gp-flappy .flappy-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 20px;
+  overflow-y: auto;
+  background: rgba(6, 9, 16, .72);
+  backdrop-filter: blur(3px);
+}
+
+/* margin:auto zentriert, lässt das Modal aber auf niedrigen Viewports
+   oben beginnen, statt es oben abzuschneiden. */
+.gp-flappy .flappy-modal {
+  width: min(100%, 400px);
+  margin: auto;
+  padding: 24px;
+  text-align: center;
+  background: var(--surface, #12141d);
+  border: 1px solid var(--border, rgba(255, 255, 255, .12));
+  border-radius: var(--radius-lg, 18px);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+}
+
+.gp-flappy .flappy-modal h2 {
+  margin: 0 0 14px;
+  font-size: 1.25rem;
+}
+
+.gp-flappy .flappy-ov-facts {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  margin-bottom: 16px;
+}
+
+.gp-flappy .flappy-ov-facts div {
+  display: grid;
+  gap: 2px;
+  font-size: 0.75rem;
+  color: var(--text-muted, #9aa3b2);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.gp-flappy .flappy-ov-facts strong {
+  font-size: 1.5rem;
+  color: var(--text, #e6e8f0);
+  letter-spacing: 0;
+}
+
+.gp-flappy .flappy-ov-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* ------------------------------------------------------------------ Handy */
+
+@media (max-width: 899px) {
+  .gp-flappy {
+    gap: 10px;
+    padding-top: 8px;   /* .game-shell hat 30px */
+  }
+
+  /* Gast-Hinweis einzeilig und flach, damit die Bühne hoch rutscht. */
+  .gp-flappy .guest-banner {
+    padding: 8px 12px;
+    font-size: 0.78rem;
+  }
+
+  /* Titel und HUD in einer Zeile statt untereinander. */
+  .gp-flappy .game-topbar {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .gp-flappy .game-topbar h1 { font-size: 1.15rem; gap: 6px; }
+
+  .gp-flappy .hud { gap: 5px; flex-wrap: nowrap; }
+
+  .gp-flappy .hud-item {
+    padding: 3px 8px;
+    min-width: 0;
+  }
+
+  .gp-flappy .hud-item .hud-label { font-size: 0.55rem; letter-spacing: 0.5px; }
+  .gp-flappy .hud-item .hud-value { font-size: 0.95rem; }
+
+  /* Auf dem Handy zählt das Spielfeld: lange Einleitung und Tastatur-Tipp
+     (steht auch im Canvas) weglassen. */
+  .gp-flappy .flappy-sub,
+  .gp-flappy .flappy-hint { display: none; }
+
+  /* Gast-Hinweis einzeilig, damit darüber Platz bleibt. */
+  .gp-flappy .gb-long { display: none; }
+  .gp-flappy .gb-short { display: inline; }
+
+  .gp-flappy .flappy-toolbar { gap: 8px; }
+
+  /* Auf dem Handy ist der Kopfbereich flacher (Titel und HUD in einer Zeile). */
+  .gp-flappy {
+    --flappy-head: 270px;
+  }
+}
+
+/* ------------------------------------------------------------------ Desktop */
+
+@media (min-width: 900px) {
+  .gp-flappy {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    align-items: start;
+  }
+
+  .gp-flappy .game-topbar,
+  .gp-flappy .flappy-toolbar,
+  .gp-flappy .guest-banner {
+    grid-column: 1 / -1;
+  }
+
+  .gp-flappy .flappy-stage {
+    grid-column: 1;
+  }
+
+  /* Steht automatisch neben der Bühne (gleiche Zeile, Spalte 2). */
+  .gp-flappy .flappy-side {
+    grid-column: 2;
+  }
+}

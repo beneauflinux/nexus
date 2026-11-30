@@ -234,6 +234,7 @@ function game_icon(string $coverKey): string
         'blockfill'   => '🧱',
         'maze'        => '🎨',
         'blockblast'  => '💥',
+        'flappy'      => '🐤',
         'default'     => '🎮',
     ];
     return $map[$coverKey] ?? $map['default'];
