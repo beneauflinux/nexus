@@ -1598,3 +1598,35 @@ body.consent-open { overflow: hidden; }
   font-size: .85rem;
 }
 .continue-link:hover { border-color: var(--accent); }
+
+/* ------------------------------------------------------------------ Leaderboard: Sortierung */
+
+.lb-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.lb-sort:hover { color: var(--text); }
+.lb-sort.active { color: var(--text); }
+.lb-sort-arrow { font-size: .7rem; opacity: .5; }
+.lb-sort.active .lb-sort-arrow { opacity: 1; color: var(--accent); }
+
+/* Stufe, auf der der Flappy-Bestwert liegt */
+.lb-diff {
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .4px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Handys: Elo, Partien und Siege weichen – Flappy und Tages-Serie bleiben sichtbar. */
+@media (max-width: 480px) {
+  .lb-board.lb-stats th:nth-child(6), .lb-board.lb-stats td:nth-child(6),
+  .lb-board.lb-stats th:nth-child(7), .lb-board.lb-stats td:nth-child(7) { display: table-cell; }
+  .lb-board.lb-stats th:nth-child(5), .lb-board.lb-stats td:nth-child(5),
+  .lb-board.lb-stats th:nth-child(n+8), .lb-board.lb-stats td:nth-child(n+8) { display: none; }
+}

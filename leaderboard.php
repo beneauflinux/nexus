@@ -32,6 +32,63 @@ if ($board === 'friends' && (!$user || !$friendIds)) {
     $board = 'global';
 }
 
+// ------------------------------------------------------------------ Sortierung
+// Jede Statistik-Spalte der globalen/Freundes-Rangliste ist sortierbar.
+$sortCols = [
+    'level'  => 'Level',
+    'points' => 'Punkte',
+    'elo'    => 'Elo',
+    'flappy' => '🐤 Flappy',
+    'streak' => '🔥 Tages-Serie',
+    'games'  => 'Partien',
+    'wins'   => 'Siege',
+];
+$sortKey = (string)($_GET['sort'] ?? 'points');
+if (!isset($sortCols[$sortKey])) $sortKey = 'points';
+$sortDir = (($_GET['dir'] ?? 'desc') === 'asc') ? 'asc' : 'desc';
+
+/**
+ * Wie viele Spieler stehen in der globalen Rangliste vor mir?
+ * Wird nur gebraucht, wenn die eigene Zeile außerhalb der Top 100 liegt.
+ */
+function lb_count_better(string $key, int $mine, string $dir): int
+{
+    if ($mine < 0) return 0;
+    $op = $dir === 'asc' ? '<' : '>';
+    switch ($key) {
+        case 'level':
+            $sql = "SELECT COUNT(*) FROM user_stats s WHERE s.games_played > 0 AND s.level $op ?";
+            break;
+        case 'games':
+            $sql = "SELECT COUNT(*) FROM user_stats s WHERE s.games_played > 0 AND s.games_played $op ?";
+            break;
+        case 'wins':
+            $sql = "SELECT COUNT(*) FROM user_stats s WHERE s.games_played > 0 AND s.wins $op ?";
+            break;
+        case 'streak':
+            $sql = "SELECT COUNT(*) FROM user_stats s
+                      JOIN user_daily_streaks ds ON ds.user_id = s.user_id
+                     WHERE s.games_played > 0 AND ds.current_streak $op ?";
+            break;
+        case 'flappy':
+            $sql = "SELECT COUNT(*) FROM user_stats s
+                      JOIN (SELECT gs.user_id, MAX(gs.score_value) AS b
+                              FROM game_scores gs JOIN games g ON g.id = gs.game_id
+                             WHERE g.game_key = 'flappy'
+                             GROUP BY gs.user_id) f ON f.user_id = s.user_id
+                     WHERE s.games_played > 0 AND f.b $op ?";
+            break;
+        case 'elo':
+            $sql = "SELECT COUNT(*) FROM chess_ratings cr
+                     WHERE (cr.bullet_games + cr.blitz_games + cr.rapid_games) > 0
+                       AND ROUND((cr.bullet + cr.blitz + cr.rapid) / 3) $op ?";
+            break;
+        default:
+            $sql = "SELECT COUNT(*) FROM user_stats s WHERE s.games_played > 0 AND s.total_points $op ?";
+    }
+    return (int)db_val($sql, [$mine]);
+}
+
 // ------------------------------------------------------------------ Ranglisten-Daten
 $rows = [];
 $columns = [];
@@ -55,10 +112,9 @@ if ($board === 'global') {
           ORDER BY s.total_points DESC, s.level DESC, u.username
           LIMIT 100"
     )->fetchAll();
-    $columns = ['Level', 'Punkte', 'Elo', '🐤 Flappy', '🔥 Tages-Serie', 'Partien', 'Siege'];
+    $columns = array_values($sortCols);
 
     if ($user) {
-        $ownRank = 1 + (int)db_val('SELECT COUNT(*) FROM user_stats WHERE total_points > ?', [(int)$user['total_points']]);
         $ownRow = $user;
         $ownElo = chess_ratings_public((int)$user['id']);
         $ownRow['elo'] = $ownElo['provisional'] ? null : $ownElo['overall'];
@@ -83,13 +139,8 @@ if ($board === 'global') {
           LIMIT 100",
         array_slice($params, 0, count($friendIds))
     )->fetchAll();
-    $columns = ['Level', 'Punkte', 'Elo', '🐤 Flappy', '🔥 Tages-Serie', 'Partien', 'Siege'];
+    $columns = array_values($sortCols);
 
-    $ownRank = 1 + (int)db_val(
-        "SELECT COUNT(*) FROM user_stats
-          WHERE total_points > ? AND user_id IN ($in)",
-        array_merge([(int)$user['total_points']], array_map('intval', $friendIds))
-    );
     $ownRow = $user;
     $ownElo = chess_ratings_public((int)$user['id']);
     $ownRow['elo'] = $ownElo['provisional'] ? null : $ownElo['overall'];
@@ -184,15 +235,40 @@ if ($board === 'global') {
     }
 }
 
-// Flappy-Bestwert und Tages-Serie für die eigene Zeile (falls außerhalb Top 100).
-if (($board === 'global' || $board === 'friends') && $user && $ownRow) {
-    $ownRow['flappy_best'] = (int)db_val(
-        "SELECT COALESCE(MAX(gs.score_value), 0) FROM game_scores gs JOIN games g ON g.id = gs.game_id
-          WHERE gs.user_id = ? AND g.game_key = 'flappy'",
-        [(int)$user['id']]
-    );
-    $streakRow = daily_streak((int)$user['id']);
-    $ownRow['streak'] = (int)$streakRow['current'];
+// Flappy-Bestwert samt Stufe und Tages-Serie für alle Zeilen (und die eigene).
+if ($board === 'global' || $board === 'friends') {
+    // Höchster Wert je Spieler; bei Gleichstand zählt die schwerere Stufe.
+    $flappyBest = [];
+    $diffRank = ['easy' => 1, 'medium' => 2, 'hard' => 3];
+    foreach (dbq(
+        "SELECT gs.user_id, gs.difficulty, MAX(gs.score_value) AS best
+           FROM game_scores gs JOIN games g ON g.id = gs.game_id
+          WHERE g.game_key = 'flappy'
+          GROUP BY gs.user_id, gs.difficulty"
+    )->fetchAll() as $fr) {
+        $uid  = (int)$fr['user_id'];
+        $val  = (int)$fr['best'];
+        $diff = valid_difficulty($fr['difficulty']) ? (string)$fr['difficulty'] : 'medium';
+        $cur  = $flappyBest[$uid] ?? null;
+        if (!$cur || $val > $cur['value'] || ($val === $cur['value'] && $diffRank[$diff] > $diffRank[$cur['difficulty']])) {
+            $flappyBest[$uid] = ['value' => $val, 'difficulty' => $diff];
+        }
+    }
+
+    foreach ($rows as &$r) {
+        $hit = $flappyBest[(int)$r['id']] ?? null;
+        $r['flappy_best'] = $hit['value'] ?? 0;
+        $r['flappy_diff'] = $hit['difficulty'] ?? null;
+    }
+    unset($r);
+
+    if ($user && $ownRow) {
+        $hit = $flappyBest[(int)$user['id']] ?? null;
+        $ownRow['flappy_best'] = $hit['value'] ?? 0;
+        $ownRow['flappy_diff'] = $hit['difficulty'] ?? null;
+        $streakRow = daily_streak((int)$user['id']);
+        $ownRow['streak'] = (int)$streakRow['current'];
+    }
 }
 
 // Gesamt-Elo für globale/freundesinterne Ranglisten ergänzen.
@@ -203,6 +279,52 @@ if ($board === 'global' || $board === 'friends') {
         $r['elo'] = ($rating && empty($rating['provisional'])) ? $rating['overall'] : null;
     }
     unset($r);
+}
+
+// Sortieren und Sortier-Kopfzeilen bauen (globale und Freundes-Rangliste).
+$headers = [];
+if ($board === 'global' || $board === 'friends') {
+    $sortValue = function (array $r) use ($sortKey): int {
+        switch ($sortKey) {
+            case 'level':  return (int)$r['level'];
+            case 'elo':    return $r['elo'] === null ? -1 : (int)$r['elo'];
+            case 'flappy': return (int)($r['flappy_best'] ?? 0);
+            case 'streak': return (int)($r['streak'] ?? 0);
+            case 'games':  return (int)$r['games_played'];
+            case 'wins':   return (int)$r['wins'];
+            default:       return (int)$r['total_points'];
+        }
+    };
+
+    usort($rows, function ($a, $b) use ($sortValue, $sortDir) {
+        $va = $sortValue($a);
+        $vb = $sortValue($b);
+        if ($va === $vb) return strcmp((string)$a['username'], (string)$b['username']);
+        return $sortDir === 'asc' ? ($va <=> $vb) : ($vb <=> $va);
+    });
+
+    // Eigene Position in der aktuell gewählten Sortierung.
+    if ($user && $ownRow) {
+        $pos = null;
+        foreach ($rows as $i => $r) {
+            if ((int)$r['id'] === (int)$user['id']) { $pos = $i + 1; break; }
+        }
+        if ($pos === null && $board === 'global') {
+            $mine = $sortValue($ownRow);
+            if ($mine >= 0) $pos = 1 + lb_count_better($sortKey, $mine, $sortDir);
+        }
+        $ownRank = $pos;
+    }
+
+    foreach ($sortCols as $key => $label) {
+        $nextDir = ($sortKey === $key && $sortDir === 'desc') ? 'asc' : 'desc';
+        $arrow = $sortKey === $key ? ($sortDir === 'desc' ? '▼' : '▲') : '↕';
+        $headers[] = '<a class="lb-sort' . ($sortKey === $key ? ' active' : '') . '"'
+            . ' href="' . e(url('leaderboard.php?board=' . $board . '&sort=' . $key . '&dir=' . $nextDir)) . '">'
+            . e($label) . ' <span class="lb-sort-arrow">' . $arrow . '</span></a>';
+    }
+} else {
+    $headers = array_map(fn($c) => e($c), $columns);
 }
 
 $fmtValue = function ($val) use ($board, $game) {
@@ -269,11 +391,11 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
         <?php else: ?>
         <div class="card" style="padding:0; overflow:hidden;">
             <div class="table-scroll">
-            <table class="lb-table lb-board">
+            <table class="lb-table lb-board<?= ($board === 'global' || $board === 'friends') ? ' lb-stats' : '' ?>">
                 <thead>
                     <tr>
                         <th>Rang</th><th>Spieler</th>
-                        <?php foreach ($columns as $col): ?><th><?= e($col) ?></th><?php endforeach; ?>
+                        <?php foreach ($headers as $h): ?><th><?= $h ?></th><?php endforeach; ?>
                     </tr>
                 </thead>
                 <tbody>
@@ -306,7 +428,11 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                                 <td>Lv. <?= (int)$r['level'] ?></td>
                                 <td><strong><?= nf($r['total_points']) ?></strong></td>
                                 <td><strong style="color:var(--accent-2)"><?= $r['elo'] === null ? '–' : nf($r['elo']) ?></strong></td>
-                                <td><?= (int)($r['flappy_best'] ?? 0) > 0 ? '🐤 ' . nf($r['flappy_best']) : '–' ?></td>
+                                <td>
+                                    <?php if ((int)($r['flappy_best'] ?? 0) > 0): ?>
+                                        🐤 <?= nf($r['flappy_best']) ?><?= !empty($r['flappy_diff']) ? ' <span class="lb-diff">' . e(difficulty_label($r['flappy_diff'])) . '</span>' : '' ?>
+                                    <?php else: ?>–<?php endif; ?>
+                                </td>
                                 <td><?= (int)($r['streak'] ?? 0) > 0 ? '🔥 ' . nf($r['streak']) : '–' ?></td>
                                 <td><?= nf($r['games_played']) ?></td>
                                 <td><?= nf($r['wins']) ?></td>
@@ -340,7 +466,7 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
             <?php elseif ($board === 'chess'): ?>
                 <span class="text-muted">mit <?= nf($ownRow['overall']) ?> Gesamt-Elo</span>
             <?php else: ?>
-                <span class="text-muted">mit <?= nf($user['total_points']) ?> Punkten</span>
+                <span class="text-muted">mit <?= nf($user['total_points']) ?> Punkten<?= $sortKey !== 'points' ? ' · sortiert nach ' . e($sortCols[$sortKey]) : '' ?></span>
             <?php endif; ?>
         </div>
         <?php endif; ?>
