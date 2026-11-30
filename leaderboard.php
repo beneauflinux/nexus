@@ -89,6 +89,34 @@ function lb_count_better(string $key, int $mine, string $dir): int
     return (int)db_val($sql, [$mine]);
 }
 
+/**
+ * Höchster Flattervogel-Wert je Spieler samt Stufe, auf der er liegt.
+ * Bei Gleichstand zählt die schwerere Stufe (Leicht < Mittel < Schwer).
+ *
+ * @return array<int, array{value:int, difficulty:string}>
+ */
+function lb_flappy_bests(): array
+{
+    $bests = [];
+    $diffRank = ['easy' => 1, 'medium' => 2, 'hard' => 3];
+    foreach (dbq(
+        "SELECT gs.user_id, gs.difficulty, MAX(gs.score_value) AS best
+           FROM game_scores gs JOIN games g ON g.id = gs.game_id
+          WHERE g.game_key = 'flappy'
+          GROUP BY gs.user_id, gs.difficulty"
+    )->fetchAll() as $fr) {
+        $uid  = (int)$fr['user_id'];
+        $val  = (int)$fr['best'];
+        $diff = valid_difficulty($fr['difficulty']) ? (string)$fr['difficulty'] : 'medium';
+        $cur  = $bests[$uid] ?? null;
+        if (!$cur || $val > $cur['value']
+            || ($val === $cur['value'] && $diffRank[$diff] > $diffRank[$cur['difficulty']])) {
+            $bests[$uid] = ['value' => $val, 'difficulty' => $diff];
+        }
+    }
+    return $bests;
+}
+
 // ------------------------------------------------------------------ Ranglisten-Daten
 $rows = [];
 $columns = [];
@@ -233,27 +261,24 @@ if ($board === 'global') {
             ];
         }
     }
+
+    // Flattervogel: Stufe mitzeigen, solange nicht nach einer Stufe gefiltert wird –
+    // sonst ist der Bestwert (z. B. 23) nicht von Leicht oder Schwer zu unterscheiden.
+    if ($game['game_key'] === 'flappy' && !valid_difficulty($difficulty)) {
+        $flappyBests = lb_flappy_bests();
+        foreach ($rows as &$r) {
+            $r['flappy_diff'] = $flappyBests[(int)$r['id']]['difficulty'] ?? null;
+        }
+        unset($r);
+        if ($ownRow && $user) {
+            $ownRow['flappy_diff'] = $flappyBests[(int)$user['id']]['difficulty'] ?? null;
+        }
+    }
 }
 
 // Flappy-Bestwert samt Stufe und Tages-Serie für alle Zeilen (und die eigene).
 if ($board === 'global' || $board === 'friends') {
-    // Höchster Wert je Spieler; bei Gleichstand zählt die schwerere Stufe.
-    $flappyBest = [];
-    $diffRank = ['easy' => 1, 'medium' => 2, 'hard' => 3];
-    foreach (dbq(
-        "SELECT gs.user_id, gs.difficulty, MAX(gs.score_value) AS best
-           FROM game_scores gs JOIN games g ON g.id = gs.game_id
-          WHERE g.game_key = 'flappy'
-          GROUP BY gs.user_id, gs.difficulty"
-    )->fetchAll() as $fr) {
-        $uid  = (int)$fr['user_id'];
-        $val  = (int)$fr['best'];
-        $diff = valid_difficulty($fr['difficulty']) ? (string)$fr['difficulty'] : 'medium';
-        $cur  = $flappyBest[$uid] ?? null;
-        if (!$cur || $val > $cur['value'] || ($val === $cur['value'] && $diffRank[$diff] > $diffRank[$cur['difficulty']])) {
-            $flappyBest[$uid] = ['value' => $val, 'difficulty' => $diff];
-        }
-    }
+    $flappyBest = lb_flappy_bests();
 
     foreach ($rows as &$r) {
         $hit = $flappyBest[(int)$r['id']] ?? null;
@@ -415,7 +440,9 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                                 </div>
                             </td>
                             <?php if ($board === 'game'): ?>
-                                <td><strong style="color:var(--accent-2)"><?= $fmtValue($r['best']) ?></strong></td>
+                                <td>
+                                    <strong style="color:var(--accent-2)"><?= $fmtValue($r['best']) ?></strong><?= !empty($r['flappy_diff']) ? ' <span class="lb-diff">' . e(difficulty_label($r['flappy_diff'])) . '</span>' : '' ?>
+                                </td>
                                 <td><?= nf($r['rounds']) ?></td>
                                 <td>Lv. <?= (int)$r['level'] ?></td>
                             <?php elseif ($board === 'chess'): ?>
