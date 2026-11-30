@@ -38,7 +38,26 @@ if ($user) {
     foreach ($saves as $gid) $mySaves[(int)$gid] = true;
 }
 
-page_header(['title' => 'Alle Spiele – ' . APP_NAME, 'nav' => 'games']);
+// Kategorien für die Filterleiste
+$categories = [];
+foreach ($games as $g) {
+    $cat = (string)$g['category'];
+    $categories[$cat] = ($categories[$cat] ?? 0) + 1;
+}
+
+// Tages-Challenges: Einstieg direkt aus der Übersicht
+$dailyGames = daily_games();
+$streakCur = 0;
+if ($user) {
+    $streak = daily_streak((int)$user['id']);
+    $streakCur = is_array($streak) ? (int)($streak['current'] ?? 0) : (int)$streak;
+}
+
+page_header([
+    'title' => 'Alle Spiele – ' . APP_NAME,
+    'nav'   => 'games',
+    'js'    => ['assets/js/daily.js', 'assets/js/games.js'],
+]);
 ?>
 
 <main>
@@ -50,14 +69,69 @@ page_header(['title' => 'Alle Spiele – ' . APP_NAME, 'nav' => 'games']);
             </div>
         </div>
 
-        <div class="games-grid mt-2">
-            <?php foreach ($games as $g): 
-                $best = $myBests[$g['id']] ?? null;
-                $bestText = $best ? nf($best['value']) . ($g['score_direction'] === 'asc' ? '' : '') : null;
-                if ($best && $g['game_key'] === 'sudoku') $bestText = format_time((int)$best['value']);
-                echo game_card($g, ['plays' => (int)$g['plays']], $bestText, isset($mySaves[$g['id']]));
-            endforeach; ?>
+        <?php if ($dailyGames): ?>
+        <div class="daily-banner">
+            <div class="daily-banner-main">
+                <span class="daily-banner-icon">📅</span>
+                <div>
+                    <strong>Tägliche Challenges</strong>
+                    <span class="daily-banner-sub">
+                        <?= count($dailyGames) ?> <?= count($dailyGames) === 1 ? 'Spiel' : 'Spiele' ?>, ein Versuch pro Tag – heute für alle gleich
+                    </span>
+                </div>
+            </div>
+            <div class="daily-banner-meta">
+                <?php if ($user): ?>
+                <span>🔥 <strong><?= $streakCur ?></strong> Tage Serie</span>
+                <?php endif; ?>
+                <span>Neuer Tag in <strong data-countdown data-ends-in="<?= (int)daily_ends_in() ?>">–</strong></span>
+                <a class="btn btn-primary btn-sm" href="<?= url('daily.php') ?>">Tagesspiele</a>
+            </div>
         </div>
+        <?php endif; ?>
+
+        <?php if ($mySaves): ?>
+        <div class="continue-strip">
+            <h3>▶ Weiterspielen</h3>
+            <?php foreach ($games as $g): if (!isset($mySaves[$g['id']])) continue; ?>
+            <a class="continue-link" href="<?= e(game_url($g['game_key'])) ?>">
+                <span aria-hidden="true"><?= game_icon($g['cover_key']) ?></span><?= e($g['name']) ?>
+            </a>
+            <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
+
+        <div class="games-filter">
+            <div class="games-chips" id="games-chips" role="group" aria-label="Nach Kategorie filtern">
+                <button type="button" class="games-chip active" data-cat="all" aria-pressed="true">
+                    Alle <span class="chip-count"><?= count($games) ?></span>
+                </button>
+                <?php foreach ($categories as $cat => $count): ?>
+                <button type="button" class="games-chip" data-cat="<?= e($cat) ?>" aria-pressed="false">
+                    <?= e($cat) ?> <span class="chip-count"><?= $count ?></span>
+                </button>
+                <?php endforeach; ?>
+            </div>
+            <label class="games-search">
+                <input type="search" id="games-search" placeholder="Spiel suchen …" autocomplete="off"
+                       aria-label="Spiele durchsuchen">
+            </label>
+        </div>
+
+        <div class="games-grid mt-2" id="games-grid">
+            <?php foreach ($games as $g):
+                $best = $myBests[$g['id']] ?? null;
+                $bestText = $best ? nf($best['value']) : null;
+                if ($best && $g['game_key'] === 'sudoku') $bestText = format_time((int)$best['value']);
+                $haystack = mb_strtolower($g['name'] . ' ' . $g['description'] . ' ' . $g['category']);
+            ?>
+            <div class="game-slot" data-cat="<?= e($g['category']) ?>" data-search="<?= e($haystack) ?>">
+                <?php echo game_card($g, ['plays' => (int)$g['plays']], $bestText, isset($mySaves[$g['id']])); ?>
+            </div>
+            <?php endforeach; ?>
+        </div>
+
+        <p class="games-empty" id="games-empty" hidden>Kein Spiel passt zu Suche und Filter.</p>
 
         <?php if (!$user): ?>
         <div class="alert alert-info mt-3">

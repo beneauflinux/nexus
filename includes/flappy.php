@@ -18,10 +18,33 @@
 
 require_once __DIR__ . '/game2048.php'; // rng2048_next (mulberry32)
 
-/** Spielkonstanten – werden auch an den Client ausgeliefert. */
-function flappy_config(): array
+/**
+ * Schwierigkeitsgrade – nur die Werte, die vom Normalmaß abweichen.
+ * Client (api/flappy-start.php liefert die Config) und Replay nutzen exakt
+ * dieselben Zahlen, dadurch bleibt die Runde serverseitig nachspielbar.
+ */
+function flappy_difficulties(): array
 {
     return [
+        'easy'   => ['gap_h' => 175, 'scroll' => 30, 'interval' => 110],
+        'medium' => [],
+        'hard'   => ['gap_h' => 130, 'scroll' => 44, 'interval' => 84],
+    ];
+}
+
+/** Punkte-Faktor je Schwierigkeitsgrad – leichter fliegen bringt weniger. */
+function flappy_points_factor(string $difficulty): float
+{
+    return ['easy' => 0.75, 'hard' => 1.25][$difficulty] ?? 1.0;
+}
+
+/** Spielkonstanten – werden auch an den Client ausgeliefert. */
+function flappy_config(?string $difficulty = null): array
+{
+    $grades = flappy_difficulties();
+    $d = ($difficulty !== null && isset($grades[$difficulty])) ? $difficulty : 'medium';
+
+    return array_merge([
         'fps'         => 60,
         'scale'       => 16,      // 1 px = 16 Einheiten
 
@@ -44,19 +67,20 @@ function flappy_config(): array
         'margin'      => 64,      // Mindestabstand der Lücke zu Decke/Boden
 
         'max_frames'  => 21600,   // 6 Minuten – harte Obergrenze fürs Replay
-    ];
+    ], $grades[$d]);
 }
 
 /**
  * Runde nachspielen.
  *
- * @param int   $seed  Seed der Session
- * @param int[] $flaps Frames mit Flügelschlag (aufsteigend)
+ * @param int    $seed       Seed der Session
+ * @param int[]  $flaps      Frames mit Flügelschlag (aufsteigend)
+ * @param string $difficulty Schwierigkeitsgrad der Session
  * @return array{ok:bool,error?:string,pipes?:int,frames?:int,died?:bool}
  */
-function flappy_replay(int $seed, array $flaps): array
+function flappy_replay(int $seed, array $flaps, string $difficulty = 'medium'): array
 {
-    $cfg = flappy_config();
+    $cfg = flappy_config($difficulty);
 
     $scale    = (int)$cfg['scale'];
     $maxFrames = (int)$cfg['max_frames'];

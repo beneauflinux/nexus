@@ -8,7 +8,7 @@ if (!$game) { http_response_code(404); die('Spiel nicht gefunden.'); }
 page_header([
     'title' => $game['name'] . ' – Nexus Arcade',
     'css'   => ['games/flappy/style.css'],
-    'js'    => ['games/flappy/game.js'],
+    'js'    => ['assets/js/daily.js', 'games/flappy/game.js'],
     'nav'   => 'games',
 ]);
 ?>
@@ -23,6 +23,20 @@ page_header([
     </div>
     <?php endif; ?>
 
+    <div class="daily-banner" id="flappy-daily-banner" hidden>
+      <div class="daily-banner-main">
+        <span class="daily-banner-icon">📅</span>
+        <div>
+          <strong>Tagesflug</strong>
+          <span class="daily-banner-sub">Heute für alle dieselben Röhren · ein Versuch pro Tag</span>
+        </div>
+      </div>
+      <div class="daily-banner-meta">
+        <span>🔥 <strong id="flappy-daily-streak">0</strong> Tage Serie</span>
+        <span>Neuer Tag in <strong id="flappy-daily-countdown" data-countdown data-ends-in="0">–</strong></span>
+      </div>
+    </div>
+
     <div class="game-topbar">
       <div>
         <h1>🐤 <span class="grad"><?= e($game['name']) ?></span></h1>
@@ -36,6 +50,11 @@ page_header([
 
     <div class="flappy-toolbar">
       <button type="button" class="btn btn-primary btn-sm" id="flappy-start">▶ Start</button>
+      <div class="flappy-diff" id="flappy-diff" role="group" aria-label="Schwierigkeit">
+        <button type="button" class="diff-btn" data-diff="easy">Leicht</button>
+        <button type="button" class="diff-btn active" data-diff="medium" aria-pressed="true">Normal</button>
+        <button type="button" class="diff-btn" data-diff="hard">Schwer</button>
+      </div>
       <button type="button" class="btn btn-ghost btn-sm" id="flappy-full" aria-pressed="false" hidden>⛶ Vollbild</button>
       <span class="flappy-hint">Tippen, klicken oder Leertaste gibt einen Flügelschlag.</span>
     </div>
@@ -62,6 +81,7 @@ page_header([
         <li><span>Ohne Flügelschlag zieht die Schwerkraft dich nach unten.</span></li>
         <li><span>Berührst du Boden, Decke oder eine Röhre, ist die Runde vorbei.</span></li>
         <li><span>Jede durchflogene Lücke zählt eine Röhre – die Bestleistung landet in der Rangliste.</span></li>
+        <li><span><strong>Schwer</strong> bringt 25 % mehr Punkte, <strong>Leicht</strong> 25 % weniger – die Bestwerte werden je Stufe getrennt geführt.</span></li>
       </ul>
       <p class="flappy-tip">💡 Jede Runde wird serverseitig aus dem Seed und deinen Flügelschlägen nachgespielt – der Punktewert lässt sich also nicht fälschen.</p>
     </aside>

@@ -18,6 +18,7 @@ require_once __DIR__ . '/sudoku.php';
 require_once __DIR__ . '/memory.php';
 require_once __DIR__ . '/chess.php';
 require_once __DIR__ . '/blockfill.php';
+require_once __DIR__ . '/wordle.php';
 require_once __DIR__ . '/flappy.php';
 require_once __DIR__ . '/daily.php';
 
@@ -101,6 +102,7 @@ function evaluate_and_award(string $token, array $result): array
             case 'blockfill':   $eval = score_blockfill($session, $result, $serverDuration); break;
             case 'maze':        $eval = score_maze($session, $result, $serverDuration); break;
             case 'flappy':      $eval = score_flappy($session, $result, $serverDuration); break;
+            case 'wordle':      $eval = score_wordle($session, $result, $serverDuration); break;
             case 'blockblast':  $eval = score_blockblast($session, $result, $serverDuration, $recordBroken); break;
             default:
                 $pdo->rollBack();
@@ -774,6 +776,8 @@ function score_maze(array $session, array $result, int $serverDuration): array
  */
 function score_flappy(array $session, array $result, int $serverDuration): array
 {
+    // Bei der Tages-Challenge spielen alle dieselben Röhren: nur der Tagesseed zählt.
+    $seed = 0;
     $cfg = flappy_config();
 
     $state = null;
@@ -785,6 +789,15 @@ function score_flappy(array $session, array $result, int $serverDuration): array
         json_error('Diese Runde wurde nicht serverseitig gestartet. Bitte starte eine neue Runde.', 409);
     }
     $seed = validate_int($state['seed'] ?? null, 0, 4294967295, 'Seed');
+    $difficulty = valid_difficulty($session['difficulty'] ?? null) ? (string)$session['difficulty'] : 'medium';
+    $cfg = flappy_config($difficulty);
+
+    if (daily_session_date($session) !== null) {
+        $challenge = daily_challenge('flappy');
+        if (!$challenge || (int)$challenge['seed'] !== $seed) {
+            json_error('Der Seed gehört nicht zur Tages-Challenge.', 422);
+        }
+    }
 
     $flaps = $result['flaps'] ?? null;
     if (!is_array($flaps)) json_error('Flügelschläge fehlen – Ergebnis nicht prüfbar.');
@@ -802,7 +815,7 @@ function score_flappy(array $session, array $result, int $serverDuration): array
 
     if ($serverDuration < 3) json_error('Ergebnis zu schnell eingereicht.');
 
-    $replay = flappy_replay($seed, $list);
+    $replay = flappy_replay($seed, $list, $difficulty);
     if (!$replay['ok']) {
         json_error('Ergebnis nicht nachvollziehbar: ' . $replay['error'] . '.', 422);
     }
@@ -819,8 +832,9 @@ function score_flappy(array $session, array $result, int $serverDuration): array
     }
 
     $won    = $pipes >= 10;
-    $points = $pipes * 4;
-    if ($pipes >= 20) $points += 30;
+    // Leicht bringt 75 %, Schwer 125 % – sonst wäre die leichte Stufe für Punkte
+    // immer die beste Wahl.
+    $points = (int)round(($pipes * 4 + ($pipes >= 20 ? 30 : 0)) * flappy_points_factor($difficulty));
     $points = max(0, min(300, $points));
 
     $flags = 0;
@@ -835,9 +849,74 @@ function score_flappy(array $session, array $result, int $serverDuration): array
         'reason'      => 'Flattervogel: ' . $pipes . ' Röhren',
         'detail'      => [
             'pipes' => $pipes, 'frames' => $frames, 'duration' => $seconds,
-            'flaps' => count($list), 'seed' => $seed, 'verified' => 'server',
+            'flaps' => count($list), 'seed' => $seed, 'difficulty' => $difficulty,
+            'daily' => daily_session_date($session) !== null, 'verified' => 'server',
         ],
         'outcome'     => $won ? 'win' : 'loss',
+    ];
+}
+
+/**
+ * Wörtle: Worträtsel mit sechs Versuchen.
+ *
+ * Die Versuche stehen ausschließlich im serverseitigen Zustand
+ * (game_sessions.state_json, geführt von api/wordle-guess.php). Der Client
+ * schickt nur "fertig", Lösung und Muster werden hier nachgerechnet.
+ *
+ * Punkte: gelöst in 1–6 Versuchen 60/50/42/34/26/20, nicht gelöst 5.
+ * score_value = Versuche (aufsteigend sortiert, nicht gelöst = 7).
+ */
+function score_wordle(array $session, array $result, int $serverDuration): array
+{
+    $state = null;
+    if (!empty($session['state_json'])) {
+        $decoded = json_decode((string)$session['state_json'], true);
+        if (is_array($decoded) && isset($decoded['seed'])) $state = $decoded;
+    }
+    if ($state === null) {
+        json_error('Diese Runde wurde nicht serverseitig gestartet. Bitte starte neu.', 409);
+    }
+
+    $guesses = wordle_guesses($state);
+    if (!$guesses) {
+        json_error('Ohne Versuch lässt sich die Runde nicht werten.', 409);
+    }
+    if ($serverDuration < 3) json_error('Ergebnis zu schnell eingereicht.');
+
+    if (!empty($state['daily'])) {
+        $challenge = daily_challenge('wordle');
+        if (!$challenge || (int)$challenge['seed'] !== (int)$state['seed']) {
+            json_error('Der Seed gehört nicht zur Tages-Challenge.', 422);
+        }
+    }
+
+    $solved   = wordle_status($state) === 'won';
+    $attempts = count($guesses);
+    $table    = [60, 50, 42, 34, 26, 20];
+    $points   = $solved ? ($table[min($attempts, WORDLE_MAX_GUESSES) - 1] ?? 20) : 5;
+
+    // Bitmaske für Erfolge: 1 = gelöst, 2 = in höchstens drei Versuchen,
+    // 4 = mit dem ersten Versuch.
+    $flags = 0;
+    if ($solved) {
+        $flags |= 1;
+        if ($attempts <= 3) $flags |= 2;
+        if ($attempts === 1) $flags |= 4;
+    }
+
+    return [
+        'points'      => $points,
+        'xp'          => (int)ceil($points / 2),
+        'score_value' => $solved ? $attempts : WORDLE_MAX_GUESSES + 1,
+        'aux_value'   => $flags,
+        'won'         => $solved,
+        'reason'      => 'Wörtle: ' . ($solved ? 'gelöst in ' . $attempts . ' Versuchen' : 'nicht gelöst'),
+        'detail'      => [
+            'attempts' => $attempts, 'solved' => $solved,
+            'answer' => wordle_answer((int)$state['seed']),
+            'daily' => !empty($state['daily']), 'verified' => 'server',
+        ],
+        'outcome'     => $solved ? 'win' : 'loss',
     ];
 }
 

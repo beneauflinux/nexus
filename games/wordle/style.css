@@ -1,0 +1,247 @@
+/* ==========================================================================
+   NEXUS Arcade – Wörtle
+   --------------------------------------------------------------------------
+   Spielfeld (6 × 5), Bildschirmtastatur, Ergebnis-Overlay.
+   Farben folgen den Plattform-Variablen; die Bedeutung steht zusätzlich als
+   Text in der Legende und im aria-label jeder Kachel.
+   ========================================================================== */
+
+.gp-wordle {
+  --wd-g: #22c55e;
+  --wd-y: #eab308;
+  --wd-x: #3a4152;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.wd-sub {
+  margin: 4px 0 0;
+  color: var(--text-dim);
+  font-size: .92rem;
+  max-width: 60ch;
+}
+
+.wd-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.wd-hint {
+  color: var(--text-muted, #9aa3b2);
+  font-size: .875rem;
+}
+
+.wd-hint kbd {
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-size: .8em;
+}
+
+.wd-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 18px 14px 20px;
+}
+
+/* ---------------------------------------------------------------- Spielfeld */
+
+.wd-board {
+  display: grid;
+  gap: 8px;
+}
+
+.wd-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.wd-tile {
+  width: clamp(44px, 12vw, 58px);
+  height: clamp(44px, 12vw, 58px);
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-2, rgba(255, 255, 255, .03));
+  color: var(--text);
+  font-weight: 800;
+  font-size: clamp(1.1rem, 3.4vw, 1.5rem);
+  text-transform: uppercase;
+  transition: background .12s, border-color .12s;
+}
+
+.wd-tile.filled { border-color: var(--accent); }
+
+.wd-tile.g { background: var(--wd-g); border-color: var(--wd-g); color: #06230f; }
+.wd-tile.y { background: var(--wd-y); border-color: var(--wd-y); color: #241a00; }
+.wd-tile.x { background: var(--wd-x); border-color: var(--wd-x); color: #e7e9f3; }
+
+.wd-message {
+  margin: 0;
+  min-height: 1.4em;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: .9rem;
+}
+
+/* ---------------------------------------------------------------- Tastatur */
+
+.wd-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 520px;
+}
+
+.wd-keyrow {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+}
+
+.wd-key {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 44px;
+  height: 46px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2, rgba(255, 255, 255, .04));
+  color: var(--text);
+  font-weight: 700;
+  font-size: .9rem;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background .12s, color .12s, border-color .12s;
+}
+
+.wd-key.wide { flex: 0 0 66px; max-width: 66px; font-size: .72rem; }
+.wd-key:hover:not(:disabled) { border-color: var(--accent); }
+.wd-key:disabled { opacity: .55; cursor: default; }
+.wd-key.g { background: var(--wd-g); border-color: var(--wd-g); color: #06230f; }
+.wd-key.y { background: var(--wd-y); border-color: var(--wd-y); color: #241a00; }
+.wd-key.x { background: var(--wd-x); border-color: var(--wd-x); color: #b9bfd0; }
+
+/* ---------------------------------------------------------------- Legende */
+
+.wd-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: .8rem;
+  color: var(--text-dim);
+}
+
+.wd-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.wd-swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.wd-swatch.wd-g { background: var(--wd-g); }
+.wd-swatch.wd-y { background: var(--wd-y); }
+.wd-swatch.wd-x { background: var(--wd-x); }
+
+/* ---------------------------------------------------------------- Overlay */
+
+.wd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(4, 7, 15, .72);
+  backdrop-filter: blur(3px);
+}
+
+.wd-overlay[hidden] { display: none; }
+
+.wd-modal {
+  width: min(420px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 22px;
+  text-align: center;
+}
+
+.wd-modal h2 { margin: 0 0 8px; font-size: 1.25rem; }
+
+.wd-answer {
+  margin: 0 0 12px;
+  color: var(--text-dim);
+  font-size: .92rem;
+}
+
+.wd-answer strong {
+  color: var(--text);
+  letter-spacing: .18em;
+  text-transform: uppercase;
+}
+
+.wd-ov-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+/* ---------------------------------------------------------------- Seite */
+
+.wd-side {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+}
+
+.wd-side-title { margin: 0 0 10px; font-size: 1rem; }
+
+.wd-rules {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text-dim);
+  font-size: .9rem;
+}
+
+.wd-tip {
+  margin: 12px 0 0;
+  font-size: .82rem;
+  color: var(--text-muted, #9aa3b2);
+}
+
+@media (max-width: 480px) {
+  .wd-key { height: 42px; font-size: .82rem; }
+  .wd-key.wide { flex-basis: 54px; max-width: 54px; font-size: .66rem; }
+  .wd-tile { border-radius: 6px; }
+}
+
+@media (min-width: 900px) {
+  .gp-wordle {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    align-items: start;
+    column-gap: 22px;
+  }
+  .gp-wordle > .daily-banner,
+  .gp-wordle > .guest-banner,
+  .gp-wordle > .game-topbar,
+  .gp-wordle > .wd-toolbar { grid-column: 1 / -1; }
+  .gp-wordle > .wd-stage { grid-column: 1; }
+  .gp-wordle > .wd-side { grid-column: 2; }
+}

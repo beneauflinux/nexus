@@ -33,6 +33,23 @@
   font-size: 0.875rem;
 }
 
+/* Schwierigkeitswahl – kompakt, damit der Kopfbereich flach bleibt. */
+.gp-flappy .flappy-diff {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gp-flappy .flappy-diff .diff-btn {
+  padding: 6px 12px;
+  font-size: 0.82rem;
+}
+
+.gp-flappy .flappy-diff .diff-btn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
 /* ------------------------------------------------------------------ Bühne */
 
 /* Bühne in jeder Breite höhenbegrenzt: Höhe = Viewport minus Kopfbereich

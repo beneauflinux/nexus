@@ -609,6 +609,7 @@ select.input option { background: var(--surface); color: var(--text); }
 .cover-maze       { background: linear-gradient(135deg, #064e3b 0%, #10b981 55%, #a7f3d0 100%); }
 .cover-blockblast { background: linear-gradient(135deg, #7c2d12 0%, #ef4444 55%, #fca5a5 100%); }
 .cover-flappy     { background: linear-gradient(135deg, #0c4a6e 0%, #0ea5e9 55%, #fde047 100%); }
+.cover-wordle     { background: linear-gradient(135deg, #14532d 0%, #22c55e 55%, #facc15 100%); }
 .cover-default    { background: linear-gradient(135deg, #1e1b4b, #4c1d95); }
 
 /* ------------------------------------------------------------------ Game-Cards */
@@ -1519,3 +1520,81 @@ body.consent-open { overflow: hidden; }
 @media (max-width: 480px) {
   #install-banner { gap: 10px 11px; padding: 12px 13px; }
 }
+
+/* ------------------------------------------------------------------ Spieleübersicht: Filter */
+
+.games-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.games-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.games-chip {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-dim);
+  font-weight: 600;
+  font-size: .85rem;
+  cursor: pointer;
+  transition: all .15s;
+}
+
+.games-chip:hover { border-color: var(--accent); color: #fff; }
+.games-chip.active {
+  background: var(--gradient);
+  border-color: transparent;
+  color: #fff;
+}
+.games-chip .chip-count { opacity: .7; font-weight: 700; margin-left: 4px; }
+
+.games-search input {
+  width: 240px;
+  max-width: 100%;
+  padding: 9px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: .9rem;
+}
+.games-search input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Slots halten die Grid-Zellen der Karten; versteckt wird der Slot selbst. */
+.game-slot { display: contents; }
+.game-slot[hidden] { display: none; }
+
+.games-empty { margin-top: 18px; color: var(--text-dim); }
+
+.continue-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.continue-strip h3 { margin: 0 6px 0 0; font-size: .95rem; }
+
+.continue-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  text-decoration: none;
+  font-size: .85rem;
+}
+.continue-link:hover { border-color: var(--accent); }

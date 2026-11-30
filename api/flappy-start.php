@@ -2,8 +2,11 @@
 /**
  * API: Flattervogel-Runde starten.
  *
- * POST {} oder { difficulty }
- * → { ok, token, seed, config }
+ * POST {}                 → normale Runde mit Zufalls-Seed
+ * POST { difficulty }     → Leicht/Mittel/Schwer
+ * POST { daily: true }    → Tages-Challenge (ein Versuch pro Tag, Seed vom Server)
+ *
+ * → { ok, token, seed, config, difficulty, daily }
  *
  * Der Seed wird serverseitig erzeugt und in game_sessions.state_json
  * gespeichert. Der Client baut daraus dieselben Röhren; beim Abschluss sendet
@@ -20,15 +23,26 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $input = json_decode(file_get_contents('php://input'), true) ?? [];
 $difficulty = (string)($input['difficulty'] ?? 'medium');
 if (!valid_difficulty($difficulty)) $difficulty = 'medium';
+$daily = !empty($input['daily']);
 
-$seed = random_int(0, 4294967295);
-
-// start_game_session() prüft Login, CSRF, Schwierigkeit und das Spiel selbst.
-$token = start_game_session('flappy', $difficulty, ['seed' => $seed]);
+if ($daily) {
+    // Legt den Tagesversuch an (einmalig pro Tag) und nutzt den Tages-Seed.
+    $token = daily_start('flappy');
+    $session = db_row('SELECT difficulty, state_json FROM game_sessions WHERE token = ?', [$token]);
+    $state = json_decode((string)($session['state_json'] ?? ''), true) ?: [];
+    $seed = (int)($state['seed'] ?? 0);
+    $difficulty = valid_difficulty($session['difficulty'] ?? null) ? (string)$session['difficulty'] : 'medium';
+} else {
+    $seed = random_int(0, 4294967295);
+    // start_game_session() prüft Login, CSRF, Schwierigkeit und das Spiel selbst.
+    $token = start_game_session('flappy', $difficulty, ['seed' => $seed]);
+}
 
 json_out([
-    'ok'     => true,
-    'token'  => $token,
-    'seed'   => $seed,
-    'config' => flappy_config(),
+    'ok'         => true,
+    'token'      => $token,
+    'seed'       => $seed,
+    'config'     => flappy_config($difficulty),
+    'difficulty' => $difficulty,
+    'daily'      => $daily,
 ]);

@@ -30,6 +30,20 @@ function daily_games(): array
             'value_format' => 'time',
             'levels'       => 3,
         ],
+        'flappy' => [
+            'label'        => 'Flattervogel',
+            'difficulty'   => 'medium',
+            'order'        => 'desc',
+            'score_label'  => 'Röhren',
+            'value_format' => 'number',
+        ],
+        'wordle' => [
+            'label'        => 'Wörtle',
+            'difficulty'   => 'medium',
+            'order'        => 'asc',
+            'score_label'  => 'Versuche',
+            'value_format' => 'number',
+        ],
     ];
 }
 
@@ -83,9 +97,11 @@ function daily_challenge(string $gameKey): ?array
 function daily_meta(string $gameKey, string $date, int $seed): array
 {
     $meta = ['daily' => $date];
+    if (in_array($gameKey, ['blockfill', 'flappy', 'wordle'], true)) {
+        $meta['seed'] = $seed;
+    }
     if ($gameKey === 'blockfill') {
         $cfg = daily_config($gameKey);
-        $meta['seed'] = $seed;
         $meta['levels'] = [];
         $meta['daily_levels'] = max(1, (int)($cfg['levels'] ?? 3));
     }

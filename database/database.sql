@@ -457,7 +457,8 @@ INSERT INTO games (game_key, name, description, category, cover_key, score_label
 ('blockfill', 'Blockfill', 'Zeichne eine durchgehende Linie vom Start durch jedes graue Feld – ohne Kreuzung, bis zur Sackgasse. Jedes Level wird frisch erzeugt und ist garantiert lösbar.', 'Puzzle', 'blockfill', 'Gemeisterte Level', 'best', 'desc', 6),
 ('maze', 'Labyrinth malen', 'Eine Bewegung läuft immer bis zur nächsten Wand. Bemale jeden Boden des Labyrinths – übermalen ist erlaubt, jede Extrarunde kostet Sterne.', 'Logik & Denken', 'maze', 'Gemeisterte Labyrinthe', 'best', 'desc', 7),
 ('blockblast', 'Block Blast', 'Lege drei Blöcke pro Runde auf das 8×8-Feld und räume volle Reihen. Combos bringen extra Punkte – wie lange hältst du durch?', 'Arcade', 'blockblast', 'Höchster Score', 'best', 'desc', 8),
-('flappy', 'Flattervogel', 'Ein Flügelschlag, ein Tipp zu viel – fliege durch die Lücken zwischen den Röhren und sammle so viele wie möglich. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'flappy', 'Höchste Röhrenzahl', 'best', 'desc', 9);
+('flappy', 'Flattervogel', 'Ein Flügelschlag, ein Tipp zu viel – fliege durch die Lücken zwischen den Röhren und sammle so viele wie möglich. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'flappy', 'Höchste Röhrenzahl', 'best', 'desc', 9),
+('wordle', 'Wörtle', 'Sechs Versuche für ein Wort mit fünf Buchstaben. Grün heißt richtige Stelle, gelb heißt im Wort enthalten. Die Lösung bleibt auf dem Server – jede Runde wird dort geprüft.', 'Wortspiele', 'wordle', 'Beste Versuche', 'best', 'asc', 10);
 
 -- Achievements
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
@@ -510,4 +511,9 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('flappy_first', 'Erster Flug',        'Spiele deine erste Runde Flattervogel.',                  '🐤', 'gameplays:flappy', 1,     30,  30, 47),
 ('flappy_10',    'Röhrenflieger',      'Flog in einer Runde durch 10 Röhren.',                    '🪶', 'gamemaxscore:flappy', 10, 70,  70, 48),
 ('flappy_25',    'Windläufer',         'Flog in einer Runde durch 25 Röhren.',                    '💨', 'gamemaxscore:flappy', 25, 120, 120, 49),
-('flappy_50',    'Röhrenlegende',      'Flog in einer Runde durch 50 Röhren.',                    '🏆', 'flagcount:flappy:1', 1,  180, 180, 50);
+('flappy_50',    'Röhrenlegende',      'Flog in einer Runde durch 50 Röhren.',                    '🏆', 'flagcount:flappy:1', 1,  180, 180, 50),
+('wordle_first', 'Erste Buchstaben',   'Spiele deine erste Runde Wörtle.',                        '🅰️', 'gameplays:wordle',  1,   30,  30, 51),
+('wordle_win',   'Wort gefunden',      'Löse dein erstes Wörtle.',                                '📝', 'gamecount:wordle',  1,   40,  40, 52),
+('wordle_10',    'Wortschmied',        'Löse zehn Wörtle.',                                       '🖋️', 'gamecount:wordle', 10,  120, 120, 53),
+('wordle_three', 'Kurz und bündig',    'Löse ein Wörtle in höchstens drei Versuchen.',            '⚡', 'flagcount:wordle:2', 1,   80,  80, 54),
+('wordle_one',   'Direkttreffer',      'Löse ein Wörtle mit dem allerersten Versuch.',            '🎯', 'flagcount:wordle:4', 1,  150, 150, 55);
