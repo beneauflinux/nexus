@@ -458,7 +458,8 @@ INSERT INTO games (game_key, name, description, category, cover_key, score_label
 ('maze', 'Labyrinth malen', 'Eine Bewegung läuft immer bis zur nächsten Wand. Bemale jeden Boden des Labyrinths – übermalen ist erlaubt, jede Extrarunde kostet Sterne.', 'Logik & Denken', 'maze', 'Gemeisterte Labyrinthe', 'best', 'desc', 7),
 ('blockblast', 'Block Blast', 'Lege drei Blöcke pro Runde auf das 8×8-Feld und räume volle Reihen. Combos bringen extra Punkte – wie lange hältst du durch?', 'Arcade', 'blockblast', 'Höchster Score', 'best', 'desc', 8),
 ('flappy', 'Flattervogel', 'Ein Flügelschlag, ein Tipp zu viel – fliege durch die Lücken zwischen den Röhren und sammle so viele wie möglich. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'flappy', 'Höchste Röhrenzahl', 'best', 'desc', 9),
-('wordle', 'Wörtle', 'Sechs Versuche für ein Wort mit fünf Buchstaben. Grün heißt richtige Stelle, gelb heißt im Wort enthalten. Die Lösung bleibt auf dem Server – jede Runde wird dort geprüft.', 'Wortspiele', 'wordle', 'Beste Versuche', 'best', 'asc', 10);
+('wordle', 'Wörtle', 'Sechs Versuche für ein Wort mit fünf Buchstaben. Grün heißt richtige Stelle, gelb heißt im Wort enthalten. Die Lösung bleibt auf dem Server – jede Runde wird dort geprüft.', 'Wortspiele', 'wordle', 'Beste Versuche', 'best', 'asc', 10),
+('connect-four', 'Vier gewinnt', 'Wirf deine Steine in eine der sieben Spalten und verbinde vier in einer Reihe, Spalte oder Diagonale. Drei KI-Stufen – jede Runde wird serverseitig nachgespielt.', 'Strategie', 'connect-four', 'Punkte', 'sum', 'desc', 11);
 
 -- Achievements
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES

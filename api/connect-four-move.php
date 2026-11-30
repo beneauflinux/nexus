@@ -1,0 +1,95 @@
+<?php
+/**
+ * API: Vier-gewinnt-Zug (serverseitig geführt).
+ *
+ * POST { token, column }   column = -1 → nur Zustand abrufen/initialisieren
+ *                          column 0..6 → Spielerzug, Server antwortet mit KI-Zug
+ *
+ * Der Server führt Brett und Ergebnis selbst. Punkte werden später in
+ * api/submit-score.php aus genau diesem Zustand berechnet.
+ */
+require_once __DIR__ . '/../includes/init.php';
+require_once __DIR__ . '/../includes/connect_four.php';
+
+header('Content-Type: application/json; charset=utf-8');
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    json_error('Nur POST erlaubt.', 405);
+}
+
+require_login();
+csrf_check();
+
+$input  = json_decode(file_get_contents('php://input'), true) ?? [];
+$token  = (string)($input['token'] ?? '');
+$column = array_key_exists('column', $input) ? (int)$input['column'] : -1;
+
+if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
+    json_error('Ungültiges Spielsitzungs-Token.');
+}
+if ($column < -1 || $column >= CF_COLS) {
+    json_error('Ungültige Spalte.');
+}
+if (!db_table_has_column('game_sessions', 'state_json')) {
+    json_error('Serverseitige Spielstände fehlen – bitte database/migrate-server-authoritative.sql importieren.', 503);
+}
+
+$user = current_user();
+$pdo  = db();
+$pdo->beginTransaction();
+
+try {
+    $stmt = $pdo->prepare(
+        'SELECT gs.*, g.game_key
+           FROM game_sessions gs JOIN games g ON g.id = gs.game_id
+          WHERE gs.token = ? FOR UPDATE'
+    );
+    $stmt->execute([$token]);
+    $session = $stmt->fetch();
+
+    if (!$session || (int)$session['user_id'] !== (int)$user['id']) {
+        $pdo->rollBack();
+        json_error('Spielsitzung nicht gefunden.', 404);
+    }
+    if ($session['game_key'] !== 'connect-four') {
+        $pdo->rollBack();
+        json_error('Diese Spielsitzung gehört nicht zu Vier gewinnt.', 400);
+    }
+    if ($session['status'] !== 'active') {
+        $pdo->rollBack();
+        json_error('Diese Spielsitzung ist bereits abgeschlossen.', 409);
+    }
+
+    // Zustand laden oder beim ersten Aufruf anlegen.
+    $state = null;
+    if (!empty($session['state_json'])) {
+        $decoded = json_decode((string)$session['state_json'], true);
+        if (is_array($decoded) && isset($decoded['board'])) {
+            $state = $decoded;
+        }
+    }
+    if ($state === null) {
+        $state = cf_initial_state((string)$session['difficulty']);
+    }
+
+    // Spielerzug anwenden (column = -1 überspringt das).
+    if ($column >= 0 && !cf_apply_player_move($state, $column)) {
+        $pdo->rollBack();
+        json_error('Diese Spalte ist voll oder du bist nicht am Zug.', 409);
+    }
+
+    // KI antwortet, wenn sie am Zug ist.
+    if (($state['status'] ?? '') === 'active' && ($state['turn'] ?? '') === 'ai') {
+        cf_apply_ai_move($state);
+    }
+
+    $pdo->prepare('UPDATE game_sessions SET state_json = ? WHERE id = ?')
+        ->execute([json_encode($state, JSON_UNESCAPED_UNICODE), (int)$session['id']]);
+
+    $pdo->commit();
+    json_out(cf_public_state($state));
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    error_log('[GamingPlatform] connect-four-move: ' . $e->getMessage());
+    json_error('Interner Fehler beim Zug.', 500);
+}

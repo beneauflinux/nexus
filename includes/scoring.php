@@ -17,6 +17,7 @@ require_once __DIR__ . '/game2048.php';
 require_once __DIR__ . '/sudoku.php';
 require_once __DIR__ . '/memory.php';
 require_once __DIR__ . '/chess.php';
+require_once __DIR__ . '/connect_four.php';
 require_once __DIR__ . '/blockfill.php';
 require_once __DIR__ . '/wordle.php';
 require_once __DIR__ . '/flappy.php';
@@ -96,6 +97,7 @@ function evaluate_and_award(string $token, array $result): array
         switch ($session['game_key']) {
             case 'sudoku':      $eval = score_sudoku($session, $result, $serverDuration);      break;
             case 'tic-tac-toe': $eval = score_tictactoe($session, $result, $serverDuration);   break;
+            case 'connect-four': $eval = score_connect_four($session, $result, $serverDuration); break;
             case 'memory':      $eval = score_memory($session, $result, $serverDuration);      break;
             case 'g2048':       $eval = score_2048($session, $result, $serverDuration, $recordBroken); break;
             case 'chess':       $eval = score_chess($session, $result, $serverDuration);      break;
@@ -349,6 +351,65 @@ function score_tictactoe(array $session, array $result, int $serverDuration): ar
         'aux_value'   => null,
         'won'         => $outcome === 'win',
         'reason'      => 'Tic-Tac-Toe: ' . ['win' => 'Sieg', 'draw' => 'Unentschieden', 'loss' => 'Niederlage'][$outcome]
+                          . ' (' . difficulty_label($diff) . ')',
+        'detail'      => ['outcome' => $outcome, 'moves' => $moves, 'verified' => 'server'],
+        'outcome'     => $outcome,
+    ];
+}
+
+/** Vier-gewinnt-Ergebnis bewerten (nur aus dem Serverzustand). */
+function score_connect_four(array $session, array $result, int $serverDuration): array
+{
+    $diff = (string)$session['difficulty'];
+
+    $state = null;
+    if (!empty($session['state_json'])) {
+        $decoded = json_decode((string)$session['state_json'], true);
+        if (is_array($decoded)) $state = $decoded;
+    }
+
+    if (!$state || ($state['status'] ?? '') !== 'finished' || empty($state['winner'])) {
+        json_error('Diese Runde wurde nicht serverseitig gespielt. Bitte starte eine neue Runde.', 409);
+    }
+
+    if ($serverDuration < 3) json_error('Runde zu kurz – Ergebnis ungültig.');
+
+    $winner = (string)$state['winner'];
+    $player = (string)($state['player'] ?? 'X');
+    $outcome = $winner === 'draw' ? 'draw' : ($winner === $player ? 'win' : 'loss');
+
+    $board = is_array($state['board'] ?? null) ? $state['board'] : [];
+    if (count($board) !== CF_CELLS) json_error('Spielverlauf unplausibel.');
+
+    // Steine im Brett müssen zur Zugzahl passen und der Sieger zur Gewinnlinie.
+    $stones = 0;
+    foreach ($board as $cell) if ($cell !== '' && $cell !== null) $stones++;
+    $moves = (int)($state['moves'] ?? 0);
+    if ($moves !== $stones) json_error('Spielverlauf unplausibel.');
+
+    // Kürzester Sieg: 4 eigene + 3 gegnerische Steine = 7 Züge; Remis = 42.
+    if ($moves < 7 || $moves > CF_CELLS) json_error('Spielverlauf unplausibel.');
+    if ($outcome === 'draw' && $moves !== CF_CELLS) json_error('Spielverlauf unplausibel.');
+
+    if ($outcome !== 'draw') {
+        $win = cf_winning_line($board);
+        if ($win === null || $win['symbol'] !== $winner) json_error('Spielverlauf unplausibel.');
+    }
+
+    $map = [
+        'win'  => ['easy' => 20, 'medium' => 40, 'hard' => 70],
+        'draw' => ['easy' => 5,  'medium' => 10, 'hard' => 15],
+        'loss' => ['easy' => 2,  'medium' => 3,  'hard' => 5],
+    ];
+    $points = $map[$outcome][$diff] ?? 0;
+
+    return [
+        'points'      => $points,
+        'xp'          => $points,
+        'score_value' => $points,
+        'aux_value'   => null,
+        'won'         => $outcome === 'win',
+        'reason'      => 'Vier gewinnt: ' . ['win' => 'Sieg', 'draw' => 'Unentschieden', 'loss' => 'Niederlage'][$outcome]
                           . ' (' . difficulty_label($diff) . ')',
         'detail'      => ['outcome' => $outcome, 'moves' => $moves, 'verified' => 'server'],
         'outcome'     => $outcome,
