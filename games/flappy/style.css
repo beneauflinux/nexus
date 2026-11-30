@@ -222,12 +222,31 @@
   .gp-flappy {
     grid-template-columns: minmax(0, 1fr) 320px;
     align-items: start;
+    gap: 12px;
+    padding-top: 8px;   /* .game-shell hat 30px */
+  }
+
+  /* Gast-Hinweis flach wie auf dem Handy, damit er wenig Kopfhöhe kostet. */
+  .gp-flappy .guest-banner {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+    padding: 8px 12px;
+    font-size: 0.8rem;
   }
 
   .gp-flappy .game-topbar,
-  .gp-flappy .flappy-toolbar,
-  .gp-flappy .guest-banner {
+  .gp-flappy .flappy-toolbar {
     grid-column: 1 / -1;
+  }
+
+  .gp-flappy .game-topbar {
+    margin-bottom: 0;
+  }
+
+  /* Auf dem Handy ist der Untertitel schon ausgeblendet; auf dem Desktop kostet
+     er zwei Zeilen Kopfhöhe, die dem 9:16-Feld fehlen. */
+  .gp-flappy .flappy-sub {
+    display: none;
   }
 
   .gp-flappy .flappy-stage {
