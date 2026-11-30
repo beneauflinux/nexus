@@ -326,6 +326,18 @@
   }
 
   function bindEvents() {
+    // Startet die KI-Runde erst, wenn der Computer-Modus sichtbar ist
+    // (bei Direktlink auf eine 1v1-Partie läuft sonst eine leere Session mit).
+    const tabAi = document.getElementById('cf-tab-ai');
+    if (tabAi) {
+      tabAi.addEventListener('click', function () {
+        if (S.pendingStart) {
+          S.pendingStart = false;
+          beginRound();
+        }
+      });
+    }
+
     els.board.addEventListener('click', function (e) {
       const cell = e.target.closest('.cf-cell');
       if (!cell) return;
@@ -490,6 +502,12 @@
   }
 
   function beginRound() {
+    const aiView = document.getElementById('cf-mode-ai');
+    if (aiView && aiView.hidden) {
+      S.pendingStart = true;
+      return;
+    }
+
     S.roundSeq++;
     S.roundStartedAt = Date.now();
     const myRound = S.roundSeq;

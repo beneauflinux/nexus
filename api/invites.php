@@ -14,6 +14,7 @@
  */
 require_once __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/../includes/chess.php';
+require_once __DIR__ . '/../includes/connect_four.php';
 
 header('Content-Type: application/json; charset=utf-8');
 require_login();
@@ -24,7 +25,7 @@ $me = (int)$user['id'];
 /** Spiele, die 1v1-Herausforderungen unterstützen (game_key-Whitelist). */
 function versus_games(): array
 {
-    return ['tic-tac-toe', 'chess'];
+    return ['tic-tac-toe', 'chess', 'connect-four'];
 }
 
 /** Veraltete Einladungen/Warteschlangen Lazy-Cleanup (10 Minuten). */
@@ -377,13 +378,15 @@ if ($action === 'accept') {
         } else {
             $state = $gameKey === 'chess'
                 ? json_encode(chess_initial_state($settings['time_control'], $settings['rated']), JSON_UNESCAPED_UNICODE)
-                : json_encode([
-                    'board' => '.........',
-                    'turn' => 'X',
-                    'moves' => 0,
-                    'last' => -1,
-                    'awards' => [],
-                ], JSON_UNESCAPED_UNICODE);
+                : ($gameKey === 'connect-four'
+                    ? json_encode(cf_pvp_initial_state(), JSON_UNESCAPED_UNICODE)
+                    : json_encode([
+                        'board' => '.........',
+                        'turn' => 'X',
+                        'moves' => 0,
+                        'last' => -1,
+                        'awards' => [],
+                    ], JSON_UNESCAPED_UNICODE));
             $pdo->prepare('INSERT INTO multiplayer_matches (room_id, game_id, status, state, created_at)
                            VALUES (?, ?, "active", ?, NOW())')
                 ->execute([(int)$inv['room_id'], (int)$room['game_id'], $state]);

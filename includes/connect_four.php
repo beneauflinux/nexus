@@ -263,6 +263,34 @@ function cf_ai_col(array $board, string $ai, string $player, string $difficulty)
     return $bestCol >= 0 ? $bestCol : $free[0];
 }
 
+/** Brett-String (42 Zeichen) wieder in eine Feldliste umwandeln. */
+function cf_board_parse(string $str): array
+{
+    $out = [];
+    for ($i = 0; $i < CF_CELLS; $i++) {
+        $ch = $str[$i] ?? '.';
+        $out[] = ($ch === '.' || $ch === '') ? '' : $ch;
+    }
+    return $out;
+}
+
+/**
+ * Startzustand einer 1v1-Partie (Host = X und beginnt).
+ * Das Brett liegt hier wie in multiplayer_matches üblich als String vor.
+ */
+function cf_pvp_initial_state(): array
+{
+    return [
+        'board'      => str_repeat('.', CF_CELLS),
+        'turn'       => 'X',
+        'moves'      => 0,
+        'last'       => null,
+        'win_line'   => null,
+        'awards'     => [],
+        'updated_at' => time(),
+    ];
+}
+
 /** Neuen Runden-Zustand anlegen. Der Mensch spielt X und beginnt. */
 function cf_initial_state(string $difficulty): array
 {

@@ -13,6 +13,7 @@
  */
 require_once __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/../includes/chess.php';
+require_once __DIR__ . '/../includes/connect_four.php';
 
 header('Content-Type: application/json; charset=utf-8');
 require_login();
@@ -59,6 +60,9 @@ function match_state(array $m): array
     if (!is_array($s)) $s = [];
     if (($m['game_key'] ?? '') === 'chess') {
         return array_merge(chess_initial_state(), $s);
+    }
+    if (($m['game_key'] ?? '') === 'connect-four') {
+        return array_merge(cf_pvp_initial_state(), $s);
     }
     return array_merge([
         'board' => '.........',
@@ -158,6 +162,15 @@ function match_payload(array $m, int $me): array
             'clock' => chess_clock_view($state),
             'elo' => is_array($state['elo'] ?? null) ? $state['elo'] : [],
             'my_ratings' => chess_ratings_public($me),
+        ];
+    } elseif (($m['game_key'] ?? '') === 'connect-four') {
+        $payload += [
+            'board' => (string)$state['board'],
+            'turn' => $active ? $state['turn'] : null,
+            'moves' => (int)$state['moves'],
+            'last' => isset($state['last']) ? (int)$state['last'] : null,
+            'win_line' => is_array($state['win_line'] ?? null) ? $state['win_line'] : null,
+            'my_turn' => $active && $state['turn'] === $m['my_symbol'],
         ];
     } else {
         $payload += [
@@ -341,7 +354,7 @@ csrf_check();
 
 // ---------------------------------------------------------------- Tic-Tac-Toe
 if ($action === 'move' && ($m0 = load_participant_match(validate_int($input['match_id'] ?? null, 1, 9223372036854775807, 'Partie'), $me))
-    && ($m0['game_key'] ?? '') !== 'chess') {
+    && ($m0['game_key'] ?? '') === 'tic-tac-toe') {
     $m = $m0;
     if ($m['status'] !== 'active') json_error('Diese Partie ist bereits beendet.', 409);
     $cell = validate_int($input['cell'] ?? null, 0, 8, 'Feld');
@@ -424,6 +437,83 @@ if ($action === 'move' && ($m0 = load_participant_match(validate_int($input['mat
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         error_log('[GamingPlatform] match/move: ' . $e->getMessage());
+        json_error('Zug konnte nicht verarbeitet werden.', 500);
+    }
+}
+
+// -------------------------------------------------------------- Vier gewinnt
+if ($action === 'move' && ($m0 = load_participant_match(validate_int($input['match_id'] ?? null, 1, 9223372036854775807, 'Partie'), $me))
+    && ($m0['game_key'] ?? '') === 'connect-four') {
+    $column = validate_int($input['column'] ?? null, 0, CF_COLS - 1, 'Spalte');
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $m = load_participant_match((int)$m0['id'], $me, true);
+        if ($m['status'] !== 'active') {
+            $pdo->rollBack();
+            json_error('Diese Partie ist bereits beendet.', 409);
+        }
+
+        $state = match_state($m);
+        $board = cf_board_parse((string)$state['board']);
+        if (($state['turn'] ?? '') !== $m['my_symbol']) {
+            $pdo->rollBack();
+            json_error('Nicht dein Zug.', 409);
+        }
+
+        $idx = cf_drop($board, $column, (string)$m['my_symbol']);
+        if ($idx < 0) {
+            $pdo->rollBack();
+            json_error('Diese Spalte ist voll.', 409);
+        }
+
+        $state['board'] = cf_board_string($board);
+        $state['moves'] = (int)$state['moves'] + 1;
+        $state['last'] = $idx;
+        $state['updated_at'] = time();
+
+        $win = cf_winning_line($board);
+        $boardFull = !cf_free_columns($board);
+
+        // Noch kein Ende: nur Zugrecht wechseln.
+        if ($win === null && !$boardFull) {
+            $state['turn'] = $m['my_symbol'] === 'X' ? 'O' : 'X';
+            $pdo->prepare('UPDATE multiplayer_matches SET state = ? WHERE id = ?')
+                ->execute([json_encode($state, JSON_UNESCAPED_UNICODE), (int)$m['id']]);
+            $pdo->commit();
+
+            $fresh = load_participant_match((int)$m['id'], $me);
+            json_out(['ok' => true, 'match' => match_payload($fresh, $me)]);
+        }
+
+        $opponentId = (int)db_val(
+            'SELECT user_id FROM game_participants WHERE room_id = ? AND user_id <> ?',
+            [(int)$m['room_id'], $me]
+        );
+
+        $winnerUserId = null;
+        if ($win !== null) {
+            $winnerUserId = $win['symbol'] === 'X' ? (int)$m['host_id'] : $opponentId;
+            $state['win_line'] = $win['line'];
+        }
+
+        $awards = award_multiplayer_result($pdo, (int)$m['game_id'], $m['game_key'], $m['game_name'], [$me, $opponentId], $winnerUserId);
+        $state['awards'] = $awards;
+        $state['turn'] = null;
+
+        finish_match($pdo, $m, json_encode($state, JSON_UNESCAPED_UNICODE), $winnerUserId);
+        $pdo->commit();
+
+        $fresh = load_participant_match((int)$m['id'], $me);
+        json_out([
+            'ok' => true,
+            'match' => match_payload($fresh, $me),
+            'awarded' => $awards[$me] ?? null,
+        ]);
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('[GamingPlatform] match/connect-four: ' . $e->getMessage());
         json_error('Zug konnte nicht verarbeitet werden.', 500);
     }
 }
