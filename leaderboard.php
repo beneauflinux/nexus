@@ -41,13 +41,21 @@ $chessMissing = false;
 
 if ($board === 'global') {
     $rows = dbq(
-        'SELECT u.id, u.username, u.avatar, s.level, s.total_points, s.games_played, s.wins
-           FROM user_stats s JOIN users u ON u.id = s.user_id
+        "SELECT u.id, u.username, u.avatar, s.level, s.total_points, s.games_played, s.wins,
+                COALESCE(f.best, 0) AS flappy_best,
+                COALESCE(ds.current_streak, 0) AS streak
+           FROM user_stats s
+           JOIN users u ON u.id = s.user_id
+           LEFT JOIN (SELECT gs.user_id, MAX(gs.score_value) AS best
+                        FROM game_scores gs JOIN games g ON g.id = gs.game_id
+                       WHERE g.game_key = 'flappy'
+                       GROUP BY gs.user_id) f ON f.user_id = u.id
+           LEFT JOIN user_daily_streaks ds ON ds.user_id = u.id
           WHERE s.games_played > 0
           ORDER BY s.total_points DESC, s.level DESC, u.username
-          LIMIT 100'
+          LIMIT 100"
     )->fetchAll();
-    $columns = ['Level', 'Punkte', 'Elo', 'Partien', 'Siege'];
+    $columns = ['Level', 'Punkte', 'Elo', '🐤 Flappy', '🔥 Tages-Serie', 'Partien', 'Siege'];
 
     if ($user) {
         $ownRank = 1 + (int)db_val('SELECT COUNT(*) FROM user_stats WHERE total_points > ?', [(int)$user['total_points']]);
@@ -60,14 +68,22 @@ if ($board === 'global') {
     $params = array_merge(array_map('intval', $friendIds), [(int)$user['total_points']], array_map('intval', $friendIds));
 
     $rows = dbq(
-        "SELECT u.id, u.username, u.avatar, s.level, s.total_points, s.games_played, s.wins
-           FROM user_stats s JOIN users u ON u.id = s.user_id
+        "SELECT u.id, u.username, u.avatar, s.level, s.total_points, s.games_played, s.wins,
+                COALESCE(f.best, 0) AS flappy_best,
+                COALESCE(ds.current_streak, 0) AS streak
+           FROM user_stats s
+           JOIN users u ON u.id = s.user_id
+           LEFT JOIN (SELECT gs.user_id, MAX(gs.score_value) AS best
+                        FROM game_scores gs JOIN games g ON g.id = gs.game_id
+                       WHERE g.game_key = 'flappy'
+                       GROUP BY gs.user_id) f ON f.user_id = u.id
+           LEFT JOIN user_daily_streaks ds ON ds.user_id = u.id
           WHERE u.id IN ($in) AND s.games_played > 0
           ORDER BY s.total_points DESC, s.level DESC, u.username
           LIMIT 100",
         array_slice($params, 0, count($friendIds))
     )->fetchAll();
-    $columns = ['Level', 'Punkte', 'Elo', 'Partien', 'Siege'];
+    $columns = ['Level', 'Punkte', 'Elo', '🐤 Flappy', '🔥 Tages-Serie', 'Partien', 'Siege'];
 
     $ownRank = 1 + (int)db_val(
         "SELECT COUNT(*) FROM user_stats
@@ -166,6 +182,17 @@ if ($board === 'global') {
             ];
         }
     }
+}
+
+// Flappy-Bestwert und Tages-Serie für die eigene Zeile (falls außerhalb Top 100).
+if (($board === 'global' || $board === 'friends') && $user && $ownRow) {
+    $ownRow['flappy_best'] = (int)db_val(
+        "SELECT COALESCE(MAX(gs.score_value), 0) FROM game_scores gs JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ? AND g.game_key = 'flappy'",
+        [(int)$user['id']]
+    );
+    $streakRow = daily_streak((int)$user['id']);
+    $ownRow['streak'] = (int)$streakRow['current'];
 }
 
 // Gesamt-Elo für globale/freundesinterne Ranglisten ergänzen.
@@ -279,6 +306,8 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                                 <td>Lv. <?= (int)$r['level'] ?></td>
                                 <td><strong><?= nf($r['total_points']) ?></strong></td>
                                 <td><strong style="color:var(--accent-2)"><?= $r['elo'] === null ? '–' : nf($r['elo']) ?></strong></td>
+                                <td><?= (int)($r['flappy_best'] ?? 0) > 0 ? '🐤 ' . nf($r['flappy_best']) : '–' ?></td>
+                                <td><?= (int)($r['streak'] ?? 0) > 0 ? '🔥 ' . nf($r['streak']) : '–' ?></td>
                                 <td><?= nf($r['games_played']) ?></td>
                                 <td><?= nf($r['wins']) ?></td>
                             <?php endif; ?>
