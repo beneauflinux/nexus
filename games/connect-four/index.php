@@ -56,6 +56,11 @@ page_header([
           </div>
         </div>
 
+        <div class="cf-daily-banner" id="cf-daily-banner" hidden>
+          🔥 <strong>Tages-Challenge</strong> – ein Versuch pro Tag, die Stufe ist vorgegeben.
+          <a href="<?= url('daily.php?game=connect-four') ?>">Zur Tagesrangliste</a>
+        </div>
+
         <div class="cf-status is-player" id="cf-status" aria-live="polite">Du bist am Zug</div>
 
         <!-- Einwurf-Leiste: eine Taste pro Spalte -->
@@ -84,6 +89,7 @@ page_header([
           <div class="cf-result-actions">
             <button type="button" class="btn btn-primary" id="cf-next">Nächste Runde</button>
             <button type="button" class="btn btn-ghost" id="cf-choose-diff">Schwierigkeit wählen</button>
+            <a class="btn btn-ghost" id="cf-daily-link" href="<?= url('daily.php?game=connect-four') ?>" hidden>🏆 Tagesrangliste</a>
             <a class="btn btn-ghost" href="<?= url('games.php') ?>">📚 Zur Spieleübersicht</a>
           </div>
         </div>

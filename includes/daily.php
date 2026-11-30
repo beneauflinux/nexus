@@ -44,6 +44,15 @@ function daily_games(): array
             'score_label'  => 'Versuche',
             'value_format' => 'number',
         ],
+        'connect-four' => [
+            'label'        => 'Vier gewinnt',
+            'difficulty'   => 'medium',
+            'order'        => 'desc',
+            'score_label'  => 'Spielpunkte',
+            'value_format' => 'number',
+            'note'         => 'gleiche KI-Stufe für alle',
+            'rule'         => 'gleiche KI-Stufe für alle · gewertet werden die meisten Punkte',
+        ],
     ];
 }
 

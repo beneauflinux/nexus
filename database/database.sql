@@ -517,4 +517,8 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('wordle_win',   'Wort gefunden',      'Löse dein erstes Wörtle.',                                '📝', 'gamecount:wordle',  1,   40,  40, 52),
 ('wordle_10',    'Wortschmied',        'Löse zehn Wörtle.',                                       '🖋️', 'gamecount:wordle', 10,  120, 120, 53),
 ('wordle_three', 'Kurz und bündig',    'Löse ein Wörtle in höchstens drei Versuchen.',            '⚡', 'flagcount:wordle:2', 1,   80,  80, 54),
-('wordle_one',   'Direkttreffer',      'Löse ein Wörtle mit dem allerersten Versuch.',            '🎯', 'flagcount:wordle:4', 1,  150, 150, 55);
+('wordle_one',   'Direkttreffer',      'Löse ein Wörtle mit dem allerersten Versuch.',            '🎯', 'flagcount:wordle:4', 1,  150, 150, 55),
+('connect_four_first', 'Vier gewinnt: Einstieg', 'Spiele deine erste Runde Vier gewinnt.',                  '🔴', 'gameplays:connect-four',     1,  30,  30, 56),
+('connect_four_win',   'Vier in einer Reihe',   'Gewinne deine erste Partie Vier gewinnt.',                '🏆', 'gamecount:connect-four',     1,  40,  40, 57),
+('connect_four_10',    'Reihenmeister',         'Gewinne zehn Partien Vier gewinnt.',                      '🟡', 'gamecount:connect-four',    10, 120, 120, 58),
+('connect_four_hard',  'KI-Besieger',           'Schlage die KI auf "Schwer".',                           '🤖', 'gamecount_hard:connect-four', 1, 150, 150, 59);

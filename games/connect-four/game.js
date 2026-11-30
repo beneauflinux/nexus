@@ -39,6 +39,7 @@
 
   const S = {
     difficulty: 'medium',
+    daily: false,          // Tages-Challenge (?daily=1) – ein Versuch pro Tag
     roundNumber: 0,
     roundSeq: 0,
     roundStartedAt: 0,
@@ -181,10 +182,14 @@
     els.hudTurn.textContent = '–';
 
     let token = null;
-    try { token = await Platform.startSession(GAME_KEY, S.difficulty); } catch (e) { token = null; }
+    try {
+      token = await Platform.startSession(GAME_KEY, S.difficulty, S.daily ? { daily: true } : null);
+    } catch (e) { token = null; }
     if (myRound !== S.roundSeq) return;
 
     if (!token) {
+      // Bei der Tages-Challenge niemals auf eine lokale (ungewertete) Runde ausweichen.
+      if (S.daily) { showDailyNotice('Die Tages-Challenge konnte nicht gestartet werden.'); return; }
       startLocalRound(myRound);
       return;
     }
@@ -194,8 +199,9 @@
     if (myRound !== S.roundSeq) return;
 
     if (!res || !res.ok) {
-      Platform.toast((res && res.error) || 'Runde konnte nicht geladen werden.', 'error');
       S.token = null;
+      if (S.daily) { showDailyNotice((res && res.error) || 'Die Tages-Challenge ist heute bereits gespielt.'); return; }
+      Platform.toast((res && res.error) || 'Runde konnte nicht geladen werden.', 'error');
       startLocalRound(myRound);
       return;
     }
@@ -299,6 +305,8 @@
       diffWrap: root.querySelector('#cf-diff-wrap'),
       diffGroup: root.querySelector('#cf-diff-group'),
       status: root.querySelector('#cf-status'),
+      dailyBanner: root.querySelector('#cf-daily-banner'),
+      dailyLink: root.querySelector('#cf-daily-link'),
       board: root.querySelector('#cf-board'),
       dropbar: root.querySelector('#cf-dropbar'),
       legend: root.querySelector('#cf-legend'),
@@ -320,7 +328,15 @@
 
     bindEvents();
 
-    els.hudDiff.textContent = DIFF_LABELS[S.difficulty];
+    // Tages-Challenge: Stufe kommt vom Server, ein Versuch pro Tag.
+    S.daily = new URLSearchParams(window.location.search).get('daily') === '1';
+    if (S.daily) {
+      if (els.dailyBanner) els.dailyBanner.hidden = false;
+      els.hudDiff.textContent = 'Tages-Challenge';
+      els.diffGroup.querySelectorAll('.diff-btn').forEach(function (b) { b.disabled = true; });
+    } else {
+      els.hudDiff.textContent = DIFF_LABELS[S.difficulty];
+    }
     renderStats();
     beginRound();
   }
@@ -477,10 +493,27 @@
 
   function showResultPanel(outcome) {
     els.result.hidden = false;
-    els.resultTitle.textContent = RESULT_TITLES[outcome] || 'Runde beendet';
+    els.resultTitle.textContent = (S.daily ? 'Tages-Challenge: ' : '') + (RESULT_TITLES[outcome] || 'Runde beendet');
     els.resultTitle.className = 'cf-result-title is-' + outcome;
     els.resultPoints.textContent = '';
     els.resultPoints.classList.remove('has-points');
+    els.next.hidden = S.daily;
+    if (els.dailyLink) els.dailyLink.hidden = !S.daily;
+  }
+
+  /** Hinweis, wenn die Tages-Challenge heute nicht (mehr) spielbar ist. */
+  function showDailyNotice(message) {
+    S.roundOver = true;
+    S.turn = null;
+    lockBoard(true);
+    setStatus('Tages-Challenge', 'is-done');
+    els.result.hidden = false;
+    els.resultTitle.textContent = 'Tages-Challenge';
+    els.resultTitle.className = 'cf-result-title is-draw';
+    els.resultPoints.textContent = message || 'Heute bereits gespielt.';
+    els.resultPoints.classList.add('has-points');
+    els.next.hidden = true;
+    if (els.dailyLink) els.dailyLink.hidden = false;
   }
 
   function focusDifficultyPicker() {
@@ -492,6 +525,7 @@
   // ------------------------------------------------------------ Rundenablauf
 
   function setDifficulty(diff) {
+    if (S.daily) return; // Stufe ist bei der Tages-Challenge vorgegeben
     if (!DIFF_LABELS[diff] || diff === S.difficulty) return;
     S.difficulty = diff;
     els.hudDiff.textContent = DIFF_LABELS[diff];

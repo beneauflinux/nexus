@@ -18,11 +18,16 @@ $streak    = daily_streak((int)$user['id']);
 $endsIn    = daily_ends_in();
 $levels    = $cfg ? (int)($cfg['levels'] ?? 0) : 0;
 $label     = $cfg ? (string)($cfg['score_label'] ?? 'Wert') : 'Wert';
-$rule      = $levels > 0
-    ? $levels . ' Level · schnellste Serverzeit gewinnt'
-    : (($cfg['order'] ?? 'desc') === 'asc'
-        ? 'gleiches Rätsel für alle · gewertet werden die wenigsten ' . $label
-        : 'gleiches Spielfeld für alle · gewertet werden die meisten ' . $label);
+$note      = $cfg && !empty($cfg['note'])
+    ? (string)$cfg['note']
+    : ($levels > 0 ? $levels . ' Level für alle' : 'gleiches Spielfeld für alle');
+$rule      = $cfg && !empty($cfg['rule'])
+    ? (string)$cfg['rule']
+    : ($levels > 0
+        ? $levels . ' Level · schnellste Serverzeit gewinnt'
+        : (($cfg['order'] ?? 'desc') === 'asc'
+            ? 'gleiches Rätsel für alle · gewertet werden die wenigsten ' . $label
+            : 'gleiches Spielfeld für alle · gewertet werden die meisten ' . $label));
 
 page_header([
     'title' => 'Tägliche Challenge – ' . APP_NAME,
@@ -80,7 +85,7 @@ page_header([
           <h3><?= game_icon($gameKey) ?> <?= e($cfg['label']) ?></h3>
           <p>
             Schwierigkeit <span class="badge badge-<?= e($challenge['difficulty']) ?>"><?= e(difficulty_label($challenge['difficulty'])) ?></span>
-            · <?= $levels > 0 ? $levels . ' Level für alle' : 'gleiches Spielfeld für alle' ?>
+            · <?= e($note) ?>
             · <?= $levels > 0 ? 'Wertung automatisch nach dem letzten Level' : 'Wertung am Rundenende' ?>
           </p>
         </div>
