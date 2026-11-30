@@ -705,7 +705,7 @@ function score_blockfill(array $session, array $result, int $serverDuration): ar
  *
  * Flags (aux_value):
  *  1 = mindestens ein Level mit 3 Sternen
- *  2 = mindestens 10 Level, alle mit 3 Sternen
+ *  2 = mindestens 10 Level mit je 3 Sternen (wie im Achievement-Text)
  *  4 = mindestens 15 Labyrinthe in einer Runde
  */
 function score_maze(array $session, array $result, int $serverDuration): array
@@ -722,7 +722,11 @@ function score_maze(array $session, array $result, int $serverDuration): array
     if ($levels > 0 && $stars < $levels) json_error('Sterne unplausibel.');
     if ($stars > $levels * 3) json_error('Sterne unplausibel.');
     if ($perfect > $levels) json_error('Perfekte Level unplausibel.');
-    if ($levels > 0 && $time < $levels * 3) json_error('Spieldauer unplausibel.');
+    // Zeit ist bei Labyrinth malen nur informativ (Punkte, Flags und
+    // Achievements hängen nicht an ihr), deshalb genügt eine grobe
+    // Untergrenze von einer Sekunde pro Labyrinth. Die alte Grenze von drei
+    // Sekunden pro Level hat schnelle, aber echte Runden abgelehnt.
+    if ($levels > 0 && $time < $levels) json_error('Spieldauer unplausibel.');
 
     $cleared = $levels >= MAZE_CLEAR_LEVELS;
     $points = $levels * 16 + $stars * 3;
@@ -732,7 +736,7 @@ function score_maze(array $session, array $result, int $serverDuration): array
 
     $flags = 0;
     if ($perfect > 0) $flags |= 1;                          // mindestens ein 3-Sterne-Level
-    if ($levels >= 10 && $perfect === $levels) $flags |= 2; // 10 Level, alle perfekt
+    if ($levels >= 10 && $perfect >= 10) $flags |= 2;       // 10 Level mit je 3 Sternen
     if ($levels >= 15) $flags |= 4;                         // 15 Labyrinthe in einer Runde
 
     return [
