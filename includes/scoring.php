@@ -529,9 +529,15 @@ function score_chess(array $session, array $result, int $serverDuration): array
         if (!$move) {
             json_error('Zug ' . ($plies + 1) . ' ist nicht regelkonform.', 422);
         }
-        if (!empty($move['ep'])) $flags |= 1;
-        if (!empty($move['castle'])) $flags |= 2;
-        if (!empty($move['promotion'])) $flags |= 4;
+        // Sonderzug-Erfolge gelten nur für eigene Züge – die Zugliste enthält
+        // auch die Bot-Züge, sonst würde z. B. eine Rochade des Bots zählen.
+        // Weiß (gerade Halbzüge) ist immer der Spieler.
+        if ($plies % 2 === 0) {
+            if (!empty($move['ep'])) $flags |= 1;
+            if (!empty($move['castle'])) $flags |= 2;
+            // Der Erfolg lautet ausdrücklich "in eine Dame umwandeln".
+            if (!empty($move['promotion']) && strtoupper((string)($move['promo'] ?? '')) === 'Q') $flags |= 4;
+        }
 
         $pos = chess_apply($pos, $move);
         $keys[] = chess_position_key($pos);
