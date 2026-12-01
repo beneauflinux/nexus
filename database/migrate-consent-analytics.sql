@@ -109,14 +109,23 @@ CREATE TABLE IF NOT EXISTS analytics_daily (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------------------------
--- 3) Alte Bestwerte/Speicherstände der neu gestalteten Spiele zurücksetzen.
---    Blockfill und Labyrinth sind jetzt laufzeitgenerierte Level-Puzzles;
---    alte Runden-Ergebnisse wären irreführend. Achievements bleiben erhalten.
+-- 3) Kein Daten-Reset mehr.
+--
+--    Ursprünglich (v1.8.0) wurden hier Bestwerte und Spielstände von Blockfill
+--    und Labyrinth gelöscht, weil beide Spiele damals neu gestaltet wurden.
+--    `database.sql` enthält diesen Altbestand längst nicht mehr, und eine
+--    bestehende Installation, die diese Datei erst später über den Runner
+--    einspielt, würde damit gültige Werte löschen. Deshalb ist der Reset hier
+--    nur noch dokumentiert und läuft nicht mehr mit.
+--
+--    Wer ihn auf einer wirklich alten Datenbank bewusst nachholen will, führt
+--    die beiden Anweisungen einmalig von Hand aus (z. B. in phpMyAdmin):
+--
+--    DELETE gs FROM game_scores gs
+--      JOIN games g ON g.id = gs.game_id
+--     WHERE g.game_key IN ('blockfill', 'maze');
+--
+--    DELETE sv FROM game_saves sv
+--      JOIN games g ON g.id = sv.game_id
+--     WHERE g.game_key IN ('blockfill', 'maze');
 -- --------------------------------------------------------------------------
-DELETE gs FROM game_scores gs
-  JOIN games g ON g.id = gs.game_id
- WHERE g.game_key IN ('blockfill', 'maze');
-
-DELETE sv FROM game_saves sv
-  JOIN games g ON g.id = sv.game_id
- WHERE g.game_key IN ('blockfill', 'maze');

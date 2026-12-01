@@ -1091,6 +1091,30 @@ try {
 }
 check('Testmigration wieder entfernt', !is_file($probe));
 
+// Client-seitige Kommandos (DELIMITER, \G, CREATE PROCEDURE …) kann der Runner
+// nicht ausführen – die Datei würde erst beim Deploy abbrechen. Deshalb vorab
+// prüfen, was nach dem Entfernen von Kommentaren an den Server ginge.
+$clientCommands = [];
+foreach (migration_files() as $migrationFile) {
+    $sql = (string)file_get_contents(migration_dir() . '/' . $migrationFile);
+    foreach (migration_statements($sql) as $statement) {
+        $flat = trim(preg_replace('/\s+/', ' ', $statement));
+        if (preg_match('/^DELIMITER\b/i', $flat)
+            || preg_match('/\bCREATE\s+(PROCEDURE|FUNCTION|TRIGGER|EVENT)\b/i', $flat)
+            || preg_match('/^USE\s+\S+/i', $flat)
+            || preg_match('/\\\\G\s*$/', $flat)
+        ) {
+            $clientCommands[] = $migrationFile . ' → ' . substr($flat, 0, 40);
+            break;
+        }
+    }
+}
+check(
+    'Migrationsdateien ohne client-seitige Kommandos',
+    $clientCommands === [],
+    implode(' | ', $clientCommands)
+);
+
 if ($failures > 0) {
     $summary = "{$failures} von {$checks} Prüfungen fehlgeschlagen";
 } elseif ($skips > 0) {
