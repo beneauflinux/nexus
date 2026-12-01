@@ -21,6 +21,7 @@ require_once __DIR__ . '/connect_four.php';
 require_once __DIR__ . '/blockfill.php';
 require_once __DIR__ . '/wordle.php';
 require_once __DIR__ . '/flappy.php';
+require_once __DIR__ . '/stack.php';
 require_once __DIR__ . '/daily.php';
 
 // ------------------------------------------------------------------ Session
@@ -104,6 +105,7 @@ function evaluate_and_award(string $token, array $result): array
             case 'blockfill':   $eval = score_blockfill($session, $result, $serverDuration); break;
             case 'maze':        $eval = score_maze($session, $result, $serverDuration); break;
             case 'flappy':      $eval = score_flappy($session, $result, $serverDuration); break;
+            case 'stack':       $eval = score_stack($session, $result, $serverDuration); break;
             case 'wordle':      $eval = score_wordle($session, $result, $serverDuration); break;
             case 'blockblast':  $eval = score_blockblast($session, $result, $serverDuration, $recordBroken); break;
             default:
@@ -914,6 +916,105 @@ function score_flappy(array $session, array $result, int $serverDuration): array
         'detail'      => [
             'pipes' => $pipes, 'frames' => $frames, 'duration' => $seconds,
             'flaps' => count($list), 'seed' => $seed, 'difficulty' => $difficulty,
+            'daily' => daily_session_date($session) !== null, 'verified' => 'server',
+        ],
+        'outcome'     => $won ? 'win' : 'loss',
+    ];
+}
+
+/**
+ * Stack Tower: Turm aus Blöcken, vollständig serverseitig geprüft.
+ *
+ * Der Client sendet nur die Frames seiner Tipps. Bewegung, Überlappung,
+ * abgeschnittene Kanten, perfekte Treffer und das Rundenende entstehen
+ * ausschließlich aus dem Replay in includes/stack.php (Seed aus
+ * game_sessions.state_json).
+ *
+ * Flags (aux_value):
+ *  1 = mindestens fünf perfekte Stapel in einer Runde
+ *  2 = mindestens 20 Blöcke
+ *  4 = mindestens 40 Blöcke
+ */
+function score_stack(array $session, array $result, int $serverDuration): array
+{
+    $state = null;
+    if (!empty($session['state_json'])) {
+        $decoded = json_decode((string)$session['state_json'], true);
+        if (is_array($decoded) && isset($decoded['seed'])) $state = $decoded;
+    }
+    if ($state === null) {
+        json_error('Diese Runde wurde nicht serverseitig gestartet. Bitte starte eine neue Runde.', 409);
+    }
+
+    $seed = validate_int($state['seed'] ?? null, 0, 4294967295, 'Seed');
+    $difficulty = valid_difficulty($session['difficulty'] ?? null) ? (string)$session['difficulty'] : 'medium';
+    $cfg = stack_config($difficulty);
+
+    if (daily_session_date($session) !== null) {
+        $challenge = daily_challenge('stack');
+        if (!$challenge || (int)$challenge['seed'] !== $seed) {
+            json_error('Der Seed gehört nicht zur Tages-Challenge.', 422);
+        }
+    }
+
+    $rawDrops = $result['drops'] ?? null;
+    if (!is_array($rawDrops)) json_error('Tipps fehlen – Ergebnis nicht prüfbar.');
+    if (count($rawDrops) > 2000) json_error('Zu viele Tipps.');
+
+    $drops = [];
+    $prev = -1;
+    foreach ($rawDrops as $v) {
+        if (!is_numeric($v)) json_error('Ungültige Tipps.');
+        $frame = (int)$v;
+        if ($frame <= $prev) json_error('Tipps sind nicht aufsteigend.');
+        // Ein sehr schmaler Turm braucht nur wenige Frames bis zum nächsten
+        // Treffer – alles darunter ist technisch nicht spielbar.
+        if ($prev >= 0 && $frame - $prev < 4) json_error('Tipps liegen zu dicht beieinander.');
+        $drops[] = $frame;
+        $prev = $frame;
+    }
+
+    if ($serverDuration < 3) json_error('Ergebnis zu schnell eingereicht.');
+
+    $replay = stack_replay($seed, $drops, $difficulty);
+    if (!$replay['ok']) {
+        json_error('Ergebnis nicht nachvollziehbar: ' . $replay['error'] . '.', 422);
+    }
+
+    // Das Replay kann nicht länger gedauert haben als die Serverzeit
+    // (plus Toleranz für Laden und Rundenstart).
+    $frames = (int)$replay['frames'];
+    if ($frames > ($serverDuration + 5) * (int)$cfg['fps']) {
+        json_error('Spieldauer unplausibel.', 422);
+    }
+
+    $blocks  = (int)$replay['blocks'];
+    $perfect = (int)$replay['perfect'];
+    $won     = $blocks >= 10;
+
+    // Leicht bringt 80 %, Schwer 125 % – sonst wäre die leichte Stufe für
+    // Punkte immer die schlechtere Wahl.
+    $points = (int)round(($blocks * 6 + $perfect * 4) * stack_points_factor($difficulty));
+    $points = max(0, min(300, $points));
+
+    $flags = 0;
+    if ($perfect >= 5) $flags |= 1;
+    if ($blocks >= 20) $flags |= 2;
+    if ($blocks >= 40) $flags |= 4;
+
+    return [
+        'points'      => $points,
+        'xp'          => (int)ceil($points / 2),
+        'score_value' => $blocks,                    // Leaderboard: meiste Blöcke
+        'aux_value'   => $flags,
+        'won'         => $won,
+        'reason'      => 'Stack Tower: ' . $blocks . ' Blöcke',
+        'detail'      => [
+            'blocks' => $blocks, 'perfect' => $perfect,
+            'width' => (int)$replay['width'], 'frames' => $frames,
+            'duration' => (int)ceil($frames / max(1, (int)$cfg['fps'])),
+            'died' => (bool)$replay['died'], 'narrow' => (bool)$replay['narrow'],
+            'seed' => $seed, 'difficulty' => $difficulty,
             'daily' => daily_session_date($session) !== null, 'verified' => 'server',
         ],
         'outcome'     => $won ? 'win' : 'loss',

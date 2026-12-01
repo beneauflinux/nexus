@@ -1,0 +1,90 @@
+<?php
+require_once __DIR__ . '/../../includes/init.php';
+
+$gameKey = 'stack';
+$game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
+if (!$game) { http_response_code(404); die('Spiel nicht gefunden.'); }
+
+page_header([
+    'title' => $game['name'] . ' – Nexus Arcade',
+    'css'   => ['games/stack/style.css'],
+    'js'    => ['assets/js/daily.js', 'games/stack/game.js'],
+    'nav'   => 'games',
+]);
+?>
+<main>
+  <div class="container game-shell gp-stack" id="stack-root"
+       data-game-key="<?= e($gameKey) ?>">
+
+    <?php if (!current_user()): ?>
+    <div class="guest-banner">🕵️ <strong>Gastmodus:</strong>
+      <span class="gb-long">Punkte und Bestwerte werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</span>
+      <span class="gb-short"><a href="<?= url('register.php') ?>">Registrieren</a> für Punkte.</span>
+    </div>
+    <?php endif; ?>
+
+    <div class="daily-banner" id="stack-daily-banner" hidden>
+      <div class="daily-banner-main">
+        <span class="daily-banner-icon">📅</span>
+        <div>
+          <strong>Tages-Challenge</strong>
+          <span class="daily-banner-sub">Heute für alle derselbe Turm · ein Versuch pro Tag</span>
+        </div>
+      </div>
+      <div class="daily-banner-meta">
+        <span>🔥 <strong id="stack-daily-streak">0</strong> Tage Serie</span>
+        <span>Neuer Tag in <strong id="stack-daily-countdown" data-countdown data-ends-in="0">–</strong></span>
+      </div>
+    </div>
+
+    <div class="game-topbar">
+      <div>
+        <h1>🏗️ <span class="grad"><?= e($game['name']) ?></span></h1>
+        <p class="stack-sub">Tippe im richtigen Moment: Was über den Turm hinausragt, wird abgeschnitten. Ein Treffer fast ohne Versatz hält die Breite.</p>
+      </div>
+      <div class="hud">
+        <div class="hud-item"><span class="hud-label">Blöcke</span><span class="hud-value" id="stack-score">0</span></div>
+        <div class="hud-item"><span class="hud-label">Bestwert</span><span class="hud-value" id="stack-best">0</span></div>
+      </div>
+    </div>
+
+    <div class="stack-toolbar">
+      <button type="button" class="btn btn-primary btn-sm" id="stack-start">▶ Start</button>
+      <div class="stack-diff" id="stack-diff" role="group" aria-label="Schwierigkeit">
+        <button type="button" class="diff-btn" data-diff="easy">Leicht</button>
+        <button type="button" class="diff-btn active" data-diff="medium" aria-pressed="true">Normal</button>
+        <button type="button" class="diff-btn" data-diff="hard">Schwer</button>
+      </div>
+      <span class="stack-hint">Tippen, klicken oder Leertaste setzt den Block.</span>
+    </div>
+
+    <div class="stack-stage">
+      <canvas id="stack-canvas" class="stack-canvas" width="360" height="640"
+              aria-label="Stack Tower: Turm aus Blöcken. Tippen, klicken oder Leertaste setzt den schwebenden Block."></canvas>
+
+      <!-- Overlay liegt in der Bühne, damit es auch im Vollbild sichtbar bleibt. -->
+      <div class="stack-overlay" id="stack-overlay" hidden>
+        <div class="stack-modal" role="dialog" aria-modal="true" aria-labelledby="stack-ov-title">
+          <h2 id="stack-ov-title">Turm beendet</h2>
+          <div class="stack-ov-facts" id="stack-ov-facts"></div>
+          <div class="alert alert-success" id="stack-ov-reward" hidden></div>
+          <div class="stack-ov-actions" id="stack-ov-actions"></div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="stack-side">
+      <h2 class="stack-side-title">So funktioniert's</h2>
+      <ul class="stack-rules">
+        <li><span>Der Block läuft über den Turm – ein <strong>Tippen, Klicken oder die Leertaste</strong> lässt ihn fallen.</span></li>
+        <li><span>Was über den Turm hinausragt, wird abgeschnitten: Der Turm wird mit jedem Versatz schmaler.</span></li>
+        <li><span>Ein Treffer mit fast keinem Versatz ist <strong>perfekt</strong> – die Breite bleibt vollständig erhalten.</span></li>
+        <li><span>Verfehlt der Block den Turm oder wird er zu schmal, ist die Runde vorbei. Jeder Block zählt einen Punkt.</span></li>
+        <li><span><strong>Schwer</strong> läuft schneller und bringt 25 % mehr Punkte, <strong>Leicht</strong> 25 % weniger – die Bestwerte werden je Stufe getrennt geführt.</span></li>
+      </ul>
+      <p class="stack-tip">💡 Jede Runde wird serverseitig aus dem Seed und deinen Tipps nachgespielt – der Punktewert lässt sich also nicht fälschen.</p>
+    </aside>
+
+  </div>
+</main>
+<?php page_footer(); ?>

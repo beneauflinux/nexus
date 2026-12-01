@@ -1,0 +1,237 @@
+<?php
+/**
+ * Stack Tower – serverseitige, deterministische Turm-Simulation.
+ * ============================================================================
+ * Der Client bekommt beim Start einen Seed und bewegt daraus dieselben Blöcke.
+ * Beim Abschluss sendet er NUR die Frames seiner Tipps. Der Server spielt die
+ * Runde damit komplett neu ab: Überlappung, abgeschnittene Kanten, perfekte
+ * Treffer und das Rundenende entstehen ausschließlich hier – Punkte lassen
+ * sich also nicht fälschen.
+ *
+ * Determinismus: 60 feste Schritte pro Sekunde und Ganzzahl-Rechnung in
+ * 1/1000 Blockbreiten (scale). Die Dreiecksbewegung nutzt nur +, % und
+ * intdiv, damit JS und PHP bit-identisch rechnen.
+ *
+ * Einheiten: Längen in 1/1000 Blockbreiten, Geschwindigkeit in Einheiten je
+ * Frame. Der Turm-Fußabdruck liegt als Intervall je Achse vor (x0..x1,
+ * z0..z1); geschnitten wird immer nur auf der Achse, auf der der Block läuft.
+ */
+
+require_once __DIR__ . '/game2048.php'; // rng2048_next (mulberry32)
+
+/**
+ * Schwierigkeitsgrade – nur die Werte, die vom Normalmaß abweichen.
+ * Das Tempo wird als ganzzahliger Bruch angewendet, damit Client und Replay
+ * exakt dieselbe Geschwindigkeit erhalten.
+ */
+function stack_difficulties(): array
+{
+    return [
+        'easy'   => ['speed_num' => 4, 'speed_den' => 5],
+        'medium' => ['speed_num' => 1, 'speed_den' => 1],
+        'hard'   => ['speed_num' => 6, 'speed_den' => 5],
+    ];
+}
+
+/** Punkte-Faktor je Schwierigkeitsgrad – schnelleres Spiel bringt mehr. */
+function stack_points_factor(string $difficulty): float
+{
+    return ['easy' => 0.8, 'hard' => 1.25][$difficulty] ?? 1.0;
+}
+
+/** Spielkonstanten – werden auch an den Client ausgeliefert. */
+function stack_config(?string $difficulty = null): array
+{
+    $grades = stack_difficulties();
+    $d = ($difficulty !== null && isset($grades[$difficulty])) ? $difficulty : 'medium';
+
+    return array_merge([
+        'fps'           => 60,
+        'scale'         => 1000,   // 1 Blockbreite = 1000 Einheiten
+        'base_w'        => 1000,   // Startbreite des Grundblocks
+        'block_h'       => 650,    // Höhe eines Blocks (nur Darstellung)
+        'perfect_tol'   => 14,     // Versatz, ab dem ein Treffer "perfekt" ist
+        'speed_base'    => 30,     // Einheiten je Frame auf Stufe 1
+        'speed_step'    => 2,      // mehr Tempo je Block
+        'speed_max'     => 64,     // Obergrenze des Tempos
+        'travel_margin' => 220,    // Weg über die Turmkante hinaus
+        'min_width'     => 90,     // darunter ist der Turm zu schmal
+        'max_blocks'    => 400,    // harte Obergrenze fürs Replay
+        'max_frames'    => 16200,  // 4,5 Minuten
+    ], $grades[$d]);
+}
+
+/**
+ * Bewegungsdaten des schwebenden Blocks.
+ *
+ * @param int   $level 1 = erster schwebender Block
+ * @param array $fp    Turm-Fußabdruck (x0, x1, z0, z1) VOR dem Fall
+ * @param int   $side  +1 = kommt von links, -1 = von rechts
+ * @return array{axis:string,width:int,R:int,speed:int,side:int}
+ */
+function stack_block_setup(int $level, array $fp, array $cfg, int $side): array
+{
+    // Abwechselnd auf x und z – ergibt den isometrischen Versatz.
+    $axis  = ($level % 2 === 1) ? 'x' : 'z';
+    $lo    = (int)$fp[$axis . '0'];
+    $hi    = (int)$fp[$axis . '1'];
+    $width = max(1, $hi - $lo);
+
+    // Der Block startet vollständig neben dem Turm: von der Blockmitte bis
+    // zum Umkehrpunkt braucht es die ganze Breite plus den Reisezuschlag.
+    $R = $width + (int)$cfg['travel_margin'];
+
+    $speed = (int)$cfg['speed_base'] + ($level - 1) * (int)$cfg['speed_step'];
+    if ($speed > (int)$cfg['speed_max']) $speed = (int)$cfg['speed_max'];
+    $speed = intdiv($speed * (int)$cfg['speed_num'], (int)$cfg['speed_den']);
+    if ($speed < 1) $speed = 1;
+
+    return [
+        'axis'  => $axis,
+        'width' => $width,
+        'R'     => $R,
+        'speed' => $speed,
+        'side'  => $side > 0 ? 1 : -1,
+    ];
+}
+
+/**
+ * Position des Blocks (Mitte auf der Bewegungsachse) im Frame $t.
+ *
+ * Dreieckswelle: Der Block startet an der einen Kante des Reisebereichs,
+ * läuft zur anderen und zurück. Nur Addition, Modulo und Vorzeichenwechsel –
+ * dadurch rechnet JS mit denselben Zahlen identisch.
+ */
+function stack_position(int $side, int $speed, int $t, int $R): int
+{
+    $p4  = 4 * $R;
+    // Rechtsstart beginnt bei 2R (oberer Umkehrpunkt), Linksstart bei 0.
+    $o   = ($side > 0) ? 0 : 2 * $R;
+    $dir = ($side > 0) ? 1 : -1;
+
+    $v = $o + $dir * $speed * $t;
+    $u = (($v % $p4) + $p4) % $p4;
+    if ($u > 2 * $R) $u = 4 * $R - $u;
+
+    return $u - $R;
+}
+
+/**
+ * Runde nachspielen.
+ *
+ * @param int   $seed       Seed der Session
+ * @param int[] $drops      Frames der Tipps (aufsteigend)
+ * @param string $difficulty Schwierigkeitsgrad der Session
+ * @return array{ok:bool,error?:string,blocks?:int,perfect?:int,frames?:int,died?:bool,narrow?:bool,width?:int}
+ */
+function stack_replay(int $seed, array $drops, string $difficulty = 'medium'): array
+{
+    $cfg = stack_config($difficulty);
+
+    $maxFrames = (int)$cfg['max_frames'];
+    $maxBlocks = (int)$cfg['max_blocks'];
+    $tol       = (int)$cfg['perfect_tol'];
+    $minWidth  = (int)$cfg['min_width'];
+    $half      = intdiv((int)$cfg['base_w'], 2);
+
+    // Tipps als Set; doppelte oder unsortierte Frames sind ungültig.
+    $dropSet = [];
+    $prev = -1;
+    foreach ($drops as $f) {
+        if (!is_numeric($f)) {
+            return ['ok' => false, 'error' => 'Ungültiger Tipp'];
+        }
+        $f = (int)$f;
+        if ($f < 0 || $f >= $maxFrames) {
+            return ['ok' => false, 'error' => 'Tipp liegt außerhalb der Runde'];
+        }
+        if ($f <= $prev) {
+            return ['ok' => false, 'error' => 'Tipps sind nicht aufsteigend'];
+        }
+        $dropSet[$f] = true;
+        $prev = $f;
+    }
+
+    // Der Seed bestimmt nur, von welcher Seite der erste Block kommt.
+    $rng  = $seed & 0xFFFFFFFF;
+    $side = rng2048_next($rng) < 0.5 ? 1 : -1;
+    $lastDrop = $prev;
+
+    $fp = ['x0' => -$half, 'x1' => $half, 'z0' => -$half, 'z1' => $half];
+
+    $level    = 1;
+    $blocks   = 0;
+    $perfect  = 0;
+    $died     = false;
+    $narrow   = false;
+    $widthMin = (int)$cfg['base_w'];
+    $frames   = 0;
+    $t        = 0;
+
+    $s = stack_block_setup($level, $fp, $cfg, $side);
+
+    for ($frame = 0; $frame < $maxFrames; $frame++) {
+        $frames = $frame + 1;
+
+        if (isset($dropSet[$frame])) {
+            $axis = $s['axis'];
+            $lo   = (int)$fp[$axis . '0'];
+            $hi   = (int)$fp[$axis . '1'];
+            $w    = $hi - $lo;
+
+            $p   = stack_position($s['side'], $s['speed'], $t, $s['R']);
+            $bLo = $p - intdiv($w, 2);
+            $bHi = $bLo + $w;
+
+            $oLo = max($lo, $bLo);
+            $oHi = min($hi, $bHi);
+            $ov  = $oHi - $oLo;
+
+            if ($ov <= 0) {
+                // Turm komplett verfehlt – die Runde endet mit diesem Tipp.
+                $died = true;
+                break;
+            }
+
+            if ($ov >= $w - $tol) {
+                // Perfekt: Breite bleibt vollständig erhalten.
+                $perfect++;
+            } else {
+                // Überstand wird abgeschnitten, der Turm wird schmaler.
+                $fp[$axis . '0'] = $oLo;
+                $fp[$axis . '1'] = $oHi;
+            }
+
+            $blocks++;
+
+            $wNow = (int)$fp[$axis . '1'] - (int)$fp[$axis . '0'];
+            if ($wNow < $widthMin) $widthMin = $wNow;
+            if ($wNow < $minWidth) {
+                $narrow = true;
+                break;
+            }
+            if ($blocks >= $maxBlocks) break;
+
+            $level++;
+            $side = -$side;
+            $s = stack_block_setup($level, $fp, $cfg, $side);
+            $t = -1;
+        }
+
+        $t++;
+
+        // Nach dem letzten Tipp endet die Aufzeichnung – mehr als den letzten
+        // Fall kann eine Runde nicht enthalten.
+        if ($frame >= $lastDrop) break;
+    }
+
+    return [
+        'ok'      => true,
+        'blocks'  => $blocks,
+        'perfect' => $perfect,
+        'frames'  => $frames,
+        'died'    => $died,
+        'narrow'  => $narrow,
+        'width'   => $widthMin,
+    ];
+}

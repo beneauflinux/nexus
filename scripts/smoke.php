@@ -202,6 +202,62 @@ function smoke_wordle_round(SmokeClient $client, bool $daily = false): array
     return $result;
 }
 
+/**
+ * Frames für einen sauberen Stack-Turm (Testhilfe).
+ *
+ * Spiegelt die Simulation aus includes/stack.php, um für jeden Block den
+ * Frame mit dem geringsten Versatz zur Turmmitte zu finden. Der Server prüft
+ * die Runde anschließend trotzdem vollständig selbst nach.
+ */
+function smoke_stack_drops(int $seed, int $count, string $difficulty = 'medium'): array
+{
+    $cfg = stack_config($difficulty);
+    $half = intdiv((int)$cfg['base_w'], 2);
+    $fp = ['x0' => -$half, 'x1' => $half, 'z0' => -$half, 'z1' => $half];
+    $rng = $seed & 0xFFFFFFFF;
+    $side = rng2048_next($rng) < 0.5 ? 1 : -1;
+
+    $drops = [];
+    $start = 0;   // Frame, in dem der aktuelle Block bei t = 0 steht
+
+    for ($level = 1; $level <= $count; $level++) {
+        $s = stack_block_setup($level, $fp, $cfg, $side);
+        $axis = (string)$s['axis'];
+        $w = (int)$s['width'];
+        $from = $level === 1 ? 0 : 8;   // Mindestabstand zwischen Tipps
+
+        // Nur der erste Durchlauf über den Turm zählt: Dort liegt der Frame
+        // mit dem geringsten Versatz. (Später kreuzt der Block erneut, würde
+        // die Aufzeichnung aber künstlich in die Länge ziehen.)
+        $span = intdiv(2 * (int)$s['R'], max(1, (int)$s['speed'])) + 40;
+        $bestT = $from;
+        $bestDist = PHP_INT_MAX;
+        for ($t = $from; $t < $from + $span; $t++) {
+            $dist = abs(stack_position($s['side'], $s['speed'], $t, $s['R']));
+            if ($dist < $bestDist) { $bestDist = $dist; $bestT = $t; }
+            if ($dist === 0) break;
+        }
+
+        $drops[] = $start + $bestT;
+
+        $p = stack_position($s['side'], $s['speed'], $bestT, $s['R']);
+        $bLo = $p - intdiv($w, 2);
+        $bHi = $bLo + $w;
+        $oLo = max($fp[$axis . '0'], $bLo);
+        $oHi = min($fp[$axis . '1'], $bHi);
+        if ($oHi - $oLo <= 0) break;
+        if ($oHi - $oLo < $w - (int)$cfg['perfect_tol']) {
+            $fp[$axis . '0'] = $oLo;
+            $fp[$axis . '1'] = $oHi;
+        }
+
+        $start = $drops[count($drops) - 1] + 1;
+        $side = -$side;
+    }
+
+    return $drops;
+}
+
 /** Partie-Zustand direkt aus der DB (nur für Testmanipulation). */
 function match_state_row(int $matchId): array
 {
@@ -407,6 +463,69 @@ try {
     $clientB->api('POST', '/api/blockfill-level.php', ['token' => $bfBToken, 'level' => 2, 'path' => [0, 1]]);
     $bfBCheck = $clientB->api('POST', '/api/blockfill-level.php', ['token' => $bfBToken, 'level' => 1]);
     check('Ungültige Linie wird nicht gespeichert', count($bfBCheck['done'] ?? []) === 0);
+
+    echo "\nStack Tower\n";
+    $stStart = $clientA->api('POST', '/api/stack-start.php', ['difficulty' => 'medium']);
+    $stToken = (string)($stStart['token'] ?? '');
+    $stSeed = (int)($stStart['seed'] ?? 0);
+    check('Runde gestartet', $stToken !== '' && isset($stStart['config']), (string)($stStart['error'] ?? ''));
+    check('Konfiguration geliefert', (int)($stStart['config']['base_w'] ?? 0) === 1000);
+
+    $stReplayA = stack_replay($stSeed, [40, 90, 140], 'medium');
+    $stReplayB = stack_replay($stSeed, [40, 90, 140], 'medium');
+    check('Replay ist deterministisch', ($stReplayA['ok'] ?? false) === true && $stReplayA === $stReplayB);
+
+    $stMiss = stack_replay($stSeed, [0], 'medium');
+    check('Tipp neben dem Turm beendet die Runde',
+        ($stMiss['ok'] ?? false) === true && (int)$stMiss['blocks'] === 0 && ($stMiss['died'] ?? false) === true);
+
+    $stDrops = smoke_stack_drops($stSeed, 12, 'medium');
+    check('Testfolge baut 12 Blöcke', count($stDrops) === 12);
+
+    // Mindestdauer der Wertung per Backdating erfüllen statt zu warten.
+    dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 30 SECOND WHERE token = ?', [$stToken]);
+    $stSubmit = $clientA->api('POST', '/api/submit-score.php', ['token' => $stToken, 'result' => ['drops' => $stDrops]]);
+    check('Runde gewertet', ($stSubmit['ok'] ?? false) === true, (string)($stSubmit['error'] ?? ''));
+    check('Punkte für den Turm', (int)($stSubmit['points'] ?? 0) > 0, 'points=' . ($stSubmit['points'] ?? 'fehlt'));
+
+    $stScore = db_row(
+        'SELECT score_value FROM game_scores
+          WHERE user_id = ? AND game_id = (SELECT id FROM games WHERE game_key = "stack")
+          ORDER BY id DESC LIMIT 1',
+        [$userA]
+    );
+    check('Blockzahl im Leaderboard', (int)($stScore['score_value'] ?? 0) >= 10, 'score=' . ($stScore['score_value'] ?? 'fehlt'));
+
+    $stDaily = $clientA->api('POST', '/api/stack-start.php', ['daily' => true]);
+    $stDailyToken = (string)($stDaily['token'] ?? '');
+    $stDailyAgain = $clientA->api('POST', '/api/stack-start.php', ['daily' => true]);
+    check(
+        'Daily gestartet und fortsetzbar',
+        $stDailyToken !== ''
+            && $stDailyToken === ($stDailyAgain['token'] ?? '')
+            && (int)($stDaily['seed'] ?? -1) === (int)($stDailyAgain['seed'] ?? -2),
+        (string)($stDaily['error'] ?? '')
+    );
+
+    $stDailyDrops = smoke_stack_drops((int)($stDaily['seed'] ?? 0), 6, 'medium');
+    dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 30 SECOND WHERE token = ?', [$stDailyToken]);
+    $stDailySubmit = $clientA->api('POST', '/api/submit-score.php', ['token' => $stDailyToken, 'result' => ['drops' => $stDailyDrops]]);
+    check('Daily gewertet', ($stDailySubmit['ok'] ?? false) === true, (string)($stDailySubmit['error'] ?? ''));
+
+    $stAttempt = db_row(
+        'SELECT finished_at, score_value FROM daily_attempts
+          WHERE user_id = ? AND game_key = "stack" AND challenge_date = ?',
+        [$userA, daily_today()]
+    );
+    check('Daily-Versuch abgeschlossen', $stAttempt && $stAttempt['finished_at'] !== null, json_encode($stAttempt));
+
+    $stSecond = $clientA->api('POST', '/api/stack-start.php', ['daily' => true]);
+    check('Zweiter Daily-Versuch abgelehnt', ($stSecond['ok'] ?? true) === false, json_encode($stSecond));
+
+    $stGamesPage = $clientA->request('GET', '/games.php')['body'];
+    check('Stack Tower in der Spieleübersicht', strpos($stGamesPage, 'Stack Tower') !== false);
+    $stPage = $clientA->request('GET', '/games/stack/')['body'];
+    check('Spielseite lädt', strpos($stPage, 'stack-canvas') !== false);
 
     echo "\nDaily-Sudoku\n";
     $sdA = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);

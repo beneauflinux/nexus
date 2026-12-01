@@ -1,0 +1,258 @@
+/* ============================================================================
+   STACK TOWER – Nexus Arcade
+   Namespace: .gp-stack
+   ============================================================================ */
+
+.gp-stack {
+  position: relative;
+  display: grid;
+  gap: 18px;
+  /* Fallback; game.js überschreibt den Wert mit der gemessenen Kopfhöhe. */
+  --stack-head: 290px;
+}
+
+.gp-stack [hidden] { display: none !important; }
+
+.gp-stack .gb-short { display: none; }
+
+.gp-stack .stack-sub {
+  color: var(--text-muted, #9aa3b2);
+  max-width: 62ch;
+  margin: 6px 0 0;
+}
+
+.gp-stack .stack-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.gp-stack .stack-hint {
+  color: var(--text-muted, #9aa3b2);
+  font-size: 0.875rem;
+}
+
+/* Schwierigkeitswahl – kompakt, damit der Kopfbereich flach bleibt. */
+.gp-stack .stack-diff {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gp-stack .stack-diff .diff-btn {
+  padding: 6px 12px;
+  font-size: 0.82rem;
+}
+
+.gp-stack .stack-diff .diff-btn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+/* ------------------------------------------------------------------ Bühne */
+
+/* Bühne in jeder Breite höhenbegrenzt: Höhe = Viewport minus Kopfbereich
+   (Navbar, Titel/HUD, Werkzeugleiste), Breite folgt aus 9:16. */
+.gp-stack .stack-stage {
+  position: relative;
+  width: max(240px, min(100%, calc((100dvh - var(--stack-head)) * 9 / 16)));
+  max-width: 420px;
+  margin: 0 auto;
+  aspect-ratio: 9 / 16;
+  border: 1px solid var(--border, rgba(255, 255, 255, .12));
+  border-radius: var(--radius-lg, 18px);
+  overflow: hidden;
+  background: #0b3d91;
+}
+
+/* Kein blaues Aufblitzen beim Tippen auf dem Handy. */
+.gp-stack .stack-stage,
+.gp-stack .stack-canvas {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.gp-stack .stack-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: pointer;
+  outline: none;
+}
+
+/* ------------------------------------------------------------------ Seitenleiste */
+
+.gp-stack .stack-side {
+  border: 1px solid var(--border, rgba(255, 255, 255, .12));
+  border-radius: var(--radius-lg, 18px);
+  background: var(--surface, rgba(255, 255, 255, .03));
+  padding: 18px 20px;
+}
+
+.gp-stack .stack-side-title {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+
+.gp-stack .stack-rules {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.gp-stack .stack-tip {
+  margin: 14px 0 0;
+  font-size: 0.85rem;
+  color: var(--text-muted, #9aa3b2);
+}
+
+/* ------------------------------------------------------------------ Overlay */
+
+.gp-stack .stack-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 20px;
+  overflow-y: auto;
+  background: rgba(6, 9, 16, .72);
+  backdrop-filter: blur(3px);
+}
+
+.gp-stack .stack-modal {
+  width: min(100%, 400px);
+  margin: auto;
+  padding: 24px;
+  text-align: center;
+  background: var(--surface, #12141d);
+  border: 1px solid var(--border, rgba(255, 255, 255, .12));
+  border-radius: var(--radius-lg, 18px);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+}
+
+.gp-stack .stack-modal h2 {
+  margin: 0 0 14px;
+  font-size: 1.25rem;
+}
+
+.gp-stack .stack-ov-facts {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  margin-bottom: 16px;
+}
+
+.gp-stack .stack-ov-facts div {
+  display: grid;
+  gap: 2px;
+  font-size: 0.75rem;
+  color: var(--text-muted, #9aa3b2);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.gp-stack .stack-ov-facts strong {
+  font-size: 1.5rem;
+  color: var(--text, #e6e8f0);
+  letter-spacing: 0;
+}
+
+.gp-stack .stack-ov-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* ------------------------------------------------------------------ Handy */
+
+@media (max-width: 899px) {
+  .gp-stack {
+    gap: 10px;
+    padding-top: 8px;   /* .game-shell hat 30px */
+  }
+
+  .gp-stack .guest-banner {
+    padding: 8px 12px;
+    font-size: 0.78rem;
+  }
+
+  .gp-stack .game-topbar {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .gp-stack .game-topbar h1 { font-size: 1.15rem; gap: 6px; }
+
+  .gp-stack .hud { gap: 5px; flex-wrap: nowrap; }
+
+  .gp-stack .hud-item {
+    padding: 3px 8px;
+    min-width: 0;
+  }
+
+  .gp-stack .hud-item .hud-label { font-size: 0.55rem; letter-spacing: 0.5px; }
+  .gp-stack .hud-item .hud-value { font-size: 0.95rem; }
+
+  .gp-stack .stack-sub,
+  .gp-stack .stack-hint { display: none; }
+
+  .gp-stack .gb-long { display: none; }
+  .gp-stack .gb-short { display: inline; }
+
+  .gp-stack .stack-toolbar { gap: 8px; }
+
+  .gp-stack {
+    --stack-head: 270px;
+  }
+}
+
+/* ------------------------------------------------------------------ Desktop */
+
+@media (min-width: 900px) {
+  .gp-stack {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    align-items: start;
+    gap: 12px;
+    padding-top: 8px;
+  }
+
+  .gp-stack .guest-banner {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+    padding: 8px 12px;
+    font-size: 0.8rem;
+  }
+
+  .gp-stack .game-topbar,
+  .gp-stack .stack-toolbar {
+    grid-column: 1 / -1;
+  }
+
+  .gp-stack .game-topbar {
+    margin-bottom: 0;
+  }
+
+  .gp-stack .stack-sub {
+    display: none;
+  }
+
+  .gp-stack .stack-stage {
+    grid-column: 1;
+  }
+
+  .gp-stack .stack-side {
+    grid-column: 2;
+  }
+}

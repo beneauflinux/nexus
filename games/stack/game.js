@@ -1,0 +1,729 @@
+/**
+ * NEXUS Arcade – Stack Tower
+ * ============================================================
+ * Isometrischer Turm aus Blöcken: Der Block läuft über den Turm, ein Tipp
+ * lässt ihn fallen. Was übersteht, wird abgeschnitten.
+ *
+ * Die Simulation ist bit-identisch zu stack_replay() in includes/stack.php:
+ * 60 feste Schritte pro Sekunde, Ganzzahl-Rechnung in 1/1000 Blockbreiten.
+ * Der Server spielt die Runde aus Seed und Tipp-Frames nach und vergibt die
+ * Punkte.
+ *
+ * Vanilla JS · nutzt window.Platform für Session, Punkte & Bestwert.
+ */
+(function () {
+  'use strict';
+
+  const root = document.querySelector('.gp-stack');
+  if (!root) return;
+
+  const P = window.Platform || {
+    isGuest: true,
+    post: async function () { return { ok: false }; },
+    submitResult: async function () { return null; },
+    toast: function () {},
+    url: function (path) { return '/' + path; },
+  };
+  const $ = function (id) { return document.getElementById(id); };
+
+  const canvas = $('stack-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const LS_BEST_PREFIX = 'nexus_stack_best_';
+  const MIN_SCORED_SECONDS = 3;
+
+  // Virtuelle Zeichenfläche (die Bühne ist 9:16).
+  const VW = 360;
+  const VH = 640;
+  const COS30 = 0.8660254;
+  const SIN30 = 0.5;
+  const BASE_SCALE = 0.165;   // px je Einheit bei kurzem Turm
+
+  // Fallback, falls die API keine Konfiguration liefert (Gast/Fehler).
+  const FALLBACK = {
+    fps: 60, scale: 1000, base_w: 1000, block_h: 650,
+    perfect_tol: 14, speed_base: 30, speed_step: 2, speed_max: 64,
+    travel_margin: 220, min_width: 90, max_blocks: 400, max_frames: 16200,
+    speed_num: 1, speed_den: 1,
+  };
+
+  const S = {
+    difficulty: 'medium',
+    daily: false,
+    dailyMeta: null,
+    cfg: FALLBACK,
+    seed: 0,
+    rng: null,
+    token: null,
+    phase: 'idle',        // idle | starting | running | over
+    level: 1,             // Index des schwebenden Blocks
+    blocks: [],           // alle stehenden Blöcke (0 = Grundblock)
+    fp: { x0: -500, x1: 500, z0: -500, z1: 500 },
+    axis: 'x', width: 1000, R: 720, speed: 22, side: 1, p: 0,
+    t: 0, frame: 0, drops: [], pendingDrop: false,
+    perfect: 0, flash: 0, hue: 250,
+    best: 0,
+    startedAt: 0,
+    acc: 0, last: 0, time: 0,
+    dpr: 1,
+  };
+
+  function bestKey() {
+    return LS_BEST_PREFIX + S.difficulty;
+  }
+
+  function loadBest() {
+    try { S.best = parseInt(localStorage.getItem(bestKey()) || '0', 10) || 0; }
+    catch (e) { S.best = 0; }
+  }
+
+  loadBest();
+
+  // ---------------------------------------------------------------- RNG
+
+  /**
+   * mulberry32 – MUSS bit-identisch zu rng2048_next() in
+   * includes/game2048.php sein. Der erste Wert legt fest, von welcher Seite
+   * der erste Block kommt (genau wie im Replay).
+   */
+  function createRng(state) {
+    let a = state | 0;
+    return function () {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ---------------------------------------------------------------- Bewegung
+
+  /** Position des Blocks (Mitte auf der Bewegungsachse) im Frame t. */
+  function position(side, speed, t, R) {
+    const p4 = 4 * R;
+    const o = side > 0 ? 0 : 2 * R;
+    const dir = side > 0 ? 1 : -1;
+    const v = o + dir * speed * t;
+    let u = ((v % p4) + p4) % p4;
+    if (u > 2 * R) u = 4 * R - u;
+    return u - R;
+  }
+
+  function hueFor(level) {
+    return 232 + ((level * 13 + (S.seed % 29)) % 46);
+  }
+
+  /** Bewegungsdaten des schwebenden Blocks – identisch zu stack_block_setup(). */
+  function startBlock() {
+    const cfg = S.cfg;
+    const axis = (S.level % 2 === 1) ? 'x' : 'z';
+    const lo = S.fp[axis + '0'];
+    const hi = S.fp[axis + '1'];
+    const width = Math.max(1, hi - lo);
+    // Der Block startet vollständig neben dem Turm (wie in stack_block_setup()).
+    const R = width + cfg.travel_margin;
+
+    let raw = cfg.speed_base + (S.level - 1) * cfg.speed_step;
+    if (raw > cfg.speed_max) raw = cfg.speed_max;
+    let speed = Math.floor(raw * cfg.speed_num / cfg.speed_den);
+    if (speed < 1) speed = 1;
+
+    S.axis = axis;
+    S.width = width;
+    S.R = R;
+    S.speed = speed;
+    S.hue = hueFor(S.level);
+    S.t = -1;
+    S.p = position(S.side, speed, 0, R);
+  }
+
+  function resetRun() {
+    const half = Math.floor((S.cfg.base_w || 1000) / 2);
+    S.fp = { x0: -half, x1: half, z0: -half, z1: half };
+    S.level = 1;
+    S.blocks = [{ x0: -half, x1: half, z0: -half, z1: half, hue: hueFor(0) }];
+    S.frame = 0;
+    S.t = 0;
+    S.drops = [];
+    S.pendingDrop = false;
+    S.perfect = 0;
+    S.flash = 0;
+
+    S.rng = createRng(S.seed);
+    S.side = S.rng() < 0.5 ? 1 : -1;
+
+    startBlock();
+    // Der erste Frame der Runde ist t = 0 (startBlock() setzt -1 für den
+    // Folgeschritt nach einem Treffer).
+    S.t = 0;
+    S.p = position(S.side, S.speed, 0, S.R);
+    loadBest();
+    updateHud();
+  }
+
+  function updateHud() {
+    const score = $('stack-score');
+    if (score) score.textContent = String(Math.max(0, S.level - 1));
+    const best = $('stack-best');
+    if (best) best.textContent = String(S.best);
+  }
+
+  // ---------------------------------------------------------------- Schritt
+
+  function step() {
+    if (S.phase !== 'running') return;
+
+    // Position genau dieses Frames – erst danach zählt der Schritt weiter.
+    // Sonst rechnet der Client einen Tick versetzt zum Server-Replay.
+    S.p = position(S.side, S.speed, S.t, S.R);
+
+    if (S.pendingDrop) {
+      S.pendingDrop = false;
+      S.drops.push(S.frame);
+
+      const axis = S.axis;
+      const lo = S.fp[axis + '0'];
+      const hi = S.fp[axis + '1'];
+      const w = hi - lo;
+
+      const bLo = S.p - Math.floor(w / 2);
+      const bHi = bLo + w;
+      const oLo = Math.max(lo, bLo);
+      const oHi = Math.min(hi, bHi);
+      const ov = oHi - oLo;
+
+      if (ov <= 0) {
+        // Turm verfehlt – die Runde endet mit diesem Tipp.
+        endRun('miss');
+        return;
+      }
+
+      if (ov >= w - S.cfg.perfect_tol) {
+        // Perfekt: Breite bleibt vollständig erhalten.
+        S.perfect++;
+        S.flash = 20;
+      } else {
+        S.fp[axis + '0'] = oLo;
+        S.fp[axis + '1'] = oHi;
+      }
+
+      // Der Block ist platziert: erst zählen, dann prüfen, ob die Runde
+      // endet – sonst zeigt die Anzeige einen Block zu wenig.
+      S.blocks.push({ x0: S.fp.x0, x1: S.fp.x1, z0: S.fp.z0, z1: S.fp.z1, hue: S.hue });
+      S.level++;
+      updateHud();
+
+      const wNow = S.fp[axis + '1'] - S.fp[axis + '0'];
+      if (wNow < S.cfg.min_width) { endRun('narrow'); return; }
+      if (S.level - 1 >= S.cfg.max_blocks) { endRun('tall'); return; }
+
+      S.side = -S.side;
+      startBlock();
+    }
+
+    S.t++;
+    S.frame++;
+  }
+
+  // ---------------------------------------------------------------- Abschluss
+
+  function endRun(reason) {
+    if (S.phase !== 'running') return;
+    S.phase = 'over';
+
+    const score = Math.max(0, S.level - 1);
+    if (score > S.best) {
+      S.best = score;
+      try { localStorage.setItem(bestKey(), String(S.best)); } catch (e) { /* gesperrt */ }
+    }
+    updateHud();
+    draw();
+    finishRun(reason);
+  }
+
+  async function finishRun(reason) {
+    const elapsed = (Date.now() - S.startedAt) / 1000;
+    let awarded = null;
+    let note = '';
+
+    if (P.isGuest) {
+      note = 'Gastmodus – keine Punkte. <a href="' + P.url('register.php') + '">Jetzt registrieren</a>, um zu werten.';
+    } else if (!S.token) {
+      note = 'Diese Runde lief ohne Serverprüfung – keine Punkte.';
+    } else if (elapsed < MIN_SCORED_SECONDS) {
+      note = 'Runde unter ' + MIN_SCORED_SECONDS + ' Sekunden – nicht gewertet.';
+    } else {
+      awarded = await P.submitResult(S.token, { drops: S.drops });
+      S.token = null;
+      if (!awarded) note = 'Die Wertung konnte nicht gespeichert werden.';
+    }
+
+    showResult(awarded, note, reason);
+  }
+
+  function showResult(awarded, note, reason) {
+    const titles = {
+      miss: S.daily ? 'Tages-Challenge beendet' : 'Turm beendet',
+      narrow: 'Turm zu schmal',
+      tall: 'Turm gebaut',
+    };
+    $('stack-ov-title').textContent = titles[reason] || 'Turm beendet';
+
+    const facts = $('stack-ov-facts');
+    facts.innerHTML = '';
+    [
+      ['Blöcke', String(Math.max(0, S.level - 1))],
+      ['Perfekt', String(S.perfect)],
+      ['Bestwert', String(S.best)],
+    ].forEach(function (pair) {
+      const wrap = document.createElement('div');
+      const strong = document.createElement('strong');
+      strong.textContent = pair[1];
+      wrap.appendChild(strong);
+      wrap.appendChild(document.createTextNode(pair[0]));
+      facts.appendChild(wrap);
+    });
+
+    let reward = '';
+    if (awarded && awarded.points > 0) {
+      reward = '💠 <strong>+' + awarded.points + ' Punkte</strong> · +' + awarded.xp + ' XP';
+      if (awarded.personal_best) reward += '<br>🚀 Neuer persönlicher Rekord!';
+      if (awarded.level_up) reward += '<br>⭐ Level-Up! Level ' + awarded.level + '!';
+      (awarded.achievements || []).forEach(function (a) {
+        reward += '<br>' + a.icon + ' <strong>' + a.name + '</strong>';
+      });
+    } else if (note) {
+      reward = note;
+    }
+
+    const box = $('stack-ov-reward');
+    box.innerHTML = reward;
+    box.hidden = !reward;
+
+    const actions = $('stack-ov-actions');
+    actions.innerHTML = '';
+
+    if (S.daily) {
+      const board = document.createElement('a');
+      board.className = 'btn btn-primary';
+      board.href = P.url('daily.php');
+      board.textContent = '🏆 Tagesrangliste';
+      actions.appendChild(board);
+    } else {
+      const again = document.createElement('button');
+      again.type = 'button';
+      again.className = 'btn btn-primary';
+      again.textContent = '🔄 Neue Runde';
+      again.addEventListener('click', toIdle);
+      actions.appendChild(again);
+    }
+
+    const back = document.createElement('a');
+    back.className = 'btn btn-ghost';
+    back.href = P.url('games.php');
+    back.textContent = '📚 Zur Spieleübersicht';
+    actions.appendChild(back);
+
+    $('stack-overlay').hidden = false;
+  }
+
+  // ---------------------------------------------------------------- Daily & Stufe
+
+  function syncDiffButtons() {
+    const group = $('stack-diff');
+    if (!group) return;
+    const locked = S.daily || S.phase === 'running' || S.phase === 'starting';
+    group.querySelectorAll('.diff-btn').forEach(function (b) {
+      const on = b.getAttribute('data-diff') === S.difficulty;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.disabled = locked;
+    });
+  }
+
+  async function loadDailyMeta() {
+    if (P.isGuest || !P.get) return null;
+    let res = null;
+    try {
+      res = await P.get('/daily.php?game_key=stack');
+    } catch (e) {
+      return null;
+    }
+    if (!res || !res.ok) return null;
+    S.dailyMeta = res;
+
+    const banner = $('stack-daily-banner');
+    if (banner) banner.hidden = !S.daily;
+
+    const streak = $('stack-daily-streak');
+    if (streak) streak.textContent = String((res.streak && res.streak.current) || 0);
+
+    const cd = $('stack-daily-countdown');
+    if (cd && Number.isFinite(Number(res.ends_in))) {
+      cd.setAttribute('data-ends-in', String(res.ends_in));
+    }
+    return res.games && res.games[0] ? res.games[0] : null;
+  }
+
+  function showDailyNotice(message) {
+    $('stack-ov-title').textContent = 'Tages-Challenge';
+
+    const facts = $('stack-ov-facts');
+    facts.innerHTML = '';
+    const wrap = document.createElement('div');
+    const strong = document.createElement('strong');
+    strong.textContent = 'ein Versuch';
+    wrap.appendChild(strong);
+    wrap.appendChild(document.createTextNode('Heute'));
+    facts.appendChild(wrap);
+
+    const box = $('stack-ov-reward');
+    box.textContent = message || 'Dein heutiger Versuch ist bereits gewertet.';
+    box.hidden = false;
+
+    const actions = $('stack-ov-actions');
+    actions.innerHTML = '';
+
+    const board = document.createElement('a');
+    board.className = 'btn btn-primary';
+    board.href = P.url('daily.php');
+    board.textContent = '🏆 Tagesrangliste';
+    actions.appendChild(board);
+
+    const free = document.createElement('button');
+    free.type = 'button';
+    free.className = 'btn btn-ghost';
+    free.textContent = '🔄 Normale Runde';
+    free.addEventListener('click', function () { S.daily = false; toIdle(); });
+    actions.appendChild(free);
+
+    $('stack-overlay').hidden = false;
+  }
+
+  // ---------------------------------------------------------------- Start
+
+  async function startRun() {
+    if (S.phase !== 'idle') return;
+
+    S.phase = 'starting';
+    $('stack-start').disabled = true;
+
+    let token = null;
+    let seed = 0;
+    let cfg = FALLBACK;
+
+    if (!P.isGuest) {
+      try {
+        const res = await P.post('/stack-start.php', { difficulty: S.difficulty, daily: S.daily });
+        if (res && res.ok && res.token) {
+          token = res.token;
+          seed = res.seed >>> 0;
+          if (res.config) cfg = res.config;
+          if (res.difficulty) S.difficulty = res.difficulty;
+          S.daily = !!res.daily;
+          if (S.daily) { loadDailyMeta(); syncDiffButtons(); }
+        } else if (res && res.error) {
+          S.phase = 'idle';
+          $('stack-start').disabled = false;
+          syncDiffButtons();
+          if (S.daily) showDailyNotice(res.error); else P.toast(res.error, 'error');
+          return;
+        }
+      } catch (e) { /* ohne Session weiterspielen */ }
+    }
+    if (!token) seed = (Math.random() * 4294967296) >>> 0;
+
+    S.cfg = cfg;
+    S.seed = seed;
+    S.token = token;
+
+    resetRun();
+    fitCanvas();
+
+    S.phase = 'running';
+    S.startedAt = Date.now();
+    syncDiffButtons();
+  }
+
+  function toIdle() {
+    if (S.phase === 'running' || S.phase === 'starting') return;
+    S.phase = 'idle';
+    S.token = null;
+    $('stack-overlay').hidden = true;
+    $('stack-start').disabled = false;
+    resetRun();
+    syncDiffButtons();
+    draw();
+  }
+
+  // ---------------------------------------------------------------- Rendering
+
+  const stage = root.querySelector('.stack-stage');
+
+  function fitStage() {
+    if (!stage) return;
+    const head = Math.round(stage.getBoundingClientRect().top + window.scrollY) + 14;
+    root.style.setProperty('--stack-head', head + 'px');
+  }
+
+  function fitCanvas() {
+    fitStage();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.round(canvas.clientWidth || VW);
+    const h = Math.round(canvas.clientHeight || VH);
+    S.dpr = dpr;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    draw();
+  }
+
+  function camera() {
+    const levels = S.blocks.length + 1;   // inkl. schwebendem Block
+    // Höhe des Turms plus Tiefe der Grundfläche (vordere Ecke liegt tiefer).
+    const span = levels * S.cfg.block_h + 1000;
+    const s = Math.min(BASE_SCALE, (VH * 0.8) / span);
+    return { s: s, baseY: VH - 56 - 500 * s };
+  }
+
+  function project(x, y, z, cam, cx, cz) {
+    return [
+      VW / 2 + ((x - cx) - (z - cz)) * COS30 * cam.s,
+      // Vordere Ecken (größeres x/z) liegen tiefer auf dem Bildschirm.
+      cam.baseY + ((x - cx) + (z - cz)) * SIN30 * cam.s - y * cam.s,
+    ];
+  }
+
+  function quad(points, fill) {
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+
+  function drawBlock(b, index, cam, cx, cz) {
+    const y0 = index * S.cfg.block_h;
+    const y1 = y0 + S.cfg.block_h;
+    const hue = b.hue;
+
+    // Linke Seite (z = z1)
+    quad([
+      project(b.x0, y0, b.z1, cam, cx, cz),
+      project(b.x1, y0, b.z1, cam, cx, cz),
+      project(b.x1, y1, b.z1, cam, cx, cz),
+      project(b.x0, y1, b.z1, cam, cx, cz),
+    ], 'hsl(' + hue + ' 48% 32%)');
+
+    // Rechte Seite (x = x1)
+    quad([
+      project(b.x1, y0, b.z0, cam, cx, cz),
+      project(b.x1, y0, b.z1, cam, cx, cz),
+      project(b.x1, y1, b.z1, cam, cx, cz),
+      project(b.x1, y1, b.z0, cam, cx, cz),
+    ], 'hsl(' + hue + ' 52% 43%)');
+
+    // Deckfläche
+    quad([
+      project(b.x0, y1, b.z0, cam, cx, cz),
+      project(b.x1, y1, b.z0, cam, cx, cz),
+      project(b.x1, y1, b.z1, cam, cx, cz),
+      project(b.x0, y1, b.z1, cam, cx, cz),
+    ], 'hsl(' + hue + ' 62% 64%)');
+  }
+
+  function drawSky() {
+    const cx0 = VW / 2;
+    const cy0 = VH * 0.40;
+    const g = ctx.createRadialGradient(cx0, cy0, 10, cx0, cy0, 520);
+    g.addColorStop(0, '#5fd0ff');
+    g.addColorStop(0.45, '#2aa7ee');
+    g.addColorStop(1, '#0b3d91');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, VW, VH);
+
+    ctx.save();
+    ctx.translate(cx0, cy0);
+    ctx.rotate(S.time * 0.00004);
+    ctx.fillStyle = 'rgba(255, 255, 255, .05)';
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 900, a, a + 0.12);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function draw() {
+    const dpr = S.dpr || 1;
+    const w = canvas.width / dpr || VW;
+    const h = canvas.height / dpr || VH;
+    ctx.setTransform(dpr * (w / VW), 0, 0, dpr * (h / VH), 0, 0);
+
+    drawSky();
+
+    const cam = camera();
+    const cx = (S.fp.x0 + S.fp.x1) / 2;
+    const cz = (S.fp.z0 + S.fp.z1) / 2;
+
+    // Schatten unter dem Grundblock
+    if (S.blocks.length) {
+      const b = S.blocks[0];
+      ctx.globalAlpha = 0.26;
+      quad([
+        project(b.x0, 0, b.z0, cam, cx, cz),
+        project(b.x1, 0, b.z0, cam, cx, cz),
+        project(b.x1, 0, b.z1, cam, cx, cz),
+        project(b.x0, 0, b.z1, cam, cx, cz),
+      ], '#04122b');
+      ctx.globalAlpha = 1;
+    }
+
+    for (let i = 0; i < S.blocks.length; i++) {
+      drawBlock(S.blocks[i], i, cam, cx, cz);
+    }
+
+    // Schwebender Block
+    const moving = { x0: S.fp.x0, x1: S.fp.x1, z0: S.fp.z0, z1: S.fp.z1, hue: S.hue };
+    const half = Math.floor(S.width / 2);
+    if (S.axis === 'x') {
+      moving.x0 = S.p - half;
+      moving.x1 = moving.x0 + S.width;
+    } else {
+      moving.z0 = S.p - half;
+      moving.z1 = moving.z0 + S.width;
+    }
+    drawBlock(moving, S.level, cam, cx, cz);
+
+    // Perfekter Treffer: kurzer weißer Blitz auf der Deckfläche
+    if (S.flash > 0 && S.blocks.length > 1) {
+      const b = S.blocks[S.blocks.length - 1];
+      const y = S.blocks.length * S.cfg.block_h;
+      ctx.globalAlpha = Math.min(0.6, (S.flash / 20) * 0.6);
+      quad([
+        project(b.x0, y, b.z0, cam, cx, cz),
+        project(b.x1, y, b.z0, cam, cx, cz),
+        project(b.x1, y, b.z1, cam, cx, cz),
+        project(b.x0, y, b.z1, cam, cx, cz),
+      ], '#ffffff');
+      ctx.globalAlpha = 1;
+    }
+
+    // Punktestand
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255, 255, 255, .85)';
+    ctx.font = '600 15px Inter, system-ui, sans-serif';
+    ctx.fillText('Dein Turm', VW / 2, 44);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 42px Orbitron, Inter, sans-serif';
+    ctx.fillText(String(Math.max(0, S.level - 1)), VW / 2, 88);
+
+    if (S.phase === 'idle' || S.phase === 'starting') {
+      ctx.fillStyle = 'rgba(4, 12, 32, .55)';
+      ctx.fillRect(VW / 2 - 130, VH - 186, 260, 76);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 18px Inter, sans-serif';
+      ctx.fillText('Tippen zum Stapeln', VW / 2, VH - 150);
+      ctx.fillStyle = 'rgba(255, 255, 255, .75)';
+      ctx.font = '500 14px Inter, sans-serif';
+      ctx.fillText('startet den Turm', VW / 2, VH - 128);
+    }
+  }
+
+  // ---------------------------------------------------------------- Loop
+
+  function loop(now) {
+    requestAnimationFrame(loop);
+    S.time++;
+
+    if (S.phase === 'running') {
+      if (!S.last) S.last = now;
+      let dt = (now - S.last) / 1000;
+      S.last = now;
+      if (dt > 0.25) dt = 0.25;
+      S.acc += dt;
+
+      const stepDt = 1 / (S.cfg.fps || 60);
+      let guard = 0;
+      while (S.acc >= stepDt && S.phase === 'running' && guard++ < 8) {
+        step();
+        S.acc -= stepDt;
+      }
+    } else {
+      S.last = 0;
+      S.acc = 0;
+    }
+
+    if (S.flash > 0) S.flash--;
+    draw();
+  }
+
+  // ---------------------------------------------------------------- Eingabe
+
+  function tap() {
+    if (S.phase === 'idle') { startRun(); return; }
+    if (S.phase === 'running') S.pendingDrop = true;
+  }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    tap();
+  });
+
+  $('stack-start').addEventListener('click', startRun);
+
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const key = e.key;
+    if (key !== ' ' && key !== 'Spacebar' && key !== 'ArrowUp' && key !== 'w' && key !== 'W') return;
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    e.preventDefault();
+    tap();
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      S.last = 0;
+      S.acc = 0;
+    }
+  });
+
+  let resizeTimer = 0;
+  window.addEventListener('resize', function () {
+    fitCanvas();
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(fitCanvas, 80);
+  });
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(fitCanvas).catch(function () {});
+  }
+
+  // ---------------------------------------------------------------- Init
+
+  const diffGroup = $('stack-diff');
+  if (diffGroup) {
+    diffGroup.addEventListener('click', function (ev) {
+      const btn = ev.target.closest('.diff-btn');
+      if (!btn || btn.disabled) return;
+      S.difficulty = btn.getAttribute('data-diff');
+      loadBest();
+      updateHud();
+      syncDiffButtons();
+    });
+  }
+
+  S.daily = !P.isGuest && new URLSearchParams(location.search).get('daily') === '1';
+  syncDiffButtons();
+  if (S.daily) loadDailyMeta();
+
+  resetRun();
+  fitCanvas();
+  requestAnimationFrame(loop);
+})();
