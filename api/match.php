@@ -14,6 +14,7 @@
 require_once __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/../includes/chess.php';
 require_once __DIR__ . '/../includes/connect_four.php';
+require_once __DIR__ . '/../includes/multiplayer.php';
 
 header('Content-Type: application/json; charset=utf-8');
 require_login();
@@ -330,15 +331,10 @@ if ($action === 'state' && $_SERVER['REQUEST_METHOD'] === 'GET') {
 
     if ($m['status'] === 'active') {
         $state = match_state($m);
-        $moveCount = $chess ? count($state['moves'] ?? []) : (int)($state['moves'] ?? 0);
-        $idle = $chess
-            ? (time() - (int)($state['updated_at'] ?? strtotime((string)$m['created_at'])) > 86400)
-            : (strtotime((string)$m['created_at']) < time() - 7200);
-        if (($moveCount === 0 && strtotime((string)$m['created_at']) < time() - 7200) || ($chess && $moveCount > 0 && $idle)) {
-            $state['result_reason'] = 'aborted';
-            $state['result_text'] = chess_reason_text('aborted');
+        // Verwaiste Partien (kein Zug mehr) beenden, damit sie nicht ewig laufen.
+        if (mp_match_is_stale((string)$m['game_key'], $state, (string)$m['created_at'])) {
             dbq('UPDATE multiplayer_matches SET state = ?, status = "aborted", finished_at = NOW() WHERE id = ? AND status = "active"',
-                [json_encode($state, JSON_UNESCAPED_UNICODE), (int)$m['id']]);
+                [json_encode(mp_aborted_state($state), JSON_UNESCAPED_UNICODE), (int)$m['id']]);
             $m['status'] = 'aborted';
         }
     }
@@ -388,6 +384,7 @@ if ($action === 'move' && ($m0 = load_participant_match(validate_int($input['mat
         $state['board'] = implode('', $board);
         $state['moves'] = (int)$state['moves'] + 1;
         $state['last'] = $cell;
+        $state['updated_at'] = time();
 
         $winnerSymbol = null;
         $winLine = null;

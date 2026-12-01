@@ -15,6 +15,7 @@
 require_once __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/../includes/chess.php';
 require_once __DIR__ . '/../includes/connect_four.php';
+require_once __DIR__ . '/../includes/multiplayer.php';
 
 header('Content-Type: application/json; charset=utf-8');
 require_login();
@@ -171,7 +172,7 @@ function list_outgoing(int $me): array
 function list_active_matches(int $me): array
 {
     $stmt = dbq(
-        'SELECT m.id AS match_id, g.game_key, g.name AS game_name, u.username AS opponent_name
+        'SELECT m.id AS match_id, m.state, m.created_at, g.game_key, g.name AS game_name, u.username AS opponent_name
            FROM multiplayer_matches m
            JOIN game_rooms r ON r.id = m.room_id
            JOIN games g ON g.id = m.game_id
@@ -184,6 +185,11 @@ function list_active_matches(int $me): array
     );
     $out = [];
     foreach ($stmt as $r) {
+        // Verwaiste Partien nicht als laufend anzeigen (sie verfallen beim Öffnen).
+        $state = json_decode((string)$r['state'], true);
+        if (!is_array($state)) $state = [];
+        if (mp_match_is_stale((string)$r['game_key'], $state, (string)$r['created_at'])) continue;
+
         $out[] = [
             'match_id' => (int)$r['match_id'],
             'game_key' => $r['game_key'],
@@ -280,6 +286,9 @@ if ($action === 'send') {
     if (!$friendship) json_error('Ihr seid noch keine Freunde – schickt erst eine Freundschaftsanfrage.');
 
     expire_stale();
+
+    // Verwaiste Partien beenden – sonst sperrt eine verlassene Partie dauerhaft.
+    mp_abort_stale_matches((int)$game['id'], [$me, $targetId]);
 
     $dupe = db_row(
         'SELECT i.id FROM game_invitations i

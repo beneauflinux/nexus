@@ -214,7 +214,10 @@ function evaluate_and_award(string $token, array $result): array
  */
 function apply_daily_cap(int $userId, array $eval): array
 {
-    if ($eval['points'] <= 0) return $eval;
+    // Jede abgeschlossene Partie bringt mindestens einen Punkt – auch wenn das
+    // Tageslimit ausgeschöpft ist oder die Formel eines Spiels 0 ergibt.
+    $eval['points'] = max(1, (int)$eval['points']);
+    $eval['xp']     = max(1, (int)$eval['xp']);
 
     $earnedToday = (int)db_val(
         'SELECT COALESCE(SUM(delta), 0) FROM point_transactions
@@ -225,9 +228,9 @@ function apply_daily_cap(int $userId, array $eval): array
     if ($eval['points'] <= $remaining) return $eval;
 
     if ($remaining <= 0) {
-        $eval['points'] = 0;
-        $eval['xp'] = 0;
-        $eval['reason'] .= ' (Tageslimit erreicht)';
+        $eval['points'] = 1;
+        $eval['xp'] = 1;
+        $eval['reason'] .= ' (Tageslimit erreicht – Mindestpunkt)';
     } else {
         $ratio = $remaining / $eval['points'];
         $eval['xp'] = max(1, (int)ceil($eval['xp'] * $ratio));

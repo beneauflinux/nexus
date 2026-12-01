@@ -1,0 +1,315 @@
+<?php
+/**
+ * NEXUS Arcade – Smoke-Test
+ * ============================================================================
+ * Prüft in einem Lauf die Kernpfade gegen einen laufenden Dev-/Live-Server:
+ *
+ *   1. Login zweier Wegwerf-Konten (HTTP, echte Session + CSRF)
+ *   2. Wertung: Wörtle-Runde starten, lösen, einreichen → Punkte > 0
+ *   3. Tages-Challenge: Daily-Runde lösen → Versuch abgeschlossen, Bonus
+ *   4. 1v1: Einladung → Annahme → Partie bis zum Sieg → 30/3 Punkte
+ *   5. Abbruch-Regel: angefangene Partie veraltet → "abgebrochen"
+ *      und eine neue Herausforderung ist wieder möglich
+ *   6. Mindestpunkt: ausgeschöpftes Tageslimit → genau 1 Punkt
+ *
+ * Alle Testkonten und deren Daten werden am Ende gelöscht (CASCADE).
+ *
+ * Aufruf:
+ *   php -d extension=pdo_mysql scripts/smoke.php [http://127.0.0.1:8080]
+ */
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit("Nur auf der Kommandozeile.\n");
+}
+
+if (!extension_loaded('pdo_mysql')) {
+    fwrite(STDERR, "pdo_mysql fehlt. Aufruf: php -d extension=pdo_mysql scripts/smoke.php\n");
+    exit(2);
+}
+
+require __DIR__ . '/../includes/init.php';
+
+const SMOKE_PASSWORD = 'SmokeTest123!';
+
+$baseUrl = rtrim((string)($argv[1] ?? (getenv('SMOKE_URL') ?: 'http://127.0.0.1:8080')), '/');
+
+$checks = 0;
+$failures = 0;
+
+function check(string $label, bool $ok, string $detail = ''): void
+{
+    global $checks, $failures;
+    $checks++;
+    if ($ok) {
+        echo "  ✓ {$label}\n";
+        return;
+    }
+    $failures++;
+    echo "  ✗ {$label}" . ($detail !== '' ? ' – ' . $detail : '') . "\n";
+}
+
+/** HTTP-Client mit eigenem Cookie-Jar (eine Session pro Testkonto). */
+final class SmokeClient
+{
+    public string $csrf = '';
+    private string $base;
+    private string $jar;
+    private string $lastError = '';
+
+    public function __construct(string $base)
+    {
+        $this->base = $base;
+        $this->jar = (string)tempnam(sys_get_temp_dir(), 'nxs_smoke_');
+    }
+
+    public function __destruct()
+    {
+        if ($this->jar !== '') @unlink($this->jar);
+    }
+
+    public function error(): string
+    {
+        return $this->lastError;
+    }
+
+    /** @return array{code:int, body:string} */
+    public function request(string $method, string $path, $body = null, bool $jsonBody = false): array
+    {
+        $ch = curl_init($this->base . $path);
+        $headers = ['X-Requested-With: fetch'];
+        if ($this->csrf !== '') $headers[] = 'X-CSRF-Token: ' . $this->csrf;
+
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_COOKIEJAR      => $this->jar,
+            CURLOPT_COOKIEFILE     => $this->jar,
+            CURLOPT_TIMEOUT        => 30,
+            CURLOPT_CUSTOMREQUEST  => $method,
+        ]);
+
+        if ($body !== null) {
+            if ($jsonBody) {
+                $headers[] = 'Content-Type: application/json';
+                curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body, JSON_UNESCAPED_UNICODE));
+            } else {
+                curl_setopt($ch, CURLOPT_POSTFIELDS, is_array($body) ? http_build_query($body) : (string)$body);
+            }
+        }
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+
+        $raw = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $this->lastError = $raw === false ? (string)curl_error($ch) : '';
+        curl_close($ch);
+
+        return ['code' => $code, 'body' => is_string($raw) ? $raw : ''];
+    }
+
+    /** JSON-API aufrufen und dekodierte Antwort zurückgeben. */
+    public function api(string $method, string $path, ?array $payload = null): array
+    {
+        $res = $this->request($method, $path, $payload, $payload !== null);
+        $json = json_decode($res['body'], true);
+        if (!is_array($json)) {
+            $this->lastError = 'Ungültige Antwort (HTTP ' . $res['code'] . ')';
+            return ['ok' => false, 'error' => $this->lastError, 'raw' => substr($res['body'], 0, 300)];
+        }
+        return $json;
+    }
+
+    /** Einloggen (Formular mit CSRF) und danach das API-Token aus dem Meta-Tag lesen. */
+    public function login(string $identity, string $password): bool
+    {
+        $page = $this->request('GET', '/login.php');
+        if (!preg_match('/name="csrf_token" value="([^"]+)"/', $page['body'], $m)) {
+            $this->lastError = 'CSRF-Feld auf login.php nicht gefunden (HTTP ' . $page['code'] . ')';
+            return false;
+        }
+
+        $this->request('POST', '/login.php', [
+            'csrf_token' => $m[1],
+            'identity'   => $identity,
+            'password'   => $password,
+        ]);
+
+        $dash = $this->request('GET', '/dashboard.php');
+        if (!preg_match('/<meta name="csrf-token" content="([^"]+)"/', $dash['body'], $mm)) {
+            $this->lastError = 'Nicht eingeloggt (dashboard.php ohne CSRF-Meta)';
+            return false;
+        }
+        $this->csrf = $mm[1];
+        return true;
+    }
+}
+
+/** Wegwerf-Konto anlegen (Passwort bekannt, Statistik-Zeile vorhanden). */
+function smoke_user(string $username): int
+{
+    dbq(
+        'INSERT INTO users (username, email, password_hash, avatar, birthdate, terms_accepted_at, is_active, role, created_at)
+         VALUES (?, ?, ?, "", "1990-01-01", NOW(), 1, "user", NOW())',
+        [$username, $username . '@example.invalid', password_hash(SMOKE_PASSWORD, PASSWORD_DEFAULT)]
+    );
+    $id = (int)db()->lastInsertId();
+    dbq('INSERT INTO user_stats (user_id) VALUES (?)', [$id]);
+    return $id;
+}
+
+/** Seed einer laufenden Spielsession (für den Wörtle-Lösungsweg). */
+function smoke_seed(string $token): int
+{
+    $state = json_decode((string)db_val('SELECT state_json FROM game_sessions WHERE token = ?', [$token]), true);
+    return is_array($state) ? (int)($state['seed'] ?? 0) : 0;
+}
+
+/** Warten, bis die Session mindestens $min Sekunden alt ist (Server-Mindestdauer). */
+function wait_round(float $startedAt, float $min = 3.5): void
+{
+    $wait = $min - (microtime(true) - $startedAt);
+    if ($wait > 0) usleep((int)ceil($wait * 1000000));
+}
+
+/** Eine vollständige Wörtle-Runde spielen und einreichen. */
+function smoke_wordle_round(SmokeClient $client, bool $daily = false): array
+{
+    // Wörtle-Runden werden über api/wordle-start.php mit Seed angelegt.
+    $start = $client->api('POST', '/api/wordle-start.php', $daily ? ['daily' => true] : []);
+    $token = (string)($start['token'] ?? '');
+    if ($token === '') return ['ok' => false, 'error' => $start['error'] ?? 'kein Token'];
+
+    $startedAt = microtime(true);
+    $answer = wordle_answer(smoke_seed($token));
+    $guess = $client->api('POST', '/api/wordle-guess.php', ['token' => $token, 'guess' => $answer]);
+    if (($guess['ok'] ?? false) !== true) return ['ok' => false, 'error' => $guess['error'] ?? 'Vermutung abgelehnt'];
+
+    wait_round($startedAt);
+    return $client->api('POST', '/api/submit-score.php', ['token' => $token, 'result' => []]);
+}
+
+/** Partie-Zustand direkt aus der DB (nur für Testmanipulation). */
+function match_state_row(int $matchId): array
+{
+    $state = json_decode((string)db_val('SELECT state FROM multiplayer_matches WHERE id = ?', [$matchId]), true);
+    return is_array($state) ? $state : [];
+}
+
+echo "NEXUS Smoke-Test gegen {$baseUrl}\n\n";
+
+$suffix = substr(bin2hex(random_bytes(4)), 0, 6);
+$nameA = 'sm_' . $suffix . 'a';
+$nameB = 'sm_' . $suffix . 'b';
+$userA = 0;
+$userB = 0;
+
+try {
+    $userA = smoke_user($nameA);
+    $userB = smoke_user($nameB);
+    dbq('INSERT INTO friendships (user_id_a, user_id_b, status, created_at, responded_at)
+         VALUES (?, ?, "accepted", NOW(), NOW())', [$userA, $userB]);
+
+    echo "Login\n";
+    $clientA = new SmokeClient($baseUrl);
+    $clientB = new SmokeClient($baseUrl);
+    check('Login ' . $nameA, $clientA->login($nameA, SMOKE_PASSWORD), $clientA->error());
+    check('Login ' . $nameB, $clientB->login($nameB, SMOKE_PASSWORD), $clientB->error());
+
+    echo "\nWertung (Wörtle)\n";
+    $pointsBefore = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userA]);
+    $round = smoke_wordle_round($clientA);
+    check('Runde eingereicht', ($round['ok'] ?? false) === true, (string)($round['error'] ?? ''));
+    check('Punkte vergeben', (int)($round['points'] ?? 0) > 0, 'points=' . ($round['points'] ?? 'fehlt'));
+    $pointsAfter = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userA]);
+    check('Gesamtpunkte erhöht', $pointsAfter > $pointsBefore, "{$pointsBefore} → {$pointsAfter}");
+
+    echo "\nTages-Challenge (Wörtle)\n";
+    $daily = smoke_wordle_round($clientB, true);
+    check('Daily eingereicht', ($daily['ok'] ?? false) === true, (string)($daily['error'] ?? ''));
+    check('Daily gewertet', is_array($daily['daily_result'] ?? null), (string)($daily['error'] ?? ''));
+    check('Daily-Bonus enthalten', (int)($daily['points'] ?? 0) > 60, 'points=' . ($daily['points'] ?? 'fehlt'));
+    $finished = db_val('SELECT finished_at FROM daily_attempts WHERE user_id = ? AND game_key = "wordle" AND challenge_date = CURDATE()', [$userB]);
+    check('Versuch abgeschlossen', $finished !== null && $finished !== false && $finished !== '', (string)$finished);
+
+    echo "\n1v1 (Tic-Tac-Toe)\n";
+    $invite = $clientA->api('POST', '/api/invites.php', [
+        'action'   => 'send',
+        'user_id'  => $userB,
+        'game_key' => 'tic-tac-toe',
+    ]);
+    check('Herausforderung gesendet', !empty($invite['invitation_id']), (string)($invite['error'] ?? ''));
+
+    $accept = $clientB->api('POST', '/api/invites.php', [
+        'action'        => 'accept',
+        'invitation_id' => (int)($invite['invitation_id'] ?? 0),
+    ]);
+    $matchId = (int)($accept['match_id'] ?? 0);
+    check('Herausforderung angenommen', $matchId > 0, (string)($accept['error'] ?? ''));
+
+    foreach ([[$clientA, 0], [$clientB, 3], [$clientA, 1], [$clientB, 4]] as [$client, $cell]) {
+        $move = $client->api('POST', '/api/match.php', ['action' => 'move', 'match_id' => $matchId, 'cell' => $cell]);
+        if (($move['ok'] ?? false) !== true) {
+            check('Zug ' . $cell . ' akzeptiert', false, (string)($move['error'] ?? ''));
+        }
+    }
+    $win = $clientA->api('POST', '/api/match.php', ['action' => 'move', 'match_id' => $matchId, 'cell' => 2]);
+    check('Sieg gewertet', (int)($win['awarded']['points'] ?? 0) === 30, 'points=' . ($win['awarded']['points'] ?? 'fehlt'));
+    $rivalPoints = (int)($win['match']['awards'][(string)$userB]['points'] ?? 0);
+    check('Gegner erhält Trostpunkte', $rivalPoints >= 1, 'points=' . $rivalPoints);
+
+    echo "\nAbbruch-Regel (Vier gewinnt)\n";
+    $cfInvite = $clientA->api('POST', '/api/invites.php', [
+        'action'   => 'send',
+        'user_id'  => $userB,
+        'game_key' => 'connect-four',
+    ]);
+    $cfAccept = $clientB->api('POST', '/api/invites.php', [
+        'action'        => 'accept',
+        'invitation_id' => (int)($cfInvite['invitation_id'] ?? 0),
+    ]);
+    $cfMatch = (int)($cfAccept['match_id'] ?? 0);
+    check('Partie angelegt', $cfMatch > 0, (string)($cfAccept['error'] ?? ''));
+
+    $cfMove = $clientA->api('POST', '/api/match.php', ['action' => 'move', 'match_id' => $cfMatch, 'column' => 3]);
+    check('Erster Zug akzeptiert', (int)($cfMove['match']['moves'] ?? 0) === 1, (string)($cfMove['error'] ?? ''));
+
+    // Partie künstlich altern lassen: letzter Zug vor 4 Tagen.
+    $state = match_state_row($cfMatch);
+    $state['updated_at'] = time() - 4 * 86400;
+    dbq('UPDATE multiplayer_matches SET state = ? WHERE id = ?', [json_encode($state, JSON_UNESCAPED_UNICODE), $cfMatch]);
+
+    $stale = $clientA->api('GET', '/api/match.php?action=state&match_id=' . $cfMatch);
+    check('Partie verfällt', ($stale['match']['status'] ?? '') === 'aborted', 'status=' . ($stale['match']['status'] ?? 'fehlt'));
+
+    $reInvite = $clientA->api('POST', '/api/invites.php', [
+        'action'   => 'send',
+        'user_id'  => $userB,
+        'game_key' => 'connect-four',
+    ]);
+    check('Neue Herausforderung wieder möglich', !empty($reInvite['invitation_id']), (string)($reInvite['error'] ?? ''));
+
+    echo "\nMindestpunkt bei ausgeschöpftem Tageslimit\n";
+    dbq('INSERT INTO point_transactions (user_id, delta, reason, created_at)
+         VALUES (?, 3000, "Smoke-Test: Tageslimit", NOW())', [$userB]);
+    $capped = smoke_wordle_round($clientB);
+    check('Runde trotz Tageslimit gewertet', ($capped['ok'] ?? false) === true, (string)($capped['error'] ?? ''));
+    check('Genau ein Mindestpunkt', (int)($capped['points'] ?? 0) === 1, 'points=' . ($capped['points'] ?? 'fehlt'));
+} catch (Throwable $e) {
+    check('Smoke-Test ohne Ausnahme', false, $e->getMessage());
+} finally {
+    // CASCADE räumt Partien, Sessions, Scores, Buchungen und Statistiken mit ab.
+    if ($userA > 0) dbq('DELETE FROM users WHERE id = ?', [$userA]);
+    if ($userB > 0) dbq('DELETE FROM users WHERE id = ?', [$userB]);
+
+    $left = (int)db_val('SELECT COUNT(*) FROM users WHERE id IN (?, ?)', [$userA, $userB]);
+    echo "\nAufräumen\n";
+    check('Testkonten gelöscht', $left === 0, 'verbleibend: ' . $left);
+}
+
+echo "\n" . ($failures === 0
+    ? "Alle {$checks} Prüfungen bestanden.\n"
+    : "{$failures} von {$checks} Prüfungen fehlgeschlagen.\n");
+
+exit($failures === 0 ? 0 : 1);
