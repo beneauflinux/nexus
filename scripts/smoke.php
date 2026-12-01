@@ -416,6 +416,22 @@ try {
     check('Genau ein Mindestpunkt', (int)($capped['points'] ?? 0) === 1, 'points=' . ($capped['points'] ?? 'fehlt'));
 
     echo "\nKonto löschen\n";
+    // Raum von A, in dem B nur Gast ist: Der Raum gehört A und verschwindet nicht
+    // über Bs CASCADE – er muss trotzdem mit, samt aktiver Partie.
+    $ghostGame = (int)db_val('SELECT id FROM games WHERE game_key = "chess"');
+    dbq('INSERT INTO game_rooms (game_id, host_id, join_code, title, status)
+         VALUES (?, ?, ?, "Smoke-Löschung", "playing")', [$ghostGame, $userA, 'SM' . strtoupper($suffix)]);
+    $ghostRoom = (int)db()->lastInsertId();
+    dbq('INSERT INTO game_participants (room_id, user_id, is_host) VALUES (?, ?, 1), (?, ?, 0)',
+        [$ghostRoom, $userA, $ghostRoom, $userB]);
+    dbq('INSERT INTO multiplayer_matches (room_id, game_id, status, state)
+         VALUES (?, ?, "active", ?)', [$ghostRoom, $ghostGame, json_encode(['note' => 'Partie mit ' . $nameB])]);
+    $ghostMatch = (int)db()->lastInsertId();
+
+    // Login-Versuche in verschiedenen Schreibweisen (Benutzername, gemischt, E-Mail).
+    dbq('INSERT INTO login_attempts (ip, username) VALUES ("10.0.0.9", ?), ("10.0.0.9", ?), ("10.0.0.9", ?)',
+        [mb_strtolower($nameB), ucfirst($nameB), $nameB . '@example.invalid']);
+
     $deleted = $clientB->request('POST', '/profile.php', [
         'csrf_token'       => $clientB->csrf,
         'action'           => 'delete_account',
@@ -425,12 +441,17 @@ try {
     check('Löschung bestätigt und weitergeleitet', str_contains($deleted['body'], 'endgültig gelöscht'));
     check('Konto sofort gelöscht', (int)db_val('SELECT COUNT(*) FROM users WHERE id = ?', [$userB]) === 0);
     check('Daten mitgelöscht', (int)db_val('SELECT COUNT(*) FROM game_sessions WHERE user_id = ?', [$userB]) === 0);
+    check('Gast-Raum entfernt', (int)db_val('SELECT COUNT(*) FROM game_rooms WHERE id = ?', [$ghostRoom]) === 0);
+    check('Partie mit Gast entfernt', (int)db_val('SELECT COUNT(*) FROM multiplayer_matches WHERE id = ?', [$ghostMatch]) === 0);
+    check('Login-Versuche entfernt', (int)db_val('SELECT COUNT(*) FROM login_attempts WHERE username LIKE ?', ['%' . $nameB . '%']) === 0,
+        'verbleibend: ' . (int)db_val('SELECT COUNT(*) FROM login_attempts WHERE username LIKE ?', ['%' . $nameB . '%']));
 } catch (Throwable $e) {
     check('Smoke-Test ohne Ausnahme', false, $e->getMessage());
 } finally {
     // CASCADE räumt Partien, Sessions, Scores, Buchungen und Statistiken mit ab.
     if ($userA > 0) dbq('DELETE FROM users WHERE id = ?', [$userA]);
     if ($userB > 0) dbq('DELETE FROM users WHERE id = ?', [$userB]);
+    dbq('DELETE FROM login_attempts WHERE ip = "10.0.0.9"');
 
     $left = (int)db_val('SELECT COUNT(*) FROM users WHERE id IN (?, ?)', [$userA, $userB]);
     echo "\nAufräumen\n";

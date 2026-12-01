@@ -168,7 +168,7 @@ page_header([
                             <span class="daily-score"><?= e($d['score_text']) ?></span>
                             <a class="btn btn-ghost btn-sm" href="<?= url('daily.php?game=' . urlencode($d['key'])) ?>">Rangliste</a>
                         <?php elseif ($d['started']): ?>
-                            <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>">Fortsetzen ▶</a>
+                            <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>?daily=1">Fortsetzen ▶</a>
                         <?php else: ?>
                             <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>?daily=1">Spielen ▶</a>
                         <?php endif; ?>
