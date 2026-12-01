@@ -221,8 +221,10 @@ function cf_minimax(array $board, int $remaining, bool $maximizing, string $ai, 
 /**
  * Spalte der KI wählen.
  * Leicht: nimmt Siege/Blockzüge oft wahr, patzt aber ~25 % der Zeit.
- * Mittel: Alpha-Beta mit Tiefe 4.
- * Schwer: Alpha-Beta mit Tiefe 7 (gewinnt immer, wenn es möglich ist).
+ * Mittel: Sieg/Block erkennen, sonst Mitte zuerst, ohne Vorausschau,
+ *          dazu ~40 % Fehlgriffe (Einsteiger-Stufe).
+ * Schwer: Alpha-Beta mit Tiefe 4 und ~25 % ungenauen Zügen – stark,
+ *         aber nicht mehr unbesiegbar.
  */
 function cf_ai_col(array $board, string $ai, string $player, string $difficulty): int
 {
@@ -245,7 +247,20 @@ function cf_ai_col(array $board, string $ai, string $player, string $difficulty)
     $block = cf_completing_col($board, $player);
     if ($block >= 0) return $block;
 
-    $depth = $difficulty === 'medium' ? 4 : 7;
+    // Mittel ist bewusst ein Einsteiger-Gegner: Sieg/Block erkennen, sonst
+    // Mitte zuerst – ohne Vorausschau und mit gelegentlichem Fehlgriff.
+    if ($difficulty === 'medium') {
+        if (random_int(0, 99) < 40) return $free[random_int(0, count($free) - 1)];
+        foreach ([3, 2, 4, 1, 5, 0, 6] as $col) {
+            if (in_array($col, $free, true)) return $col;
+        }
+        return $free[0];
+    }
+
+    // Schwer: Tiefe 4 statt 7, dazu einzelne ungenaue Züge – stark, aber
+    // nicht mehr unbesiegbar.
+    $depth = 4;
+    if (random_int(0, 99) < 25) return $free[random_int(0, count($free) - 1)];
     $order = [3, 2, 4, 1, 5, 0, 6];
     $bestCol = -1;
     $bestScore = PHP_INT_MIN;

@@ -120,10 +120,19 @@ function daily_meta(string $gameKey, string $date, int $seed): array
 /** Tagesmarke einer Session (null = normale Runde). */
 function daily_session_date(array $session): ?string
 {
-    if (empty($session['state_json'])) return null;
-    $state = json_decode((string)$session['state_json'], true);
-    if (!is_array($state) || empty($state['daily']) || !is_string($state['daily'])) return null;
-    return $state['daily'];
+    if (!empty($session['state_json'])) {
+        $state = json_decode((string)$session['state_json'], true);
+        if (is_array($state) && !empty($state['daily']) && is_string($state['daily'])) {
+            return $state['daily'];
+        }
+    }
+    // Fallback für Spielzustände, die die Marke nicht mitführen: der Versuch
+    // hängt eindeutig an der Session, also gilt dessen Tag.
+    if (!empty($session['id'])) {
+        $date = db_val('SELECT challenge_date FROM daily_attempts WHERE session_id = ?', [(int)$session['id']]);
+        if ($date) return (string)$date;
+    }
+    return null;
 }
 
 /** Versuch eines Spielers für heute (optional anderes Spiel). */
@@ -175,10 +184,27 @@ function daily_start(string $gameKey): string
                 $pdo->rollBack();
                 json_error('Du hast die Tages-Challenge heute bereits gespielt – ein Versuch pro Tag.', 409);
             }
-            $token = db_val('SELECT token FROM game_sessions WHERE id = ?', [(int)$existing['session_id']]);
-            if ($token) {
+            $sessionId = (int)$existing['session_id'];
+            $token = (string)db_val('SELECT token FROM game_sessions WHERE id = ? AND status = "active"', [$sessionId]);
+            if ($token !== '') {
                 $pdo->commit();
-                return (string)$token;
+                return $token;
+            }
+            // Die Session wurde abgeschlossen oder abgerechnet, der Versuch ist
+            // aber offen (z. B. nach einem früheren Fehler). Dann einen neuen
+            // Lauf für denselben Tages-Versuch anlegen statt ein totes Token zu
+            // liefern, das im Spiel nur "bereits abgeschlossen" meldet.
+            if (db_val('SELECT id FROM game_sessions WHERE id = ?', [$sessionId])) {
+                $token = start_game_session(
+                    $gameKey,
+                    (string)$challenge['difficulty'],
+                    daily_meta($gameKey, $date, (int)$challenge['seed'])
+                );
+                $newSessionId = (int)db_val('SELECT id FROM game_sessions WHERE token = ?', [$token]);
+                $pdo->prepare('UPDATE daily_attempts SET session_id = ?, started_at = NOW() WHERE challenge_date = ? AND game_key = ? AND user_id = ?')
+                    ->execute([$newSessionId, $date, $gameKey, (int)$user['id']]);
+                $pdo->commit();
+                return $token;
             }
             $pdo->rollBack();
             json_error('Der laufende Versuch konnte nicht geladen werden. Bitte lade die Seite neu.', 503);

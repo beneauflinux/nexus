@@ -28,7 +28,8 @@
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  const LS_BEST = 'nexus_flappy_best';
+  // Bestwert je Schwierigkeitsgrad (Leicht/Mittel/Schwer getrennt).
+  const LS_BEST_PREFIX = 'nexus_flappy_best_';
   const MIN_SCORED_SECONDS = 3;
   // Vorrat an Röhrenlücken, die schon bekannt sind (für das breite Vollbild).
   const AHEAD_PIPES = 8;
@@ -61,7 +62,17 @@
     ahead: [],           // Lücken der noch nicht eingeflogenen Röhren
   };
 
-  try { S.best = parseInt(localStorage.getItem(LS_BEST) || '0', 10) || 0; } catch (e) { /* gesperrt */ }
+  function bestKey() {
+    return LS_BEST_PREFIX + S.difficulty;
+  }
+
+  /** Bestwert der aktuell gewählten Stufe in den Zustand laden. */
+  function loadBest() {
+    try { S.best = parseInt(localStorage.getItem(bestKey()) || '0', 10) || 0; }
+    catch (e) { S.best = 0; /* gesperrt */ }
+  }
+
+  loadBest();
 
   // ---------------------------------------------------------------- RNG
 
@@ -110,6 +121,7 @@
     S.rng = createRng(S.seed);
     S.ahead = [];
     for (let i = 0; i < AHEAD_PIPES; i++) S.ahead.push(drawGap());
+    loadBest();
     updateHud();
   }
 
@@ -190,7 +202,7 @@
 
     if (S.score > S.best) {
       S.best = S.score;
-      try { localStorage.setItem(LS_BEST, String(S.best)); } catch (e) { /* gesperrt */ }
+      try { localStorage.setItem(bestKey(), String(S.best)); } catch (e) { /* gesperrt */ }
     }
     updateHud();
     draw();
@@ -663,6 +675,8 @@
       const btn = ev.target.closest('.diff-btn');
       if (!btn || btn.disabled) return;
       S.difficulty = btn.getAttribute('data-diff');
+      loadBest();
+      updateHud();
       syncDiffButtons();
     });
   }

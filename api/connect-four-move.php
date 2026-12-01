@@ -70,6 +70,16 @@ try {
     }
     if ($state === null) {
         $state = cf_initial_state((string)$session['difficulty']);
+        // Tagesmarke (und Seed) aus dem Session-Zustand übernehmen. Ohne das
+        // verliert die Wertung beim ersten Zug den Bezug zum Tages-Versuch.
+        if (!empty($session['state_json'])) {
+            $meta = json_decode((string)$session['state_json'], true);
+            if (is_array($meta)) {
+                foreach ($meta as $metaKey => $metaValue) {
+                    if (!array_key_exists($metaKey, $state)) $state[$metaKey] = $metaValue;
+                }
+            }
+        }
     }
 
     // Spielerzug anwenden (column = -1 überspringt das).
