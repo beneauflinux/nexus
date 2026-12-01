@@ -70,6 +70,15 @@
 
 /* Absolut, damit der Canvas der Bühne in jeder Größe exakt folgt – auch im
    Vollbild, wo sich Breite und Höhe unabhängig vom 9:16-Feld verhalten. */
+.gp-flappy .flappy-stage,
+.gp-flappy .flappy-canvas {
+  /* Kein blaues Aufblitzen beim Tippen auf dem Handy (Tap-Highlight von
+     Chrome & Co. auf tippbaren Flächen). */
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
 .gp-flappy .flappy-canvas {
   position: absolute;
   inset: 0;
@@ -77,6 +86,7 @@
   height: 100%;
   touch-action: none;
   cursor: pointer;
+  outline: none;
 }
 
 /* Vollbild: Bühne füllt den Bildschirm. Ohne Breiten- und Höhenbegrenzung des
