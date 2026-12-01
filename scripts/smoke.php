@@ -305,36 +305,6 @@ function smoke_chrome(): ?string
 }
 
 /**
- * Unabhängiger Scan (ohne Zwischenspeicher): jüngste Änderungszeit der Assets.
- * Dient als Gegenprobe zu asset_version().
- */
-function smoke_asset_scan(string $root): int
-{
-    $newest = 0;
-    foreach (['assets', 'games'] as $dir) {
-        $path = $root . '/' . $dir;
-        if (!is_dir($path)) {
-            continue;
-        }
-        $files = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS)
-        );
-        foreach ($files as $file) {
-            if ($file->isFile()) {
-                $newest = max($newest, (int)$file->getMTime());
-            }
-        }
-    }
-    foreach (['sw.js', 'manifest.json'] as $extra) {
-        $time = @filemtime($root . '/' . $extra);
-        if ($time !== false) {
-            $newest = max($newest, (int)$time);
-        }
-    }
-    return $newest;
-}
-
-/**
  * Cache-Buster im gelieferten HTML gegen die echten Dateizeiten prüfen.
  *
  * Muss ?v=<filemtime> sein – eine feste Release-Nummer würde alte Assets
@@ -849,15 +819,10 @@ try {
         'geprüft=' . $stAssets['checked']
             . ($stAssets['mismatches'] ? ' – ' . implode('; ', array_slice($stAssets['mismatches'], 0, 3)) : '')
     );
-    // asset_version() darf kurz zwischengespeichert sein – beide Werte sind gültig,
-    // solange die Zahl aus den Dateizeiten stammt und nicht die Release-Nummer ist.
-    $verExpected = asset_version();
-    $verFresh = (string)smoke_asset_scan(APP_ROOT);
     check(
         'Service-Worker-Version stammt aus den Assets',
-        $stAssets['meta'] !== null && ctype_digit($stAssets['meta'])
-            && in_array($stAssets['meta'], [$verExpected, $verFresh], true),
-        'meta=' . ($stAssets['meta'] ?? 'fehlt') . ' · erwartet=' . $verExpected . ' · frisch=' . $verFresh
+        $stAssets['meta'] === asset_version() && ctype_digit((string)$stAssets['meta']),
+        'meta=' . ($stAssets['meta'] ?? 'fehlt') . ' · erwartet=' . asset_version()
     );
 
     echo "\nDaily-Sudoku\n";

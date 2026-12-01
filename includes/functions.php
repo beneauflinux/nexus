@@ -92,17 +92,9 @@ function asset_version(): string
         return $version;
     }
 
-    // Der Ordner-Scan kostet je nach Dateisystem einige Millisekunden; das
-    // Ergebnis wird deshalb kurz zwischengespeichert. Ein Deploy ist damit
-    // spätestens nach ASSET_VERSION_TTL Sekunden sichtbar – die einzelnen
-    // Assets hängen ohnehin nicht daran (siehe asset_url()).
-    $cacheFile = APP_ROOT . '/storage/cache/asset-version.txt';
-    $cached = @file_get_contents($cacheFile);
-    if ($cached !== false && preg_match('~^(\d+)\|(\d+)$~', trim($cached), $m)
-        && time() - (int)$m[2] < ASSET_VERSION_TTL) {
-        return $version = $m[1];
-    }
-
+    // Rund 54 Dateien, einmal pro Seitenaufbau – das bleibt im Millisekunden-
+    // bereich und braucht deshalb keinen Zwischenspeicher. So ist die Zahl
+    // immer aktuell, auch direkt nach einem Deploy.
     $newest = 0;
     foreach (['assets', 'games'] as $dir) {
         $root = APP_ROOT . '/' . $dir;
@@ -124,14 +116,6 @@ function asset_version(): string
     }
     foreach (['sw.js', 'manifest.json'] as $extra) {
         $newest = max($newest, asset_mtime($extra));
-    }
-
-    if ($newest > 0) {
-        $cacheDir = dirname($cacheFile);
-        if (!is_dir($cacheDir)) {
-            @mkdir($cacheDir, 0775, true);
-        }
-        @file_put_contents($cacheFile, $newest . '|' . time(), LOCK_EX);
     }
 
     $version = $newest > 0 ? (string)$newest : APP_VERSION;

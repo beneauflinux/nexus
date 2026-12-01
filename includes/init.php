@@ -13,9 +13,6 @@ define('APP_ROOT', dirname(__DIR__));
 /** Release-Nummer (nur noch Notnagel, wenn eine Asset-Datei fehlt) */
 define('APP_VERSION', '1.20.4');
 
-/** Wie lange die gescannte Asset-Version zwischengespeichert wird (Sekunden) */
-define('ASSET_VERSION_TTL', 60);
-
 // ---------- Fehlerbehandlung ----------
 error_reporting(E_ALL);
 ini_set('display_errors', '0');           // Besucher sehen niemals PHP-Fehler
