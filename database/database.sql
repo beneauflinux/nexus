@@ -522,7 +522,7 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('stack_first',   'Erster Turm',       'Spiele deine erste Runde Stack Tower.',                    '🏗️', 'gameplays:stack',    1,  30,  30, 56),
 ('stack_10',      'Zehn Blocks',       'Baue in einer Runde einen Turm aus 10 Blöcken.',            '🧱', 'gamemaxscore:stack', 10, 70,  70, 57),
 ('stack_25',      'Wolkenkratzer',     'Baue in einer Runde einen Turm aus 25 Blöcken.',            '🏙️', 'gamemaxscore:stack', 25, 120, 120, 58),
-('stack_perfect', 'Perfekt gestapelt', 'Stapel fünf Blöcke in einer Runde ohne Versatz.',           '✨', 'flagcount:stack:1',  1,  180, 180, 59),
+('stack_perfect', 'Perfekt gestapelt', 'Stapel drei Blöcke in einer Runde ohne Versatz.',           '✨', 'flagcount:stack:1',  1,  180, 180, 59),
 ('connect_four_first', 'Vier gewinnt: Einstieg', 'Spiele deine erste Runde Vier gewinnt.',                  '🔴', 'gameplays:connect-four',     1,  30,  30, 56),
 ('connect_four_win',   'Vier in einer Reihe',   'Gewinne deine erste Partie Vier gewinnt.',                '🏆', 'gamecount:connect-four',     1,  40,  40, 57),
 ('connect_four_10',    'Reihenmeister',         'Gewinne zehn Partien Vier gewinnt.',                      '🟡', 'gamecount:connect-four',    10, 120, 120, 58),

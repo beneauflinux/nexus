@@ -246,7 +246,7 @@ function smoke_stack_drops(int $seed, int $count, string $difficulty = 'medium')
         $oLo = max($fp[$axis . '0'], $bLo);
         $oHi = min($fp[$axis . '1'], $bHi);
         if ($oHi - $oLo <= 0) break;
-        if ($oHi - $oLo < $w - (int)$cfg['perfect_tol']) {
+        if ($oHi - $oLo < $w - (int)$s['tol']) {
             $fp[$axis . '0'] = $oLo;
             $fp[$axis . '1'] = $oHi;
         }
@@ -496,6 +496,15 @@ try {
     );
     check('Blockzahl im Leaderboard', (int)($stScore['score_value'] ?? 0) >= 10, 'score=' . ($stScore['score_value'] ?? 'fehlt'));
 
+    // Perfekt-Fenster hängt am Tempo: mittige Tipps müssen als perfekt zählen.
+    $stDetail = json_decode((string)db_val(
+        'SELECT detail FROM game_scores
+          WHERE user_id = ? AND game_id = (SELECT id FROM games WHERE game_key = "stack")
+          ORDER BY id DESC LIMIT 1',
+        [$userA]
+    ), true) ?: [];
+    check('Perfekt-Fenster greift im Replay', (int)($stDetail['perfect'] ?? 0) >= 1, 'perfect=' . ($stDetail['perfect'] ?? 'fehlt'));
+
     $stDaily = $clientA->api('POST', '/api/stack-start.php', ['daily' => true]);
     $stDailyToken = (string)($stDaily['token'] ?? '');
     $stDailyAgain = $clientA->api('POST', '/api/stack-start.php', ['daily' => true]);
@@ -525,7 +534,7 @@ try {
     $stGamesPage = $clientA->request('GET', '/games.php')['body'];
     check('Stack Tower in der Spieleübersicht', strpos($stGamesPage, 'Stack Tower') !== false);
     $stPage = $clientA->request('GET', '/games/stack/')['body'];
-    check('Spielseite lädt', strpos($stPage, 'stack-canvas') !== false);
+    check('Spielseite lädt', strpos($stPage, 'stack-canvas') !== false && strpos($stPage, 'stack-perfect') !== false);
 
     echo "\nDaily-Sudoku\n";
     $sdA = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);

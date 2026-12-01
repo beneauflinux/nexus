@@ -67,7 +67,7 @@ function stack_config(?string $difficulty = null): array
  * @param int   $level 1 = erster schwebender Block
  * @param array $fp    Turm-Fußabdruck (x0, x1, z0, z1) VOR dem Fall
  * @param int   $side  +1 = kommt von links, -1 = von rechts
- * @return array{axis:string,width:int,R:int,speed:int,side:int}
+ * @return array{axis:string,width:int,R:int,speed:int,side:int,tol:int}
  */
 function stack_block_setup(int $level, array $fp, array $cfg, int $side): array
 {
@@ -86,12 +86,18 @@ function stack_block_setup(int $level, array $fp, array $cfg, int $side): array
     $speed = intdiv($speed * (int)$cfg['speed_num'], (int)$cfg['speed_den']);
     if ($speed < 1) $speed = 1;
 
+    // Perfekt-Fenster in Einheiten. Es hängt am Tempo, damit es in Zeit
+    // gemessen immer gleich breit ist (zwei Frames je Seite = ±33 ms) und
+    // nicht bei hohem Tempo auf einen einzigen Frame zusammenschrumpft.
+    $tol = max((int)$cfg['perfect_tol'], 2 * $speed);
+
     return [
         'axis'  => $axis,
         'width' => $width,
         'R'     => $R,
         'speed' => $speed,
         'side'  => $side > 0 ? 1 : -1,
+        'tol'   => $tol,
     ];
 }
 
@@ -130,7 +136,6 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium'): a
 
     $maxFrames = (int)$cfg['max_frames'];
     $maxBlocks = (int)$cfg['max_blocks'];
-    $tol       = (int)$cfg['perfect_tol'];
     $minWidth  = (int)$cfg['min_width'];
     $half      = intdiv((int)$cfg['base_w'], 2);
 
@@ -193,7 +198,7 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium'): a
                 break;
             }
 
-            if ($ov >= $w - $tol) {
+            if ($ov >= $w - (int)$s['tol']) {
                 // Perfekt: Breite bleibt vollständig erhalten.
                 $perfect++;
             } else {

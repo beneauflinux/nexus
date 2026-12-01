@@ -998,7 +998,7 @@ function score_stack(array $session, array $result, int $serverDuration): array
     $points = max(0, min(300, $points));
 
     $flags = 0;
-    if ($perfect >= 5) $flags |= 1;
+    if ($perfect >= 3) $flags |= 1;
     if ($blocks >= 20) $flags |= 2;
     if ($blocks >= 40) $flags |= 4;
 

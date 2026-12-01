@@ -61,7 +61,7 @@
     level: 1,             // Index des schwebenden Blocks
     blocks: [],           // alle stehenden Blöcke (0 = Grundblock)
     fp: { x0: -500, x1: 500, z0: -500, z1: 500 },
-    axis: 'x', width: 1000, R: 720, speed: 22, side: 1, p: 0,
+    axis: 'x', width: 1000, R: 720, speed: 22, tol: 36, side: 1, p: 0,
     t: 0, frame: 0, drops: [], pendingDrop: false,
     perfect: 0, flash: 0, hue: 250,
     best: 0,
@@ -135,6 +135,9 @@
     S.width = width;
     S.R = R;
     S.speed = speed;
+    // Perfekt-Fenster wie in stack_block_setup(): am Tempo ausgerichtet,
+    // damit es immer zwei Frames je Seite breit ist.
+    S.tol = Math.max(cfg.perfect_tol || 14, 2 * speed);
     S.hue = hueFor(S.level);
     S.t = -1;
     S.p = position(S.side, speed, 0, R);
@@ -169,6 +172,8 @@
     if (score) score.textContent = String(Math.max(0, S.level - 1));
     const best = $('stack-best');
     if (best) best.textContent = String(S.best);
+    const perfect = $('stack-perfect');
+    if (perfect) perfect.textContent = String(S.perfect);
   }
 
   // ---------------------------------------------------------------- Schritt
@@ -201,7 +206,7 @@
         return;
       }
 
-      if (ov >= w - S.cfg.perfect_tol) {
+      if (ov >= w - S.tol) {
         // Perfekt: Breite bleibt vollständig erhalten.
         S.perfect++;
         S.flash = 20;

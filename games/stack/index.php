@@ -44,6 +44,7 @@ page_header([
       </div>
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Blöcke</span><span class="hud-value" id="stack-score">0</span></div>
+        <div class="hud-item"><span class="hud-label">Perfekt</span><span class="hud-value" id="stack-perfect">0</span></div>
         <div class="hud-item"><span class="hud-label">Bestwert</span><span class="hud-value" id="stack-best">0</span></div>
       </div>
     </div>
