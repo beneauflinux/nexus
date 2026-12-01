@@ -345,7 +345,7 @@ try {
     $afterPage = $clientB->request('GET', '/daily.php?game=connect-four')['body'];
     check('Versuch nicht mehr offen', strpos($afterPage, 'Versuch läuft') === false);
 
-    echo "\nDaily-Fortsetzen (Flattervogel & Blockfill)\n";
+    echo "\nDaily-Fortsetzen (Flattervogel)\n";
     $flappyA = $clientA->api('POST', '/api/flappy-start.php', ['daily' => true]);
     $flappyB = $clientA->api('POST', '/api/flappy-start.php', ['daily' => true]);
     check(
@@ -356,13 +356,50 @@ try {
         (string)($flappyB['error'] ?? '')
     );
 
-    $blockfillA = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'blockfill', 'daily' => true]);
-    $blockfillB = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'blockfill', 'daily' => true]);
-    check(
-        'Blockfill: Fortsetzen liefert dieselbe Session',
-        ($blockfillA['token'] ?? '') !== '' && ($blockfillA['token'] ?? '') === ($blockfillB['token'] ?? ''),
-        (string)($blockfillB['error'] ?? '')
-    );
+    echo "\nBlockfill: Wiedereinstieg ohne gespeicherten Spielstand\n";
+    $bfStart = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'blockfill', 'daily' => true]);
+    $bfToken = (string)($bfStart['token'] ?? '');
+    $bfSession = db_row('SELECT difficulty, state_json FROM game_sessions WHERE token = ?', [$bfToken]);
+    $bfState = json_decode((string)($bfSession['state_json'] ?? ''), true) ?: [];
+    $bfSeed = (int)($bfState['seed'] ?? 0);
+
+    // Testhilfe: die serverseitigen Lösungen der Level nachbauen.
+    $bfSolution = function (int $level) use ($bfSession, $bfSeed): array {
+        return blockfill_generate((string)$bfSession['difficulty'], blockfill_level_seed($bfSeed, $level))['path'];
+    };
+
+    $bfPaths = [];
+    for ($level = 1; $level <= 3; $level++) {
+        $payload = ['token' => $bfToken, 'level' => $level];
+        if ($level > 1) $payload['path'] = $bfPaths[$level - 2];
+        $loaded = $clientA->api('POST', '/api/blockfill-level.php', $payload);
+        check('Level ' . $level . ' geladen', ($loaded['ok'] ?? false) === true, (string)($loaded['error'] ?? ''));
+        $bfPaths[] = $bfSolution($level);
+    }
+
+    // Seite neu geladen, kein lokaler Spielstand: Session und Fortschritt kommen vom Server.
+    $bfReload = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'blockfill', 'daily' => true]);
+    check('Reload liefert dieselbe Session', ($bfReload['token'] ?? '') === $bfToken, (string)($bfReload['error'] ?? ''));
+
+    $bfProgress = $clientA->api('POST', '/api/blockfill-level.php', ['token' => $bfToken, 'level' => 1]);
+    check('Server liefert zwei geprüfte Level', count($bfProgress['done'] ?? []) === 2, 'done=' . count($bfProgress['done'] ?? []));
+
+    // Wertung bleibt streng: alle drei Linien werden beim Abschluss neu geprüft.
+    dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 30 SECOND WHERE token = ?', [$bfToken]);
+    $bfSubmit = $clientA->api('POST', '/api/submit-score.php', ['token' => $bfToken, 'result' => ['levels' => [
+        ['level' => 1, 'path' => $bfPaths[0]],
+        ['level' => 2, 'path' => $bfPaths[1]],
+        ['level' => 3, 'path' => $bfPaths[2]],
+    ]]]);
+    check('Fortgesetzte Daily gewertet', ($bfSubmit['ok'] ?? false) === true, (string)($bfSubmit['error'] ?? ''));
+    check('Daily-Versuch abgeschlossen', is_array($bfSubmit['daily_result'] ?? null));
+
+    // Eine ungültige Linie darf den Fortschritt nicht vergiften.
+    $bfB = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'blockfill', 'daily' => true]);
+    $bfBToken = (string)($bfB['token'] ?? '');
+    $clientB->api('POST', '/api/blockfill-level.php', ['token' => $bfBToken, 'level' => 2, 'path' => [0, 1]]);
+    $bfBCheck = $clientB->api('POST', '/api/blockfill-level.php', ['token' => $bfBToken, 'level' => 1]);
+    check('Ungültige Linie wird nicht gespeichert', count($bfBCheck['done'] ?? []) === 0);
 
     echo "\nMindestpunkt bei ausgeschöpftem Tageslimit\n";
     dbq('INSERT INTO point_transactions (user_id, delta, reason, created_at)

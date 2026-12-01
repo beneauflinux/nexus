@@ -11,7 +11,7 @@
  */
 'use strict';
 
-const VERSION = 'v47';
+const VERSION = 'v48';
 const STATIC_CACHE = 'nexus-static-' + VERSION;
 
 const PRECACHE = [

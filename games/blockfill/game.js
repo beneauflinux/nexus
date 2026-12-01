@@ -680,7 +680,15 @@
     if (P.isGuest) return generatePuzzle(S.difficulty);
     if (!(await sessionToken())) return null;
 
-    const res = await P.post('/blockfill-level.php', { token: S.token, level: index });
+    // Linie des vorigen Levels mitschicken: damit kann der Server den
+    // Fortschritt fürs Fortsetzen prüfen und merken.
+    const payload = { token: S.token, level: index };
+    if (index > 1) {
+      const prev = S.levelLog.find((entry) => entry.level === index - 1);
+      if (prev) payload.path = prev.path;
+    }
+
+    const res = await P.post('/blockfill-level.php', payload);
     if (!res || !res.ok) {
       P.toast((res && res.error) || 'Level konnte nicht geladen werden.', 'error');
       return null;
@@ -1074,6 +1082,42 @@
     });
   }
 
+  /**
+   * Offenen Tagesversuch wieder aufnehmen: geprüfte Level kommen vom Server.
+   * Fehlt der lokale Spielstand, wird ab dem nächsten ungelösten Level
+   * weitergespielt; Zeit und Hinweise zählen weiter ab dem ersten Start.
+   */
+  async function resumeDailyProgress() {
+    const token = await sessionToken();
+    if (!token) return false;
+
+    const res = await P.post('/blockfill-level.php', { token: token, level: 1 });
+    if (!res || !res.ok) return false;
+
+    const done = (Array.isArray(res.done) ? res.done : [])
+      .filter((path) => Array.isArray(path) && path.length);
+    if (!done.length) return false;
+
+    const hints = res.hints && typeof res.hints === 'object' ? res.hints : {};
+    S.levelLog = done.map((path, i) => ({ level: i + 1, path: path.slice() }));
+    S.solved = S.levelLog.length;
+    S.hints = 0;
+    S.perfect = 0;
+    S.totalStars = 0;
+    S.levelLog.forEach((entry) => {
+      const used = Math.max(0, parseInt(hints[entry.level], 10) || 0);
+      const stars = used === 0 ? 3 : (used <= 2 ? 2 : 1);
+      S.hints += used;
+      S.totalStars += stars;
+      if (stars === 3) S.perfect++;
+    });
+
+    updateHud();
+    updateProgress();
+    P.toast('Tages-Challenge fortgesetzt – Level ' + (S.solved + 1) + '.', 'info');
+    return true;
+  }
+
   async function startRun(difficulty, daily) {
     if (S.saveTimerId) { clearTimeout(S.saveTimerId); S.saveTimerId = null; }
     stopTimer();
@@ -1107,13 +1151,21 @@
         showDailyNotice(meta, false);
         return;
       }
+      await resumeDailyProgress();
       updateDailyBanner();
       loadDailyMeta();
     } else {
       updateDailyBanner();
     }
 
-    let puzzle = await puzzleForLevel(1);
+    // Alle Level schon geschafft (z. B. nach einem Abbruch kurz vor dem Ende):
+    // direkt werten, statt ein weiteres Level zu öffnen.
+    if (S.daily && S.solved >= S.dailyLevels) {
+      finishRound('daily');
+      return;
+    }
+
+    let puzzle = await puzzleForLevel(S.solved + 1);
     if (!puzzle) {
       S.serverLevels = false;
       puzzle = generatePuzzle(S.difficulty);
@@ -1392,10 +1444,11 @@
       if (wantsDaily && !P.isGuest) {
         const meta = await P.get('/daily.php?game_key=' + encodeURIComponent(GAME_KEY));
         const entry = meta && meta.ok ? dailyEntry(meta) : null;
-        if (entry && (entry.finished || entry.started)) {
-          showDailyNotice(meta, !!entry.finished);
+        if (entry && entry.finished) {
+          showDailyNotice(meta, true);
           return;
         }
+        // Offener Versuch: startRun() holt den Server-Fortschritt zurück.
         startRun(entry && entry.difficulty ? entry.difficulty : 'medium', true);
       } else {
         startRun('medium');

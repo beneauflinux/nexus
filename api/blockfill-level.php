@@ -2,7 +2,12 @@
 /**
  * API: Blockfill-Level der Spielsession.
  *
- * POST { token, level }  → { ok, level, n, cells[], start }
+ * POST { token, level, path? }  → { ok, level, n, cells[], start, done[], hints{} }
+ *
+ * path ist die Linie des vorigen Levels (beim Fortsetzen nötig). Sie wird
+ * serverseitig geprüft und in state_json als Fortschritt gemerkt: nur so kann
+ * ein offener Tagesversuch ohne lokalen Spielstand weitergehen, ohne dass die
+ * Wertung beim Abschluss etwas anderes prüft als vorher.
  *
  * Die Level werden aus dem Seed der Session serverseitig erzeugt und in
  * game_sessions.state_json abgelegt. Der Client bekommt sie einzeln und der
@@ -27,6 +32,7 @@ csrf_check();
 $input = json_decode(file_get_contents('php://input'), true) ?? [];
 $token   = (string)($input['token'] ?? '');
 $levelNo = (int)($input['level'] ?? 0);
+$path    = $input['path'] ?? null;
 
 if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
     json_error('Ungültiges Spielsitzungs-Token.');
@@ -64,6 +70,20 @@ try {
     }
 
     $levels = $state['levels'];
+    $changed = false;
+
+    // Fortschritt fürs Fortsetzen: die Linie des vorigen Levels einmalig prüfen
+    // und merken. Ungültige Linien werden still ignoriert – die Wertung prüft
+    // beim Abschluss ohnehin jede eingereichte Linie erneut.
+    if ($levelNo > 1 && is_array($path) && isset($levels[$levelNo - 2])) {
+        $done = is_array($state['done'] ?? null) ? $state['done'] : [];
+        if (!isset($done[$levelNo - 2]) && blockfill_check_stroke($levels[$levelNo - 2], $path) === null) {
+            $done[$levelNo - 2] = array_values(array_map('intval', $path));
+            $state['done'] = $done;
+            $changed = true;
+        }
+    }
+
     if ($levelNo > count($levels)) {
         if ($levelNo !== count($levels) + 1) {
             $pdo->rollBack();
@@ -71,6 +91,10 @@ try {
         }
         $levels[] = blockfill_generate((string)$session['difficulty'], blockfill_level_seed((int)$state['seed'], $levelNo));
         $state['levels'] = $levels;
+        $changed = true;
+    }
+
+    if ($changed) {
         $pdo->prepare('UPDATE game_sessions SET state_json = ? WHERE id = ?')
             ->execute([json_encode($state, JSON_UNESCAPED_UNICODE), (int)$session['id']]);
     }
@@ -84,6 +108,8 @@ try {
         'n'     => (int)$level['n'],
         'cells' => $level['path'],
         'start' => (int)$level['start'],
+        'done'  => array_values($state['done'] ?? []),
+        'hints' => is_array($state['hints'] ?? null) ? $state['hints'] : [],
     ]);
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();
