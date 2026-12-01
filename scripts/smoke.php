@@ -426,6 +426,18 @@ try {
     dbq('UPDATE game_sessions SET status = "finished", finished_at = NOW(), state_json = ? WHERE token = ?',
         [json_encode(['board' => $cfState['board'] ?? [], 'status' => 'finished']), $cfToken]);
 
+    // Anzeige: schon abgerechnet → direkt als gewertet, ohne die Daten zu ändern.
+    $cfDash = $clientA->request('GET', '/dashboard.php')['body'];
+    check('Dashboard zeigt den Versuch als gewertet',
+        strpos($cfDash, 'games/connect-four/?daily=1') === false
+        && strpos($cfDash, 'daily.php?game=connect-four') !== false);
+    $cfDailyPage = $clientA->request('GET', '/daily.php?game=connect-four')['body'];
+    check('Daily-Seite zeigt gewertet statt "Versuch läuft"',
+        strpos($cfDailyPage, 'Versuch läuft') === false && strpos($cfDailyPage, 'Gewertet') !== false);
+    check('Anzeige verändert den Versuch nicht',
+        db_val('SELECT finished_at FROM daily_attempts
+                 WHERE user_id = ? AND game_key = "connect-four" AND challenge_date = ?', [$userA, daily_today()]) === null);
+
     $cfClose = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'connect-four', 'daily' => true]);
     check('Gewerteter Versuch wird nicht erneut gestartet', ($cfClose['ok'] ?? true) === false, json_encode($cfClose));
 

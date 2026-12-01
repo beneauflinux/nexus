@@ -144,6 +144,40 @@ function daily_attempt(int $userId, string $gameKey, ?string $date = null): ?arr
     );
 }
 
+/**
+ * Versuchs-Status für die Anzeige. Ist die Session bereits abgerechnet, gilt
+ * der Versuch als gewertet – auch wenn finished_at nie gesetzt wurde (Altfall
+ * nach dem früheren Fehler mit verlorener Tagesmarke). Rein lesend: es wird
+ * nichts gespeichert und nichts nachgewertet.
+ */
+function daily_attempt_view(array $attempt): array
+{
+    if ($attempt['finished_at'] !== null) return $attempt;
+
+    $session = db_row(
+        'SELECT id, status, finished_at, game_id, difficulty FROM game_sessions WHERE id = ?',
+        [(int)$attempt['session_id']]
+    );
+    if (!$session || $session['status'] === 'active') return $attempt;
+
+    $finishedAt = (string)($session['finished_at'] ?? '') !== ''
+        ? (string)$session['finished_at']
+        : (string)db_val('SELECT NOW()');
+    $scored = db_row(
+        'SELECT score_value, points_earned FROM game_scores
+          WHERE user_id = ? AND game_id = ? AND difficulty = ?
+            AND created_at BETWEEN DATE_SUB(?, INTERVAL 60 SECOND) AND DATE_ADD(?, INTERVAL 60 SECOND)
+          ORDER BY id DESC LIMIT 1',
+        [(int)$attempt['user_id'], (int)$session['game_id'], (string)$session['difficulty'], $finishedAt, $finishedAt]
+    );
+
+    $attempt['finished_at'] = $finishedAt;
+    $attempt['score_value'] = (int)($scored['score_value'] ?? 0);
+    $attempt['points'] = (int)($scored['points_earned'] ?? 0);
+    $attempt['view_closed'] = true;
+    return $attempt;
+}
+
 /** Serie eines Spielers (0/0, wenn noch keine). */
 function daily_streak(int $userId): array
 {

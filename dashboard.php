@@ -80,6 +80,7 @@ foreach (daily_games() as $key => $cfg) {
     $challenge = daily_challenge($key);
     if (!$challenge) continue;
     $attempt  = daily_attempt((int)$user['id'], $key, (string)$challenge['challenge_date']);
+    if ($attempt) $attempt = daily_attempt_view($attempt);
     $finished = $attempt && $attempt['finished_at'] !== null;
     $dailyItems[] = [
         'key'        => $key,
@@ -93,7 +94,9 @@ foreach (daily_games() as $key => $cfg) {
         'score_label'=> (string)$cfg['score_label'],
         'levels'     => (int)($cfg['levels'] ?? 0),
         'points'     => $finished ? (int)$attempt['points'] : null,
-        'rank'       => $finished ? daily_rank($key, (string)$challenge['challenge_date'], $attempt) : null,
+        'rank'       => $finished && empty($attempt['view_closed'])
+            ? daily_rank($key, (string)$challenge['challenge_date'], $attempt)
+            : null,
         'url'        => game_url($key),
     ];
 }
@@ -155,7 +158,7 @@ page_header([
                         <strong><?= e($d['label']) ?> <span class="badge badge-<?= e($d['difficulty']) ?>"><?= e(difficulty_label($d['difficulty'])) ?></span></strong>
                         <span>
                             <?php if ($d['finished']): ?>
-                                Gewertet · Rang #<?= nf($d['rank']) ?> · <?= e($d['score_text']) ?> <?= e($d['score_label']) ?> · <?= nf($d['points']) ?> Punkte
+                                Gewertet<?= $d['rank'] ? ' · Rang #' . nf($d['rank']) : '' ?> · <?= e($d['score_text']) ?> <?= e($d['score_label']) ?> · <?= nf($d['points']) ?> Punkte
                             <?php elseif ($d['started']): ?>
                                 Versuch läuft – heute nicht neu startbar
                             <?php else: ?>

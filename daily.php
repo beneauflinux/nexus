@@ -11,8 +11,9 @@ $cfg       = daily_config($gameKey);
 $date      = daily_today();
 $challenge = $gameKey !== '' ? daily_challenge($gameKey) : null;
 $attempt   = $gameKey !== '' ? daily_attempt((int)$user['id'], $gameKey, $date) : null;
+if ($attempt) $attempt = daily_attempt_view($attempt);
 $finished  = $attempt && $attempt['finished_at'] !== null;
-$myRank    = $finished ? daily_rank($gameKey, $date, $attempt) : null;
+$myRank    = $finished && empty($attempt['view_closed']) ? daily_rank($gameKey, $date, $attempt) : null;
 $board     = $gameKey !== '' ? daily_leaderboard($gameKey, $date, 20) : [];
 $streak    = daily_streak((int)$user['id']);
 $endsIn    = daily_ends_in();
@@ -91,7 +92,7 @@ page_header([
         </div>
         <div class="daily-result">
           <?php if ($finished): ?>
-            <span class="badge badge-level">Rang #<?= nf($myRank) ?></span>
+            <span class="badge badge-level"><?= $myRank ? 'Rang #' . nf($myRank) : 'Gewertet' ?></span>
             <strong><?= daily_value($gameKey, (int)$attempt['score_value']) ?> <?= e($cfg['score_label']) ?></strong>
             <span class="text-muted">· <?= nf($attempt['points']) ?> Punkte</span>
           <?php elseif ($attempt): ?>
