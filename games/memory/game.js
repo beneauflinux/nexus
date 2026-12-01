@@ -264,6 +264,7 @@
     const diff = DIFFS[settings.diff];
     el.grid.innerHTML = '';
     el.grid.dataset.cols = String(diff.cols); // steuert Spaltenzahl via CSS
+    el.grid.dataset.rows = String(diff.rows); // unterscheidet 6×4 von 6×6
 
     const frag = document.createDocumentFragment();
     deck.forEach((sym, i) => {
@@ -386,7 +387,19 @@
     const diff = DIFFS[settings.diff];
     el.hudMoves.textContent = String(moves);
     el.hudPairs.textContent = matched + '/' + pairs;
-    el.hudMode.textContent = set.icon + ' ' + set.label + ' · ' + diff.label;
+
+    // Modus: ausführlich in der Seitenspalte, kurz in der einzeiligen HUD-Leiste.
+    const modeFull = set.icon + ' ' + set.label + ' · ' + diff.label;
+    const modeShort = diff.label;
+    const full = el.hudMode.querySelector('.gp-mode-full');
+    const short = el.hudMode.querySelector('.gp-mode-short');
+    if (full && short) {
+      full.textContent = modeFull;
+      short.textContent = modeShort;
+      el.hudMode.title = modeFull;
+    } else {
+      el.hudMode.textContent = modeFull;
+    }
   }
 
   /* ------------------------------------------------------------ Sieg & Ergebnis */

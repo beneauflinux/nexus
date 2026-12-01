@@ -997,10 +997,16 @@ function score_stack(array $session, array $result, int $serverDuration): array
     $points = (int)round(($blocks * 6 + $perfect * 4) * stack_points_factor($difficulty));
     $points = max(0, min(300, $points));
 
+    $grows     = (int)($replay['grows'] ?? 0);
+    $maxStreak = (int)($replay['max_streak'] ?? 0);
+
     $flags = 0;
     if ($perfect >= 3) $flags |= 1;
     if ($blocks >= 20) $flags |= 2;
     if ($blocks >= 40) $flags |= 4;
+    if ($grows >= 1) $flags |= 8;          // Plattform in dieser Runde gewachsen
+    if ($maxStreak >= 5) $flags |= 16;     // fünf perfekte Treffer in Folge
+    if ($maxStreak >= 9) $flags |= 32;     // neun perfekte Treffer in Folge
 
     return [
         'points'      => $points,
@@ -1012,6 +1018,7 @@ function score_stack(array $session, array $result, int $serverDuration): array
         'detail'      => [
             'blocks' => $blocks, 'perfect' => $perfect,
             'width' => (int)$replay['width'], 'frames' => $frames,
+            'grows' => $grows, 'max_streak' => $maxStreak,
             'duration' => (int)ceil($frames / max(1, (int)$cfg['fps'])),
             'died' => (bool)$replay['died'], 'narrow' => (bool)$replay['narrow'],
             'seed' => $seed, 'difficulty' => $difficulty,

@@ -81,6 +81,7 @@ page_header([
         <li><span>Der Block läuft über den Turm – ein <strong>Tippen, Klicken oder die Leertaste</strong> lässt ihn fallen.</span></li>
         <li><span>Was über den Turm hinausragt, wird abgeschnitten: Der Turm wird mit jedem Versatz schmaler.</span></li>
         <li><span>Ein Treffer mit fast keinem Versatz ist <strong>perfekt</strong> – die Breite bleibt vollständig erhalten.</span></li>
+        <li><span><strong>Drei perfekte Treffer in Folge</strong> lassen die Plattform wieder wachsen (bis zur Startbreite).</span></li>
         <li><span>Verfehlt der Block den Turm oder wird er zu schmal, ist die Runde vorbei. Jeder Block zählt einen Punkt.</span></li>
         <li><span><strong>Schwer</strong> läuft schneller und bringt 25 % mehr Punkte, <strong>Leicht</strong> 25 % weniger – die Bestwerte werden je Stufe getrennt geführt.</span></li>
       </ul>

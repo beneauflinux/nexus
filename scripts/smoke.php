@@ -38,6 +38,8 @@ $baseUrl = rtrim((string)($argv[1] ?? (getenv('SMOKE_URL') ?: 'http://127.0.0.1:
 
 $checks = 0;
 $failures = 0;
+$skips = 0;
+$skipped = [];
 
 function check(string $label, bool $ok, string $detail = ''): void
 {
@@ -49,6 +51,18 @@ function check(string $label, bool $ok, string $detail = ''): void
     }
     $failures++;
     echo "  ✗ {$label}" . ($detail !== '' ? ' – ' . $detail : '') . "\n";
+}
+
+/**
+ * Prüfung, die nicht laufen konnte (z. B. fehlender Browser).
+ * Zählt nicht als bestanden – die Zusammenfassung weist sie aus.
+ */
+function skip(string $label, string $reason): void
+{
+    global $skips, $skipped;
+    $skips++;
+    $skipped[] = $label;
+    echo "  ⊘ {$label} – ÜBERSPRUNGEN: {$reason}\n";
 }
 
 /** HTTP-Client mit eigenem Cookie-Jar (eine Session pro Testkonto). */
@@ -219,6 +233,8 @@ function smoke_stack_drops(int $seed, int $count, string $difficulty = 'medium')
 
     $drops = [];
     $start = 0;   // Frame, in dem der aktuelle Block bei t = 0 steht
+    $streak = 0;  // perfekte Treffer in Folge (für das Plattform-Wachstum)
+    $need = (int)$cfg['grow_streak'];
 
     for ($level = 1; $level <= $count; $level++) {
         $s = stack_block_setup($level, $fp, $cfg, $side);
@@ -249,6 +265,13 @@ function smoke_stack_drops(int $seed, int $count, string $difficulty = 'medium')
         if ($oHi - $oLo < $w - (int)$s['tol']) {
             $fp[$axis . '0'] = $oLo;
             $fp[$axis . '1'] = $oHi;
+            $streak = 0;
+        } else {
+            // Perfekt: dieselbe Wachstumsregel wie im Replay nachziehen.
+            $streak++;
+            if ($need > 0 && $streak % $need === 0) {
+                $fp = stack_grow_footprint($fp, $cfg);
+            }
         }
 
         $start = $drops[count($drops) - 1] + 1;
@@ -256,6 +279,143 @@ function smoke_stack_drops(int $seed, int $count, string $difficulty = 'medium')
     }
 
     return $drops;
+}
+
+/** Chromium/Chrome für die Pixelmessung finden (optional, sonst übersprungen). */
+function smoke_chrome(): ?string
+{
+    // Explizit gesetzter Pfad gilt allein: so lässt sich der Übersprungen-Fall testen.
+    $explicit = getenv('SMOKE_CHROME');
+    if (is_string($explicit) && $explicit !== '') {
+        return is_file($explicit) ? $explicit : null;
+    }
+
+    $candidates = array_filter([
+        'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+        'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+        '/usr/bin/google-chrome',
+        '/usr/bin/chromium',
+        '/usr/bin/chromium-browser',
+        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    ]);
+    foreach ($candidates as $path) {
+        if (is_file($path)) return $path;
+    }
+    return null;
+}
+
+/**
+ * Kamera am ausgelieferten games/stack/game.js messen.
+ *
+ * Der Test rechnet NICHT selbst nach: Er legt eine Messseite an, die die echte
+ * Spielseite im iframe lädt, und liest die Blockbreite aus dem gerenderten
+ * Canvas. Damit hängt die Prüfung am ausgelieferten Skript.
+ *
+ * @return array{scale:float,widestVirt:float,airVirt:float,minYvirt:float}|array{error:string}|null
+ *         null = kein Browser gefunden
+ */
+function smoke_stack_camera(string $baseUrl, string $root): ?array
+{
+    $chrome = smoke_chrome();
+    if ($chrome === null) return null;
+
+    $harness = $root . '/_smoke-stack-camera.php';
+    $html = <<<'HTML'
+<?php
+// Temporäre Messseite des Smoke-Tests (wird nach dem Lauf gelöscht).
+header('Content-Type: text/html; charset=utf-8');
+?>
+<!doctype html><html lang="de"><body>
+<iframe id="f" src="/games/stack/" style="width:380px;height:680px;border:0"></iframe>
+<pre id="out">{}</pre>
+<script>
+(function () {
+  var out = document.getElementById('out');
+  var f = document.getElementById('f');
+  var done = false, tries = 0;
+
+  function finish(obj) { out.textContent = JSON.stringify(obj); done = true; }
+
+  function measure() {
+    var w = f.contentWindow, d = w.document;
+    var c = d.getElementById('stack-canvas');
+    if (!c || !c.width || !c.height) return false;
+
+    var ctx = c.getContext('2d');
+    var img = ctx.getImageData(0, 0, c.width, c.height).data;
+    var W = c.width, H = c.height;
+    var runs = [], cur = null;
+
+    for (var y = 0; y < H; y++) {
+      var first = -1, last = -1;
+      for (var x = 0; x < W; x++) {
+        var i = (y * W + x) * 4, r = img[i], g = img[i + 1], b = img[i + 2];
+        if ((b - r) > 45 && Math.abs(r - g) < 18 && r > 25) { if (first < 0) first = x; last = x; }
+      }
+      if (first >= 0) {
+        if (!cur || y - cur.bottom > 4) { cur = { top: y, bottom: y, span: 0 }; runs.push(cur); }
+        cur.bottom = y;
+        if (last - first + 1 > cur.span) cur.span = last - first + 1;
+      }
+    }
+    if (!runs.length) return false;
+
+    // Unterster zusammenhängender Bereich = Grundblock (oben schwebt der Block).
+    var base = runs[runs.length - 1];
+    var dpr = Math.min(2, w.devicePixelRatio || 1);
+    var scale = Math.min((W / dpr) / 360, (H / dpr) / 640);
+    var widest = base.span / (dpr * scale);
+
+    finish({
+      canvas: { w: W, h: H }, dpr: dpr, scale: +scale.toFixed(4),
+      widestVirt: +widest.toFixed(1),
+      airVirt: +((360 - widest) / 2).toFixed(1),
+      baseTopVirt: +(base.top / (dpr * scale)).toFixed(1)
+    });
+    return true;
+  }
+
+  function tick() {
+    if (done) return;
+    try { if (measure()) return; } catch (e) { finish({ error: String(e) }); return; }
+    if (++tries > 60) { finish({ error: 'kein Canvas gezeichnet' }); return; }
+    setTimeout(tick, 100);
+  }
+
+  f.addEventListener('load', function () { setTimeout(tick, 200); });
+})();
+</script></body></html>
+HTML;
+
+    file_put_contents($harness, $html);
+    $profile = sys_get_temp_dir() . '/nx_smoke_cam_' . bin2hex(random_bytes(4));
+
+    try {
+        $cmd = escapeshellarg($chrome)
+            . ' --headless=new --disable-gpu --no-first-run --no-default-browser-check'
+            . ' --user-data-dir=' . escapeshellarg($profile)
+            . ' --window-size=420,760 --virtual-time-budget=25000 --dump-dom '
+            . escapeshellarg($baseUrl . '/_smoke-stack-camera.php');
+        $dom = (string)@shell_exec($cmd . ' 2>&1');
+
+        if (!preg_match('~<pre id="out">(\{.*?\})</pre>~s', $dom, $m)) {
+            return ['error' => 'Messseite lieferte kein Ergebnis'];
+        }
+        $data = json_decode($m[1], true);
+        return is_array($data) ? $data : ['error' => 'Ergebnis nicht lesbar'];
+    } finally {
+        @unlink($harness);
+        if (is_dir($profile)) {
+            $items = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($profile, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::CHILD_FIRST
+            );
+            foreach ($items as $item) {
+                $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+            }
+            @rmdir($profile);
+        }
+    }
 }
 
 /** Partie-Zustand direkt aus der DB (nur für Testmanipulation). */
@@ -480,6 +640,52 @@ try {
     check('Tipp neben dem Turm beendet die Runde',
         ($stMiss['ok'] ?? false) === true && (int)$stMiss['blocks'] === 0 && ($stMiss['died'] ?? false) === true);
 
+    // Plattform-Wachstum: gleiche Rechnung wie im Client, Grenze über der Startbreite
+    check('Wachstumsregel in der Konfiguration',
+        (int)($stStart['config']['grow_streak'] ?? 0) === 3
+        && (int)($stStart['config']['grow_step'] ?? 0) === 60
+        && (int)($stStart['config']['grow_max'] ?? 0) === 1300);
+
+    $stCfg = stack_config('medium');
+    $stNarrow = ['x0' => -400, 'x1' => 300, 'z0' => -380, 'z1' => 400];
+    $stGrown = stack_grow_footprint($stNarrow, $stCfg);
+    check('Plattform wächst je Seite um 30',
+        $stGrown['x0'] === -430 && $stGrown['x1'] === 330 && $stGrown['z0'] === -410 && $stGrown['z1'] === 430,
+        json_encode($stGrown));
+    $stCapped = stack_grow_footprint(['x0' => -650, 'x1' => 650, 'z0' => -650, 'z1' => 650], $stCfg);
+    check('Plattform wächst nicht über grow_max',
+        $stCapped === ['x0' => -650, 'x1' => 650, 'z0' => -650, 'z1' => 650], json_encode($stCapped));
+
+    // Kamera-Maßstab: Er richtet sich nach der größtmöglichen Plattform
+    // (grow_max), nicht nach der Startbreite. Geprüft wird das ausgelieferte
+    // game.js: Headless-Chrome rendert die Spielseite, der Test misst die
+    // Blockbreite im Canvas (nicht die eigene Formel nachrechnen).
+    $stCam = smoke_stack_camera($baseUrl, APP_ROOT);
+    if ($stCam === null) {
+        skip('Kamera rechnet mit grow_max (Blockbreite statt 271 px)', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+        skip('Seitlich bleibt Luft', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+    } elseif (isset($stCam['error'])) {
+        check('Kamera-Messung im Browser', false, (string)$stCam['error']);
+    } else {
+        check(
+            'Kamera rechnet mit grow_max (Blockbreite statt 271 px)',
+            $stCam['widestVirt'] >= 180 && $stCam['widestVirt'] <= 240,
+            'gemessen=' . $stCam['widestVirt'] . 'px (Startbreite waere ~271)'
+        );
+        check('Seitlich bleibt Luft', $stCam['airVirt'] >= 50,
+            'luft=' . $stCam['airVirt'] . 'px je Seite');
+        echo '    [debug] ' . json_encode($stCam) . "\n";
+    }
+
+    $stGrowDrops = smoke_stack_drops($stSeed, 9, 'medium');
+    $stGrowReplay = stack_replay($stSeed, $stGrowDrops, 'medium');
+    check('Replay zählt neun perfekte Treffer', (int)($stGrowReplay['perfect'] ?? 0) === 9,
+        'perfect=' . ($stGrowReplay['perfect'] ?? '?'));
+    check('Replay vergrößert die Plattform dreimal', (int)($stGrowReplay['grows'] ?? 0) === 3,
+        'grows=' . ($stGrowReplay['grows'] ?? '?'));
+    check('Replay merkt sich die Serie', (int)($stGrowReplay['max_streak'] ?? 0) === 9,
+        'streak=' . ($stGrowReplay['max_streak'] ?? '?'));
+
     $stDrops = smoke_stack_drops($stSeed, 12, 'medium');
     check('Testfolge baut 12 Blöcke', count($stDrops) === 12);
 
@@ -505,6 +711,21 @@ try {
         [$userA]
     ), true) ?: [];
     check('Perfekt-Fenster greift im Replay', (int)($stDetail['perfect'] ?? 0) >= 1, 'perfect=' . ($stDetail['perfect'] ?? 'fehlt'));
+    check('Plattform im Detail vergrößert', (int)($stDetail['grows'] ?? 0) >= 3, 'grows=' . ($stDetail['grows'] ?? 'fehlt'));
+
+    $stFlags = (int)db_val(
+        'SELECT aux_value FROM game_scores
+          WHERE user_id = ? AND game_id = (SELECT id FROM games WHERE game_key = "stack")
+          ORDER BY id DESC LIMIT 1',
+        [$userA]
+    );
+    check('Wachstums-Flags in der Wertung', ($stFlags & 8) !== 0 && ($stFlags & 16) !== 0 && ($stFlags & 32) !== 0,
+        'flags=' . $stFlags);
+
+    $stAchKeys = array_map(fn($a) => (string)($a['key'] ?? ''), (array)($stSubmit['achievements'] ?? []));
+    check('Erfolg „Plattform wächst“ freigeschaltet', in_array('stack_grow', $stAchKeys, true), implode(',', $stAchKeys));
+    check('Erfolg „Fünf in Serie“ freigeschaltet', in_array('stack_streak5', $stAchKeys, true), implode(',', $stAchKeys));
+    check('Erfolg „Neun in Serie“ freigeschaltet', in_array('stack_streak9', $stAchKeys, true), implode(',', $stAchKeys));
 
     $stDaily = $clientA->api('POST', '/api/stack-start.php', ['daily' => true]);
     $stDailyToken = (string)($stDaily['token'] ?? '');
@@ -531,6 +752,16 @@ try {
 
     $stSecond = $clientA->api('POST', '/api/stack-start.php', ['daily' => true]);
     check('Zweiter Daily-Versuch abgelehnt', ($stSecond['ok'] ?? true) === false, json_encode($stSecond));
+
+    // Dritte Runde mit Wachstum → „Wachstumskur“ (drei Runden)
+    $stThird = $clientA->api('POST', '/api/stack-start.php', ['difficulty' => 'medium']);
+    $stThirdToken = (string)($stThird['token'] ?? '');
+    $stThirdDrops = smoke_stack_drops((int)($stThird['seed'] ?? 0), 9, 'medium');
+    dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 30 SECOND WHERE token = ?', [$stThirdToken]);
+    $stThirdSubmit = $clientA->api('POST', '/api/submit-score.php', ['token' => $stThirdToken, 'result' => ['drops' => $stThirdDrops]]);
+    $stThirdKeys = array_map(fn($a) => (string)($a['key'] ?? ''), (array)($stThirdSubmit['achievements'] ?? []));
+    check('Dritte Wachstumsrunde gewertet', ($stThirdSubmit['ok'] ?? false) === true, (string)($stThirdSubmit['error'] ?? ''));
+    check('Erfolg „Wachstumskur“ nach drei Runden', in_array('stack_grow_3', $stThirdKeys, true), implode(',', $stThirdKeys));
 
     $stGamesPage = $clientA->request('GET', '/games.php')['body'];
     check('Stack Tower in der Spieleübersicht', strpos($stGamesPage, 'Stack Tower') !== false);
@@ -787,8 +1018,19 @@ try {
     check('Testkonten gelöscht', $left === 0, 'verbleibend: ' . $left);
 }
 
-echo "\n" . ($failures === 0
-    ? "Alle {$checks} Prüfungen bestanden.\n"
-    : "{$failures} von {$checks} Prüfungen fehlgeschlagen.\n");
+if ($failures > 0) {
+    $summary = "{$failures} von {$checks} Prüfungen fehlgeschlagen";
+} elseif ($skips > 0) {
+    $summary = "{$checks} Prüfungen bestanden – aber {$skips} ÜBERSPRUNGEN,"
+        . ' der Lauf ist NICHT vollständig geprüft';
+} else {
+    $summary = "Alle {$checks} Prüfungen bestanden";
+}
+
+echo "\n" . $summary . ".\n";
+if ($skips > 0) {
+    echo "   nicht geprüft:\n";
+    foreach ($skipped as $label) echo "     - {$label}\n";
+}
 
 exit($failures === 0 ? 0 : 1);

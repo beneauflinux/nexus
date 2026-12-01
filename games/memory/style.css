@@ -8,6 +8,9 @@
 
 .gp-memory {
   --mem-gap: 10px; /* Abstand zwischen den Karten */
+  /* Das Brett soll nicht in einem riesigen Panel schwimmen. */
+  max-width: 940px;
+  margin-inline: auto;
 }
 
 /* Versteckte Elemente (hidden-Attribut) immer wirklich ausblenden,
@@ -123,19 +126,93 @@
 
 /* ------------------------------------------------------------- Spielfeld */
 
-.gp-memory .gp-memory-game {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+/*
+ * Layout: Handy = HUD, Brett und Fußzeile untereinander.
+ * Ab 920 px steht das Brett links, HUD und Fußzeile bilden die Seitenspalte.
+ */
+.gp-memory .gp-memory-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "hud" "board" "foot";
+  gap: 14px;
+  align-items: start;
 }
 
-/* HUD zentrieren, Modus-Chip etwas dezenter */
-.gp-memory .gp-memory-hud { justify-content: center; }
+.gp-memory .gp-memory-hud { grid-area: hud; }
+.gp-memory .gp-memory-board { grid-area: board; display: grid; place-items: center; }
+.gp-memory .gp-memory-foot { grid-area: foot; }
+
+/*
+ * Einzeiliges HUD: drei gleich breite Felder, der Modus nimmt seine
+ * Textbreite („Leicht“/„Mittel“/„Schwer“) – sonst wird er bei 320 px
+ * abgeschnitten.
+ */
+.gp-memory .gp-memory-hud {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 6px;
+  width: 100%;
+}
+
+.gp-memory .gp-memory-hud .hud-item {
+  min-width: 0;
+  padding: 6px 4px;
+}
+
+.gp-memory .gp-memory-hud .hud-label {
+  font-size: .58rem;
+  letter-spacing: .5px;
+}
+
+.gp-memory .gp-memory-hud .hud-value {
+  font-size: .98rem;
+  white-space: nowrap;
+}
+
+.gp-memory .gp-hud-mode { white-space: nowrap; }
 
 .gp-memory .gp-hud-mode .gp-hud-mode-value {
+  display: block;
   font-family: var(--font);
-  font-size: .95rem;
+  font-size: .8rem;
+  font-weight: 700;
   color: var(--accent-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Kurzform des Modus (Handy) bzw. Langform (Seitenspalte) */
+.gp-memory .gp-mode-short { display: none; }
+
+@media (min-width: 920px) {
+  .gp-memory .gp-memory-layout {
+    grid-template-columns: minmax(0, 1fr) 250px;
+    grid-template-areas: "board hud" "board foot";
+    gap: 18px 22px;
+  }
+
+  .gp-memory .gp-memory-hud {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .gp-memory .gp-memory-hud .hud-item {
+    padding: 10px 14px;
+    text-align: left;
+  }
+
+  .gp-memory .gp-memory-hud .hud-label { font-size: .66rem; }
+
+  .gp-memory .gp-memory-foot { justify-content: stretch; }
+  .gp-memory .gp-memory-foot .btn { width: 100%; }
+
+  .gp-memory .gp-mode-full { display: inline; }
+}
+
+@media (max-width: 919px) {
+  .gp-memory .gp-mode-full { display: none; }
+  .gp-memory .gp-mode-short { display: inline; }
 }
 
 /* Karten-Grid: Spaltenzahl über data-cols steuerbar, responsive per Media Query */
@@ -166,6 +243,7 @@
 .gp-memory .gp-card {
   position: relative;
   aspect-ratio: 1 / 1;      /* quadratische Karten */
+  container-type: inline-size; /* Symbol skaliert mit der Kartenbreite */
   padding: 0;
   border: 0;
   background: none;
@@ -211,7 +289,7 @@
 .gp-memory .gp-card-logo {
   font-family: var(--font-display);
   font-weight: 900;
-  font-size: clamp(1rem, calc(56vw / var(--mem-cols, 4)), 1.9rem);
+  font-size: clamp(1rem, 32cqw, 2.9rem);
   line-height: 1;
   padding: .3em .38em;
   border-radius: 12px;
@@ -228,7 +306,7 @@
   transform: scale(.82);
   border: 1px solid rgba(139, 92, 246, .35);
   background: linear-gradient(160deg, var(--surface-3), var(--surface-2));
-  font-size: clamp(1.3rem, calc(62vw / var(--mem-cols, 4)), 2.5rem);
+  font-size: clamp(1.3rem, 44cqw, 4rem);
   line-height: 1;
 }
 
@@ -418,13 +496,21 @@
 /* ------------------------------------------------------------- Responsive */
 
 @media (max-width: 620px) {
-  /* 6-Spalten-Layouts werden auf Mobil zu 4 Spalten (Karten bleiben groß genug) */
-  .gp-memory .gp-memory-grid[data-cols="6"] { --mem-cols: 4; max-width: 540px; }
+  /*
+   * 6×4 wird auf Mobil zu 4 Spalten (Karten bleiben groß genug, 6 Reihen).
+   * 6×6 behält seine 6 Spalten: mit 4 Spalten wären es 9 Reihen, das Brett
+   * liefe rund 580 px (320 px Display) bzw. 735 px (390 px) aus dem Bild.
+   */
+  .gp-memory .gp-memory-grid[data-cols="6"][data-rows="4"] { --mem-cols: 4; max-width: 540px; }
+  .gp-memory .gp-memory-grid[data-cols="6"][data-rows="6"] { --mem-cols: 6; --mem-gap: 6px; max-width: 100%; }
   .gp-memory .gp-memory-grid { --mem-gap: 8px; }
+  /* Weniger Rand = breitere Karten auf dem Handy */
+  .gp-memory .game-panel { padding: 16px 14px; }
   .gp-memory .gp-memory-overlay-box { padding: 24px 18px; }
   .gp-memory .gp-setup-actions { flex-direction: column; align-items: stretch; text-align: center; }
 }
 
 @media (max-width: 400px) {
-  .gp-memory .gp-memory-hud { gap: 8px; }
+  .gp-memory .gp-memory-hud { gap: 4px; }
+  .gp-memory .gp-memory-hud .hud-value { font-size: .92rem; }
 }

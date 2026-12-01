@@ -46,7 +46,7 @@
     fps: 60, scale: 1000, base_w: 1000, block_h: 520,
     perfect_tol: 14, speed_base: 18, speed_step: 1, speed_max: 40,
     travel_margin: 420, min_width: 90, max_blocks: 400, max_frames: 16200,
-    speed_num: 1, speed_den: 1,
+    speed_num: 1, speed_den: 1, grow_streak: 3, grow_step: 60, grow_max: 1300,
   };
 
   const S = {
@@ -64,11 +64,13 @@
     axis: 'x', width: 1000, R: 720, speed: 22, tol: 36, side: 1, p: 0,
     t: 0, frame: 0, drops: [], pendingDrop: false,
     perfect: 0, flash: 0, hue: 250,
+    streak: 0, grows: 0, growMsg: 0,
     best: 0,
     startedAt: 0,
     acc: 0, last: 0, time: 0,
     dpr: 1,
     centerX: VW / 2,
+    camBaseY: 0, camValid: false,   // Kamerahöhe der laufenden Runde
   };
 
   function bestKey() {
@@ -116,6 +118,20 @@
     return 232 + ((level * 13 + (S.seed % 29)) % 46);
   }
 
+  /**
+   * Plattform vergrößern – exakt dieselbe Ganzzahl-Rechnung wie
+   * stack_grow_footprint() in includes/stack.php, sonst weicht das Replay ab.
+   */
+  function growPlatform(fp, cfg) {
+    const half = Math.floor((cfg.grow_max || 1300) / 2);
+    const step = Math.floor((cfg.grow_step || 0) / 2);
+    if (step <= 0) return;
+    ['x', 'z'].forEach(function (ax) {
+      fp[ax + '0'] = Math.max(-half, fp[ax + '0'] - step);
+      fp[ax + '1'] = Math.min(half, fp[ax + '1'] + step);
+    });
+  }
+
   /** Bewegungsdaten des schwebenden Blocks – identisch zu stack_block_setup(). */
   function startBlock() {
     const cfg = S.cfg;
@@ -154,6 +170,10 @@
     S.pendingDrop = false;
     S.perfect = 0;
     S.flash = 0;
+    S.streak = 0;
+    S.grows = 0;
+    S.growMsg = 0;
+    S.camValid = false;   // neue Runde beginnt wieder unten verankert
 
     S.rng = createRng(S.seed);
     S.side = S.rng() < 0.5 ? 1 : -1;
@@ -207,12 +227,25 @@
       }
 
       if (ov >= w - S.tol) {
-        // Perfekt: Breite bleibt vollständig erhalten.
+        // Perfekt: Breite bleibt vollständig erhalten und die Serie wächst.
         S.perfect++;
         S.flash = 20;
+        S.streak++;
+
+        const need = S.cfg.grow_streak || 0;
+        if (need > 0 && S.streak % need === 0) {
+          const before = [S.fp.x0, S.fp.x1, S.fp.z0, S.fp.z1];
+          growPlatform(S.fp, S.cfg);
+          if (S.fp.x0 !== before[0] || S.fp.x1 !== before[1]
+              || S.fp.z0 !== before[2] || S.fp.z1 !== before[3]) {
+            S.grows++;
+            S.growMsg = 90;
+          }
+        }
       } else {
         S.fp[axis + '0'] = oLo;
         S.fp[axis + '1'] = oHi;
+        S.streak = 0;
       }
 
       // Der Block ist platziert: erst zählen, dann prüfen, ob die Runde
@@ -282,6 +315,7 @@
     [
       ['Blöcke', String(Math.max(0, S.level - 1))],
       ['Perfekt', String(S.perfect)],
+      ['Wachstum', String(S.grows)],
       ['Bestwert', String(S.best)],
     ].forEach(function (pair) {
       const wrap = document.createElement('div');
@@ -482,6 +516,7 @@
     S.dpr = dpr;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
+    S.camValid = false;   // nach Größenwechsel neu verankern
     draw();
   }
 
@@ -495,15 +530,34 @@
   }
 
   function camera(view) {
-    const levels = S.blocks.length + 1;   // inkl. schwebendem Block
-    // Der Turm soll die Bühne füllen: Der Maßstab richtet sich nach der
-    // Blockbreite, nicht nach der Reise. Der Block läuft dafür bewusst weit
-    // über die Ränder hinaus (im Vollbild ist mehr davon zu sehen).
-    const towerW = (S.cfg.base_w || 1000) * 2 * COS30;
+    // Fester Maßstab: Nur die Bühnenbreite bestimmt den Zoom, nicht die
+    // Turmhöhe. Maßgeblich ist die größtmögliche Plattform (grow_max), sonst
+    // füllt der gewachsene Turm fast die ganze Bühne aus.
+    const widest = Math.max(S.cfg.base_w || 1000, S.cfg.grow_max || 0);
+    const towerW = widest * 2 * COS30;
     const fitWidth = (view.w * 0.76) / towerW;
-    const fitHeight = (view.h - 130) / (levels * S.cfg.block_h + 1000);
-    const s = Math.max(0.04, Math.min(BASE_SCALE, fitWidth, fitHeight));
-    return { s: s, baseY: view.h - 56 - 500 * s };
+    const s = Math.max(0.04, Math.min(BASE_SCALE, fitWidth));
+
+    // Solange der Turm kurz ist, steht er auf dem Boden der Bühne. Wächst er
+    // darüber hinaus, schiebt die Kamera ihn nach unten, sodass die oberen
+    // Stufen unter der Kopfzeile bleiben (Verlauf bis 124 px, Schrift endet
+    // bei rund 92 px). Der Anker liegt tiefer, weil die seitliche Ecke eines
+    // heranfliegenden Blocks in der Isometrie deutlich über seiner Deckfläche
+    // liegt – so bleibt auch der Anflug frei vom Text.
+    const headY = Math.min(280, view.h * 0.45);
+    const groundBaseY = view.h - 56 - 500 * s;
+    const followBaseY = headY + (S.level + 1) * S.cfg.block_h * s;
+    const target = Math.max(groundBaseY, followBaseY);
+
+    if (!S.camValid || Math.abs(target - S.camBaseY) > 3 * S.cfg.block_h * s) {
+      S.camBaseY = target;
+      S.camValid = true;
+    } else {
+      // Kurz nachziehen statt springen – wirkt wie weiches Scrollen.
+      S.camBaseY += (target - S.camBaseY) * 0.35;
+    }
+
+    return { s: s, baseY: S.camBaseY };
   }
 
   function project(x, y, z, cam, cx, cz) {
@@ -747,6 +801,23 @@
     ctx.font = '800 42px Orbitron, Inter, sans-serif';
     ctx.fillText(String(Math.max(0, S.level - 1)), view.w / 2, 88);
 
+    // Serie bis zur nächsten Plattform-Vergrößerung
+    const growNeed = S.cfg.grow_streak || 0;
+    if (growNeed > 0 && S.streak > 0 && (S.phase === 'running' || S.phase === 'starting')) {
+      ctx.fillStyle = 'rgba(255, 255, 255, .78)';
+      ctx.font = '600 14px Inter, system-ui, sans-serif';
+      ctx.fillText('Serie ' + S.streak + '/' + growNeed + ' · Plattform wächst', view.w / 2, 112);
+    }
+
+    // Kurzer Hinweis, wenn die Plattform tatsächlich größer geworden ist
+    if (S.growMsg > 0) {
+      ctx.globalAlpha = Math.min(1, S.growMsg / 30);
+      ctx.fillStyle = '#86efac';
+      ctx.font = '800 17px Inter, system-ui, sans-serif';
+      ctx.fillText('🌱 Plattform größer', view.w / 2, 146);
+      ctx.globalAlpha = 1;
+    }
+
     if (S.phase === 'idle' || S.phase === 'starting') {
       // Im freien Himmel über dem Grundblock, damit der Turm sichtbar bleibt.
       const hintY = 112;
@@ -809,6 +880,7 @@
     }
 
     if (S.flash > 0) S.flash--;
+    if (S.growMsg > 0) S.growMsg--;
     draw();
   }
 

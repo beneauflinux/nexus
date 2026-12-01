@@ -58,6 +58,9 @@ function stack_config(?string $difficulty = null): array
         'min_width'     => 90,     // darunter ist der Turm zu schmal
         'max_blocks'    => 400,    // harte Obergrenze fürs Replay
         'max_frames'    => 16200,  // 4,5 Minuten
+        'grow_streak'   => 3,      // so viele perfekte Treffer in Folge lassen die Plattform wachsen
+        'grow_step'     => 60,     // Zuwachs je Wachstum (beide Achsen, je Seite die Hälfte)
+        'grow_max'      => 1300,   // Obergrenze der Plattform (30 % über der Startbreite)
     ], $grades[$d]);
 }
 
@@ -99,6 +102,29 @@ function stack_block_setup(int $level, array $fp, array $cfg, int $side): array
         'side'  => $side > 0 ? 1 : -1,
         'tol'   => $tol,
     ];
+}
+
+/**
+ * Plattform vergrößern: beide Achsen wachsen um grow_step, bis grow_max
+ * erreicht ist. Die Grenze liegt bewusst über der Startbreite, sonst wäre
+ * die Belohnung bei perfektem Spiel (Breite bleibt voll) unsichtbar.
+ * Reine Ganzzahl-Rechnung – der Client rechnet dieselben Werte, sonst würde
+ * das Replay abweichen.
+ *
+ * @param array{x0:int,x1:int,z0:int,z1:int} $fp
+ * @return array{x0:int,x1:int,z0:int,z1:int}
+ */
+function stack_grow_footprint(array $fp, array $cfg): array
+{
+    $maxHalf = intdiv((int)($cfg['grow_max'] ?? 1300), 2);
+    $step    = intdiv((int)$cfg['grow_step'], 2);
+
+    foreach (['x', 'z'] as $ax) {
+        $fp[$ax . '0'] = max(-$maxHalf, (int)$fp[$ax . '0'] - $step);
+        $fp[$ax . '1'] = min($maxHalf, (int)$fp[$ax . '1'] + $step);
+    }
+
+    return $fp;
 }
 
 /**
@@ -170,6 +196,9 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium'): a
     $died     = false;
     $narrow   = false;
     $widthMin = (int)$cfg['base_w'];
+    $streak   = 0;   // perfekte Treffer in Folge
+    $maxStreak = 0;
+    $grows    = 0;   // so oft wurde die Plattform vergrößert
     $frames   = 0;
     $t        = 0;
 
@@ -199,12 +228,22 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium'): a
             }
 
             if ($ov >= $w - (int)$s['tol']) {
-                // Perfekt: Breite bleibt vollständig erhalten.
+                // Perfekt: Breite bleibt vollständig erhalten und die Serie wächst.
                 $perfect++;
+                $streak++;
+                if ($streak > $maxStreak) $maxStreak = $streak;
+
+                $need = (int)$cfg['grow_streak'];
+                if ($need > 0 && $streak % $need === 0) {
+                    $before = $fp;
+                    $fp = stack_grow_footprint($fp, $cfg);
+                    if ($fp !== $before) $grows++;
+                }
             } else {
                 // Überstand wird abgeschnitten, der Turm wird schmaler.
                 $fp[$axis . '0'] = $oLo;
                 $fp[$axis . '1'] = $oHi;
+                $streak = 0;
             }
 
             $blocks++;
@@ -234,9 +273,11 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium'): a
         'ok'      => true,
         'blocks'  => $blocks,
         'perfect' => $perfect,
-        'frames'  => $frames,
-        'died'    => $died,
-        'narrow'  => $narrow,
-        'width'   => $widthMin,
+        'frames'    => $frames,
+        'died'      => $died,
+        'narrow'    => $narrow,
+        'width'     => $widthMin,
+        'grows'     => $grows,
+        'max_streak'=> $maxStreak,
     ];
 }

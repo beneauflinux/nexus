@@ -62,31 +62,37 @@ page_header([
          Spielfeld mit HUD
          ============================================================ -->
     <section id="gpMemGame" class="game-panel gp-memory-game" hidden aria-label="Spielfeld">
-      <!-- HUD: Zeit, Züge, gefundene Paare, Modus -->
-      <div class="hud gp-memory-hud">
-        <div class="hud-item">
-          <span class="hud-label">Zeit</span>
-          <span class="hud-value" id="gpHudTime">0:00</span>
+      <div class="gp-memory-layout">
+        <!-- HUD: Zeit, Züge, gefundene Paare, Modus -->
+        <div class="hud gp-memory-hud">
+          <div class="hud-item">
+            <span class="hud-label">Zeit</span>
+            <span class="hud-value" id="gpHudTime">0:00</span>
+          </div>
+          <div class="hud-item">
+            <span class="hud-label">Züge</span>
+            <span class="hud-value" id="gpHudMoves">0</span>
+          </div>
+          <div class="hud-item">
+            <span class="hud-label">Paare</span>
+            <span class="hud-value" id="gpHudPairs">0/8</span>
+          </div>
+          <div class="hud-item gp-hud-mode">
+            <span class="hud-label">Modus</span>
+            <span class="hud-value gp-hud-mode-value" id="gpHudMode" title="Modus">
+              <span class="gp-mode-full">–</span><span class="gp-mode-short" aria-hidden="true">–</span>
+            </span>
+          </div>
         </div>
-        <div class="hud-item">
-          <span class="hud-label">Züge</span>
-          <span class="hud-value" id="gpHudMoves">0</span>
-        </div>
-        <div class="hud-item">
-          <span class="hud-label">Paare</span>
-          <span class="hud-value" id="gpHudPairs">0/8</span>
-        </div>
-        <div class="hud-item gp-hud-mode">
-          <span class="hud-label">Modus</span>
-          <span class="hud-value gp-hud-mode-value" id="gpHudMode">–</span>
-        </div>
-      </div>
 
-      <!-- Karten-Grid (Spaltenzahl steuert data-cols via CSS) -->
-      <div class="gp-memory-grid" id="gpMemGrid" data-cols="4" aria-label="Memory-Spielfeld"></div>
+        <!-- Karten-Grid (Spaltenzahl steuert data-cols via CSS) -->
+        <div class="gp-memory-board">
+          <div class="gp-memory-grid" id="gpMemGrid" data-cols="4" aria-label="Memory-Spielfeld"></div>
+        </div>
 
-      <div class="gp-memory-foot">
-        <button type="button" id="gpChangeSettings" class="btn btn-ghost btn-sm">⚙️ Einstellungen ändern</button>
+        <div class="gp-memory-foot">
+          <button type="button" id="gpChangeSettings" class="btn btn-ghost btn-sm">⚙️ Einstellungen ändern</button>
+        </div>
       </div>
     </section>
 
