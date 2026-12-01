@@ -185,26 +185,43 @@ function daily_start(string $gameKey): string
                 json_error('Du hast die Tages-Challenge heute bereits gespielt – ein Versuch pro Tag.', 409);
             }
             $sessionId = (int)$existing['session_id'];
-            $token = (string)db_val('SELECT token FROM game_sessions WHERE id = ? AND status = "active"', [$sessionId]);
-            if ($token !== '') {
+            $session = db_row('SELECT id, token, status, finished_at, game_id, difficulty FROM game_sessions WHERE id = ?', [$sessionId]);
+            if ($session && $session['status'] === 'active') {
                 $pdo->commit();
-                return $token;
+                return (string)$session['token'];
             }
-            // Die Session wurde abgeschlossen oder abgerechnet, der Versuch ist
-            // aber offen (z. B. nach einem früheren Fehler). Dann einen neuen
-            // Lauf für denselben Tages-Versuch anlegen statt ein totes Token zu
-            // liefern, das im Spiel nur "bereits abgeschlossen" meldet.
-            if (db_val('SELECT id FROM game_sessions WHERE id = ?', [$sessionId])) {
-                $token = start_game_session(
-                    $gameKey,
-                    (string)$challenge['difficulty'],
-                    daily_meta($gameKey, $date, (int)$challenge['seed'])
+
+            // Die Session ist abgerechnet (nur die Wertung setzt "finished"), der
+            // Versuch steht aber noch offen – etwa nach dem früheren Fehler, bei
+            // dem die Tagesmarke verloren ging. Dann den Versuch nur noch
+            // schließen: Ein zweiter Lauf wäre eine zusätzliche Wertung und
+            // würde die bereits vergebenen Punkte verändern.
+            if ($session) {
+                $finishedAt = (string)($session['finished_at'] ?? '') !== ''
+                    ? (string)$session['finished_at']
+                    : (string)db_val('SELECT NOW()');
+                $scored = db_row(
+                    'SELECT score_value, points_earned FROM game_scores
+                      WHERE user_id = ? AND game_id = ? AND difficulty = ?
+                        AND created_at BETWEEN DATE_SUB(?, INTERVAL 60 SECOND) AND DATE_ADD(?, INTERVAL 60 SECOND)
+                      ORDER BY id DESC LIMIT 1',
+                    [(int)$user['id'], (int)$session['game_id'], (string)$session['difficulty'], $finishedAt, $finishedAt]
                 );
-                $newSessionId = (int)db_val('SELECT id FROM game_sessions WHERE token = ?', [$token]);
-                $pdo->prepare('UPDATE daily_attempts SET session_id = ?, started_at = NOW() WHERE challenge_date = ? AND game_key = ? AND user_id = ?')
-                    ->execute([$newSessionId, $date, $gameKey, (int)$user['id']]);
+                $pdo->prepare(
+                    'UPDATE daily_attempts
+                        SET finished_at = ?, score_value = ?, points = ?, detail_json = COALESCE(detail_json, ?)
+                      WHERE challenge_date = ? AND game_key = ? AND user_id = ? AND finished_at IS NULL'
+                )->execute([
+                    $finishedAt,
+                    (int)($scored['score_value'] ?? 0),
+                    (int)($scored['points_earned'] ?? 0),
+                    json_encode(['closed_on_resume' => true], JSON_UNESCAPED_UNICODE),
+                    $date,
+                    $gameKey,
+                    (int)$user['id'],
+                ]);
                 $pdo->commit();
-                return $token;
+                json_error('Die Tages-Challenge wurde heute bereits gewertet – der Versuch ist abgeschlossen.', 409);
             }
             $pdo->rollBack();
             json_error('Der laufende Versuch konnte nicht geladen werden. Bitte lade die Seite neu.', 503);

@@ -422,40 +422,18 @@ try {
     check('Tagesmarke bleibt im Spielzustand', ($cfState['daily'] ?? '') === daily_today(),
         'daily=' . ($cfState['daily'] ?? 'fehlt'));
 
-    // Alter Fehlerzustand: Session ist bereits abgeschlossen, der Versuch steht
-    // aber noch offen und der Spielzustand kennt die Tagesmarke nicht mehr.
+    // Alter Fehlerzustand: Session abgerechnet, Versuch offen, Marke verloren.
     dbq('UPDATE game_sessions SET status = "finished", finished_at = NOW(), state_json = ? WHERE token = ?',
         [json_encode(['board' => $cfState['board'] ?? [], 'status' => 'finished']), $cfToken]);
 
-    $cfRepairStart = microtime(true);
-    $cfRepair = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'connect-four', 'daily' => true]);
-    $cfRepaired = (string)($cfRepair['token'] ?? '');
-    check('Tote Session wird ersetzt', $cfRepaired !== '' && $cfRepaired !== $cfToken, (string)($cfRepair['error'] ?? 'kein Token'));
+    $cfClose = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'connect-four', 'daily' => true]);
+    check('Gewerteter Versuch wird nicht erneut gestartet', ($cfClose['ok'] ?? true) === false, json_encode($cfClose));
 
-    $cfMove2 = $clientA->api('POST', '/api/connect-four-move.php', ['token' => $cfRepaired, 'column' => 3]);
-    check('Fortsetzen liefert spielbaren Lauf', ($cfMove2['ok'] ?? false) === true, (string)($cfMove2['error'] ?? ''));
-
-    // Reparierten Lauf zu Ende spielen (Spalte voll → nächste probieren).
-    $cfState = $cfMove2;
-    $guard = 0;
-    while (($cfState['status'] ?? '') === 'active' && $guard < 60) {
-        $guard++;
-        $played = false;
-        foreach ([3, 2, 4, 1, 5, 0, 6] as $cfCol) {
-            $r = $clientA->api('POST', '/api/connect-four-move.php', ['token' => $cfRepaired, 'column' => $cfCol]);
-            if (($r['ok'] ?? false)) { $cfState = $r; $played = true; break; }
-        }
-        if (!$played) break;
-    }
-    check('Runde serverseitig beendet', ($cfState['status'] ?? '') === 'finished', 'status=' . ($cfState['status'] ?? '?'));
-
-    wait_round($cfRepairStart);
-    $cfSubmit = $clientA->api('POST', '/api/submit-score.php', ['token' => $cfRepaired, 'result' => []]);
-    check('Tagesversuch gewertet', ($cfSubmit['ok'] ?? false) === true, (string)($cfSubmit['error'] ?? ''));
-
-    $cfAttempt = db_row('SELECT finished_at FROM daily_attempts
+    $cfAttempt = db_row('SELECT finished_at, session_id FROM daily_attempts
                           WHERE user_id = ? AND game_key = "connect-four" AND challenge_date = ?', [$userA, daily_today()]);
     check('Versuch gilt als abgeschlossen', $cfAttempt && $cfAttempt['finished_at'] !== null, 'finished_at=null');
+    check('Kein zweiter Lauf angelegt', $cfAttempt && (int)$cfAttempt['session_id'] === (int)$cfSession['id'],
+        'session_id=' . ($cfAttempt['session_id'] ?? '?'));
 
     $cfPage = $clientA->request('GET', '/daily.php?game=connect-four')['body'];
     check('Daily-Seite zeigt keinen laufenden Versuch', strpos($cfPage, 'Versuch läuft') === false);
