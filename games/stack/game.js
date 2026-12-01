@@ -514,13 +514,51 @@
     ];
   }
 
-  function quad(points, fill) {
+  function path(points) {
     ctx.beginPath();
     ctx.moveTo(points[0][0], points[0][1]);
     for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
     ctx.closePath();
+  }
+
+  function quad(points, fill) {
+    path(points);
     ctx.fillStyle = fill;
     ctx.fill();
+  }
+
+  /** Pfeil am Bühnenrand, solange der Block außerhalb des Bildes ist. */
+  function edgeMarker(view, dir, y, hue) {
+    const h = 46;
+    const w = 8;
+    const cy = Math.max(150, Math.min(view.h - 70, y));
+    const y0 = cy - h / 2;
+
+    ctx.save();
+    // Heller Balken mit dunkler Kante – lesbar auf Himmel und Block.
+    ctx.fillStyle = 'hsl(' + hue + ' 90% 82%)';
+    ctx.strokeStyle = 'rgba(4, 12, 32, .45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.rect(dir < 0 ? 0 : view.w - w, y0, w, h);
+    ctx.fill();
+    ctx.stroke();
+
+    // Pfeil nach außen: dort ist der Block.
+    ctx.beginPath();
+    if (dir < 0) {
+      ctx.moveTo(1, cy);
+      ctx.lineTo(14, cy - 8);
+      ctx.lineTo(14, cy + 8);
+    } else {
+      ctx.moveTo(view.w - 1, cy);
+      ctx.lineTo(view.w - 14, cy - 8);
+      ctx.lineTo(view.w - 14, cy + 8);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 255, 255, .92)';
+    ctx.fill();
+    ctx.restore();
   }
 
   function drawBlock(b, index, cam, cx, cz) {
@@ -620,7 +658,64 @@
       moving.z0 = S.p - half;
       moving.z1 = moving.z0 + S.width;
     }
+
     drawBlock(moving, S.level, cam, cx, cz);
+
+    // Landevorschau: derselbe Fußabdruck auf der Deckfläche des Turms.
+    // Sie zeigt, wo der Block landen würde, und wird weiß, sobald der
+    // Treffer perfekt wäre – so ist der Zeitpunkt abschätzbar. Sie wird
+    // über den Block gelegt, sonst verdeckt er sie fast vollständig.
+    if (S.blocks.length && S.phase !== 'over') {
+      const yTop = S.blocks.length * S.cfg.block_h;
+      const ax = S.axis;
+      const lo = S.fp[ax + '0'];
+      const hi = S.fp[ax + '1'];
+      const w = hi - lo;
+      const bLo = ax === 'x' ? moving.x0 : moving.z0;
+      const ov = Math.min(hi, bLo + S.width) - Math.max(lo, bLo);
+      const hits = ov > 0;
+      const perfectNow = hits && ov >= w - S.tol;
+
+      const pts = [
+        project(moving.x0, yTop, moving.z0, cam, cx, cz),
+        project(moving.x1, yTop, moving.z0, cam, cx, cz),
+        project(moving.x1, yTop, moving.z1, cam, cx, cz),
+        project(moving.x0, yTop, moving.z1, cam, cx, cz),
+      ];
+
+      path(pts);
+      ctx.fillStyle = perfectNow
+        ? 'rgba(255, 255, 255, .42)'
+        : (hits ? 'rgba(255, 255, 255, .10)' : 'rgba(255, 96, 96, .18)');
+      ctx.fill();
+
+      // Gestrichelt: liest sich als Projektion auf die Deckfläche, nicht als
+      // zweiter Block. Bei perfekter Lage durchgezogen und mit Glühen.
+      ctx.lineWidth = perfectNow ? 3 : 2;
+      ctx.strokeStyle = perfectNow
+        ? 'rgba(255, 255, 255, .95)'
+        : (hits ? 'rgba(255, 255, 255, .8)' : 'rgba(255, 130, 130, .9)');
+      ctx.setLineDash(perfectNow ? [] : [8, 6]);
+      if (perfectNow) {
+        ctx.shadowColor = 'rgba(255, 255, 255, .9)';
+        ctx.shadowBlur = 12;
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.shadowBlur = 0;
+
+      // Mittelpunkt außerhalb des Bildes: Pfeil am Rand gegen blindes Tippen.
+      if (S.phase === 'running') {
+        let midX = 0, midY = 0;
+        for (let i = 0; i < pts.length; i++) {
+          midX += pts[i][0] / pts.length;
+          midY += pts[i][1] / pts.length;
+        }
+        if (midX < 0 || midX > view.w) {
+          edgeMarker(view, midX < 0 ? -1 : 1, midY, S.hue);
+        }
+      }
+    }
 
     // Perfekter Treffer: kurzer weißer Blitz auf der Deckfläche
     if (S.flash > 0 && S.blocks.length > 1) {
