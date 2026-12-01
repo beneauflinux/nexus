@@ -6,36 +6,28 @@
 --  Spielzustand von Tic-Tac-Toe selbst (Brett, Symbol, Zug, Ergebnis), damit
 --  Punkte nicht mehr auf Client-Angaben beruhen.
 --
---  Nur für eine BESTEHENDE Datenbank ausführen – neue Installationen nutzen
---  bereits database/database.sql. Die Migration ist wiederholbar.
+--  Wiederholbar: Die Spalte wird nur angelegt, wenn sie fehlt. Kein
+--  DELIMITER/Prozedur mehr, damit der Runner (scripts/migrate.php) die Datei
+--  ausführen kann.
 --
 --  Ausführen z. B.:
---    mysql -u USER -p DATENBANK < database/migrate-server-authoritative.sql
---  oder im phpMyAdmin unter "SQL" einfügen.
+--    php scripts/migrate.php
+--  oder in phpMyAdmin unter "SQL".
 -- ============================================================================
 
 SET NAMES utf8mb4;
 
-DROP PROCEDURE IF EXISTS nexus_add_column;
+SET @col_exists := (
+  SELECT COUNT(*) FROM information_schema.COLUMNS
+   WHERE TABLE_SCHEMA = DATABASE()
+     AND TABLE_NAME = 'game_sessions'
+     AND COLUMN_NAME = 'state_json'
+);
 
-DELIMITER $$
-CREATE PROCEDURE nexus_add_column(IN tbl VARCHAR(64), IN col VARCHAR(64), IN ddl VARCHAR(255))
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM information_schema.COLUMNS
-         WHERE TABLE_SCHEMA = DATABASE()
-           AND TABLE_NAME = tbl
-           AND COLUMN_NAME = col
-    ) THEN
-        SET @nexus_sql = CONCAT('ALTER TABLE `', tbl, '` ADD COLUMN ', ddl);
-        PREPARE nexus_stmt FROM @nexus_sql;
-        EXECUTE nexus_stmt;
-        DEALLOCATE PREPARE nexus_stmt;
-    END IF;
-END$$
-DELIMITER ;
+SET @ddl := IF(@col_exists = 0,
+  'ALTER TABLE game_sessions ADD COLUMN state_json MEDIUMTEXT NULL DEFAULT NULL AFTER difficulty',
+  'SELECT 1');
 
-CALL nexus_add_column('game_sessions', 'state_json',
-    'state_json MEDIUMTEXT NULL DEFAULT NULL AFTER difficulty');
-
-DROP PROCEDURE IF EXISTS nexus_add_column;
+PREPARE nexus_stmt FROM @ddl;
+EXECUTE nexus_stmt;
+DEALLOCATE PREPARE nexus_stmt;

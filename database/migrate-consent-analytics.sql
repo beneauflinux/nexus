@@ -2,15 +2,13 @@
 --  Migration: Einwilligungen, Altersprüfung & anonyme Nutzungsstatistik
 --  Version: 1.8.0
 --
---  Nur für eine BESTEHENDE Datenbank ausführen – neue Installationen nutzen
---  bereits database/database.sql.
+--  Wiederholbar: Spalten werden nur ergänzt, wenn sie fehlen; Tabellen werden
+--  mit CREATE TABLE IF NOT EXISTS angelegt. Kein DELIMITER/Prozedur mehr, damit
+--  der Runner (scripts/migrate.php) die Datei ausführen kann.
 --
 --  Ausführen z. B.:
---    mysql -u USER -p DATENBANK < database/migrate-consent-analytics.sql
---  oder im phpMyAdmin unter "SQL" einfügen.
---
---  Die Migration ist wiederholbar: Spalten werden nur ergänzt, wenn sie
---  fehlen; Tabellen werden mit CREATE TABLE IF NOT EXISTS angelegt.
+--    php scripts/migrate.php
+--  oder in phpMyAdmin unter "SQL".
 -- ============================================================================
 
 SET NAMES utf8mb4;
@@ -18,35 +16,57 @@ SET NAMES utf8mb4;
 -- --------------------------------------------------------------------------
 -- 1) Neue Spalten auf users (idempotent über information_schema)
 -- --------------------------------------------------------------------------
-DROP PROCEDURE IF EXISTS nexus_add_column;
+SET @col_exists := (
+  SELECT COUNT(*) FROM information_schema.COLUMNS
+   WHERE TABLE_SCHEMA = DATABASE()
+     AND TABLE_NAME = 'users'
+     AND COLUMN_NAME = 'birthdate'
+);
+SET @ddl := IF(@col_exists = 0,
+  'ALTER TABLE users ADD COLUMN birthdate DATE NULL DEFAULT NULL AFTER avatar',
+  'SELECT 1');
+PREPARE nexus_stmt FROM @ddl;
+EXECUTE nexus_stmt;
+DEALLOCATE PREPARE nexus_stmt;
 
-DELIMITER $$
-CREATE PROCEDURE nexus_add_column(IN tbl VARCHAR(64), IN col VARCHAR(64), IN ddl VARCHAR(255))
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM information_schema.COLUMNS
-         WHERE TABLE_SCHEMA = DATABASE()
-           AND TABLE_NAME = tbl
-           AND COLUMN_NAME = col
-    ) THEN
-        SET @nexus_sql = CONCAT('ALTER TABLE `', tbl, '` ADD COLUMN ', ddl);
-        PREPARE nexus_stmt FROM @nexus_sql;
-        EXECUTE nexus_stmt;
-        DEALLOCATE PREPARE nexus_stmt;
-    END IF;
-END$$
-DELIMITER ;
+SET @col_exists := (
+  SELECT COUNT(*) FROM information_schema.COLUMNS
+   WHERE TABLE_SCHEMA = DATABASE()
+     AND TABLE_NAME = 'users'
+     AND COLUMN_NAME = 'terms_accepted_at'
+);
+SET @ddl := IF(@col_exists = 0,
+  'ALTER TABLE users ADD COLUMN terms_accepted_at DATETIME NULL DEFAULT NULL AFTER birthdate',
+  'SELECT 1');
+PREPARE nexus_stmt FROM @ddl;
+EXECUTE nexus_stmt;
+DEALLOCATE PREPARE nexus_stmt;
 
-CALL nexus_add_column('users', 'birthdate',
-    'birthdate DATE NULL DEFAULT NULL AFTER avatar');
-CALL nexus_add_column('users', 'terms_accepted_at',
-    'terms_accepted_at DATETIME NULL DEFAULT NULL AFTER birthdate');
-CALL nexus_add_column('users', 'analytics_consent',
-    'analytics_consent TINYINT(1) NOT NULL DEFAULT 0 AFTER terms_accepted_at');
-CALL nexus_add_column('users', 'analytics_consent_at',
-    'analytics_consent_at DATETIME NULL DEFAULT NULL AFTER analytics_consent');
+SET @col_exists := (
+  SELECT COUNT(*) FROM information_schema.COLUMNS
+   WHERE TABLE_SCHEMA = DATABASE()
+     AND TABLE_NAME = 'users'
+     AND COLUMN_NAME = 'analytics_consent'
+);
+SET @ddl := IF(@col_exists = 0,
+  'ALTER TABLE users ADD COLUMN analytics_consent TINYINT(1) NOT NULL DEFAULT 0 AFTER terms_accepted_at',
+  'SELECT 1');
+PREPARE nexus_stmt FROM @ddl;
+EXECUTE nexus_stmt;
+DEALLOCATE PREPARE nexus_stmt;
 
-DROP PROCEDURE IF EXISTS nexus_add_column;
+SET @col_exists := (
+  SELECT COUNT(*) FROM information_schema.COLUMNS
+   WHERE TABLE_SCHEMA = DATABASE()
+     AND TABLE_NAME = 'users'
+     AND COLUMN_NAME = 'analytics_consent_at'
+);
+SET @ddl := IF(@col_exists = 0,
+  'ALTER TABLE users ADD COLUMN analytics_consent_at DATETIME NULL DEFAULT NULL AFTER analytics_consent',
+  'SELECT 1');
+PREPARE nexus_stmt FROM @ddl;
+EXECUTE nexus_stmt;
+DEALLOCATE PREPARE nexus_stmt;
 
 -- --------------------------------------------------------------------------
 -- 2) Anonyme Statistik-Tabellen
