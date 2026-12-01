@@ -47,7 +47,9 @@
 
 .gp-memory .gp-setup-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  /* min(280px, 100%) statt fester 280px: sonst ist die Spalte auf sehr
+     schmalen Displays breiter als der Inhaltbereich (11 px Überstand bei 320 px). */
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 20px;
 }
 
@@ -55,6 +57,9 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  /* Ohne min-width: 0 zwingt der Inhalt die auto-fit-Spalte über die
+     minmax(280px, 1fr)-Grenze hinaus (11 px Überstand bei 320 px). */
+  min-width: 0;
 }
 
 .gp-memory .gp-setup-label {
