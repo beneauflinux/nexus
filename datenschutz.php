@@ -133,6 +133,13 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
             <li><b>Session-Cookie:</b> bis zum Schließen des Browsers. <b>Remember-Me-Cookie:</b> 30 Tage.</li>
             <li><b>Lokale Browserdaten:</b> bis du sie in deinem Browser löschst.</li>
         </ul>
+        <p>
+            Du kannst deinen Account jederzeit selbst im Profil unter „Daten &amp; Privatsphäre“ →
+            „Konto löschen“ <b>sofort und endgültig</b> löschen – ohne Wartezeit und ohne Frist.
+            Dafür genügen dein aktuelles Passwort und die Bestätigung mit dem Wort „LÖSCHEN“.
+            Mit dem Account werden Punkte, Bestwerte, Erfolge, Freundschaften, Partien,
+            Ranglisten-Einträge und Statistiken unverzüglich entfernt.
+        </p>
 
         <h2>11. Deine Rechte</h2>
         <p>Du hast jederzeit das Recht auf:</p>
@@ -147,7 +154,8 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
             <li>Beschwerde bei einer Aufsichtsbehörde (Art. 77 DSGVO)</li>
         </ul>
         <p>
-            Wende dich für Auskunft, Berichtigung oder Löschung einfach per E-Mail an
+            Für die Löschung kannst du direkt die Funktion im Profil nutzen (siehe Abschnitt 10).
+            Wende dich für Auskunft, Berichtigung oder Löschung ansonsten einfach per E-Mail an
             <a href="mailto:verifyrbacc2024real@gmail.com">verifyrbacc2024real@gmail.com</a>.
             Zuständige Aufsichtsbehörde ist das Bayerische Landesamt für Datenschutzaufsicht
             (BayLDA), Promenade 18, 91522 Ansbach.

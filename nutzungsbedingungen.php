@@ -97,7 +97,11 @@ page_header(['title' => 'Nutzungsbedingungen – ' . APP_NAME]);
         <h2>9. Kündigung und Löschung des Accounts</h2>
         <p>
             Du kannst die Löschung deines Accounts jederzeit per E-Mail an
-            <a href="mailto:verifyrbacc2024real@gmail.com">verifyrbacc2024real@gmail.com</a> verlangen.
+            <a href="mailto:verifyrbacc2024real@gmail.com">verifyrbacc2024real@gmail.com</a> verlangen
+            oder sie selbst im Profil unter „Daten &amp; Privatsphäre“ → „Konto löschen“ auslösen.
+            Diese Selbstlöschung wirkt <b>sofort und endgültig</b> – ohne Wartezeit und ohne Frist:
+            Nach Bestätigung mit Passwort und dem Wort „LÖSCHEN“ wird der Account samt Punkten,
+            Bestwerten, Erfolgen, Freundschaften, Partien und Statistiken unverzüglich gelöscht.
             Wir löschen den Account und die zugehörigen personenbezogenen Daten, soweit keine
             gesetzlichen Aufbewahrungspflichten entgegenstehen. Wir können Accounts bei Verstößen
             gegen diese Bedingungen sperren oder löschen.
