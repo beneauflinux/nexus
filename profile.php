@@ -299,18 +299,41 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
 
             <div>
                 <!-- Achievements -->
+                <?php $achOverview = achievement_overview((int)$profile['id']); ?>
                 <div class="card mb-3">
-                    <h3 style="margin-bottom:14px;">🏆 Achievements (<?= count($unlockedMap) ?>/<?= count($allAch) ?>)</h3>
-                    <div class="ach-grid">
-                        <?php foreach ($allAch as $a): $unlocked = isset($unlockedMap[(int)$a['id']]); ?>
-                        <div class="ach-card <?= $unlocked ? '' : 'locked' ?>" title="<?= $unlocked ? 'Freigeschaltet am ' . date('d.m.Y', strtotime($unlockedMap[(int)$a['id']])) : 'Noch gesperrt' ?>">
-                            <div class="ach-icon"><?= $unlocked ? $a['icon'] : '🔒' ?></div>
-                            <div>
-                                <h4><?= e($a['name']) ?></h4>
-                                <p><?= e($a['description']) ?></p>
-                                <span class="ach-xp">+<?= (int)$a['xp_reward'] ?> XP</span>
+                    <h3 style="margin-bottom:6px;">🏆 Achievements (<?= (int)$achOverview['unlocked'] ?>/<?= (int)$achOverview['total'] ?>)</h3>
+                    <p class="text-muted" style="font-size:.82rem; margin:0 0 14px;">
+                        Nach Spiel gruppiert – tippe auf ein Spiel, um alle Erfolge und die noch fehlenden zu sehen.
+                    </p>
+                    <div class="ach-groups">
+                        <?php foreach ($achOverview['groups'] as $group):
+                            $gDone  = (int)$group['unlocked'];
+                            $gTotal = (int)$group['total'];
+                            $gPct   = $gTotal > 0 ? (int)round($gDone * 100 / $gTotal) : 0;
+                            $gDoneAll = $gDone === $gTotal;
+                        ?>
+                        <details class="ach-group<?= $gDoneAll ? ' complete' : '' ?>">
+                            <summary>
+                                <span class="ach-group-icon" aria-hidden="true"><?= $group['icon'] ?></span>
+                                <span class="ach-group-name"><?= e($group['name']) ?></span>
+                                <span class="ach-group-count"><?= $gDone ?>/<?= $gTotal ?></span>
+                                <span class="ach-group-bar" aria-hidden="true"><span style="width:<?= $gPct ?>%"></span></span>
+                                <span class="ach-group-state" aria-hidden="true"><?= $gDoneAll ? '✔' : '' ?></span>
+                                <span class="ach-group-caret" aria-hidden="true">▾</span>
+                            </summary>
+                            <div class="ach-grid">
+                                <?php foreach ($group['items'] as $a): $unlocked = !empty($a['unlocked']); ?>
+                                <div class="ach-card <?= $unlocked ? '' : 'locked' ?>" title="<?= $unlocked ? 'Freigeschaltet am ' . date('d.m.Y', strtotime($unlockedMap[(int)$a['id']])) : 'Noch gesperrt' ?>">
+                                    <div class="ach-icon"><?= $unlocked ? $a['icon'] : '🔒' ?></div>
+                                    <div>
+                                        <h4><?= e($a['name']) ?></h4>
+                                        <p><?= e($a['description']) ?></p>
+                                        <span class="ach-xp"><?= $unlocked ? '✔ geschafft' : '+' . (int)$a['xp_reward'] . ' XP' ?></span>
+                                    </div>
+                                </div>
+                                <?php endforeach; ?>
                             </div>
-                        </div>
+                        </details>
                         <?php endforeach; ?>
                     </div>
                 </div>

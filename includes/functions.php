@@ -255,6 +255,15 @@ function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?b
         <div class="card-body">
             <div class="card-tags">
                 <span class="badge badge-cat"><?= e($game['category']) ?></span>
+                <?php
+                $achUser  = current_user();
+                $achGroup = game_achievement_progress((string)$game['game_key'], $achUser ? (int)$achUser['id'] : null);
+                if ($achGroup):
+                ?>
+                <span class="badge badge-ach" title="<?= $achUser ? 'Deine Erfolge in diesem Spiel – im Spiel aufklappbar' : 'Erfolge gibt es direkt im Spiel' ?>">
+                    🏆 <?= $achUser ? (int)$achGroup['unlocked'] . '/' . (int)$achGroup['total'] : (int)$achGroup['total'] ?> Erfolge
+                </span>
+                <?php endif; ?>
                 <?php if ($myBest !== null): ?>
                 <span class="badge badge-level">Mein Bestwert: <?= e($myBest) ?></span>
                 <?php endif; ?>

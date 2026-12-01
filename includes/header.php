@@ -114,7 +114,10 @@ function page_header(array $opts = []): void
 function page_footer(): void
 {
     $js = $GLOBALS['page_js'] ?? [];
+    $user = current_user();
 ?>
+<?php // Spielseiten: Erfolge des Spiels unter der Partie (einklappbar). ?>
+<?= achievement_strip(null, $user ? (int)$user['id'] : null) ?>
 </main>
 
 <footer class="footer">

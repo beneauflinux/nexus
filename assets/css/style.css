@@ -465,6 +465,7 @@ select.input option { background: var(--surface); color: var(--text); }
 .badge-hard   { background: var(--danger-soft);  color: #fca5a5; }
 .badge-cat    { background: var(--accent-2-soft); color: #67e8f9; }
 .badge-level  { background: var(--accent-soft);   color: #c4b5fd; }
+.badge-ach    { background: rgba(139, 92, 246, .14); color: #ddd6fe; border: 1px solid rgba(139, 92, 246, .35); }
 
 /* ------------------------------------------------------------------ Avatare */
 
@@ -852,6 +853,122 @@ select.input option { background: var(--surface); color: var(--text); }
 .ach-card h4 { margin: 0 0 3px; font-size: .95rem; }
 .ach-card p { margin: 0; font-size: .8rem; color: var(--text-dim); line-height: 1.45; }
 .ach-card .ach-xp { font-size: .72rem; color: var(--accent-2); font-weight: 700; margin-top: 4px; display: block; }
+
+/* Erfolge je Spiel – einklappbar (Spielseiten + Profil) */
+
+.ach-strip-wrap { max-width: 1100px; margin: 18px auto 0; }
+.ach-strip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.ach-strip[open] { border-color: rgba(139, 92, 246, .4); }
+.ach-strip-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+  font-size: .85rem;
+}
+.ach-strip-head::-webkit-details-marker { display: none; }
+.ach-strip-head:hover { background: var(--surface-2); }
+.ach-strip-trophy { font-size: 1rem; }
+.ach-strip-count { font-weight: 800; color: var(--accent-2); font-variant-numeric: tabular-nums; }
+.ach-strip-label {
+  color: var(--text-dim);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ach-strip-bar {
+  flex: 1;
+  min-width: 40px;
+  max-width: 200px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.ach-strip-bar > span { display: block; height: 100%; background: var(--gradient); }
+.ach-strip-caret { color: var(--text-dim); transition: transform .15s; }
+.ach-strip[open] .ach-strip-caret { transform: rotate(180deg); }
+.ach-strip-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 14px 14px;
+  display: grid;
+  gap: 8px;
+}
+.ach-strip-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.ach-strip-item.done { border-color: rgba(139, 92, 246, .4); }
+.ach-strip-item.open { opacity: .72; }
+.ach-strip-emoji { font-size: 1.1rem; line-height: 1.4; }
+.ach-strip-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ach-strip-text strong { font-size: .86rem; }
+.ach-strip-text span { font-size: .78rem; color: var(--text-dim); line-height: 1.35; }
+.ach-strip-meta { margin-left: auto; font-size: .72rem; font-weight: 700; color: var(--accent-2); white-space: nowrap; }
+.ach-strip-note { margin: 0; padding: 0 14px 14px; font-size: .78rem; color: var(--text-dim); }
+
+.ach-groups { display: grid; gap: 10px; }
+.ach-group {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.ach-group[open] { border-color: rgba(139, 92, 246, .4); }
+.ach-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+  font-size: .9rem;
+}
+.ach-group > summary::-webkit-details-marker { display: none; }
+.ach-group > summary:hover { background: var(--surface); }
+.ach-group-icon { font-size: 1.15rem; }
+.ach-group-name { font-weight: 600; min-width: 0; }
+.ach-group-count { font-size: .78rem; font-weight: 700; color: var(--accent-2); font-variant-numeric: tabular-nums; }
+.ach-group-bar {
+  flex: 1;
+  min-width: 40px;
+  max-width: 150px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: 999px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.ach-group-bar > span { display: block; height: 100%; background: var(--gradient); }
+.ach-group-state { color: var(--success); font-size: .8rem; }
+.ach-group-caret { color: var(--text-dim); transition: transform .15s; }
+.ach-group[open] .ach-group-caret { transform: rotate(180deg); }
+.ach-group .ach-grid {
+  padding: 0 12px 12px;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+.ach-group.complete .ach-group-count { color: var(--success); }
+
+@media (max-width: 479px) {
+  .ach-strip-label { font-size: .78rem; }
+  .ach-strip-bar, .ach-group-bar { max-width: 72px; }
+  .ach-group > summary, .ach-strip-head { padding: 10px 12px; gap: 8px; }
+}
 
 /* ------------------------------------------------------------------ Toasts */
 

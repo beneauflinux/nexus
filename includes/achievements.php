@@ -171,3 +171,160 @@ function unlock_achievement(PDO $pdo, int $userId, string $achKey, string $reaso
         }
     }
 }
+
+// ------------------------------------------------------- Übersicht nach Spiel
+
+/**
+ * Ordnet ein Achievement über seine Bedingung einem Spiel zu.
+ * @return string|null game_key oder null für spielübergreifende Erfolge
+ */
+function achievement_game_key(string $conditionType): ?string
+{
+    foreach (['gameplays:', 'gamecount_hard:', 'gamecount:', 'gamemaxscore:', 'auxmax:'] as $prefix) {
+        if (str_starts_with($conditionType, $prefix)) {
+            $key = substr($conditionType, strlen($prefix));
+            return $key !== '' ? $key : null;
+        }
+    }
+    if (str_starts_with($conditionType, 'flagcount:')) {
+        $rest = substr($conditionType, strlen('flagcount:'));
+        $pos  = strrpos($rest, ':');
+        if ($pos === false) return null;
+        $key = substr($rest, 0, $pos);
+        return $key !== '' ? $key : null;
+    }
+    return null;
+}
+
+/**
+ * Alle Achievements mit Freischalt-Status, nach Spiel gruppiert.
+ * Wird pro Benutzer einmal pro Request berechnet.
+ *
+ * @return array{unlocked:int,total:int,groups:array<string,array>}
+ */
+function achievement_overview(?int $userId = null): array
+{
+    static $cache = [];
+    $cacheKey = (string)($userId ?? 0);
+    if (isset($cache[$cacheKey])) return $cache[$cacheKey];
+
+    $rows = dbq('SELECT * FROM achievements ORDER BY sort_order, id')->fetchAll();
+
+    $unlocked = [];
+    if ($userId) {
+        $ids = dbq('SELECT achievement_id FROM user_achievements WHERE user_id = ?', [$userId])
+            ->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($ids as $id) $unlocked[(int)$id] = true;
+    }
+
+    $games = [];
+    foreach (dbq('SELECT game_key, name, cover_key, sort_order FROM games')->fetchAll() as $g) {
+        $games[(string)$g['game_key']] = $g;
+    }
+
+    $groups = [];
+    $count  = 0;
+    foreach ($rows as $a) {
+        $gameKey = achievement_game_key((string)$a['condition_type']);
+        // Verwaiste Zuordnungen (Spiel entfernt) landen bei "Allgemein".
+        if ($gameKey !== null && !isset($games[$gameKey])) $gameKey = null;
+
+        $slot = $gameKey ?? '__all__';
+        if (!isset($groups[$slot])) {
+            $groups[$slot] = [
+                'game_key' => $gameKey,
+                'name'     => $gameKey !== null ? (string)$games[$gameKey]['name'] : 'Allgemein',
+                'icon'     => $gameKey !== null ? game_icon((string)$games[$gameKey]['cover_key']) : '🌟',
+                'sort'     => $gameKey !== null ? (int)$games[$gameKey]['sort_order'] : 999,
+                'unlocked' => 0,
+                'total'    => 0,
+                'items'    => [],
+            ];
+        }
+
+        $isUnlocked = isset($unlocked[(int)$a['id']]);
+        $a['unlocked'] = $isUnlocked;
+        $groups[$slot]['items'][] = $a;
+        $groups[$slot]['total']++;
+        if ($isUnlocked) {
+            $groups[$slot]['unlocked']++;
+            $count++;
+        }
+    }
+
+    uasort($groups, static function (array $x, array $y): int {
+        return ($x['sort'] <=> $y['sort']) ?: strcmp($x['name'], $y['name']);
+    });
+
+    $overview = ['unlocked' => $count, 'total' => count($rows), 'groups' => $groups];
+    $cache[$cacheKey] = $overview;
+    return $overview;
+}
+
+/** Fortschritt eines einzelnen Spiels (null, wenn es keine Erfolge hat). */
+function game_achievement_progress(string $gameKey, ?int $userId = null): ?array
+{
+    foreach (achievement_overview($userId)['groups'] as $group) {
+        if ($group['game_key'] === $gameKey) return $group;
+    }
+    return null;
+}
+
+/** game_key der gerade geöffneten Spielseite (sonst null). */
+function current_game_key(): ?string
+{
+    $path = (string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+    if (!preg_match('#/games/([a-z0-9-]+)(?:/|$)#', $path, $m)) return null;
+    $folderMap = ['2048' => 'g2048', 'labyrinth' => 'maze', 'block-blast' => 'blockblast'];
+    $folder = strtolower($m[1]);
+    return $folderMap[$folder] ?? $folder;
+}
+
+/**
+ * Einklappbare Erfolgsübersicht (Spielseiten).
+ * Ohne game_key wird die aktuell geöffnete Spielseite verwendet.
+ */
+function achievement_strip(?string $gameKey = null, ?int $userId = null): string
+{
+    $gameKey = $gameKey ?? current_game_key();
+    if ($gameKey === null || $gameKey === '') return '';
+
+    $group = game_achievement_progress($gameKey, $userId);
+    if (!$group || (int)$group['total'] === 0) return '';
+
+    $isGuest = $userId === null;
+    $total   = (int)$group['total'];
+    $done    = (int)$group['unlocked'];
+    $pct     = $total > 0 ? (int)round($done * 100 / $total) : 0;
+
+    ob_start(); ?>
+    <div class="container ach-strip-wrap">
+        <details class="ach-strip">
+            <summary class="ach-strip-head">
+                <span class="ach-strip-trophy" aria-hidden="true">🏆</span>
+                <span class="ach-strip-count"><?= $isGuest ? $total : $done . '/' . $total ?></span>
+                <span class="ach-strip-label">Erfolge in <?= e($group['name']) ?></span>
+                <span class="ach-strip-bar" aria-hidden="true"><span style="width:<?= $pct ?>%"></span></span>
+                <span class="ach-strip-caret" aria-hidden="true">▾</span>
+            </summary>
+            <ul class="ach-strip-list">
+                <?php foreach ($group['items'] as $item): $has = !empty($item['unlocked']); ?>
+                <li class="ach-strip-item <?= $has ? 'done' : 'open' ?>">
+                    <span class="ach-strip-emoji" aria-hidden="true"><?= $has ? $item['icon'] : '🔒' ?></span>
+                    <span class="ach-strip-text">
+                        <strong><?= e($item['name']) ?></strong>
+                        <span><?= e($item['description']) ?></span>
+                    </span>
+                    <span class="ach-strip-meta"><?= $has ? '✔' : '+' . (int)$item['xp_reward'] . ' XP' ?></span>
+                </li>
+                <?php endforeach; ?>
+            </ul>
+            <?php if ($isGuest): ?>
+            <p class="ach-strip-note">Melde dich an, um deinen Fortschritt zu sehen –
+                <a href="<?= url('register.php') ?>">kostenlos registrieren</a>.</p>
+            <?php endif; ?>
+        </details>
+    </div>
+    <?php
+    return (string)ob_get_clean();
+}
