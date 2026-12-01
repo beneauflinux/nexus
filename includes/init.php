@@ -10,8 +10,11 @@ declare(strict_types=1);
 // ---------- Basispfade ----------
 define('APP_ROOT', dirname(__DIR__));
 
-/** Versionsnummer fÃ¼r Cache-Busting (bei jedem Release erhÃ¶hen) */
+/** Release-Nummer (nur noch Notnagel, wenn eine Asset-Datei fehlt) */
 define('APP_VERSION', '1.20.4');
+
+/** Wie lange die gescannte Asset-Version zwischengespeichert wird (Sekunden) */
+define('ASSET_VERSION_TTL', 60);
 
 // ---------- Fehlerbehandlung ----------
 error_reporting(E_ALL);

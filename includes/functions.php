@@ -56,6 +56,88 @@ function url(string $path = ''): string
     return BASE_URL . '/' . ltrim($path, '/');
 }
 
+/**
+ * Änderungszeit einer Datei im Projektordner (0, wenn sie fehlt).
+ */
+function asset_mtime(string $path): int
+{
+    $file = APP_ROOT . '/' . ltrim($path, '/');
+    $time = @filemtime($file);
+    return $time === false ? 0 : (int)$time;
+}
+
+/**
+ * URL einer Datei mit Cache-Buster aus ihrer Änderungszeit: ?v=<mtime>.
+ *
+ * Dadurch muss beim Release nichts von Hand hochgezählt werden – eine
+ * geänderte Datei bekommt automatisch eine neue URL, der Browser lädt sie
+ * neu und ein alter Cache kann sie nicht mehr ausliefern.
+ */
+function asset_url(string $path): string
+{
+    $stamp = asset_mtime($path);
+    return url($path) . '?v=' . ($stamp > 0 ? $stamp : APP_VERSION);
+}
+
+/**
+ * Gemeinsame Asset-Version: die jüngste Änderung in assets/, games/,
+ * manifest.json und sw.js. Der Service Worker registriert sich mit dieser
+ * Zahl in der URL und benennt seinen Cache danach – ändert sich ein Asset,
+ * entsteht beim nächsten Besuch ein neuer Cache.
+ */
+function asset_version(): string
+{
+    static $version = null;
+    if ($version !== null) {
+        return $version;
+    }
+
+    // Der Ordner-Scan kostet je nach Dateisystem einige Millisekunden; das
+    // Ergebnis wird deshalb kurz zwischengespeichert. Ein Deploy ist damit
+    // spätestens nach ASSET_VERSION_TTL Sekunden sichtbar – die einzelnen
+    // Assets hängen ohnehin nicht daran (siehe asset_url()).
+    $cacheFile = APP_ROOT . '/storage/cache/asset-version.txt';
+    $cached = @file_get_contents($cacheFile);
+    if ($cached !== false && preg_match('~^(\d+)\|(\d+)$~', trim($cached), $m)
+        && time() - (int)$m[2] < ASSET_VERSION_TTL) {
+        return $version = $m[1];
+    }
+
+    $newest = 0;
+    foreach (['assets', 'games'] as $dir) {
+        $root = APP_ROOT . '/' . $dir;
+        if (!is_dir($root)) {
+            continue;
+        }
+        try {
+            $files = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)
+            );
+            foreach ($files as $file) {
+                if ($file->isFile()) {
+                    $newest = max($newest, (int)$file->getMTime());
+                }
+            }
+        } catch (Throwable $e) {
+            // Verzeichnis nicht lesbar → Fallback auf APP_VERSION
+        }
+    }
+    foreach (['sw.js', 'manifest.json'] as $extra) {
+        $newest = max($newest, asset_mtime($extra));
+    }
+
+    if ($newest > 0) {
+        $cacheDir = dirname($cacheFile);
+        if (!is_dir($cacheDir)) {
+            @mkdir($cacheDir, 0775, true);
+        }
+        @file_put_contents($cacheFile, $newest . '|' . time(), LOCK_EX);
+    }
+
+    $version = $newest > 0 ? (string)$newest : APP_VERSION;
+    return $version;
+}
+
 /** URL zu einem Spiel. Der Ordnername kann vom game_key abweichen (z. B. "g2048" → Ordner "2048"). */
 function game_url(string $gameKey): string
 {

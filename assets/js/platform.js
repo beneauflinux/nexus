@@ -617,7 +617,11 @@
     onReady(function () {
       const host = location.hostname;
       if (location.protocol !== 'https:' && host !== 'localhost' && host !== '127.0.0.1') return;
-      navigator.serviceWorker.register(installBase() + '/sw.js').catch(function () {});
+      // Version aus dem <meta>-Tag: ändert sich ein Asset, bekommt der Service
+      // Worker eine neue URL und damit einen neuen Cache-Namen.
+      var meta = document.querySelector('meta[name="asset-version"]');
+      var ver = meta && meta.content ? '?v=' + encodeURIComponent(meta.content) : '';
+      navigator.serviceWorker.register(installBase() + '/sw.js' + ver).catch(function () {});
     });
   }
 

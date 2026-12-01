@@ -150,6 +150,8 @@ php scripts/migrate.php
 
 Danach genügt nach jedem Update `php scripts/migrate.php`. Ausstehende Migrationen erscheinen zusätzlich in `check.php` und im Adminbereich. Eine frische Installation braucht keine Migrationen – `database.sql` enthält den aktuellen Stand. Vor jedem Update ein Backup anlegen.
 
+4. Cache-Leerung ist nicht nötig. Assets werden mit ihrer Änderungszeit ausgeliefert (`asset_url()` hängt `?v=<filemtime>` an), und der Service Worker registriert sich mit der jüngsten Asset-Änderung (`asset_version()`, 60 Sekunden zwischengespeichert in `storage/cache/`). Nach dem Upload holt der Browser geänderte Dateien neu und wirft den alten Offline-Cache weg – `APP_VERSION` muss nicht mehr hochgezählt werden.
+
 ## Projektstruktur
 
 ```text

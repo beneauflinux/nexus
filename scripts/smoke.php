@@ -305,6 +305,79 @@ function smoke_chrome(): ?string
 }
 
 /**
+ * Unabhängiger Scan (ohne Zwischenspeicher): jüngste Änderungszeit der Assets.
+ * Dient als Gegenprobe zu asset_version().
+ */
+function smoke_asset_scan(string $root): int
+{
+    $newest = 0;
+    foreach (['assets', 'games'] as $dir) {
+        $path = $root . '/' . $dir;
+        if (!is_dir($path)) {
+            continue;
+        }
+        $files = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS)
+        );
+        foreach ($files as $file) {
+            if ($file->isFile()) {
+                $newest = max($newest, (int)$file->getMTime());
+            }
+        }
+    }
+    foreach (['sw.js', 'manifest.json'] as $extra) {
+        $time = @filemtime($root . '/' . $extra);
+        if ($time !== false) {
+            $newest = max($newest, (int)$time);
+        }
+    }
+    return $newest;
+}
+
+/**
+ * Cache-Buster im gelieferten HTML gegen die echten Dateizeiten prüfen.
+ *
+ * Muss ?v=<filemtime> sein – eine feste Release-Nummer würde alte Assets
+ * ausliefern, eine veraltete Zahl ebenfalls.
+ *
+ * @return array{checked:int, mismatches:list<string>, meta:?string}
+ */
+function smoke_asset_versions(string $html, string $root): array
+{
+    $checked = 0;
+    $mismatches = [];
+
+    if (preg_match_all('~(?:src|href)="([^"?#]+)\?v=([^"&]+)"~', $html, $m)) {
+        foreach ($m[1] as $i => $src) {
+            $path = (string)(parse_url($src, PHP_URL_PATH) ?: '');
+            if ($path === '') {
+                continue;
+            }
+            $file = null;
+            foreach (['/assets/', '/games/'] as $needle) {
+                $pos = strpos($path, $needle);
+                if ($pos !== false) {
+                    $file = $root . substr($path, $pos);
+                    break;
+                }
+            }
+            if ($file === null || !is_file($file)) {
+                continue;
+            }
+            $checked++;
+            $expected = (string)filemtime($file);
+            if ($m[2][$i] !== $expected) {
+                $mismatches[] = basename($file) . ': v=' . $m[2][$i] . ' statt ' . $expected;
+            }
+        }
+    }
+
+    $meta = preg_match('~<meta name="asset-version" content="([^"]+)">~', $html, $mm) === 1 ? $mm[1] : null;
+
+    return ['checked' => $checked, 'mismatches' => $mismatches, 'meta' => $meta];
+}
+
+/**
  * Kamera am ausgelieferten games/stack/game.js messen.
  *
  * Der Test rechnet NICHT selbst nach: Er legt eine Messseite an, die die echte
@@ -767,6 +840,25 @@ try {
     check('Stack Tower in der Spieleübersicht', strpos($stGamesPage, 'Stack Tower') !== false);
     $stPage = $clientA->request('GET', '/games/stack/')['body'];
     check('Spielseite lädt', strpos($stPage, 'stack-canvas') !== false && strpos($stPage, 'stack-perfect') !== false);
+
+    // Cache-Busting: jede Asset-URL muss die Änderungszeit der Datei tragen
+    $stAssets = smoke_asset_versions($stPage, APP_ROOT);
+    check(
+        'Assets tragen ihre Änderungszeit als Version',
+        $stAssets['checked'] >= 2 && $stAssets['mismatches'] === [],
+        'geprüft=' . $stAssets['checked']
+            . ($stAssets['mismatches'] ? ' – ' . implode('; ', array_slice($stAssets['mismatches'], 0, 3)) : '')
+    );
+    // asset_version() darf kurz zwischengespeichert sein – beide Werte sind gültig,
+    // solange die Zahl aus den Dateizeiten stammt und nicht die Release-Nummer ist.
+    $verExpected = asset_version();
+    $verFresh = (string)smoke_asset_scan(APP_ROOT);
+    check(
+        'Service-Worker-Version stammt aus den Assets',
+        $stAssets['meta'] !== null && ctype_digit($stAssets['meta'])
+            && in_array($stAssets['meta'], [$verExpected, $verFresh], true),
+        'meta=' . ($stAssets['meta'] ?? 'fehlt') . ' · erwartet=' . $verExpected . ' · frisch=' . $verFresh
+    );
 
     echo "\nDaily-Sudoku\n";
     $sdA = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);

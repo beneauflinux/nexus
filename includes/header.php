@@ -25,7 +25,8 @@ function page_header(array $opts = []): void
     <title><?= e($title) ?></title>
 
     <!-- PWA: App-Installation (Android/Chrome) + iOS-Home-Screen -->
-    <link rel="manifest" href="<?= url('manifest.json') ?>">
+    <link rel="manifest" href="<?= asset_url('manifest.json') ?>">
+    <meta name="asset-version" content="<?= e(asset_version()) ?>">
     <meta name="theme-color" content="#0b0d14">
     <link rel="apple-touch-icon" href="<?= url('assets/img/apple-touch-icon.png') ?>">
     <meta name="mobile-web-app-capable" content="yes">
@@ -37,7 +38,7 @@ function page_header(array $opts = []): void
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@600;700;800;900&display=swap" rel="stylesheet">
     <?php foreach ($css as $href): ?>
-    <link rel="stylesheet" href="<?= url($href) ?>?v=<?= APP_VERSION ?>">
+    <link rel="stylesheet" href="<?= asset_url($href) ?>">
     <?php endforeach; ?>
 
     <?php $user = current_user(); if ($user): ?>
@@ -50,8 +51,8 @@ function page_header(array $opts = []): void
 
     <!-- WICHTIG: platform.js im <head>, damit Platform in allen Inline-<script>-Blöcken
          des Seiteninhalts bereits definiert ist (z. B. Freunde-/Profil-Seite). -->
-    <script src="<?= url('assets/js/platform.js') ?>?v=<?= APP_VERSION ?>"></script>
-    <script src="<?= url('assets/js/analytics.js') ?>?v=<?= APP_VERSION ?>" defer></script>
+    <script src="<?= asset_url('assets/js/platform.js') ?>"></script>
+    <script src="<?= asset_url('assets/js/analytics.js') ?>" defer></script>
 </head>
 <body>
 
@@ -147,7 +148,7 @@ function page_footer(): void
 <?php render_consent_modal(); ?>
 
 <?php foreach ($js as $src): ?>
-<script src="<?= url($src) ?>?v=<?= APP_VERSION ?>"></script>
+<script src="<?= asset_url($src) ?>"></script>
 <?php endforeach; ?>
 </body>
 </html>

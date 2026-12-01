@@ -6,18 +6,26 @@
  *  - Seiten (Navigationen): immer frisch vom Netz, Offline-Fallback auf Startseite
  *  - API-Aufrufe: NIEMALS cachen (Sessions, Punkte, 1v1-Züge!)
  *
- * WICHTIG bei neuen Releases: VERSION erhöhen (z. B. 'v2'), damit
- * alte Cache-Einträge beim nächsten Besuch verworfen werden.
+ * Die Version kommt aus der Registrierungs-URL (?v=<jüngste Asset-Änderung>,
+ * gesetzt in includes/header.php über asset_version()). Ändert sich ein Asset,
+ * registriert sich der Worker unter einer neuen URL, legt einen neuen Cache an
+ * und wirft den alten beim Aktivieren weg – ohne dass jemand eine Zahl
+ * von Hand hochzählen muss.
  */
 'use strict';
 
-const VERSION = 'v97';
+const VERSION = (function () {
+  try {
+    return new URL(self.location.href).searchParams.get('v') || 'dev';
+  } catch (e) {
+    return 'dev';
+  }
+})();
 const STATIC_CACHE = 'nexus-static-' + VERSION;
 
+// Assets selbst werden beim ersten Abruf gecacht (mit ihrer ?v=-URL).
 const PRECACHE = [
   './',
-  './assets/css/style.css',
-  './assets/js/platform.js',
   './assets/img/icon-192.png',
   './assets/img/icon-512.png',
   './assets/img/apple-touch-icon.png',
