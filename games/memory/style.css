@@ -73,14 +73,30 @@
   color: var(--text-dim);
 }
 
-/* Auswahl-Chips (Kartenset & Schwierigkeit) */
+/* Auswahl-Chips (Kartenset & Schwierigkeit): eine Zeile, bei Platzmangel
+   horizontal scrollbar statt drei Reihen untereinander. */
 .gp-memory .gp-chips {
   display: flex;
   gap: 10px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  /* Dünne Scrollleiste ist die Andeutung, dass rechts noch Chips liegen –
+     ohne sie wirkt die Reihe bei 320 px nur abgeschnitten. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.gp-memory .gp-chips::-webkit-scrollbar { height: 4px; }
+.gp-memory .gp-chips::-webkit-scrollbar-track { background: transparent; }
+.gp-memory .gp-chips::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
 }
 
 .gp-memory .gp-chip {
+  flex: 0 0 auto;
   padding: 10px 18px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
@@ -116,6 +132,19 @@
   align-items: center;
   gap: 16px;
   flex-wrap: wrap;
+}
+
+.gp-memory .gp-setup-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gp-memory .gp-setup-info {
+  margin: 0;
+  font-size: .95rem;
+  font-weight: 700;
+  color: var(--text-dim);
 }
 
 .gp-memory .gp-setup-hint {
@@ -167,6 +196,25 @@
 .gp-memory .gp-memory-hud .hud-value {
   font-size: .98rem;
   white-space: nowrap;
+}
+
+/* Paare als schmaler Fortschrittsbalken unter dem Zähler */
+.gp-memory .gp-pair-bar {
+  display: block;
+  height: 4px;
+  margin: 5px 0 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .12);
+  overflow: hidden;
+}
+
+.gp-memory .gp-pair-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--gradient);
+  transition: width .25s ease;
 }
 
 .gp-memory .gp-hud-mode { white-space: nowrap; }
@@ -229,6 +277,8 @@
 .gp-memory .gp-memory-grid[data-cols="4"] { --mem-cols: 4; max-width: 560px; }
 .gp-memory .gp-memory-grid[data-cols="6"] { --mem-cols: 6; max-width: 800px; }
 
+
+
 /* ------------------------------------------------------------ Karten (2D-Flip) */
 
 /*
@@ -277,13 +327,15 @@
   transition: opacity .22s ease, transform .22s ease;
 }
 
-/* Rückseite: einheitliches Netz-Logo mit dezenter Musterung */
+/* Rückseite: Netz-Logo mit Musterung und dezkiem Cyan-Glow (--accent-2),
+   passend zu den übrigen Akzenten der Seite. */
 .gp-memory .gp-card-back {
-  border: 1px solid var(--border-strong);
+  border: 1px solid rgba(34, 211, 238, .26);
   background:
-    repeating-linear-gradient(45deg, rgba(139, 92, 246, .07) 0 9px, transparent 9px 18px),
+    repeating-linear-gradient(45deg, rgba(34, 211, 238, .06) 0 9px, transparent 9px 18px),
+    radial-gradient(120% 85% at 50% 0%, rgba(34, 211, 238, .12), transparent 72%),
     linear-gradient(150deg, var(--surface-2), var(--surface-3));
-  box-shadow: inset 0 0 20px rgba(139, 92, 246, .14), var(--shadow-sm);
+  box-shadow: inset 0 0 20px rgba(34, 211, 238, .10), var(--shadow-sm);
 }
 
 .gp-memory .gp-card-logo {
@@ -293,7 +345,7 @@
   line-height: 1;
   padding: .3em .38em;
   border-radius: 12px;
-  border: 1px solid rgba(139, 92, 246, .35);
+  border: 1px solid rgba(34, 211, 238, .30);
   background: var(--gradient);
   -webkit-background-clip: text;
   background-clip: text;
@@ -326,10 +378,29 @@
   animation: gp-mem-pulse .55s ease;
 }
 
+/* Gefunden: pulsieren, danach leicht zurückgenommen (Restkarten bleiben Blickfang) */
+.gp-memory .gp-card.matched { animation: gp-mem-settle .34s ease .3s both; }
+.gp-memory .gp-card.matched .gp-card-front { opacity: .72; filter: saturate(.6); }
+
 @keyframes gp-mem-pulse {
   0%   { transform: scale(1); }
   45%  { transform: scale(1.09); }
   100% { transform: scale(1); }
+}
+
+@keyframes gp-mem-settle {
+  from { transform: scale(1.04); }
+  to   { transform: scale(1); }
+}
+
+/* Kein Paar: kurzes Wackeln als Rückmeldung */
+.gp-memory .gp-card.is-wrong { animation: gp-mem-wrong .34s ease; }
+
+@keyframes gp-mem-wrong {
+  0%, 100% { transform: translateX(0); }
+  20%      { transform: translateX(-4px); }
+  45%      { transform: translateX(4px); }
+  70%      { transform: translateX(-2px); }
 }
 
 @keyframes gp-mem-in {

@@ -105,10 +105,12 @@
       diffChips:  document.getElementById('gpDiffChips'),
       startBtn:   document.getElementById('gpStartBtn'),
       setupHint:  document.getElementById('gpSetupHint'),
+      setupInfo:  document.getElementById('gpSetupInfo'),
       changeBtn:  document.getElementById('gpChangeSettings'),
       hudTime:    document.getElementById('gpHudTime'),
       hudMoves:   document.getElementById('gpHudMoves'),
       hudPairs:   document.getElementById('gpHudPairs'),
+      hudPairFill: document.getElementById('gpHudPairFill'),
       hudMode:    document.getElementById('gpHudMode'),
       overlay:    document.getElementById('gpMemOverlay'),
       winTime:    document.getElementById('gpWinTime'),
@@ -139,6 +141,7 @@
       if (!chip || !DIFFS[chip.dataset.diff]) return;
       settings.diff = chip.dataset.diff;
       selectChip(el.diffChips, chip);
+      renderSetupInfo();
     });
 
     // Buttons
@@ -158,6 +161,14 @@
     el.setupHint.textContent = P.isGuest
       ? 'Hinweis: Als Gast läuft diese Runde ungewertet.'
       : 'Eingeloggt – die Runde wird gewertet (Punkte, XP & Rekord).';
+    renderSetupInfo();
+  }
+
+  /** Infozeile: wie viele Karten und Paare die gewählte Stufe hat. */
+  function renderSetupInfo() {
+    if (!el.setupInfo) return;
+    const diff = DIFFS[settings.diff];
+    el.setupInfo.textContent = diff.cols * diff.rows + ' Karten · ' + diff.pairs + ' Paare';
   }
 
   /* ------------------------------------------------------------ Runde starten / abbrechen */
@@ -346,11 +357,13 @@
 
       if (matched === pairs) finish(); // alle Paare → Sieg
     } else {
-      // Kein Paar: nach kurzer Reveal-Zeit zurückdrehen
+      // Kein Paar: kurz wackeln, nach der Reveal-Zeit zurückdrehen
+      first.classList.add('is-wrong');
+      second.classList.add('is-wrong');
       mismatchTimer = setTimeout(() => {
         [first, second].forEach((c) => {
           if (!c) return;
-          c.classList.remove('flipped');
+          c.classList.remove('flipped', 'is-wrong');
           c.setAttribute('aria-label', 'Verdeckte Karte');
         });
         first = null;
@@ -387,6 +400,9 @@
     const diff = DIFFS[settings.diff];
     el.hudMoves.textContent = String(moves);
     el.hudPairs.textContent = matched + '/' + pairs;
+    if (el.hudPairFill) {
+      el.hudPairFill.style.width = (pairs > 0 ? Math.round((matched / pairs) * 100) : 0) + '%';
+    }
 
     // Modus: ausführlich in der Seitenspalte, kurz in der einzeiligen HUD-Leiste.
     const modeFull = set.icon + ' ' + set.label + ' · ' + diff.label;

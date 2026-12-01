@@ -54,7 +54,10 @@ page_header([
 
       <div class="gp-setup-actions">
         <button type="button" id="gpStartBtn" class="btn btn-primary btn-lg">🎮 Spiel starten</button>
-        <p class="gp-setup-hint" id="gpSetupHint"></p>
+        <div class="gp-setup-meta">
+          <p class="gp-setup-info" id="gpSetupInfo">16 Karten · 8 Paare</p>
+          <p class="gp-setup-hint" id="gpSetupHint"></p>
+        </div>
       </div>
     </section>
 
@@ -73,9 +76,10 @@ page_header([
             <span class="hud-label">Züge</span>
             <span class="hud-value" id="gpHudMoves">0</span>
           </div>
-          <div class="hud-item">
+          <div class="hud-item gp-hud-pairs">
             <span class="hud-label">Paare</span>
             <span class="hud-value" id="gpHudPairs">0/8</span>
+            <span class="gp-pair-bar" aria-hidden="true"><span class="gp-pair-fill" id="gpHudPairFill"></span></span>
           </div>
           <div class="hud-item gp-hud-mode">
             <span class="hud-label">Modus</span>

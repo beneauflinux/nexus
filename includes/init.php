@@ -11,7 +11,7 @@ declare(strict_types=1);
 define('APP_ROOT', dirname(__DIR__));
 
 /** Versionsnummer fÃ¼r Cache-Busting (bei jedem Release erhÃ¶hen) */
-define('APP_VERSION', '1.18.7');
+define('APP_VERSION', '1.19.2');
 
 // ---------- Fehlerbehandlung ----------
 error_reporting(E_ALL);
