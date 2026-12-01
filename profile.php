@@ -60,6 +60,26 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
             dbq('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($new, PASSWORD_DEFAULT), $me['id']]);
             $notice = 'Passwort erfolgreich geändert.';
         }
+    } elseif ($action === 'delete_account') {
+        // Löschung auf eigenen Wunsch: sofort und endgültig, ohne Frist.
+        $current = $_POST['current_password'] ?? '';
+        $confirm = trim((string)($_POST['confirm'] ?? ''));
+        $row = db_row('SELECT password_hash FROM users WHERE id = ?', [$me['id']]);
+
+        if (!$row || !password_verify($current, $row['password_hash'])) {
+            $error = 'Das Passwort ist falsch – das Konto wurde nicht gelöscht.';
+        } elseif (mb_strtoupper($confirm) !== 'LÖSCHEN') {
+            $error = 'Bitte tippe zur Bestätigung LÖSCHEN in das Feld.';
+        } else {
+            $uid = (int)$me['id'];
+            $username = mb_strtolower((string)$me['username']);
+            // Erst abmelden (Session + Remember-Me-Token), dann alle Daten löschen.
+            logout_user();
+            dbq('DELETE FROM users WHERE id = ?', [$uid]);
+            dbq('DELETE FROM login_attempts WHERE username = ?', [$username]);
+            error_log('[GamingPlatform] Konto auf eigenen Wunsch gelöscht (user_id ' . $uid . ')');
+            redirect('login.php?deleted=1');
+        }
     } elseif ($action === 'analytics') {
         if (!consent_schema_ready()) {
             $error = 'Die Datenbank-Migration für Einwilligungen fehlt. Bitte den Administrator informieren.';
@@ -328,6 +348,25 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                     </form>
                 </div>
                 <?php endif; ?>
+
+                <div class="card mb-3">
+                    <h3 style="margin-bottom:14px;">🗑️ Konto löschen</h3>
+                    <p class="text-muted" style="font-size:.85rem; margin-top:0;">
+                        Löscht dein Konto <strong>sofort und endgültig</strong> – ohne Wartezeit und ohne 30-Tage-Frist.
+                        Punkte, Bestwerte, Erfolge, Freunde, Partien und Statistiken werden mitgelöscht.
+                        Das lässt sich nicht rückgängig machen.
+                    </p>
+                    <form method="post" action="<?= url('profile.php') ?>"
+                          onsubmit="return confirm('Konto wirklich sofort und endgültig löschen?');">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="delete_account">
+                        <div class="field"><label>Aktuelles Passwort</label>
+                            <input class="input" type="password" name="current_password" required autocomplete="current-password"></div>
+                        <div class="field"><label>Zur Bestätigung „LÖSCHEN“ eintippen</label>
+                            <input class="input" type="text" name="confirm" required autocomplete="off" placeholder="LÖSCHEN"></div>
+                        <button type="submit" class="btn btn-danger btn-sm">Konto endgültig löschen</button>
+                    </form>
+                </div>
 
                 <div class="card">
                     <h3 style="margin-bottom:14px;">🔑 Passwort ändern</h3>

@@ -88,8 +88,15 @@ final class SmokeClient
             CURLOPT_COOKIEJAR      => $this->jar,
             CURLOPT_COOKIEFILE     => $this->jar,
             CURLOPT_TIMEOUT        => 30,
-            CURLOPT_CUSTOMREQUEST  => $method,
         ]);
+
+        // Echte Methoden statt CUSTOMREQUEST: nach einem Redirect muss cURL
+        // (wie der Browser) mit GET weitermachen, nicht mit POST.
+        if ($method === 'POST') {
+            curl_setopt($ch, CURLOPT_POST, true);
+        } elseif ($method !== 'GET') {
+            curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
+        }
 
         if ($body !== null) {
             if ($jsonBody) {
@@ -407,6 +414,17 @@ try {
     $capped = smoke_wordle_round($clientB);
     check('Runde trotz Tageslimit gewertet', ($capped['ok'] ?? false) === true, (string)($capped['error'] ?? ''));
     check('Genau ein Mindestpunkt', (int)($capped['points'] ?? 0) === 1, 'points=' . ($capped['points'] ?? 'fehlt'));
+
+    echo "\nKonto löschen\n";
+    $deleted = $clientB->request('POST', '/profile.php', [
+        'csrf_token'       => $clientB->csrf,
+        'action'           => 'delete_account',
+        'current_password' => SMOKE_PASSWORD,
+        'confirm'          => 'LÖSCHEN',
+    ]);
+    check('Löschung bestätigt und weitergeleitet', str_contains($deleted['body'], 'endgültig gelöscht'));
+    check('Konto sofort gelöscht', (int)db_val('SELECT COUNT(*) FROM users WHERE id = ?', [$userB]) === 0);
+    check('Daten mitgelöscht', (int)db_val('SELECT COUNT(*) FROM game_sessions WHERE user_id = ?', [$userB]) === 0);
 } catch (Throwable $e) {
     check('Smoke-Test ohne Ausnahme', false, $e->getMessage());
 } finally {

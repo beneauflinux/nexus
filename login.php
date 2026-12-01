@@ -10,6 +10,11 @@ if (($_GET['age'] ?? '') === 'blocked') {
     $error = 'Dein Account wurde gesperrt und gelöscht, da die Nutzung erst ab 18 Jahren möglich ist.';
 }
 
+$notice = '';
+if (($_GET['deleted'] ?? '') === '1') {
+    $notice = 'Dein Konto und alle zugehörigen Daten wurden sofort und endgültig gelöscht.';
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $identity = trim($_POST['identity'] ?? '');
@@ -57,6 +62,10 @@ page_header(['title' => 'Login – ' . APP_NAME, 'nav' => 'login']);
 
             <?php if ($error): ?>
             <div class="alert alert-error">⚠ <?= e($error) ?></div>
+            <?php endif; ?>
+
+            <?php if ($notice): ?>
+            <div class="alert alert-success">✔ <?= e($notice) ?></div>
             <?php endif; ?>
 
             <form method="post" action="<?= url('login.php') ?>">
