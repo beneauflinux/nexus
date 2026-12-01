@@ -57,7 +57,7 @@
 .gp-stack .stack-stage {
   position: relative;
   width: max(240px, min(100%, calc((100dvh - var(--stack-head)) * 9 / 16)));
-  max-width: 420px;
+  max-width: 540px;
   margin: 0 auto;
   aspect-ratio: 9 / 16;
   border: 1px solid var(--border, rgba(255, 255, 255, .12));
@@ -82,6 +82,16 @@
   touch-action: none;
   cursor: pointer;
   outline: none;
+}
+
+/* Vollbild: Bühne füllt den Bildschirm, die Kamera zeigt dann mehr Fläche. */
+.gp-stack .stack-stage:fullscreen {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  background: #0b3d91;
 }
 
 /* ------------------------------------------------------------------ Seitenleiste */

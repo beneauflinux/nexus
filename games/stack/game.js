@@ -39,13 +39,13 @@
   const VH = 640;
   const COS30 = 0.8660254;
   const SIN30 = 0.5;
-  const BASE_SCALE = 0.165;   // px je Einheit bei kurzem Turm
+  const BASE_SCALE = 0.2;     // px je Einheit bei kurzem Turm (Obergrenze)
 
   // Fallback, falls die API keine Konfiguration liefert (Gast/Fehler).
   const FALLBACK = {
     fps: 60, scale: 1000, base_w: 1000, block_h: 650,
-    perfect_tol: 14, speed_base: 30, speed_step: 2, speed_max: 64,
-    travel_margin: 220, min_width: 90, max_blocks: 400, max_frames: 16200,
+    perfect_tol: 14, speed_base: 18, speed_step: 1, speed_max: 40,
+    travel_margin: 420, min_width: 90, max_blocks: 400, max_frames: 16200,
     speed_num: 1, speed_den: 1,
   };
 
@@ -68,6 +68,7 @@
     startedAt: 0,
     acc: 0, last: 0, time: 0,
     dpr: 1,
+    centerX: VW / 2,
   };
 
   function bestKey() {
@@ -479,17 +480,30 @@
     draw();
   }
 
-  function camera() {
+  /** Sichtbarer Ausschnitt in virtuellen Einheiten (im Vollbild breiter). */
+  function viewport() {
+    const dpr = S.dpr || 1;
+    const w = (canvas.width / dpr) || VW;
+    const h = (canvas.height / dpr) || VH;
+    const scale = Math.min(w / VW, h / VH) || 1;
+    return { w: w / scale, h: h / scale, scale: scale, dpr: dpr };
+  }
+
+  function camera(view) {
     const levels = S.blocks.length + 1;   // inkl. schwebendem Block
     // Höhe des Turms plus Tiefe der Grundfläche (vordere Ecke liegt tiefer).
     const span = levels * S.cfg.block_h + 1000;
-    const s = Math.min(BASE_SCALE, (VH * 0.8) / span);
-    return { s: s, baseY: VH - 56 - 500 * s };
+    // Auch die Reise des Blocks muss ins Bild passen – im Vollbild ist mehr Platz.
+    const travel = (S.R + 300) * COS30;
+    const fitTravel = (view.w / 2 - 10) / Math.max(1, travel);
+    const fitHeight = (view.h - 120) / span;
+    const s = Math.max(0.04, Math.min(BASE_SCALE, fitTravel, fitHeight));
+    return { s: s, baseY: view.h - 56 - 500 * s };
   }
 
   function project(x, y, z, cam, cx, cz) {
     return [
-      VW / 2 + ((x - cx) - (z - cz)) * COS30 * cam.s,
+      S.centerX + ((x - cx) - (z - cz)) * COS30 * cam.s,
       // Vordere Ecken (größeres x/z) liegen tiefer auf dem Bildschirm.
       cam.baseY + ((x - cx) + (z - cz)) * SIN30 * cam.s - y * cam.s,
     ];
@@ -534,25 +548,29 @@
     ], 'hsl(' + hue + ' 62% 64%)');
   }
 
-  function drawSky() {
-    const cx0 = VW / 2;
-    const cy0 = VH * 0.40;
-    const g = ctx.createRadialGradient(cx0, cy0, 10, cx0, cy0, 520);
+  function drawSky(view) {
+    const cx0 = view.w / 2;
+    const cy0 = view.h * 0.40;
+    const radius = Math.max(view.w, view.h) * 0.85;
+
+    const g = ctx.createRadialGradient(cx0, cy0, 10, cx0, cy0, radius);
     g.addColorStop(0, '#5fd0ff');
     g.addColorStop(0.45, '#2aa7ee');
     g.addColorStop(1, '#0b3d91');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, VW, VH);
+    ctx.fillRect(0, 0, view.w, view.h);
 
+    // Strahlenkranz – im Vollbild weiter, damit die ganze Fläche gefüllt ist.
     ctx.save();
     ctx.translate(cx0, cy0);
     ctx.rotate(S.time * 0.00004);
     ctx.fillStyle = 'rgba(255, 255, 255, .05)';
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * Math.PI * 2;
+    const rays = 24;
+    for (let i = 0; i < rays; i++) {
+      const a = (i / rays) * Math.PI * 2;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.arc(0, 0, 900, a, a + 0.12);
+      ctx.arc(0, 0, radius * 1.8, a, a + (Math.PI * 2 / rays) * 0.55);
       ctx.closePath();
       ctx.fill();
     }
@@ -560,14 +578,13 @@
   }
 
   function draw() {
-    const dpr = S.dpr || 1;
-    const w = canvas.width / dpr || VW;
-    const h = canvas.height / dpr || VH;
-    ctx.setTransform(dpr * (w / VW), 0, 0, dpr * (h / VH), 0, 0);
+    const view = viewport();
+    ctx.setTransform(view.dpr * view.scale, 0, 0, view.dpr * view.scale, 0, 0);
+    S.centerX = view.w / 2;
 
-    drawSky();
+    drawSky(view);
 
-    const cam = camera();
+    const cam = camera(view);
     const cx = (S.fp.x0 + S.fp.x1) / 2;
     const cz = (S.fp.z0 + S.fp.z1) / 2;
 
@@ -618,21 +635,46 @@
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(255, 255, 255, .85)';
     ctx.font = '600 15px Inter, system-ui, sans-serif';
-    ctx.fillText('Dein Turm', VW / 2, 44);
+    ctx.fillText('Dein Turm', view.w / 2, 44);
     ctx.fillStyle = '#ffffff';
     ctx.font = '800 42px Orbitron, Inter, sans-serif';
-    ctx.fillText(String(Math.max(0, S.level - 1)), VW / 2, 88);
+    ctx.fillText(String(Math.max(0, S.level - 1)), view.w / 2, 88);
 
     if (S.phase === 'idle' || S.phase === 'starting') {
+      // Im freien Himmel über dem Grundblock, damit der Turm sichtbar bleibt.
+      const hintY = Math.round(view.h * 0.24);
       ctx.fillStyle = 'rgba(4, 12, 32, .55)';
-      ctx.fillRect(VW / 2 - 130, VH - 186, 260, 76);
+      ctx.fillRect(view.w / 2 - 130, hintY, 260, 76);
       ctx.fillStyle = '#ffffff';
       ctx.font = '700 18px Inter, sans-serif';
-      ctx.fillText('Tippen zum Stapeln', VW / 2, VH - 150);
+      ctx.fillText('Tippen zum Stapeln', view.w / 2, hintY + 34);
       ctx.fillStyle = 'rgba(255, 255, 255, .75)';
       ctx.font = '500 14px Inter, sans-serif';
-      ctx.fillText('startet den Turm', VW / 2, VH - 128);
+      ctx.fillText('startet den Turm', view.w / 2, hintY + 56);
     }
+  }
+
+  // ---------------------------------------------------------------- Vollbild
+
+  const fullBtn = $('stack-full');
+
+  // Ohne Element-Vollbild (z. B. iPhone/iPad-Safari) bleibt der Knopf versteckt.
+  if (stage && fullBtn && document.fullscreenEnabled && stage.requestFullscreen) {
+    fullBtn.hidden = false;
+    fullBtn.addEventListener('click', function () {
+      const done = document.fullscreenElement
+        ? document.exitFullscreen()
+        : stage.requestFullscreen();
+      if (done && done.catch) done.catch(function () {});
+    });
+    document.addEventListener('fullscreenchange', function () {
+      const active = document.fullscreenElement === stage;
+      fullBtn.textContent = active ? '🗗 Vollbild beenden' : '⛶ Vollbild';
+      fullBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      // Erst nach dem neuen Layout messen, sonst bleibt die alte Canvas-Größe.
+      fitCanvas();
+      requestAnimationFrame(fitCanvas);
+    });
   }
 
   // ---------------------------------------------------------------- Loop

@@ -55,6 +55,7 @@ page_header([
         <button type="button" class="diff-btn active" data-diff="medium" aria-pressed="true">Normal</button>
         <button type="button" class="diff-btn" data-diff="hard">Schwer</button>
       </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="stack-full" aria-pressed="false" hidden>⛶ Vollbild</button>
       <span class="stack-hint">Tippen, klicken oder Leertaste setzt den Block.</span>
     </div>
 
