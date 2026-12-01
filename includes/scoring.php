@@ -299,6 +299,7 @@ function score_sudoku(array $session, array $result, int $serverDuration): array
         'reason'      => 'Sudoku gelöst (' . difficulty_label($diff) . ')',
         'detail'      => [
             'time' => $serverDuration,
+            'duration' => $serverDuration,
             'givens' => (int)($state['givens'] ?? 0),
             'verified' => 'server',
         ],

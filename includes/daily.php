@@ -37,6 +37,15 @@ function daily_games(): array
             'score_label'  => 'Röhren',
             'value_format' => 'number',
         ],
+        'sudoku' => [
+            'label'        => 'Sudoku',
+            'difficulty'   => 'medium',
+            'order'        => 'asc',
+            'score_label'  => 'Zeit',
+            'value_format' => 'time',
+            'note'         => 'gleiches Rätsel für alle',
+            'rule'         => 'gleiches Rätsel für alle · schnellste Serverzeit gewinnt',
+        ],
         'wordle' => [
             'label'        => 'Wörtle',
             'difficulty'   => 'medium',
@@ -106,7 +115,7 @@ function daily_challenge(string $gameKey): ?array
 function daily_meta(string $gameKey, string $date, int $seed): array
 {
     $meta = ['daily' => $date];
-    if (in_array($gameKey, ['blockfill', 'flappy', 'wordle'], true)) {
+    if (in_array($gameKey, ['blockfill', 'flappy', 'wordle', 'sudoku'], true)) {
         $meta['seed'] = $seed;
     }
     if ($gameKey === 'blockfill') {

@@ -12,6 +12,8 @@
     const GAME_KEY = 'sudoku';
     const $ = (id) => document.getElementById(id);
     const P = window.Platform;
+    // Tages-Challenge: gleiches Rätsel für alle, ein Versuch pro Tag.
+    const DAILY = !P.isGuest && new URLSearchParams(location.search).get('daily') === '1';
 
     // ------------------------------------------------------------- Konstanten
     const TARGETS = { easy: 38, medium: 32, hard: 28 };   // Ziel-Anzahl Vorgaben
@@ -374,13 +376,19 @@
         let puzzle = null;
         let solution = null;
         if (!P.isGuest) {
-            const token = await P.startSession(GAME_KEY, diff);
+            const token = await P.startSession(GAME_KEY, diff, DAILY ? { daily: true } : null);
             if (token) {
                 const res = await loadServerPuzzle(token);
                 if (res && res.ok && Array.isArray(res.puzzle) && res.puzzle.length === 81) {
                     S.token = token;
                     puzzle = res.puzzle.map(v => parseInt(v, 10) || 0);
                     solution = solvePuzzle(puzzle);
+                    // Beim Tagesrätsel gibt der Server die Stufe vor.
+                    if (DAILY && ['easy', 'medium', 'hard'].includes(res.difficulty)) {
+                        S.diff = res.difficulty;
+                        document.querySelectorAll('#diff-picker .diff-btn').forEach(b =>
+                            b.classList.toggle('active', b.dataset.diff === S.diff));
+                    }
                 }
             }
         }
@@ -389,7 +397,11 @@
             const gen = generate(diff);
             puzzle = gen.board;
             solution = gen.solution;
-            if (!P.isGuest) P.toast('Rätsel konnte nicht geladen werden – Runde wird nicht gewertet.', 'error');
+            if (!P.isGuest) {
+                P.toast(DAILY && P.lastSessionError
+                    ? P.lastSessionError
+                    : 'Rätsel konnte nicht geladen werden – Runde wird nicht gewertet.', 'error');
+            }
         }
 
         S.board = puzzle.slice();

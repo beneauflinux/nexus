@@ -55,16 +55,23 @@ try {
         json_error('Diese Spielsitzung ist bereits abgeschlossen.', 409);
     }
 
-    $state = null;
+    $meta = [];
     if (!empty($session['state_json'])) {
         $decoded = json_decode((string)$session['state_json'], true);
-        if (is_array($decoded) && isset($decoded['puzzle'])) {
-            $state = $decoded;
-        }
+        if (is_array($decoded)) $meta = $decoded;
     }
+    $state = isset($meta['puzzle']) ? $meta : null;
 
     if ($state === null) {
-        $state = sudoku_generate((string)$session['difficulty']);
+        // Bei der Tages-Challenge gibt der Server den Seed vor – so bekommen
+        // alle Spieler am selben Tag dasselbe Rätsel.
+        $seed = isset($meta['seed']) && is_numeric($meta['seed']) ? (int)$meta['seed'] : null;
+        $state = sudoku_generate((string)$session['difficulty'], $seed);
+        // Tagesmarke (und alles andere aus dem Session-Zustand) erhalten,
+        // damit die Wertung den Versuch erkennt.
+        foreach ($meta as $metaKey => $metaValue) {
+            if (!array_key_exists($metaKey, $state)) $state[$metaKey] = $metaValue;
+        }
         $pdo->prepare('UPDATE game_sessions SET state_json = ? WHERE id = ?')
             ->execute([json_encode($state, JSON_UNESCAPED_UNICODE), (int)$session['id']]);
     }

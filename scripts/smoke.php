@@ -408,6 +408,42 @@ try {
     $bfBCheck = $clientB->api('POST', '/api/blockfill-level.php', ['token' => $bfBToken, 'level' => 1]);
     check('Ungültige Linie wird nicht gespeichert', count($bfBCheck['done'] ?? []) === 0);
 
+    echo "\nDaily-Sudoku\n";
+    $sdA = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);
+    $sdAToken = (string)($sdA['token'] ?? '');
+    check('Sudoku-Daily gestartet', $sdAToken !== '', (string)($sdA['error'] ?? ''));
+
+    $sdPuzzleA = $clientA->api('POST', '/api/sudoku-puzzle.php', ['token' => $sdAToken]);
+    $sdB = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);
+    $sdBToken = (string)($sdB['token'] ?? '');
+    $sdPuzzleB = $clientB->api('POST', '/api/sudoku-puzzle.php', ['token' => $sdBToken]);
+    $sdPuzzle = $sdPuzzleA['puzzle'] ?? [];
+    check(
+        'Gleiches Rätsel für alle',
+        count($sdPuzzle) === 81 && $sdPuzzle === ($sdPuzzleB['puzzle'] ?? []),
+        'A=' . count($sdPuzzle) . ' Felder, B=' . count($sdPuzzleB['puzzle'] ?? [])
+    );
+
+    $sdState = json_decode((string)db_val('SELECT state_json FROM game_sessions WHERE token = ?', [$sdAToken]), true) ?: [];
+    $sdSolution = array_map('intval', (array)($sdState['solution'] ?? []));
+    check('Lösung bleibt serverseitig', count($sdSolution) === 81);
+
+    // Mindestdauer der Wertung (20 s) per Backdating erfüllen statt zu warten.
+    dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 25 SECOND WHERE token = ?', [$sdAToken]);
+    $sdSubmit = $clientA->api('POST', '/api/submit-score.php', ['token' => $sdAToken, 'result' => ['grid' => $sdSolution]]);
+    check('Sudoku-Daily gewertet', ($sdSubmit['ok'] ?? false) === true, (string)($sdSubmit['error'] ?? ''));
+
+    $sdDaily = $sdSubmit['daily_result'] ?? null;
+    check('Wertung nach Serverzeit', is_array($sdDaily) && (int)($sdDaily['score_value'] ?? 0) >= 25, json_encode($sdDaily));
+
+    $sdAttempt = db_row('SELECT finished_at, score_value FROM daily_attempts
+                          WHERE user_id = ? AND game_key = "sudoku" AND challenge_date = ?', [$userA, daily_today()]);
+    check('Sudoku-Versuch abgeschlossen', $sdAttempt && $sdAttempt['finished_at'] !== null && (int)$sdAttempt['score_value'] >= 25,
+        json_encode($sdAttempt));
+
+    $sdPage = $clientA->request('GET', '/daily.php?game=sudoku')['body'];
+    check('Sudoku steht in der Daily-Übersicht', strpos($sdPage, 'Sudoku') !== false);
+
     echo "\nDaily Vier gewinnt: Fortsetzen\n";
     $cfStart = microtime(true);
     $cf = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'connect-four', 'daily' => true]);
