@@ -76,6 +76,7 @@
 .gp-blockfill .bf-board-wrap {
   flex: 0 1 520px;
   width: min(94vw, 520px);
+  max-width: 100%; /* 94vw reicht bei schmalen Displays 1 px über die Containerbreite */
 }
 
 .gp-blockfill .bf-levelbar {
@@ -472,7 +473,7 @@
 
 @media (max-width: 760px) {
   .gp-blockfill .bf-stage { flex-direction: column; align-items: center; }
-  .gp-blockfill .bf-side { width: min(94vw, 520px); max-width: none; }
+  .gp-blockfill .bf-side { width: min(94vw, 520px); max-width: 100%; }
   .gp-blockfill .bf-toolbar .btn { flex: 1 1 40%; }
   .gp-blockfill .bf-diff-wrap { margin-left: 0; width: 100%; justify-content: space-between; }
   .gp-blockfill .bf-diff-wrap .diff-group { flex: 1; justify-content: flex-end; }
