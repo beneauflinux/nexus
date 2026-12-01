@@ -107,6 +107,20 @@ p { margin: 0 0 1em; }
   flex-wrap: wrap;
 }
 
+/* Lange Einzelwörter ("Datenschutzerklärung", "Nutzungsbedingungen") sind bei
+   32 px breiter als der Handy-Container und sprengten die Seite um bis zu 64 px. */
+.section-head h1,
+.section-head h2 {
+  min-width: 0;
+  hyphens: auto;              /* deutsche Komposita sauber trennen */
+  overflow-wrap: break-word;  /* Notfall: lieber brechen als überlaufen */
+}
+
+@media (max-width: 420px) {
+  /* 1.35rem hält Emoji + längstes Kompositum ("Nutzungsbedingungen") in einer Zeile. */
+  .section-head h1 { font-size: 1.35rem; }
+}
+
 .section-head h2 {
   font-family: var(--font-display);
   font-size: clamp(1.3rem, 2.4vw, 1.7rem);
