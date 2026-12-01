@@ -166,9 +166,22 @@ function daily_start(string $gameKey): string
         }
         $date = (string)$challenge['challenge_date'];
 
-        if (daily_attempt((int)$user['id'], $gameKey, $date)) {
+        // Laufenden Versuch fortsetzen: Der Spielstand liegt serverseitig in
+        // der Session, ein zweiter Start würde den Versuch sonst zur Sackgasse
+        // machen ("Versuch läuft", aber kein Weg zurück ins Spiel).
+        $existing = daily_attempt((int)$user['id'], $gameKey, $date);
+        if ($existing) {
+            if ($existing['finished_at'] !== null) {
+                $pdo->rollBack();
+                json_error('Du hast die Tages-Challenge heute bereits gespielt – ein Versuch pro Tag.', 409);
+            }
+            $token = db_val('SELECT token FROM game_sessions WHERE id = ?', [(int)$existing['session_id']]);
+            if ($token) {
+                $pdo->commit();
+                return (string)$token;
+            }
             $pdo->rollBack();
-            json_error('Du hast die Tages-Challenge heute schon gestartet – ein Versuch pro Tag.', 409);
+            json_error('Der laufende Versuch konnte nicht geladen werden. Bitte lade die Seite neu.', 503);
         }
 
         $token = start_game_session(

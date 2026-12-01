@@ -288,7 +288,7 @@ if ($action === 'send') {
     expire_stale();
 
     // Verwaiste Partien beenden – sonst sperrt eine verlassene Partie dauerhaft.
-    mp_abort_stale_matches((int)$game['id'], [$me, $targetId]);
+    mp_abort_stale_matches((int)$game['id'], $me, $targetId);
 
     $dupe = db_row(
         'SELECT i.id FROM game_invitations i

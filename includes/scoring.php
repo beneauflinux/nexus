@@ -229,7 +229,6 @@ function apply_daily_cap(int $userId, array $eval): array
 
     if ($remaining <= 0) {
         $eval['points'] = 1;
-        $eval['xp'] = 1;
         $eval['reason'] .= ' (Tageslimit erreicht – Mindestpunkt)';
     } else {
         $ratio = $remaining / $eval['points'];

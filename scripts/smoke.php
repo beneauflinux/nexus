@@ -290,6 +290,55 @@ try {
     ]);
     check('Neue Herausforderung wieder möglich', !empty($reInvite['invitation_id']), (string)($reInvite['error'] ?? ''));
 
+    echo "\nDaily-Fortsetzen (Vier gewinnt)\n";
+    $dailyStart = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'connect-four', 'daily' => true]);
+    $dailyToken = (string)($dailyStart['token'] ?? '');
+    check('Daily-Runde gestartet', $dailyToken !== '', (string)($dailyStart['error'] ?? ''));
+
+    $dailyMove = $clientA->api('POST', '/api/connect-four-move.php', ['token' => $dailyToken, 'column' => 3]);
+    check('Zug in der Daily-Runde', ($dailyMove['ok'] ?? false) === true, (string)($dailyMove['error'] ?? ''));
+
+    $dailyAgain = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'connect-four', 'daily' => true]);
+    check('Fortsetzen liefert dieselbe Session', ($dailyAgain['token'] ?? '') === $dailyToken, (string)($dailyAgain['error'] ?? ''));
+
+    $resume = $clientA->api('POST', '/api/connect-four-move.php', ['token' => $dailyToken, 'column' => -1]);
+    check('Spielstand bleibt erhalten', (int)($resume['moves'] ?? 0) === 2, 'moves=' . ($resume['moves'] ?? 'fehlt'));
+
+    $dailyPage = $clientA->request('GET', '/daily.php?game=connect-four')['body'];
+    check('Fortsetzen-Link behält den Daily-Modus', preg_match('~href="[^"]*\?daily=1"[^>]*>Fortsetzen~u', $dailyPage) === 1);
+
+    // Gemeldeter Fall: Versuch offen, Partie serverseitig schon entschieden
+    // (Niederlage), aber nie eingereicht. Fortsetzen muss ihn abschließen.
+    $lostStart = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'connect-four', 'daily' => true]);
+    $lostToken = (string)($lostStart['token'] ?? '');
+    $lostStartedAt = microtime(true);
+
+    $board = array_fill(0, 42, '');
+    // X in Spalte 1 (unten drei), O in Spalte 0 (unten vier) → O gewinnt senkrecht.
+    foreach ([36, 29, 22] as $i) $board[$i] = 'X';
+    foreach ([35, 28, 21, 14] as $i) $board[$i] = 'O';
+    $lostState = [
+        'board' => $board, 'player' => 'X', 'ai' => 'O', 'turn' => null,
+        'status' => 'finished', 'winner' => 'O', 'line' => [14, 21, 28, 35],
+        'moves' => 7, 'difficulty' => 'medium', 'ai_move' => 0, 'last' => 14,
+        'daily' => (string)daily_today(),   // Tagesmarke gehört zum Versuch
+    ];
+    dbq('UPDATE game_sessions SET state_json = ? WHERE token = ?', [json_encode($lostState), $lostToken]);
+
+    $resumed = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'connect-four', 'daily' => true]);
+    check('Offener Versuch wird fortgesetzt', ($resumed['token'] ?? '') === $lostToken, (string)($resumed['error'] ?? ''));
+
+    $lostView = $clientB->api('POST', '/api/connect-four-move.php', ['token' => $lostToken, 'column' => -1]);
+    check('Entschiedene Partie wird geladen', ($lostView['status'] ?? '') === 'finished', 'status=' . ($lostView['status'] ?? 'fehlt'));
+
+    wait_round($lostStartedAt);
+    $lostSubmit = $clientB->api('POST', '/api/submit-score.php', ['token' => $lostToken, 'result' => []]);
+    check('Fortgesetzter Versuch wird gewertet', ($lostSubmit['ok'] ?? false) === true, (string)($lostSubmit['error'] ?? ''));
+    check('Trostpunkt für die Niederlage', (int)($lostSubmit['points'] ?? 0) >= 1, 'points=' . ($lostSubmit['points'] ?? 'fehlt'));
+
+    $afterPage = $clientB->request('GET', '/daily.php?game=connect-four')['body'];
+    check('Versuch nicht mehr offen', strpos($afterPage, 'Versuch läuft') === false);
+
     echo "\nMindestpunkt bei ausgeschöpftem Tageslimit\n";
     dbq('INSERT INTO point_transactions (user_id, delta, reason, created_at)
          VALUES (?, 3000, "Smoke-Test: Tageslimit", NOW())', [$userB]);

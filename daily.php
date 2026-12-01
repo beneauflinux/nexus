@@ -96,7 +96,7 @@ page_header([
             <span class="text-muted">· <?= nf($attempt['points']) ?> Punkte</span>
           <?php elseif ($attempt): ?>
             <span class="badge badge-medium">Versuch läuft</span>
-            <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>">Fortsetzen ▶</a>
+            <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1">Fortsetzen ▶</a>
           <?php else: ?>
             <span class="badge badge-easy">Noch offen</span>
             <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1">Jetzt spielen ▶</a>
