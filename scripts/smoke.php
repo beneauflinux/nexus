@@ -186,8 +186,13 @@ function smoke_wordle_round(SmokeClient $client, bool $daily = false): array
     $guess = $client->api('POST', '/api/wordle-guess.php', ['token' => $token, 'guess' => $answer]);
     if (($guess['ok'] ?? false) !== true) return ['ok' => false, 'error' => $guess['error'] ?? 'Vermutung abgelehnt'];
 
+    // Genau der Aufruf, mit dem die Wörtle-Seite einen offenen Versuch lädt.
+    $stateRes = $client->api('POST', '/api/wordle-guess.php', ['token' => $token]);
+
     wait_round($startedAt);
-    return $client->api('POST', '/api/submit-score.php', ['token' => $token, 'result' => []]);
+    $result = $client->api('POST', '/api/submit-score.php', ['token' => $token, 'result' => []]);
+    $result['wordle_state'] = $stateRes;
+    return $result;
 }
 
 /** Partie-Zustand direkt aus der DB (nur für Testmanipulation). */
@@ -230,6 +235,7 @@ try {
     check('Daily eingereicht', ($daily['ok'] ?? false) === true, (string)($daily['error'] ?? ''));
     check('Daily gewertet', is_array($daily['daily_result'] ?? null), (string)($daily['error'] ?? ''));
     check('Daily-Bonus enthalten', (int)($daily['points'] ?? 0) > 60, 'points=' . ($daily['points'] ?? 'fehlt'));
+    check('Fortsetzen lädt bisherige Versuche', count($daily['wordle_state']['guesses'] ?? []) === 1);
     $finished = db_val('SELECT finished_at FROM daily_attempts WHERE user_id = ? AND game_key = "wordle" AND challenge_date = CURDATE()', [$userB]);
     check('Versuch abgeschlossen', $finished !== null && $finished !== false && $finished !== '', (string)$finished);
 
@@ -338,6 +344,25 @@ try {
 
     $afterPage = $clientB->request('GET', '/daily.php?game=connect-four')['body'];
     check('Versuch nicht mehr offen', strpos($afterPage, 'Versuch läuft') === false);
+
+    echo "\nDaily-Fortsetzen (Flattervogel & Blockfill)\n";
+    $flappyA = $clientA->api('POST', '/api/flappy-start.php', ['daily' => true]);
+    $flappyB = $clientA->api('POST', '/api/flappy-start.php', ['daily' => true]);
+    check(
+        'Flattervogel: Fortsetzen liefert dieselbe Session und denselben Seed',
+        ($flappyA['token'] ?? '') !== ''
+            && ($flappyA['token'] ?? '') === ($flappyB['token'] ?? '')
+            && ($flappyA['seed'] ?? -1) === ($flappyB['seed'] ?? -2),
+        (string)($flappyB['error'] ?? '')
+    );
+
+    $blockfillA = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'blockfill', 'daily' => true]);
+    $blockfillB = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'blockfill', 'daily' => true]);
+    check(
+        'Blockfill: Fortsetzen liefert dieselbe Session',
+        ($blockfillA['token'] ?? '') !== '' && ($blockfillA['token'] ?? '') === ($blockfillB['token'] ?? ''),
+        (string)($blockfillB['error'] ?? '')
+    );
 
     echo "\nMindestpunkt bei ausgeschöpftem Tageslimit\n";
     dbq('INSERT INTO point_transactions (user_id, delta, reason, created_at)

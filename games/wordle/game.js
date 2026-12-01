@@ -215,7 +215,16 @@
       ? 'Tagesrätsel: Heute spielen alle dasselbe Wort. Ein Versuch pro Tag.'
       : 'Los geht’s – tippe fünf Buchstaben und drücke Enter.');
 
-    if (S.daily) loadDailyMeta();
+    if (S.daily) {
+      // Laufenden Tagesversuch fortsetzen: bisherige Versuche vom Server holen,
+      // sonst stünde das Feld leer, während der Server sie schon kennt.
+      const state = await P.post('/wordle-guess.php', { token: S.token });
+      if (state && state.ok) {
+        applyState(state);
+        if (state.status !== 'active') finishRun(state);
+      }
+      loadDailyMeta();
+    }
   }
 
   function typeLetter(ch) {
