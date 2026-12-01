@@ -49,6 +49,9 @@ $recentMatches = dbq(
       ORDER BY m.id DESC LIMIT 8'
 )->fetchAll();
 
+// ------------------------------------------------------------------ Migrationen
+$pendingMigrations = migration_pending();
+
 // ------------------------------------------------------------------ Nutzungsanalyse
 $analyticsReady = analytics_schema_ready();
 $an = analytics_summary(30);
@@ -68,6 +71,15 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
         <a class="btn btn-ghost btn-sm" href="<?= url('admin/analytics.php') ?>">📈 Analyse</a>
         <?php if (is_admin()): ?><a class="btn btn-ghost btn-sm" href="<?= url('check.php') ?>">🩺 System-Check</a><?php endif; ?>
     </div>
+
+    <?php if ($pendingMigrations): ?>
+    <div class="alert alert-error mb-2">
+        <strong>⚠ <?= count($pendingMigrations) ?> Migration(en) ausstehend:</strong>
+        <?= e(implode(', ', $pendingMigrations)) ?>
+        <br><span style="font-size:.88rem;">Auf dem Server im Projektordner <code>php scripts/migrate.php</code> ausführen.
+        Vorher prüfen mit <code>--dry-run</code>, Details unter <a href="<?= url('check.php') ?>">System-Check</a>.</span>
+    </div>
+    <?php endif; ?>
 
     <div class="stats-grid admin-stats">
         <div class="stat-card"><span class="stat-icon">👥</span><span class="stat-value"><?= nf($stats['users']) ?></span><span class="stat-label">Nutzer</span></div>

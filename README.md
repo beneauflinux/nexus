@@ -63,6 +63,12 @@ mysql -u BENUTZER -p nexus < database/database.sql
 
 > **Wichtig:** `database/database.sql` löscht vorhandene Tabellen und legt die komplette Struktur samt Seed-Daten neu an. Nur für eine frische Datenbank verwenden – niemals ungeprüft über eine Live-Installation importieren.
 
+Nach dem Import einmal den Migrationsstand registrieren, damit später nur echte Neuerungen nachlaufen:
+
+```bash
+php scripts/migrate.php --baseline
+```
+
 Für bestehende Installationen siehe [Update](#update-einer-bestehenden-installation).
 
 ### 4. Schreibrechte setzen
@@ -121,21 +127,28 @@ Der PHP-Entwicklungsserver ignoriert `.htaccess` und ist nicht für den Produkti
 
 1. Datenbank und Dateien sichern.
 2. Neue Dateien hochladen bzw. das Repository aktualisieren.
-3. Nur bei einer bestehenden Datenbank die Migrationen in dieser Reihenfolge importieren:
+3. Migrationen einspielen – der Runner merkt in `schema_migrations`, was schon gelaufen ist:
 
-```text
-database/migration-1.3.0-roles-admin.sql   (nur einmalig, falls die Rolle fehlt)
-database/migrate-chess.sql
-database/migrate-chess-elo.sql
-database/migrate-minigames.sql
-database/migrate-consent-analytics.sql
-database/migrate-server-authoritative.sql
-database/migrate-chess-selfassessment.sql
-database/migrate-daily-challenges.sql
-database/migrate-daily-achievements.sql
+```bash
+php scripts/migrate.php --dry-run   # zeigt, was aussteht (ändert nichts)
+php scripts/migrate.php             # spielt es ein
+php scripts/migrate.php --status    # Übersicht: eingespielt / offen
 ```
 
-Eine frische Installation benötigt keine Migrationen – `database.sql` enthält den aktuellen Stand. Vor jedem Update ein Backup anlegen.
+Einmalig, wenn der Runner zum ersten Mal auf einer bereits gepflegten Datenbank läuft (oder direkt nach einem Import von `database.sql`), die vorhandenen Dateien registrieren, **ohne** sie auszuführen:
+
+```bash
+php scripts/migrate.php --baseline
+```
+
+Soll dabei eine bestimmte Datei bewusst offen bleiben (weil sie noch fehlt), lässt sie sich ausnehmen:
+
+```bash
+php scripts/migrate.php --baseline --except=migrate-stack-grow.sql
+php scripts/migrate.php
+```
+
+Danach genügt nach jedem Update `php scripts/migrate.php`. Ausstehende Migrationen erscheinen zusätzlich in `check.php` und im Adminbereich. Eine frische Installation braucht keine Migrationen – `database.sql` enthält den aktuellen Stand. Vor jedem Update ein Backup anlegen.
 
 ## Projektstruktur
 

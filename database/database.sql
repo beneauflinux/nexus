@@ -15,7 +15,7 @@ DROP TABLE IF EXISTS multiplayer_matches, game_participants, game_invitations,
   game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts,
   remember_tokens, friendships, xp_transactions, point_transactions, game_sessions,
   chess_rating_history, chess_ratings, game_saves, game_scores, games, user_stats, users,
-  analytics_pageviews, analytics_daily;
+  analytics_pageviews, analytics_daily, user_quest_claims, schema_migrations;
 
 SET FOREIGN_KEY_CHECKS = 1;
 
@@ -553,4 +553,17 @@ CREATE TABLE IF NOT EXISTS user_quest_claims (
   claimed_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id, quest_key, period_start),
   CONSTRAINT fk_quest_claims_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- Migrationsstand: welche Datei aus database/ ist bereits eingespielt?
+-- Eine neue Installation enthält den kompletten Stand. Nach dem Import deshalb
+-- einmal `php scripts/migrate.php --baseline` ausführen, damit die vorhandenen
+-- Dateien registriert sind und nur echte Neuerungen nachlaufen.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  migration  VARCHAR(190) NOT NULL,
+  applied_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  source     ENUM('run','baseline') NOT NULL DEFAULT 'run',
+  PRIMARY KEY (migration)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

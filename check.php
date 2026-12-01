@@ -95,6 +95,14 @@ if ($dbOk) {
         }
     }
 
+    // Migrationsstand: Dateien aus database/ gegen schema_migrations
+    $pendingMigrations = migration_pending();
+    $migrationDetail = $pendingMigrations
+        ? count($pendingMigrations) . ' offen: ' . implode(', ', array_slice($pendingMigrations, 0, 3))
+            . (count($pendingMigrations) > 3 ? ' …' : '') . ' – php scripts/migrate.php ausführen'
+        : 'alle ' . count(migration_files()) . ' Migrationen registriert';
+    $add('Datenbank', 'Migrationen eingespielt', $pendingMigrations === [], $migrationDetail, true);
+
     $gameCount = (int)db_val('SELECT COUNT(*) FROM games');
     $achCount  = (int)db_val('SELECT COUNT(*) FROM achievements');
     $add('Datenbank', 'Spiele-Seed-Daten', $gameCount >= 8, $gameCount . ' Spiele registriert (erwartet: 8)');

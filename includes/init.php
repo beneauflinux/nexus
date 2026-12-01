@@ -55,6 +55,7 @@ if (APP_URL !== '') {
 
 // ---------- Kern-Module ----------
 require_once __DIR__ . '/database.php';
+require_once __DIR__ . '/migrations.php';
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/consent.php';
 require_once __DIR__ . '/auth.php';
