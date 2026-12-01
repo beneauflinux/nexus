@@ -272,6 +272,7 @@ $nameA = 'sm_' . $suffix . 'a';
 $nameB = 'sm_' . $suffix . 'b';
 $userA = 0;
 $userB = 0;
+$userQ = 0;
 
 try {
     $userA = smoke_user($nameA);
@@ -642,6 +643,84 @@ try {
     $cfPage = $clientA->request('GET', '/daily.php?game=connect-four')['body'];
     check('Daily-Seite zeigt keinen laufenden Versuch', strpos($cfPage, 'Versuch läuft') === false);
 
+    echo "\nQuests\n";
+    $userQ = smoke_user('sm_' . $suffix . 'q');
+    $gameIds = [];
+    foreach (dbq('SELECT id, game_key FROM games WHERE game_key IN ("sudoku", "memory", "wordle")') as $row) {
+        $gameIds[$row['game_key']] = (int)$row['id'];
+    }
+    $questScore = function (string $gameKey, int $won, string $when = 'NOW()') use ($userQ, $gameIds): void {
+        dbq(
+            'INSERT INTO game_scores (user_id, game_id, score_value, aux_value, won, points_earned, xp_earned, created_at)
+             VALUES (?, ?, 5, 0, ?, 1, 1, ' . $when . ')',
+            [$userQ, $gameIds[$gameKey], $won]
+        );
+    };
+
+    $defs = quest_definitions();
+    check(
+        'Drei Tages- und drei Wochenziele',
+        count(array_filter($defs, fn($d) => $d['scope'] === 'daily')) === 3
+        && count(array_filter($defs, fn($d) => $d['scope'] === 'weekly')) === 3
+    );
+    check('Quest-Schlüssel eindeutig', count(array_unique(array_column($defs, 'key'))) === count($defs));
+
+    $overview = quest_overview($userQ);
+    check('Übersicht liefert alle sechs Quests', count($overview['daily']) === 3 && count($overview['weekly']) === 3);
+    check('Ohne Partien kein Fortschritt', $overview['daily'][0]['progress'] === 0, 'progress=' . $overview['daily'][0]['progress']);
+
+    $refused = quest_claim($userQ, 'd_mix');
+    check(
+        'Abholen ohne erreichtes Ziel verweigert',
+        ($refused['ok'] ?? true) === false && ($refused['already'] ?? false) === false,
+        (string)($refused['error'] ?? '')
+    );
+
+    // Eine alte Partie darf den Tagesfortschritt nicht auffüllen.
+    $questScore('sudoku', 1, 'DATE_SUB(NOW(), INTERVAL 40 DAY)');
+    $overview = quest_overview($userQ);
+    $rounds = array_values(array_filter($overview['daily'], fn($q) => $q['key'] === 'd_rounds'))[0];
+    check('Partie außerhalb des Zeitraums zählt nicht', $rounds['progress'] === 0, 'progress=' . $rounds['progress']);
+
+    $questScore('sudoku', 1);
+    $questScore('memory', 0);
+    $overview = quest_overview($userQ);
+    $byKey = [];
+    foreach ([...$overview['daily'], ...$overview['weekly']] as $q) {
+        $byKey[$q['key']] = $q;
+    }
+    check('Runden werden gezählt', $byKey['d_rounds']['progress'] === 2, 'progress=' . $byKey['d_rounds']['progress']);
+    check('Verschiedene Spiele werden gezählt', $byKey['d_mix']['progress'] === 2, 'progress=' . $byKey['d_mix']['progress']);
+    check('Siege werden gezählt', $byKey['w_wins']['progress'] === 1, 'progress=' . $byKey['w_wins']['progress']);
+
+    $beforePoints = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userQ]);
+    $beforeXp     = (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userQ]);
+    $mixClaim     = quest_claim($userQ, 'd_mix');
+    check('Quest „Abwechslung“ abgeholt', ($mixClaim['ok'] ?? false) === true, (string)($mixClaim['error'] ?? ''));
+    $afterPoints = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userQ]);
+    $afterXp     = (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userQ]);
+    check('Punkte gutgeschrieben', $afterPoints - $beforePoints === 25, "{$beforePoints} → {$afterPoints}");
+    check('XP gutgeschrieben', $afterXp - $beforeXp === 35, "{$beforeXp} → {$afterXp}");
+    check(
+        'Buchung in der Punkte-Historie',
+        (int)db_val('SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = ?', [$userQ, 'Quest: Abwechslung']) === 1
+    );
+
+    $again = quest_claim($userQ, 'd_mix');
+    check('Doppeltes Abholen verweigert', ($again['ok'] ?? true) === false && ($again['already'] ?? false) === true);
+    check('Keine zweite Gutschrift', (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userQ]) === $afterPoints);
+
+    $tooEarly = quest_claim($userQ, 'd_rounds');
+    check('Teilziel noch nicht abholbar', ($tooEarly['ok'] ?? true) === false);
+    $questScore('wordle', 1);
+    check('Drittes Spiel schließt „Drei Runden“ ab', (quest_claim($userQ, 'd_rounds')['ok'] ?? false) === true);
+    check('Wochenziel bleibt bei zu wenig Siegen gesperrt', (quest_claim($userQ, 'w_wins')['ok'] ?? true) === false);
+
+    $questPage = $clientA->request('GET', '/dashboard.php')['body'];
+    check('Dashboard zeigt die Quest-Karte', str_contains($questPage, '🎯 Quests'));
+    check('Dashboard listet sechs Quests', substr_count($questPage, 'class="quest-item') === 6,
+        'gefunden=' . substr_count($questPage, 'class="quest-item'));
+
     echo "\nMindestpunkt bei ausgeschöpftem Tageslimit\n";
     dbq('INSERT INTO point_transactions (user_id, delta, reason, created_at)
          VALUES (?, 3000, "Smoke-Test: Tageslimit", NOW())', [$userB]);
@@ -685,9 +764,12 @@ try {
     // CASCADE räumt Partien, Sessions, Scores, Buchungen und Statistiken mit ab.
     if ($userA > 0) dbq('DELETE FROM users WHERE id = ?', [$userA]);
     if ($userB > 0) dbq('DELETE FROM users WHERE id = ?', [$userB]);
+    if ($userQ > 0) dbq('DELETE FROM users WHERE id = ?', [$userQ]);
     dbq('DELETE FROM login_attempts WHERE ip = "10.0.0.9"');
 
-    $left = (int)db_val('SELECT COUNT(*) FROM users WHERE id IN (?, ?)', [$userA, $userB]);
+    $left = (int)db_val('SELECT COUNT(*) FROM users WHERE id IN (?, ?, ?)', [$userA, $userB, $userQ]);
+    $claimsLeft = (int)db_val('SELECT COUNT(*) FROM user_quest_claims WHERE user_id IN (?, ?, ?)', [$userA, $userB, $userQ]);
+    check('Quest-Buchungen mitgelöscht', $claimsLeft === 0, 'verbleibend: ' . $claimsLeft);
     echo "\nAufräumen\n";
     check('Testkonten gelöscht', $left === 0, 'verbleibend: ' . $left);
 }

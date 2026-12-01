@@ -11,7 +11,7 @@ declare(strict_types=1);
 define('APP_ROOT', dirname(__DIR__));
 
 /** Versionsnummer fÃ¼r Cache-Busting (bei jedem Release erhÃ¶hen) */
-define('APP_VERSION', '1.16.23');
+define('APP_VERSION', '1.17.0');
 
 // ---------- Fehlerbehandlung ----------
 error_reporting(E_ALL);
@@ -62,6 +62,7 @@ require_once __DIR__ . '/analytics.php';
 require_once __DIR__ . '/chess_rating.php';
 require_once __DIR__ . '/scoring.php';
 require_once __DIR__ . '/achievements.php';
+require_once __DIR__ . '/quests.php';
 require_once __DIR__ . '/header.php';
 
 // ---------- Session sicher starten ----------

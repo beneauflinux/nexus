@@ -536,3 +536,17 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('t2048_256',    '256-Kachel',        'Erreiche die 256-Kachel in 2048.',                      '🟩', 'auxmax:g2048', 256,              40,  40, 69),
 ('t2048_512',    '512-Kachel',        'Erreiche die 512-Kachel in 2048.',                      '🟦', 'auxmax:g2048', 512,              80,  80, 70),
 ('t2048_1024',   '1024-Kachel',       'Erreiche die 1024-Kachel in 2048.',                     '🟪', 'auxmax:g2048', 1024,            120, 120, 71);
+
+-- ---------------------------------------------------------------------------
+-- Quests: abgeholte Belohnungen (Fortschritt wird berechnet, nicht gespeichert)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS user_quest_claims (
+  user_id        INT UNSIGNED NOT NULL,
+  quest_key      VARCHAR(40)  NOT NULL,
+  period_start   DATE         NOT NULL,
+  points_awarded INT          NOT NULL DEFAULT 0,
+  xp_awarded     INT          NOT NULL DEFAULT 0,
+  claimed_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, quest_key, period_start),
+  CONSTRAINT fk_quest_claims_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1763,3 +1763,62 @@ body.consent-open { overflow: hidden; }
   .lb-board.lb-stats th:nth-child(5), .lb-board.lb-stats td:nth-child(5),
   .lb-board.lb-stats th:nth-child(n+8), .lb-board.lb-stats td:nth-child(n+8) { display: none; }
 }
+
+/* ------------------------------------------------------------------ Quests */
+.quest-card .quest-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.quest-head h3 { margin: 0; }
+.quest-head p { margin: 2px 0 0; color: var(--muted); font-size: .85rem; }
+.quest-meta { display: flex; gap: 8px; flex-wrap: wrap; }
+.quest-group {
+  margin: 16px 0 4px;
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.quest-group span { font-weight: 500; letter-spacing: 0; text-transform: none; }
+.quest-item {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.quest-group + .quest-item { border-top: 0; }
+.quest-icon { font-size: 1.5rem; text-align: center; }
+.quest-info { min-width: 0; }
+.quest-info strong { display: block; }
+.quest-info span { color: var(--muted); font-size: .82rem; }
+.quest-bar { height: 6px; margin-top: 8px; }
+.quest-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  text-align: right;
+}
+.quest-count { font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.quest-reward { font-size: .78rem; color: var(--accent-2); white-space: nowrap; }
+.quest-done { font-size: .8rem; color: var(--success); white-space: nowrap; }
+.quest-item.is-done .quest-info strong { color: var(--accent-2); }
+
+@media (max-width: 520px) {
+  .quest-item { grid-template-columns: 32px minmax(0, 1fr); }
+  .quest-side {
+    grid-column: 2;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    text-align: left;
+  }
+}

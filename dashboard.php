@@ -5,6 +5,38 @@ require_login();
 $user = current_user();
 [$lvl, $xpIn, $xpNeed, $xpPct] = level_from_xp((int)$user['total_xp']);
 
+// ---- Quests: Belohnung abholen (POST → Redirect, damit Neuladen nicht doppelt bucht) ----
+$questError = null;
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'claim_quest') {
+    csrf_check();
+    $questKey = (string)($_POST['quest'] ?? '');
+    $claim    = quest_claim((int)$user['id'], $questKey);
+    if (($claim['ok'] ?? false) === true) {
+        redirect('dashboard.php?qdone=' . urlencode($questKey));
+    }
+    $questError = (string)($claim['error'] ?? 'Belohnung konnte nicht verbucht werden.');
+}
+
+$quests    = quest_overview((int)$user['id']);
+$questFlash = null;
+if (isset($_GET['qdone'])) {
+    $doneDef = quest_definition((string)$_GET['qdone']);
+    if ($doneDef) {
+        $claimed = db_row(
+            'SELECT points_awarded, xp_awarded FROM user_quest_claims
+              WHERE user_id = ? AND quest_key = ? AND period_start = ?',
+            [$user['id'], $doneDef['key'], quest_period_start($doneDef['scope'])]
+        );
+        if ($claimed) {
+            $questFlash = [
+                'title'  => $doneDef['title'],
+                'points' => (int)$claimed['points_awarded'],
+                'xp'     => (int)$claimed['xp_awarded'],
+            ];
+        }
+    }
+}
+
 // ---- Eigene Ranglistenposition (globales Board) ----
 $rank = 1 + (int)db_val(
     'SELECT COUNT(*) FROM user_stats WHERE total_points > ?',
@@ -182,6 +214,55 @@ page_header([
             <a class="daily-more" href="<?= url('daily.php') ?>">Zur Tagesrangliste →</a>
         </div>
         <?php endif; ?>
+
+        <!-- Quests -->
+        <div class="card quest-card mb-3">
+            <?php if ($questFlash): ?>
+            <div class="alert alert-success">✅ Quest „<?= e($questFlash['title']) ?>“ abgeholt: +<?= nf($questFlash['points']) ?> Punkte, +<?= nf($questFlash['xp']) ?> XP.</div>
+            <?php endif; ?>
+            <?php if ($questError): ?>
+            <div class="alert alert-danger"><?= e($questError) ?></div>
+            <?php endif; ?>
+            <div class="quest-head">
+                <div>
+                    <h3>🎯 Quests</h3>
+                    <p>Drei Ziele am Tag, drei in der Woche – quer durch die Spiele.</p>
+                </div>
+                <div class="quest-meta">
+                    <span class="daily-chip">✅ <strong><?= $quests['daily_done'] ?>/3</strong> heute</span>
+                    <span class="daily-chip">📅 <strong><?= $quests['weekly_done'] ?>/3</strong> diese Woche</span>
+                </div>
+            </div>
+
+            <?php foreach ([['Heute', $quests['daily'], $quests['day_ends_in']], ['Diese Woche', $quests['weekly'], $quests['week_ends_in']]] as [$questGroup, $questItems, $questEndsIn]): ?>
+            <h4 class="quest-group"><?= e($questGroup) ?> <span>· endet in <?= format_time($questEndsIn) ?></span></h4>
+            <?php foreach ($questItems as $q): ?>
+            <div class="quest-item<?= $q['done'] ? ' is-done' : '' ?>">
+                <span class="quest-icon"><?= $q['icon'] ?></span>
+                <div class="quest-info">
+                    <strong><?= e($q['title']) ?></strong>
+                    <span><?= e($q['desc']) ?></span>
+                    <div class="progress quest-bar"><div class="bar" style="width:<?= (int)$q['pct'] ?>%"></div></div>
+                </div>
+                <div class="quest-side">
+                    <span class="quest-count"><?= nf($q['progress']) ?> / <?= nf($q['target']) ?></span>
+                    <?php if ($q['claimed']): ?>
+                        <span class="quest-done">✓ Abgeholt</span>
+                    <?php elseif ($q['done']): ?>
+                        <form method="post" action="<?= url('dashboard.php') ?>">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="action" value="claim_quest">
+                            <input type="hidden" name="quest" value="<?= e($q['key']) ?>">
+                            <button type="submit" class="btn btn-primary btn-sm">Abholen</button>
+                        </form>
+                    <?php else: ?>
+                        <span class="quest-reward">+<?= nf($q['xp']) ?> XP · +<?= nf($q['points']) ?> P</span>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php endforeach; ?>
+            <?php endforeach; ?>
+        </div>
 
         <!-- Statistik-Karten -->
         <div class="stats-grid mb-3">
