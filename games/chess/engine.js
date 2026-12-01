@@ -12,7 +12,15 @@
   'use strict';
 
   const C = global.ChessCore;
-  const WORKER_URL = 'engine/stockfish.js';
+
+  // Cache-Buster für den Worker: die Version steht im <meta>-Tag der Seite
+  // (asset_version()). Ohne sie würde der Service Worker eine alte Engine
+  // ausliefern, weil der Worker-Request keine eigene Versionierung hat.
+  const WORKER_URL = (function () {
+    const meta = document.querySelector('meta[name="asset-version"]');
+    const ver = meta && meta.content ? '?v=' + encodeURIComponent(meta.content) : '';
+    return 'engine/stockfish.js' + ver;
+  })();
   const HARD_TIMEOUT_MS = 10000;
   const FIRST_PING_MS = 1200;     // erst nach der WASM-Initialisierung fragen
   const PING_EVERY_MS = 1400;

@@ -123,6 +123,30 @@ php -d extension=pdo_mysql -S 127.0.0.1:8080 -t .
 
 Der PHP-Entwicklungsserver ignoriert `.htaccess` und ist nicht für den Produktivbetrieb gedacht.
 
+## Deployment per Plesk Git (ohne SSH)
+
+Statt Dateien per SFTP hochzuladen, kann Plesk den Stand direkt aus dem GitHub-Repo holen und in den Docroot legen. Voraussetzung: die Erweiterung **Git** ist in deinem Plesk vorhanden.
+
+1. **Plesk → Websites & Domains → Git → Add Repository** („Remote Git hosting").
+2. **Repository URL**
+   - öffentliches Repo: `https://github.com/beneauflinux/nexus.git`
+   - privates Repo: `git@github.com:beneauflinux/nexus.git` – Plesk zeigt dann einen **SSH public key**, der in GitHub unter *Repo → Settings → Deploy keys* eingetragen wird („Allow write access" ist nicht nötig).
+3. **Repository name:** `nexus` – kurz, ohne `.git`. Plesk klont nach `/var/www/vhosts/<domain>/git/nexus` und kopiert von dort in den Docroot; im Webverzeichnis liegt also **kein `.git/`**.
+4. **Deployment settings**
+   - Branch: `main`
+   - Deployment mode: `Manual` – nach jedem Push im Git-Kärtchen erst **Update**, dann **Deploy now**. `Automatic` würde jeden Push sofort live stellen.
+   - Deployment path: `httpdocs` (Repo-Wurzel = App-Wurzel)
+   - Additional deployment actions: `php scripts/migrate.php`, bei Bedarf mit vollem PHP-Pfad, z. B. `/opt/plesk/php/8.3/bin/php scripts/migrate.php`. Das Feld erwartet Shell-Befehle, eine Zeile pro Befehl (nicht „PHP Scripts/migrate.php").
+5. **Ablauf pro Update**
+
+```bash
+git add -A && git commit -m "…" && git push
+```
+
+Danach in Plesk *Update* → *Deploy now*. `includes/config.php` ist nicht im Repo und wird beim Deploy nicht angefasst; `storage/logs/` und `storage/uploads/` bleiben ebenfalls liegen.
+
+Die Migrations-Aktion läuft bei jedem Deploy mit und meldet „Nichts zu tun", solange nichts aussteht. Beim allerersten Einsatz vorher einmal `php scripts/migrate.php --dry-run` laufen lassen (siehe nächster Abschnitt): Sind dort Dateien offen, die schon von Hand eingespielt wurden, erst die Baseline setzen – sonst bricht der Deploy an einem doppelten `ADD COLUMN` ab. Nach jedem Deploy einmal `check.php` aufrufen.
+
 ## Update einer bestehenden Installation
 
 1. Datenbank und Dateien sichern.
