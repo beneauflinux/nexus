@@ -73,10 +73,16 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $uid = (int)$me['id'];
             $username = mb_strtolower((string)$me['username']);
+            $email = mb_strtolower((string)($me['email'] ?? ''));
             // Erst abmelden (Session + Remember-Me-Token), dann alle Daten löschen.
             logout_user();
+            // Räume, in denen der Account nur Gast war, verschwinden nicht per CASCADE:
+            // Sie gehörten dem Gegner und würden dort eine aktive Partie mit dem
+            // gelöschten Namen im Spielzustand hinterlassen. Deshalb vorher mit löschen.
+            dbq('DELETE FROM game_rooms WHERE id IN (SELECT room_id FROM game_participants WHERE user_id = ?)', [$uid]);
             dbq('DELETE FROM users WHERE id = ?', [$uid]);
-            dbq('DELETE FROM login_attempts WHERE username = ?', [$username]);
+            // Login-Versuche hängen am getippten Namen (auch E-Mail, jede Schreibweise).
+            dbq('DELETE FROM login_attempts WHERE LOWER(username) IN (?, ?)', [$username, $email]);
             error_log('[GamingPlatform] Konto auf eigenen Wunsch gelöscht (user_id ' . $uid . ')');
             redirect('login.php?deleted=1');
         }
