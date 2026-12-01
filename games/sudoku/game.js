@@ -140,6 +140,7 @@
 
     const boardEl = $('board');
     const cells = [];
+    const padBtns = [];   // padBtns[1..9] = Taste der Ziffer
 
     function buildBoard() {
         boardEl.innerHTML = '';
@@ -160,6 +161,8 @@
             const r = Math.floor(i / 9), c = i % 9;
 
             cell.classList.toggle('given', S.given[i]);
+            // Selbst gesetzt und richtig: gesperrt und als korrekt markiert
+            cell.classList.toggle('correct', !S.given[i] && v !== 0 && v === S.solution[i]);
             cell.classList.toggle('selected', i === S.sel);
             cell.classList.toggle('wrong', !S.given[i] && v !== 0 && v !== S.solution[i]);
             cell.classList.toggle('peer', S.sel >= 0 && i !== S.sel &&
@@ -188,6 +191,35 @@
         $('hud-hints').textContent = 3 - S.hintsUsed;
         $('hint-left').textContent = 3 - S.hintsUsed;
         $('btn-hint').disabled = S.hintsUsed >= 3 || S.finished;
+        renderPad();
+    }
+
+    /** Wie oft eine Ziffer bereits RICHTIG steht (Vorgaben zählen mit). */
+    function digitDoneCount(d) {
+        let n = 0;
+        for (let i = 0; i < 81; i++) {
+            if (S.board[i] === d && S.board[i] === S.solution[i]) n++;
+        }
+        return n;
+    }
+
+    /**
+     * Pad-Zähler: zeigt je Ziffer, wie viele noch fehlen, und blendet die Taste
+     * aus, sobald alle neun richtig stehen. Gezählt werden bewusst nur richtige
+     * Zellen – eine falsche Eingabe darf die Ziffer nicht vorzeitig abschließen.
+     */
+    function renderPad() {
+        for (let d = 1; d <= 9; d++) {
+            const btn = padBtns[d];
+            if (!btn) continue;
+            const left = Math.max(0, 9 - digitDoneCount(d));
+            const chip = btn.querySelector('.gp-num-left');
+            if (chip) chip.textContent = String(left);
+            const finished = left === 0;
+            btn.classList.toggle('is-done', finished);
+            btn.disabled = finished;
+            btn.setAttribute('aria-hidden', finished ? 'true' : 'false');
+        }
     }
 
     function sameBox(a, b) {
@@ -207,6 +239,10 @@
         if (S.finished || S.paused || S.sel < 0) return;
         const i = S.sel;
         if (S.given[i]) return;
+        // Richtig gesetzte Zahlen sind gesperrt (nicht überschreibbar/löschbar)
+        if (S.board[i] === S.solution[i]) return;
+        // Sind alle neun richtig platziert, nimmt das Pad die Ziffer nicht mehr an
+        if (d > 0 && digitDoneCount(d) >= 9) return;
         startTimer();
 
         if (d === 0) {                                   // löschen
@@ -494,8 +530,11 @@
         notesBtn.innerHTML = S.noteMode ? '✏️ Notizen: AN' : '✏️ Notizen';
     });
 
-    root.querySelectorAll('#numpad .gp-num').forEach(btn =>
-        btn.addEventListener('click', () => inputDigit(parseInt(btn.dataset.num, 10))));
+    root.querySelectorAll('#numpad .gp-num').forEach(btn => {
+        const d = parseInt(btn.dataset.num, 10);
+        if (d >= 1) padBtns[d] = btn;
+        btn.addEventListener('click', () => inputDigit(d));
+    });
 
     document.addEventListener('keydown', (e) => {
         if (root.offsetParent === null) return;             // Seite nicht sichtbar

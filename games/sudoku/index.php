@@ -24,61 +24,67 @@ page_header([
         <h1>🔢 Sudoku</h1>
         <p class="text-muted mb-0" style="font-size:.9rem;">Fülle das Gitter so, dass in jeder Zeile, Spalte und jedem 3×3-Block jede Zahl 1–9 genau einmal vorkommt.</p>
       </div>
-      <div class="hud">
-        <div class="hud-item"><span class="hud-label">Zeit</span><span class="hud-value" id="hud-time">0:00</span></div>
-        <div class="hud-item"><span class="hud-label">Fehler</span><span class="hud-value" id="hud-errors">0</span></div>
-        <div class="hud-item"><span class="hud-label">Hinweise</span><span class="hud-value" id="hud-hints">3</span></div>
-      </div>
     </div>
 
-    <!-- Schwierigkeit + Aktionen -->
-    <div class="gp-toolbar">
-      <div class="difficulty-picker" id="diff-picker" role="group" aria-label="Schwierigkeit">
-        <button type="button" class="diff-btn active" data-diff="easy">🟢 Leicht</button>
-        <button type="button" class="diff-btn" data-diff="medium">🟡 Mittel</button>
-        <button type="button" class="diff-btn" data-diff="hard">🔴 Schwer</button>
-      </div>
-      <div class="flex gap-1 flex-wrap">
-        <button type="button" id="btn-new" class="btn btn-secondary btn-sm">🔄 Neues Rätsel</button>
-        <button type="button" id="btn-pause" class="btn btn-ghost btn-sm">⏸ Pause</button>
-        <button type="button" id="btn-notes" class="btn btn-ghost btn-sm" aria-pressed="false">✏️ Notizen</button>
-        <button type="button" id="btn-hint" class="btn btn-ghost btn-sm">💡 Hinweis (<span id="hint-left">3</span>)</button>
-      </div>
-    </div>
-
-    <!-- Brett -->
-    <div class="gp-board-wrap">
-      <div class="gp-board" id="board" aria-label="Sudoku-Spielfeld"></div>
-
-      <!-- Pause-Overlay -->
-      <div class="gp-pause" id="pause-overlay" hidden>
-        <div class="gp-pause-box">
-          <div style="font-size:3rem;">⏸</div>
-          <h3>Pausiert</h3>
-          <p class="text-muted">Der Timer steht – dein Spielstand ist sicher.</p>
-          <button type="button" id="btn-resume" class="btn btn-primary">▶ Weiter spielen</button>
+    <section class="game-panel gp-sudoku-panel" aria-label="Spielfeld">
+      <div class="gp-sudoku-layout">
+        <!-- HUD: Zeit, Fehler, Hinweise -->
+        <div class="hud gp-sudoku-hud">
+          <div class="hud-item"><span class="hud-label">Zeit</span><span class="hud-value" id="hud-time">0:00</span></div>
+          <div class="hud-item"><span class="hud-label">Fehler</span><span class="hud-value" id="hud-errors">0</span></div>
+          <div class="hud-item"><span class="hud-label">Hinweise</span><span class="hud-value" id="hud-hints">3</span></div>
         </div>
+
+        <!-- Schwierigkeit + Aktionen -->
+        <div class="gp-toolbar">
+          <div class="difficulty-picker" id="diff-picker" role="group" aria-label="Schwierigkeit">
+            <button type="button" class="diff-btn active" data-diff="easy">🟢 Leicht</button>
+            <button type="button" class="diff-btn" data-diff="medium">🟡 Mittel</button>
+            <button type="button" class="diff-btn" data-diff="hard">🔴 Schwer</button>
+          </div>
+          <div class="gp-toolbar-actions">
+            <button type="button" id="btn-new" class="btn btn-secondary btn-sm">🔄 Neues Rätsel</button>
+            <button type="button" id="btn-pause" class="btn btn-ghost btn-sm">⏸ Pause</button>
+            <button type="button" id="btn-notes" class="btn btn-ghost btn-sm" aria-pressed="false">✏️ Notizen</button>
+            <button type="button" id="btn-hint" class="btn btn-ghost btn-sm">💡 Hinweis (<span id="hint-left">3</span>)</button>
+          </div>
+        </div>
+
+        <!-- Brett -->
+        <div class="gp-board-wrap">
+          <div class="gp-board" id="board" aria-label="Sudoku-Spielfeld"></div>
+
+          <!-- Pause-Overlay -->
+          <div class="gp-pause" id="pause-overlay" hidden>
+            <div class="gp-pause-box">
+              <div style="font-size:3rem;">⏸</div>
+              <h3>Pausiert</h3>
+              <p class="text-muted">Der Timer steht – dein Spielstand ist sicher.</p>
+              <button type="button" id="btn-resume" class="btn btn-primary">▶ Weiter spielen</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Nummern-Pad: Zähler zeigt, wie viele Ziffern noch fehlen -->
+        <div class="gp-numpad" id="numpad">
+          <button type="button" class="gp-num" data-num="1">1<span class="gp-num-left" aria-hidden="true"></span></button>
+          <button type="button" class="gp-num" data-num="2">2<span class="gp-num-left" aria-hidden="true"></span></button>
+          <button type="button" class="gp-num" data-num="3">3<span class="gp-num-left" aria-hidden="true"></span></button>
+          <button type="button" class="gp-num" data-num="4">4<span class="gp-num-left" aria-hidden="true"></span></button>
+          <button type="button" class="gp-num" data-num="5">5<span class="gp-num-left" aria-hidden="true"></span></button>
+          <button type="button" class="gp-num" data-num="6">6<span class="gp-num-left" aria-hidden="true"></span></button>
+          <button type="button" class="gp-num" data-num="7">7<span class="gp-num-left" aria-hidden="true"></span></button>
+          <button type="button" class="gp-num" data-num="8">8<span class="gp-num-left" aria-hidden="true"></span></button>
+          <button type="button" class="gp-num" data-num="9">9<span class="gp-num-left" aria-hidden="true"></span></button>
+          <button type="button" class="gp-num gp-num-erase" data-num="0">⌫</button>
+        </div>
+
+        <p class="gp-help text-muted center">
+          Tastatur: <strong>1–9</strong> setzen · <strong>0/Backspace</strong> löschen · <strong>Pfeile</strong> navigieren ·
+          richtig gesetzte Zahlen sind gesperrt. Dein Spielstand wird automatisch gespeichert.
+        </p>
       </div>
-    </div>
-
-    <!-- Nummern-Pad (mobil) -->
-    <div class="gp-numpad" id="numpad">
-      <button type="button" class="gp-num" data-num="1">1</button>
-      <button type="button" class="gp-num" data-num="2">2</button>
-      <button type="button" class="gp-num" data-num="3">3</button>
-      <button type="button" class="gp-num" data-num="4">4</button>
-      <button type="button" class="gp-num" data-num="5">5</button>
-      <button type="button" class="gp-num" data-num="6">6</button>
-      <button type="button" class="gp-num" data-num="7">7</button>
-      <button type="button" class="gp-num" data-num="8">8</button>
-      <button type="button" class="gp-num" data-num="9">9</button>
-      <button type="button" class="gp-num gp-num-erase" data-num="0">⌫</button>
-    </div>
-
-    <p class="text-muted center" style="font-size:.82rem;">
-      Tastatur: <strong>1–9</strong> setzen · <strong>0/Backspace</strong> löschen · <strong>Pfeile</strong> navigieren ·
-      Dein Spielstand wird automatisch gespeichert.
-    </p>
+    </section>
 
     <!-- Ergebnis-Overlay -->
     <div class="gp-result" id="result-overlay" hidden>

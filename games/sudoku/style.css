@@ -1,8 +1,52 @@
 /* ============================================================================
    Sudoku – Spielseiten-Styles (Namespace .gp-sudoku)
+   Layout wie bei Memory: Brett links, HUD/Toolbar/Pad als Seitenspalte.
    ========================================================================== */
 
-.gp-sudoku { max-width: 560px; margin-inline: auto; }
+.gp-sudoku { max-width: 940px; margin-inline: auto; }
+
+@media (max-width: 620px) {
+  .gp-sudoku .game-panel { padding: 16px 14px; }
+}
+
+/* ---------------------------------------------------------------- Raster */
+
+.gp-sudoku-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "hud" "toolbar" "board" "numpad" "help";
+  gap: 14px;
+  align-items: start;
+}
+
+.gp-sudoku-hud { grid-area: hud; }
+.gp-toolbar { grid-area: toolbar; }
+.gp-board-wrap { grid-area: board; }
+.gp-numpad { grid-area: numpad; }
+.gp-help { grid-area: help; margin: 0; font-size: .82rem; }
+
+/* HUD einzeilig (wie Memory), damit das Brett früh im Bild steht */
+.gp-sudoku .hud.gp-sudoku-hud {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.gp-sudoku .gp-sudoku-hud .hud-item {
+  min-width: 0;
+  padding: 6px 4px;
+}
+
+.gp-sudoku .gp-sudoku-hud .hud-label {
+  font-size: .58rem;
+  letter-spacing: .5px;
+}
+
+.gp-sudoku .gp-sudoku-hud .hud-value {
+  font-size: .98rem;
+  white-space: nowrap;
+}
 
 /* Toolbar */
 .gp-toolbar {
@@ -11,15 +55,32 @@
   justify-content: space-between;
   gap: 14px;
   flex-wrap: wrap;
-  margin-bottom: 20px;
+}
+
+.gp-toolbar-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gp-sudoku .difficulty-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 /* ---------------------------------------------------------------- Brett */
 
-.gp-board-wrap { position: relative; }
+.gp-board-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
+}
 
 .gp-board {
   display: grid;
+  container-type: inline-size;   /* Zellschrift skaliert mit der Brettbreite */
   grid-template-columns: repeat(9, 1fr);
   gap: 0;
   background: var(--surface);
@@ -37,7 +98,7 @@
   place-items: center;
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: clamp(15px, 4.4vw, 24px);
+  font-size: clamp(14px, 5.4cqw, 30px);
   color: var(--accent-2);
   background: var(--surface);
   border-right: 1px solid var(--border);
@@ -50,18 +111,27 @@
 /* Dickere Trennlinien zwischen 3x3-Blöcken */
 .gp-cell:nth-child(9n) { border-right: none; }
 .gp-cell:nth-child(3n) { border-right: 2px solid var(--border-strong); }
-.gp-cell:nth-child(9n) { border-right: none; }
 .gp-cell:nth-child(n+73) { border-bottom: none; }
 .gp-cell:nth-child(n+19):nth-child(-n+27),
 .gp-cell:nth-child(n+46):nth-child(-n+54) { border-bottom: 2px solid var(--border-strong); }
 
+/* Vorgabe des Rätsels */
 .gp-cell.given { color: var(--text); background: var(--surface-2); cursor: default; }
+
+/* Selbst richtig gesetzt: gesperrt und klar als korrekt erkennbar */
+.gp-cell.correct {
+  color: var(--success);
+  background: rgba(52, 211, 153, .10);
+  cursor: default;
+}
 
 .gp-cell.peer { background: rgba(139, 92, 246, 0.07); }
 .gp-cell.given.peer { background: #232847; }
+.gp-cell.correct.peer { background: rgba(52, 211, 153, .07); }
 
 .gp-cell.same { background: rgba(34, 211, 238, 0.14); color: #7ee7f8; }
 .gp-cell.given.same { background: rgba(34, 211, 238, 0.18); }
+.gp-cell.correct.same { background: rgba(52, 211, 153, 0.22); color: #86efac; }
 
 .gp-cell.selected {
   background: rgba(139, 92, 246, 0.28) !important;
@@ -90,7 +160,7 @@
 .gp-notes span {
   font-family: var(--font);
   font-weight: 600;
-  font-size: clamp(6px, 1.6vw, 10px);
+  font-size: clamp(6px, 1.9cqw, 11px);
   color: var(--text-dim);
   display: grid;
   place-items: center;
@@ -116,12 +186,12 @@
 
 .gp-numpad {
   display: grid;
-  grid-template-columns: repeat(10, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 7px;
-  margin-top: 18px;
 }
 
 .gp-num {
+  position: relative;
   padding: 12px 0;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
@@ -136,6 +206,25 @@
 .gp-num:hover { background: var(--surface-2); border-color: var(--accent); transform: translateY(-2px); }
 .gp-num:active { transform: translateY(0); }
 .gp-num-erase { color: var(--danger); }
+
+/* Kleiner Zähler oben rechts: so viele dieser Ziffer fehlen noch */
+.gp-num-left {
+  position: absolute;
+  top: 2px;
+  right: 5px;
+  font-family: var(--font);
+  font-size: .6rem;
+  font-weight: 700;
+  color: var(--muted);
+  line-height: 1;
+}
+
+/* Alle neun richtig gesetzt: Taste ausblenden. Der Platz bleibt reserviert,
+   damit die übrigen Tasten nicht springen. */
+.gp-num.is-done {
+  visibility: hidden;
+  pointer-events: none;
+}
 
 /* ---------------------------------------------------------------- Ergebnis-Overlay */
 
@@ -165,8 +254,60 @@
 
 /* ---------------------------------------------------------------- Responsive */
 
+/* Ab hier: Brett links, Bedienelemente als Seitenspalte rechts */
+@media (min-width: 920px) {
+  .gp-sudoku-layout {
+    grid-template-columns: minmax(0, 1fr) 260px;
+    grid-template-areas: "board hud" "board toolbar" "board numpad" "board help";
+    gap: 16px 22px;
+  }
+
+  .gp-sudoku .hud.gp-sudoku-hud {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .gp-sudoku .gp-sudoku-hud .hud-item {
+    padding: 8px 12px;
+    text-align: left;
+  }
+
+  .gp-toolbar { flex-direction: column; align-items: stretch; gap: 10px; }
+  .gp-toolbar-actions { flex-direction: column; }
+  .gp-toolbar-actions .btn { width: 100%; }
+
+  /* In der schmalen Seitenspalte stehen die Stufen untereinander statt umbrechend */
+  .gp-sudoku .difficulty-picker { flex-direction: column; }
+  .gp-sudoku .diff-btn { width: 100%; }
+}
+
+
+
+@media (max-width: 620px) {
+  /* Schwierigkeit und Aktionen als gleichmäßige Raster statt ungleicher Reihen */
+  .gp-sudoku .difficulty-picker {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .gp-toolbar-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .gp-toolbar-actions .btn {
+    width: 100%;
+    white-space: nowrap;
+    font-size: .82rem;
+    padding-inline: 6px;
+  }
+}
+
 @media (max-width: 480px) {
   .gp-toolbar { flex-direction: column; align-items: stretch; }
   .gp-numpad { gap: 5px; }
-  .gp-num { padding: 10px 0; font-size: .95rem; }
+  .gp-num { padding: 11px 0; font-size: 1rem; }
+  .gp-sudoku .diff-btn { padding-inline: 4px; font-size: .84rem; }
 }
