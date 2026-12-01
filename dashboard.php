@@ -12,7 +12,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
     $questKey = (string)($_POST['quest'] ?? '');
     $claim    = quest_claim((int)$user['id'], $questKey);
     if (($claim['ok'] ?? false) === true) {
-        redirect('dashboard.php?qdone=' . urlencode($questKey));
+        // Mit Anker, damit die Seite nach dem Neuladen bei den Quests bleibt
+        // statt wieder ganz oben zu stehen.
+        redirect('dashboard.php?qdone=' . urlencode($questKey) . '#quests');
     }
     $questError = (string)($claim['error'] ?? 'Belohnung konnte nicht verbucht werden.');
 }
@@ -216,7 +218,7 @@ page_header([
         <?php endif; ?>
 
         <!-- Quests -->
-        <div class="card quest-card mb-3">
+        <div class="card quest-card mb-3" id="quests">
             <?php if ($questFlash): ?>
             <div class="alert alert-success">✅ Quest „<?= e($questFlash['title']) ?>“ abgeholt: +<?= nf($questFlash['points']) ?> Punkte, +<?= nf($questFlash['xp']) ?> XP.</div>
             <?php endif; ?>

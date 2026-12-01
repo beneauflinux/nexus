@@ -145,7 +145,7 @@ git add -A && git commit -m "…" && git push
 
 Danach in Plesk *Update* → *Deploy now*. `includes/config.php` ist nicht im Repo und wird beim Deploy nicht angefasst; `storage/logs/` und `storage/uploads/` bleiben ebenfalls liegen.
 
-Die Migrations-Aktion läuft bei jedem Deploy mit und meldet „Nichts zu tun", solange nichts aussteht. Beim allerersten Einsatz vorher einmal `php scripts/migrate.php --dry-run` laufen lassen (siehe nächster Abschnitt): Sind dort Dateien offen, die schon von Hand eingespielt wurden, erst die Baseline setzen – sonst bricht der Deploy an einem doppelten `ADD COLUMN` ab. Nach jedem Deploy einmal `check.php` aufrufen.
+Die Migrations-Aktion läuft bei jedem Deploy mit und meldet „Nichts zu tun", solange nichts aussteht. Beim allerersten Einsatz vorher **ein Datenbank-Backup ziehen** (siehe nächster Abschnitt) und `php scripts/migrate.php --dry-run` laufen lassen: Sind dort Dateien offen, die schon von Hand eingespielt wurden, erst die Baseline setzen – sonst bricht der Deploy an einem doppelten `ADD COLUMN` ab. Nach jedem Deploy einmal `check.php` aufrufen.
 
 ## Update einer bestehenden Installation
 
@@ -171,6 +171,14 @@ Soll dabei eine bestimmte Datei bewusst offen bleiben (weil sie noch fehlt), lä
 php scripts/migrate.php --baseline --except=migrate-stack-grow.sql
 php scripts/migrate.php
 ```
+
+**Vor dem ersten Migrationslauf auf einer Live-Datenbank gehört ein Backup dazu.** Migrationen ändern Tabellen und können Daten umschreiben oder löschen; das lässt sich auf MySQL nicht zurückrollen (DDL committet sofort).
+
+```bash
+mysqldump -u BENUTZER -p --single-transaction --routines --triggers DATENBANK > backup-$(date +%F-%H%M).sql
+```
+
+Ohne Shell (z. B. Plesk) geht es genauso über **Datenbanken → Exportieren** bzw. phpMyAdmin → *Export*, als SQL-Datei auf den eigenen Rechner. Die Datei vor dem nächsten Deploy einmal öffnen und prüfen, dass sie nicht leer ist.
 
 Danach genügt nach jedem Update `php scripts/migrate.php`. Ausstehende Migrationen erscheinen zusätzlich in `check.php` und im Adminbereich. Eine frische Installation braucht keine Migrationen – `database.sql` enthält den aktuellen Stand. Vor jedem Update ein Backup anlegen.
 

@@ -1765,6 +1765,11 @@ body.consent-open { overflow: hidden; }
 }
 
 /* ------------------------------------------------------------------ Quests */
+/* Sprungziel für die Quest-Karte (#quests): Abstand zur klebenden Navigation */
+#quests {
+  scroll-margin-top: calc(var(--nav-h) + 16px);
+}
+
 .quest-card .quest-head {
   display: flex;
   align-items: flex-end;

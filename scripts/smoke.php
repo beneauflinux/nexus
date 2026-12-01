@@ -1095,17 +1095,31 @@ check('Testmigration wieder entfernt', !is_file($probe));
 // nicht ausführen – die Datei würde erst beim Deploy abbrechen. Deshalb vorab
 // prüfen, was nach dem Entfernen von Kommentaren an den Server ginge.
 $clientCommands = [];
+$destructive = [];
 foreach (migration_files() as $migrationFile) {
-    $sql = (string)file_get_contents(migration_dir() . '/' . $migrationFile);
-    foreach (migration_statements($sql) as $statement) {
+    $raw = (string)file_get_contents(migration_dir() . '/' . $migrationFile);
+    // Bewusste Ausnahme für Dateien, die wirklich aufräumen sollen.
+    $allowed = str_contains($raw, 'smoke: destruktiv erlaubt');
+    $clientHit = false;
+    foreach (migration_statements($raw) as $statement) {
         $flat = trim(preg_replace('/\s+/', ' ', $statement));
-        if (preg_match('/^DELIMITER\b/i', $flat)
+        if (!$clientHit && (preg_match('/^DELIMITER\b/i', $flat)
             || preg_match('/\bCREATE\s+(PROCEDURE|FUNCTION|TRIGGER|EVENT)\b/i', $flat)
             || preg_match('/^USE\s+\S+/i', $flat)
-            || preg_match('/\\\\G\s*$/', $flat)
-        ) {
+            || preg_match('/\\\\G\s*$/', $flat))) {
             $clientCommands[] = $migrationFile . ' → ' . substr($flat, 0, 40);
-            break;
+            $clientHit = true;
+        }
+
+        // Datenlöschung braucht eine bewusste Entscheidung: DELETE, TRUNCATE
+        // oder ein UPDATE ohne WHERE trifft sonst ganze Tabellen.
+        if ($allowed) {
+            continue;
+        }
+        if (preg_match('/^TRUNCATE\b/i', $flat)
+            || preg_match('/^DELETE\b/i', $flat)
+            || (preg_match('/^UPDATE\b/i', $flat) && !preg_match('/\bWHERE\b/i', $flat))) {
+            $destructive[] = $migrationFile . ' → ' . substr($flat, 0, 50);
         }
     }
 }
@@ -1113,6 +1127,11 @@ check(
     'Migrationsdateien ohne client-seitige Kommandos',
     $clientCommands === [],
     implode(' | ', $clientCommands)
+);
+check(
+    'Migrationsdateien ohne ungeprüfte Löschbefehle',
+    $destructive === [],
+    implode(' | ', $destructive)
 );
 
 if ($failures > 0) {
