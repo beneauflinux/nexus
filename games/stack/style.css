@@ -203,9 +203,21 @@
     margin-bottom: 8px;
   }
 
-  .gp-stack .game-topbar h1 { font-size: 1.15rem; gap: 6px; }
+  .gp-stack .game-topbar h1 { font-size: 1.15rem; gap: 6px; min-width: 0; }
 
-  .gp-stack .hud { gap: 5px; flex-wrap: nowrap; }
+  /* Titel bleibt einzeilig; die HUD-Werte daneben sind wichtiger. */
+  .gp-stack .game-topbar h1 .grad {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  /* Die HUD-Werte behalten ihre Breite, der Titel gibt nach. */
+  .gp-stack .game-topbar > div:first-child { min-width: 0; }
+  .gp-stack .game-topbar h1 { flex: 1 1 auto; }
+
+  .gp-stack .hud { gap: 5px; flex-wrap: nowrap; flex: 0 0 auto; }
 
   .gp-stack .hud-item {
     padding: 3px 8px;
@@ -225,6 +237,43 @@
 
   .gp-stack {
     --stack-head: 270px;
+    /* Spalte darf schmaler werden als ihr Inhalt, sonst schiebt z. B. der
+       HUD auf 320 px die Bühne aus dem Bild. */
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gp-stack > * { min-width: 0; }
+}
+
+/* Schmales Handy (360 px): drei HUD-Werte brauchen den Platz, den der Titel
+   sonst für zwei Zeilen nutzt. */
+@media (max-width: 479px) {
+  .gp-stack .game-topbar { gap: 8px; }
+
+  /* Ohne Symbol passt der Titel neben die drei HUD-Werte. */
+  .gp-stack .game-topbar h1 .stack-mark { display: none; }
+
+  .gp-stack .hud { gap: 4px; }
+
+  .gp-stack .hud-item { padding: 3px 6px; }
+
+  .gp-stack .hud-item .hud-label {
+    font-size: 0.5rem;
+    letter-spacing: 0.3px;
+  }
+
+  .gp-stack .hud-item .hud-value { font-size: 0.9rem; }
+}
+
+/* Sehr schmal (320 px): etwas kleinere Schrift, damit der Titel ganz bleibt. */
+@media (max-width: 359px) {
+  .gp-stack .game-topbar h1 { font-size: 1.05rem; }
+
+  .gp-stack .hud-item { padding: 3px 5px; }
+
+  .gp-stack .hud-item .hud-label {
+    font-size: 0.46rem;
+    letter-spacing: 0.2px;
   }
 }
 

@@ -664,7 +664,8 @@
     // Landevorschau: derselbe Fußabdruck auf der Deckfläche des Turms.
     // Sie zeigt, wo der Block landen würde, und wird weiß, sobald der
     // Treffer perfekt wäre – so ist der Zeitpunkt abschätzbar. Sie wird
-    // über den Block gelegt, sonst verdeckt er sie fast vollständig.
+    // über den Block gelegt, sonst verdeckt er sie fast vollständig, und
+    // nur gezeichnet, solange er den Turm überhaupt trifft.
     if (S.blocks.length && S.phase !== 'over') {
       const yTop = S.blocks.length * S.cfg.block_h;
       const ax = S.axis;
@@ -673,8 +674,7 @@
       const w = hi - lo;
       const bLo = ax === 'x' ? moving.x0 : moving.z0;
       const ov = Math.min(hi, bLo + S.width) - Math.max(lo, bLo);
-      const hits = ov > 0;
-      const perfectNow = hits && ov >= w - S.tol;
+      const perfectNow = ov > 0 && ov >= w - S.tol;
 
       const pts = [
         project(moving.x0, yTop, moving.z0, cam, cx, cz),
@@ -683,26 +683,26 @@
         project(moving.x0, yTop, moving.z1, cam, cx, cz),
       ];
 
-      path(pts);
-      ctx.fillStyle = perfectNow
-        ? 'rgba(255, 255, 255, .42)'
-        : (hits ? 'rgba(255, 255, 255, .10)' : 'rgba(255, 96, 96, .18)');
-      ctx.fill();
+      // Nur in Reichweite des Turms zeichnen – sonst schwebt schon im
+      // Startbild ein Rahmen weit neben dem Turm.
+      if (ov > 0) {
+        path(pts);
+        ctx.fillStyle = perfectNow ? 'rgba(255, 255, 255, .42)' : 'rgba(255, 255, 255, .10)';
+        ctx.fill();
 
-      // Gestrichelt: liest sich als Projektion auf die Deckfläche, nicht als
-      // zweiter Block. Bei perfekter Lage durchgezogen und mit Glühen.
-      ctx.lineWidth = perfectNow ? 3 : 2;
-      ctx.strokeStyle = perfectNow
-        ? 'rgba(255, 255, 255, .95)'
-        : (hits ? 'rgba(255, 255, 255, .8)' : 'rgba(255, 130, 130, .9)');
-      ctx.setLineDash(perfectNow ? [] : [8, 6]);
-      if (perfectNow) {
-        ctx.shadowColor = 'rgba(255, 255, 255, .9)';
-        ctx.shadowBlur = 12;
+        // Gestrichelt: liest sich als Projektion auf die Deckfläche, nicht
+        // als zweiter Block. Bei perfekter Lage durchgezogen und mit Glühen.
+        ctx.lineWidth = perfectNow ? 3 : 2;
+        ctx.strokeStyle = perfectNow ? 'rgba(255, 255, 255, .95)' : 'rgba(255, 255, 255, .8)';
+        ctx.setLineDash(perfectNow ? [] : [8, 6]);
+        if (perfectNow) {
+          ctx.shadowColor = 'rgba(255, 255, 255, .9)';
+          ctx.shadowBlur = 12;
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.shadowBlur = 0;
       }
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.shadowBlur = 0;
 
       // Mittelpunkt außerhalb des Bildes: Pfeil am Rand gegen blindes Tippen.
       if (S.phase === 'running') {

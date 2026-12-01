@@ -39,7 +39,7 @@ page_header([
 
     <div class="game-topbar">
       <div>
-        <h1>🏗️ <span class="grad"><?= e($game['name']) ?></span></h1>
+        <h1><span class="stack-mark" aria-hidden="true">🏗️</span><span class="grad"><?= e($game['name']) ?></span></h1>
         <p class="stack-sub">Tippe im richtigen Moment: Was über den Turm hinausragt, wird abgeschnitten. Ein Treffer fast ohne Versatz hält die Breite.</p>
       </div>
       <div class="hud">
