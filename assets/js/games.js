@@ -14,8 +14,29 @@
   const chips = document.getElementById('games-chips');
   const search = document.getElementById('games-search');
   const empty = document.getElementById('games-empty');
+  const sortBar = document.getElementById('games-sort');
   const slots = Array.prototype.slice.call(grid.querySelectorAll('.game-slot'));
   let category = 'all';
+  let sortMode = 'popular';
+
+  const num = function (slot, attr) {
+    return parseInt(slot.getAttribute(attr) || '0', 10) || 0;
+  };
+
+  /** Server liefert bereits nach Beliebtheit; Kategorie gruppiert alphabetisch. */
+  function sortSlots() {
+    const ordered = slots.slice().sort(function (a, b) {
+      if (sortMode === 'category') {
+        const byCat = (a.getAttribute('data-cat') || '').localeCompare(b.getAttribute('data-cat') || '', 'de');
+        if (byCat !== 0) return byCat;
+      } else {
+        const byPlays = num(b, 'data-plays') - num(a, 'data-plays');
+        if (byPlays !== 0) return byPlays;
+      }
+      return num(a, 'data-order') - num(b, 'data-order');
+    });
+    ordered.forEach(function (slot) { grid.appendChild(slot); });
+  }
 
   function apply() {
     const q = ((search && search.value) || '').trim().toLowerCase();
@@ -42,6 +63,21 @@
         b.classList.toggle('active', on);
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
+      apply();
+    });
+  }
+
+  if (sortBar) {
+    sortBar.addEventListener('click', function (ev) {
+      const btn = ev.target.closest('[data-sort]');
+      if (!btn || !sortBar.contains(btn)) return;
+      sortMode = btn.getAttribute('data-sort') === 'category' ? 'category' : 'popular';
+      Array.prototype.forEach.call(sortBar.querySelectorAll('[data-sort]'), function (b) {
+        const on = b === btn;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      sortSlots();
       apply();
     });
   }

@@ -202,6 +202,40 @@ function quest_overview(int $userId): array
 }
 
 /**
+ * Kompakter Stand für die Navigation: erledigte Tagesziele (auch noch nicht
+ * abgeholte) und Gesamtzahl.
+ *
+ * @return array{done:int, total:int}
+ */
+function quest_nav_summary(int $userId): array
+{
+    static $cache = [];
+    if (isset($cache[$userId])) {
+        return $cache[$userId];
+    }
+
+    $period  = quest_period_start('daily');
+    $claimed = [];
+    foreach (dbq('SELECT quest_key FROM user_quest_claims WHERE user_id = ? AND period_start = ?', [$userId, $period]) as $row) {
+        $claimed[$row['quest_key']] = true;
+    }
+
+    $done = 0;
+    $total = 0;
+    foreach (quest_definitions() as $def) {
+        if ($def['scope'] !== 'daily') {
+            continue;
+        }
+        $total++;
+        if (isset($claimed[$def['key']]) || quest_progress_value($userId, $def) >= $def['target']) {
+            $done++;
+        }
+    }
+
+    return $cache[$userId] = ['done' => $done, 'total' => $total];
+}
+
+/**
  * Belohnung abholen (idempotent pro Zeitraum).
  *
  * @return array{ok:bool, error?:string, already?:bool, points?:int, xp?:int, level?:int, level_up?:bool}

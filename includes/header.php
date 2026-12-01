@@ -87,6 +87,13 @@ function page_header(array $opts = []): void
         <div class="nav-right">
             <?php if ($user): ?>
                 <a class="nav-invite-link" id="nav-invites" href="<?= url('friends.php') ?>" hidden title="Spieleinladungen & laufende Partien">🎮<span class="nav-badge" id="nav-invite-badge" hidden></span></a>
+                <?php $questNav = quest_nav_summary((int)$user['id']); ?>
+                <?php if ($questNav['total'] > 0): ?>
+                <a class="nav-quest<?= $questNav['done'] >= $questNav['total'] ? ' is-complete' : '' ?>" href="<?= url('dashboard.php') ?>"
+                   title="Tagesquests: <?= $questNav['done'] ?> von <?= $questNav['total'] ?> erledigt">
+                    <span aria-hidden="true">🎯</span><span><?= $questNav['done'] ?>/<?= $questNav['total'] ?></span>
+                </a>
+                <?php endif; ?>
                 <span class="points-pill" title="Deine Gesamtpunktzahl">💠 <?= nf($user['total_points']) ?></span>
                 <a class="user-chip" href="<?= url('profile.php') ?>" title="Dein Profil (Level <?= (int)$user['level'] ?>)">
                     <?= avatar_html($user, 34) ?>

@@ -8,7 +8,7 @@ $games = dbq(
        FROM games g LEFT JOIN game_scores gs ON gs.game_id = g.id
       WHERE g.is_active = 1
       GROUP BY g.id
-      ORDER BY g.sort_order'
+      ORDER BY plays DESC, g.sort_order'
 )->fetchAll();
 
 // Persönliche Bestwerte & gespeicherte Spielstände
@@ -44,6 +44,7 @@ foreach ($games as $g) {
     $cat = (string)$g['category'];
     $categories[$cat] = ($categories[$cat] ?? 0) + 1;
 }
+ksort($categories); // Chips und Kategorie-Sortierung in gleicher, stabiler Reihenfolge
 
 // Tages-Challenges: Einstieg direkt aus der Übersicht
 $dailyGames = daily_games();
@@ -116,6 +117,10 @@ page_header([
                 <input type="search" id="games-search" placeholder="Spiel suchen …" autocomplete="off"
                        aria-label="Spiele durchsuchen">
             </label>
+            <div class="games-sort" id="games-sort" role="group" aria-label="Spiele sortieren">
+                <button type="button" class="games-sort-btn active" data-sort="popular" aria-pressed="true">🔥 Beliebteste</button>
+                <button type="button" class="games-sort-btn" data-sort="category" aria-pressed="false">🗂 Kategorie</button>
+            </div>
         </div>
 
         <div class="games-grid mt-2" id="games-grid">
@@ -125,7 +130,8 @@ page_header([
                 if ($best && $g['game_key'] === 'sudoku') $bestText = format_time((int)$best['value']);
                 $haystack = mb_strtolower($g['name'] . ' ' . $g['description'] . ' ' . $g['category']);
             ?>
-            <div class="game-slot" data-cat="<?= e($g['category']) ?>" data-search="<?= e($haystack) ?>">
+            <div class="game-slot" data-cat="<?= e($g['category']) ?>" data-search="<?= e($haystack) ?>"
+                 data-plays="<?= (int)$g['plays'] ?>" data-order="<?= (int)$g['sort_order'] ?>" data-name="<?= e($g['name']) ?>">
                 <?php echo game_card($g, ['plays' => (int)$g['plays']], $bestText, isset($mySaves[$g['id']])); ?>
             </div>
             <?php endforeach; ?>

@@ -718,8 +718,21 @@ try {
 
     $questPage = $clientA->request('GET', '/dashboard.php')['body'];
     check('Dashboard zeigt die Quest-Karte', str_contains($questPage, '🎯 Quests'));
+    check('Navigation zeigt den Tagesziel-Zähler', preg_match('~class="nav-quest[^"]*"[^>]*>.*?\d/3~su', $questPage) === 1);
     check('Dashboard listet sechs Quests', substr_count($questPage, 'class="quest-item') === 6,
         'gefunden=' . substr_count($questPage, 'class="quest-item'));
+
+    echo "\nSpiele-Bibliothek\n";
+    $gamesPage = $clientA->request('GET', '/games.php')['body'];
+    preg_match_all('~data-plays="(\d+)"~', $gamesPage, $playsMatch);
+    $plays = array_map('intval', $playsMatch[1] ?? []);
+    $playsSorted = $plays;
+    rsort($playsSorted);
+    check('Spiele nach Beliebtheit sortiert', count($plays) > 1 && $plays === $playsSorted,
+        'folge=' . implode(',', array_slice($plays, 0, 6)));
+    check('Umschalter auf Kategorie vorhanden', str_contains($gamesPage, 'data-sort="category"'));
+    check('Kategorie-Filter weiterhin vorhanden', str_contains($gamesPage, 'id="games-chips"')
+        && str_contains($gamesPage, 'data-cat="Puzzle"'));
 
     echo "\nMindestpunkt bei ausgeschöpftem Tageslimit\n";
     dbq('INSERT INTO point_transactions (user_id, delta, reason, created_at)
