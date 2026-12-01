@@ -436,10 +436,38 @@ try {
     $sdDaily = $sdSubmit['daily_result'] ?? null;
     check('Wertung nach Serverzeit', is_array($sdDaily) && (int)($sdDaily['score_value'] ?? 0) >= 25, json_encode($sdDaily));
 
-    $sdAttempt = db_row('SELECT finished_at, score_value FROM daily_attempts
+    $sdAttempt = db_row('SELECT session_id, finished_at, score_value, points FROM daily_attempts
                           WHERE user_id = ? AND game_key = "sudoku" AND challenge_date = ?', [$userA, daily_today()]);
     check('Sudoku-Versuch abgeschlossen', $sdAttempt && $sdAttempt['finished_at'] !== null && (int)$sdAttempt['score_value'] >= 25,
         json_encode($sdAttempt));
+
+    $sdPoints = (int)($sdAttempt['points'] ?? 0);
+    check('Sudoku-Wertung vergibt Punkte', $sdPoints > 0, 'points=' . ($sdAttempt['points'] ?? 'fehlt'));
+
+    // Dashboard-Karte: gewertet, mit Rang und den Punkten aus der Wertung.
+    $sdDash = $clientA->request('GET', '/dashboard.php')['body'];
+    $sdDashText = trim((string)preg_replace('/\s+/u', ' ', strip_tags($sdDash)));
+    $sdPointsText = number_format($sdPoints, 0, ',', '.');
+    $sdCardPos = mb_strpos($sdDashText, 'Sudoku');
+    check('Dashboard zeigt Sudoku als gewertet',
+        strpos($sdDash, 'games/sudoku/?daily=1') === false
+        && strpos($sdDash, 'daily.php?game=sudoku') !== false
+        && $sdCardPos !== false
+        && preg_match(
+            '~Sudoku.{0,160}?Gewertet.{0,120}?' . preg_quote($sdPointsText, '~') . ' Punkte~u',
+            (string)mb_substr($sdDashText, $sdCardPos, 320)
+        ) === 1,
+        'Karte: ' . ($sdCardPos === false ? 'Sudoku nicht gefunden' : mb_substr($sdDashText, $sdCardPos, 200))
+    );
+
+    // Ein zweiter Lauf am selben Tag ist ausgeschlossen.
+    $sdAgain = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);
+    check('Zweiter Sudoku-Versuch abgelehnt', ($sdAgain['ok'] ?? true) === false, json_encode($sdAgain));
+    $sdAttemptAfter = db_row('SELECT session_id FROM daily_attempts
+                               WHERE user_id = ? AND game_key = "sudoku" AND challenge_date = ?', [$userA, daily_today()]);
+    check('Kein zweiter Sudoku-Lauf angelegt',
+        (int)($sdAttemptAfter['session_id'] ?? 0) === (int)($sdAttempt['session_id'] ?? -1),
+        'session_id=' . ($sdAttemptAfter['session_id'] ?? '?') . ' statt ' . ($sdAttempt['session_id'] ?? '?'));
 
     $sdPage = $clientA->request('GET', '/daily.php?game=sudoku')['body'];
     check('Sudoku steht in der Daily-Übersicht', strpos($sdPage, 'Sudoku') !== false);
