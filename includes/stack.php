@@ -49,7 +49,7 @@ function stack_config(?string $difficulty = null): array
         'fps'           => 60,
         'scale'         => 1000,   // 1 Blockbreite = 1000 Einheiten
         'base_w'        => 1000,   // Startbreite des Grundblocks
-        'block_h'       => 650,    // Höhe eines Blocks (nur Darstellung)
+        'block_h'       => 520,    // Höhe eines Blocks (nur Darstellung)
         'perfect_tol'   => 14,     // Versatz, ab dem ein Treffer "perfekt" ist
         'speed_base'    => 18,     // Einheiten je Frame auf Stufe 1
         'speed_step'    => 1,      // mehr Tempo je Block

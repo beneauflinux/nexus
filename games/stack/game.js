@@ -39,11 +39,11 @@
   const VH = 640;
   const COS30 = 0.8660254;
   const SIN30 = 0.5;
-  const BASE_SCALE = 0.2;     // px je Einheit bei kurzem Turm (Obergrenze)
+  const BASE_SCALE = 0.22;    // px je Einheit bei kurzem Turm (Obergrenze)
 
   // Fallback, falls die API keine Konfiguration liefert (Gast/Fehler).
   const FALLBACK = {
-    fps: 60, scale: 1000, base_w: 1000, block_h: 650,
+    fps: 60, scale: 1000, base_w: 1000, block_h: 520,
     perfect_tol: 14, speed_base: 18, speed_step: 1, speed_max: 40,
     travel_margin: 420, min_width: 90, max_blocks: 400, max_frames: 16200,
     speed_num: 1, speed_den: 1,
@@ -491,13 +491,13 @@
 
   function camera(view) {
     const levels = S.blocks.length + 1;   // inkl. schwebendem Block
-    // Höhe des Turms plus Tiefe der Grundfläche (vordere Ecke liegt tiefer).
-    const span = levels * S.cfg.block_h + 1000;
-    // Auch die Reise des Blocks muss ins Bild passen – im Vollbild ist mehr Platz.
-    const travel = (S.R + 300) * COS30;
-    const fitTravel = (view.w / 2 - 10) / Math.max(1, travel);
-    const fitHeight = (view.h - 120) / span;
-    const s = Math.max(0.04, Math.min(BASE_SCALE, fitTravel, fitHeight));
+    // Der Turm soll die Bühne füllen: Der Maßstab richtet sich nach der
+    // Blockbreite, nicht nach der Reise. Der Block läuft dafür bewusst weit
+    // über die Ränder hinaus (im Vollbild ist mehr davon zu sehen).
+    const towerW = (S.cfg.base_w || 1000) * 2 * COS30;
+    const fitWidth = (view.w * 0.76) / towerW;
+    const fitHeight = (view.h - 130) / (levels * S.cfg.block_h + 1000);
+    const s = Math.max(0.04, Math.min(BASE_SCALE, fitWidth, fitHeight));
     return { s: s, baseY: view.h - 56 - 500 * s };
   }
 
@@ -631,7 +631,14 @@
       ctx.globalAlpha = 1;
     }
 
-    // Punktestand
+    // Punktestand – mit dunklem Verlauf, damit er auch über einem hohen
+    // Turm lesbar bleibt.
+    const shade = ctx.createLinearGradient(0, 0, 0, 124);
+    shade.addColorStop(0, 'rgba(3, 10, 30, .62)');
+    shade.addColorStop(1, 'rgba(3, 10, 30, 0)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, view.w, 124);
+
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(255, 255, 255, .85)';
     ctx.font = '600 15px Inter, system-ui, sans-serif';
@@ -642,7 +649,7 @@
 
     if (S.phase === 'idle' || S.phase === 'starting') {
       // Im freien Himmel über dem Grundblock, damit der Turm sichtbar bleibt.
-      const hintY = Math.round(view.h * 0.24);
+      const hintY = 112;
       ctx.fillStyle = 'rgba(4, 12, 32, .55)';
       ctx.fillRect(view.w / 2 - 130, hintY, 260, 76);
       ctx.fillStyle = '#ffffff';
