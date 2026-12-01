@@ -83,11 +83,13 @@
    * extra: zusätzliche Server-Angaben (z. B. bot_elo + time_control bei Schach).
    */
   Platform.startSession = async function (gameKey, difficulty, extra) {
+    Platform.lastSessionError = '';
     if (Platform.isGuest) return null;
     const payload = Object.assign({ game_key: gameKey, difficulty: difficulty }, extra || {});
     const res = await api('/start-game.php', payload);
     if (!res.ok) {
-      Platform.toast(res.error || 'Spielsitzung konnte nicht gestartet werden.', 'error');
+      Platform.lastSessionError = res.error || 'Spielsitzung konnte nicht gestartet werden.';
+      Platform.toast(Platform.lastSessionError, 'error');
       return null;
     }
     return res.token;

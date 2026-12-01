@@ -189,7 +189,11 @@
 
     if (!token) {
       // Bei der Tages-Challenge niemals auf eine lokale (ungewertete) Runde ausweichen.
-      if (S.daily) { showDailyNotice('Die Tages-Challenge konnte nicht gestartet werden.'); return; }
+      // Der Server sagt genau, warum (z. B. Versuch bereits gewertet) – das anzeigen.
+      if (S.daily) {
+        showDailyNotice(Platform.lastSessionError || 'Die Tages-Challenge konnte nicht gestartet werden.');
+        return;
+      }
       startLocalRound(myRound);
       return;
     }
