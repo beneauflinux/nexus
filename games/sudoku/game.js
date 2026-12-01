@@ -40,6 +40,9 @@
 
     let timerId = null;
     let saveTimerId = null;
+    // Tages-Challenge: laufender Versuch, dessen Fortschritt beim Start
+    // übernommen wird (Token-Abgleich passiert in newGame).
+    let pendingResume = null;
 
     // ============================================================= GENERATOR
 
@@ -409,6 +412,24 @@
         S.given = puzzle.map(v => v !== 0);
         S.notes = new Array(81).fill(0);
 
+        // Fortschritt eines laufenden Tagesversuchs übernehmen: gleiche Session
+        // und gleiches Rätsel. Die Wertung bleibt die Serverzeit.
+        if (pendingResume) {
+            const saved = pendingResume;
+            pendingResume = null;
+            const samePuzzle = Array.isArray(saved.board) && saved.board.length === 81
+                && Array.isArray(saved.given) && saved.given.length === 81
+                && saved.given.every((g, i) => !!g === S.given[i]);
+            if (S.token && saved.token === S.token && samePuzzle) {
+                S.board = saved.board.map(v => parseInt(v, 10) || 0);
+                S.notes = Array.isArray(saved.notes) ? saved.notes.slice() : S.notes;
+                while (S.notes.length < 81) S.notes.push(0);
+                S.time = Math.max(0, saved.time | 0);
+                S.errors = Math.max(0, saved.errors | 0);
+                S.hintsUsed = Math.max(0, Math.min(3, saved.hintsUsed | 0));
+            }
+        }
+
         startTimer();
         saveNow();
         render();
@@ -508,7 +529,12 @@
             const state = await P.loadGame(GAME_KEY);
             if (state && state.board && state.solution) {
                 const hasProgress = state.board.some((v, i) => !state.given[i] && v !== 0);
-                if (hasProgress) {
+                if (hasProgress && DAILY) {
+                    // Ein zweiter Lauf ist ausgeschlossen – der Versuch läuft
+                    // weiter, sobald das Token zur Session passt. Keine
+                    // Rückfrage, die den Fortschritt verwerfen könnte.
+                    pendingResume = state;
+                } else if (hasProgress) {
                     const go = await P.confirm(
                         'Dein gespeichertes Sudoku (' + (state.difficulty || 'easy') + ') wurde gefunden – möchtest du fortsetzen?',
                         { title: 'Spielstand gefunden', okLabel: 'Fortsetzen ▶', cancelLabel: 'Neues Rätsel' }
