@@ -188,7 +188,17 @@ function migration_run_file(string $name): int
     $pdo = db();
     $count = 0;
     foreach ($statements as $statement) {
-        $pdo->exec($statement);
+        // query() + closeCursor() statt exec(): Anweisungen wie EXECUTE einer
+        // vorbereiteten Abfrage liefern ein Ergebnisset zurück. Bleibt das
+        // offen, bricht die nächste Anweisung mit "Cannot execute queries
+        // while other unbuffered queries are active" ab.
+        $result = $pdo->query($statement);
+        if ($result instanceof PDOStatement) {
+            if ($result->columnCount() > 0) {
+                $result->fetchAll();
+            }
+            $result->closeCursor();
+        }
         $count++;
     }
     return $count;

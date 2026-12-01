@@ -1075,6 +1075,22 @@ try {
     check('Testkonten gelöscht', $left === 0, 'verbleibend: ' . $left);
 }
 
+echo "\nMigrations-Runner\n";
+// Regressionstest für einen Live-Fehler: MySQL-Migrationen mit PREPARE/EXECUTE
+// geben ein Ergebnisset zurück. Ohne closeCursor() bricht die nächste Anweisung
+// mit "unbuffered queries are active" ab.
+$probe = APP_ROOT . '/database/migrate-smoke-runner.sql';
+file_put_contents($probe, "SET @smoke_sql := 'SELECT 1';\nPREPARE smoke_stmt FROM @smoke_sql;\nEXECUTE smoke_stmt;\nDEALLOCATE PREPARE smoke_stmt;\n");
+try {
+    $ran = migration_run_file(basename($probe));
+    check('Mehrteilige Migration mit PREPARE/EXECUTE läuft durch', $ran === 4, 'Anweisungen=' . $ran);
+} catch (Throwable $e) {
+    check('Mehrteilige Migration mit PREPARE/EXECUTE läuft durch', false, $e->getMessage());
+} finally {
+    @unlink($probe);
+}
+check('Testmigration wieder entfernt', !is_file($probe));
+
 if ($failures > 0) {
     $summary = "{$failures} von {$checks} Prüfungen fehlgeschlagen";
 } elseif ($skips > 0) {
