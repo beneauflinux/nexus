@@ -1,12 +1,12 @@
 # NEXUS Arcade
 
-NEXUS Arcade ist eine Browsergaming-Plattform mit acht Spielen, täglicher Challenge, Erfolgen, Ranglisten und Freundesystem. Sie läuft auf normalem PHP-Webhosting mit MySQL/MariaDB – ohne Composer, Node.js oder Build-Schritt.
+NEXUS Arcade ist eine Browsergaming-Plattform mit zwölf Spielen, täglicher Challenge, Erfolgen, Ranglisten und Freundesystem. Sie läuft auf normalem PHP-Webhosting mit MySQL/MariaDB – ohne Composer, Node.js oder Build-Schritt.
 
 ## Funktionen
 
 - **Zwölf Spiele:** Sudoku, Tic-Tac-Toe (Bot und 1v1), Memory, 2048, Schach (Stockfish-Bot, Bot-Elo, Zeitkontrollen, 1v1 und Elo), Blockfill, Labyrinth malen, Block Blast, Flattervogel, Wörtle, Vier gewinnt und Stack Tower.
 - **Tägliche Challenge:** ein Versuch pro Tag und Spiel, serverseitiger Seed, drei feste Level bei Blockfill, automatische Wertung nach dem letzten Level, schnellste Serverzeit gewinnt, Tages- und Serienbonus sowie Tagesrangliste.
-- **Erfolge:** 72 Achievements inklusive Daily-, Schach- und Minispiel-Erfolgen, XP-Belohnungen und Freischalt-Hinweisen.
+- **Erfolge:** 76 Achievements inklusive Daily-, Schach- und Minispiel-Erfolgen, XP-Belohnungen und Freischalt-Hinweisen.
 - **Quests:** drei Tages- und drei Wochenziele quer durch die Spiele, Fortschritt aus den gespielten Runden, Punkte- und XP-Belohnung zum Abholen im Dashboard.
 - **Fortschritt:** Punkte, XP, Level, globale, spielbezogene und Freundes-Ranglisten sowie persönliche Bestwerte.
 - **Community:** Spielersuche, Freundschaftsanfragen, Profile und Einladungen zu 1v1-Partien.
@@ -95,7 +95,7 @@ Die `.htaccess` blockiert den direkten Zugriff auf `includes/`, `storage/` und `
 
 ### 6. Installation prüfen
 
-`https://deine-domain.tld/check.php` aufrufen. Die Seite prüft Datenbankverbindung, Tabellen, PHP-Erweiterungen, Schreibrechte und HTTPS.
+`https://deine-domain.tld/check.php` aufrufen. Die Seite prüft Datenbankverbindung, Tabellen, PHP-Erweiterungen, Schreibrechte, HTTPS und ausstehende Migrationen.
 
 Solange noch kein Admin existiert, ist `check.php` erreichbar. Danach sehen sie nur noch Admins.
 
@@ -160,7 +160,7 @@ Danach genügt nach jedem Update `php scripts/migrate.php`. Ausstehende Migratio
 ├── api/            JSON-Endpunkte für Spiele, Daily, Freunde und Einladungen
 ├── assets/         CSS, JavaScript, Icons und PWA-Grafiken
 ├── database/       Kompletter SQL-Dump und Migrationen
-├── games/          Die acht Spiele (PHP, JavaScript, CSS)
+├── games/          Die zwölf Spiele (PHP, JavaScript, CSS)
 ├── includes/       Bootstrap, Konfiguration, Auth, Scoring, Achievements
 ├── storage/        Logs und Uploads (nicht öffentlich)
 ├── index.php       Startseite
@@ -190,6 +190,6 @@ Danach genügt nach jedem Update `php scripts/migrate.php`. Ausstehende Migratio
 
 ## Status
 
-- Aktuelle Version: 1.12.0
-- Die Tägliche Challenge umfasst derzeit nur Blockfill. Sie läuft über genau drei Level; die Tagesrangliste sortiert nach serverseitig gemessener Zeit.
-- Es gibt keine automatisierte Testsuite. `check.php` prüft die Installation, die Spiele und Kernabläufe werden manuell im Browser getestet.
+- Aktuelle Version: 1.20.4
+- Die Tägliche Challenge läuft für sechs Spiele: Blockfill (drei Level, Wertung nach serverseitiger Zeit), Sudoku (gleiches Rätsel, schnellste Zeit), Wörtle (wenigste Versuche), Flattervogel und Stack Tower (meiste Punkte) sowie Vier gewinnt (gleiche KI-Stufe, meiste Spielpunkte).
+- Geprüft wird zweistufig: `check.php` prüft die Installation, und `php scripts/smoke.php [URL]` spielt gegen einen laufenden Server die Kernabläufe durch (zwei Logins, Wörtle-Wertung, Daily-Runde, 1v1 bis zum Sieg, Abbruch- und Mindestpunkt-Regel) und löscht seine Testkonten selbst wieder. Alles darüber hinaus wird manuell im Browser getestet.

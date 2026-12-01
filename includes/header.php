@@ -28,7 +28,7 @@ function page_header(array $opts = []): void
     <link rel="manifest" href="<?= asset_url('manifest.json') ?>">
     <meta name="asset-version" content="<?= e(asset_version()) ?>">
     <meta name="theme-color" content="#0b0d14">
-    <link rel="apple-touch-icon" href="<?= url('assets/img/apple-touch-icon.png') ?>">
+    <link rel="apple-touch-icon" href="<?= asset_url('assets/img/apple-touch-icon.png') ?>">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">

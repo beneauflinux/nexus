@@ -105,8 +105,8 @@ if ($dbOk) {
 
     $gameCount = (int)db_val('SELECT COUNT(*) FROM games');
     $achCount  = (int)db_val('SELECT COUNT(*) FROM achievements');
-    $add('Datenbank', 'Spiele-Seed-Daten', $gameCount >= 8, $gameCount . ' Spiele registriert (erwartet: 8)');
-    $add('Datenbank', 'Achievement-Seed-Daten', $achCount >= 42, $achCount . ' Achievements definiert (erwartet: 42)');
+    $add('Datenbank', 'Spiele-Seed-Daten', $gameCount >= 12, $gameCount . ' Spiele registriert (erwartet: mindestens 12)');
+    $add('Datenbank', 'Achievement-Seed-Daten', $achCount >= 76, $achCount . ' Achievements definiert (erwartet: mindestens 76)');
 }
 
 // ---------------------------------------------------------------- Verzeichnisse
