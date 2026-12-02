@@ -1,0 +1,102 @@
+name: CI
+
+# Prüft bei jedem Push und Pull Request, dass
+#   1. der Dump auf eine frische MySQL-Datenbank importierbar ist,
+#   2. der Migrations-Runner die Dateien gegen das vollständige Schema
+#      einmal ausführt (Guards müssen greifen) und beim zweiten Lauf
+#      "Nichts zu tun" meldet,
+#   3. der Smoke-Test die Kernabläufe gegen einen echten Server durchspielt.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Migrationen + Smoke (PHP 8.2, MySQL 8)
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: nexus_test
+          MYSQL_USER: nexus
+          MYSQL_PASSWORD: nexus
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -proot --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: PHP einrichten
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql, curl, mbstring
+          coverage: none
+
+      - name: Konfiguration für CI anlegen
+        run: |
+          cp includes/config.example.php includes/config.php
+          sed -i \
+            -e "s/^define('DB_HOST'.*/define('DB_HOST', '127.0.0.1:3306');/" \
+            -e "s/^define('DB_NAME'.*/define('DB_NAME', 'nexus_test');/" \
+            -e "s/^define('DB_USER'.*/define('DB_USER', 'nexus');/" \
+            -e "s/^define('DB_PASS'.*/define('DB_PASS', 'nexus');/" \
+            includes/config.php
+          grep -E "^define\('DB_(HOST|NAME|USER)'" includes/config.php
+          mkdir -p storage/logs storage/uploads
+
+      - name: Datenbank importieren
+        run: |
+          if ! command -v mysql >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y mysql-client
+          fi
+          mysql --protocol=TCP -h 127.0.0.1 -P 3306 -u nexus -pnexus nexus_test < database/database.sql
+          mysql --protocol=TCP -h 127.0.0.1 -P 3306 -u nexus -pnexus nexus_test \
+            -e "SELECT COUNT(*) AS tabellen FROM information_schema.tables WHERE table_schema = 'nexus_test';"
+
+      - name: Migrationen (1. Lauf, Schema besteht bereits – Guards müssen greifen)
+        run: php scripts/migrate.php
+
+      - name: Migrationen (2. Lauf, muss idempotent sein)
+        run: |
+          set -o pipefail
+          php scripts/migrate.php | tee /tmp/migrate-2.log
+          if ! grep -q "Nichts zu tun" /tmp/migrate-2.log; then
+            echo "::error::Der zweite Lauf hat wieder Migrationen ausgeführt – nicht idempotent."
+            exit 1
+          fi
+
+      - name: Dev-Server starten
+        run: |
+          php -S 127.0.0.1:8080 -t . > /tmp/server.log 2>&1 &
+          echo $! > /tmp/server.pid
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8080/login.php; then
+              echo "Server antwortet auf http://127.0.0.1:8080"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::Der PHP-Dev-Server antwortet nicht."
+          cat /tmp/server.log
+          exit 1
+
+      - name: Smoke-Test
+        run: php scripts/smoke.php http://127.0.0.1:8080
+
+      - name: Server-Log bei Abbruch
+        if: failure()
+        run: |
+          test -f /tmp/server.log && tail -60 /tmp/server.log || true

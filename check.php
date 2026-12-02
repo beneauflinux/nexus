@@ -23,6 +23,11 @@ if ($hasAdmin) {
     require_admin();
 }
 
+// Einzelheiten (PHP-/MySQL-Version, Datenbankname, Tabellen, Pfade) zeigen wir
+// nur angemeldeten Admins. Ohne Admin – also bei der Erstinstallation – bleibt
+// nur das Gesamtergebnis sichtbar.
+$showDetails = $hasAdmin;
+
 $checks = [];
 $add = function (string $group, string $name, bool $ok, string $detail = '', bool $warn = false) use (&$checks) {
     $checks[$group][] = ['name' => $name, 'ok' => $ok, 'detail' => $detail, 'warn' => $warn];
@@ -130,25 +135,41 @@ page_header(['title' => 'System-Check – ' . APP_NAME, 'nav' => 'check']);
         </div>
 
         <?php
-        $allOk = true; $anyFail = false;
+        $allOk = true; $anyFail = false; $failGroups = [];
         foreach ($checks as $group => $items) {
-            echo '<div class="card mb-2"><h3 style="margin-bottom:12px;">' . e($group) . '</h3>';
+            $groupFail = false;
             foreach ($items as $c) {
-                $icon = $c['ok'] ? '✔' : ($c['warn'] ? '⚠' : '✘');
-                $color = $c['ok'] ? 'var(--success)' : ($c['warn'] ? 'var(--warning)' : 'var(--danger)');
-                if (!$c['ok'] && !$c['warn']) $anyFail = true;
+                if (!$c['ok'] && !$c['warn']) { $anyFail = true; $groupFail = true; }
                 if (!$c['ok']) $allOk = false;
-                echo '<div class="flex items-center gap-1 mb-1" style="padding:9px 12px; background:var(--bg-soft); border-radius:var(--radius-sm); border:1px solid var(--border);">'
-                   . '<strong style="color:' . $color . '; width:22px;">' . $icon . '</strong>'
-                   . '<div style="flex:1;"><strong>' . e($c['name']) . '</strong>'
-                   . ($c['detail'] ? '<br><span class="text-muted" style="font-size:.82rem;">' . $c['detail'] . '</span>' : '')
-                   . '</div></div>';
             }
-            echo '</div>';
+            if ($groupFail) $failGroups[] = $group;
+        }
+
+        if ($showDetails) {
+            foreach ($checks as $group => $items) {
+                echo '<div class="card mb-2"><h3 style="margin-bottom:12px;">' . e($group) . '</h3>';
+                foreach ($items as $c) {
+                    $icon = $c['ok'] ? '✔' : ($c['warn'] ? '⚠' : '✘');
+                    $color = $c['ok'] ? 'var(--success)' : ($c['warn'] ? 'var(--warning)' : 'var(--danger)');
+                    echo '<div class="flex items-center gap-1 mb-1" style="padding:9px 12px; background:var(--bg-soft); border-radius:var(--radius-sm); border:1px solid var(--border);">'
+                       . '<strong style="color:' . $color . '; width:22px;">' . $icon . '</strong>'
+                       . '<div style="flex:1;"><strong>' . e($c['name']) . '</strong>'
+                       . ($c['detail'] ? '<br><span class="text-muted" style="font-size:.82rem;">' . $c['detail'] . '</span>' : '')
+                       . '</div></div>';
+                }
+                echo '</div>';
+            }
         }
         ?>
 
         <div class="card center <?= $anyFail ? '' : '' ?>">
+            <?php if (!$showDetails): ?>
+            <p class="text-muted">
+                Details (PHP-/MySQL-Version, Datenbankname, Tabellen, Pfade) sehen nur angemeldete Administratoren.
+                <?php if ($failGroups): ?><br>Betroffene Bereiche: <?= e(implode(', ', $failGroups)) ?>.<?php endif; ?>
+                <br><a href="<?= url('login.php?redirect=check.php') ?>">Als Admin anmelden</a>
+            </p>
+            <?php endif; ?>
             <?php if ($anyFail): ?>
                 <h3 style="color:var(--danger);">✘ Es gibt Probleme</h3>
                 <p class="text-muted">Behebe die roten Punkte (database.sql importieren, config.php ausfüllen) und lade diese Seite neu.</p>
