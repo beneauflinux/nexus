@@ -8,7 +8,7 @@ if (!$game) { http_response_code(404); die('Spiel nicht gefunden.'); }
 page_header([
     'title' => 'Tic-Tac-Toe – Nexus Arcade',
     'css'   => ['games/tic-tac-toe/style.css'],
-    'js'    => ['games/tic-tac-toe/game.js', 'games/tic-tac-toe/versus.js'],
+    'js'    => ['assets/js/versus.js', 'games/tic-tac-toe/game.js', 'games/tic-tac-toe/versus.js'],
     'nav'   => 'games',
 ]);
 ?>

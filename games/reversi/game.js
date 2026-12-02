@@ -19,7 +19,7 @@
   const GAME_KEY = 'reversi';
   const SIZE = 8;
   const CELLS = SIZE * SIZE;
-  const AI_DELAY = 420;
+  const AI_DELAY = 220;
   const MIN_ROUND_MS = 5200; // Server verlangt mindestens 5 s Rundenzeit
 
   const DIFF_LABELS = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer' };
@@ -397,12 +397,14 @@
 
     for (let i = 0; i < CELLS; i++) {
       const cell = cells[i];
-      cell.classList.remove('rv-last', 'rv-flipped');
+      cell.classList.remove('rv-last', 'rv-flipped', 'rv-turned');
       renderCell(i);
       if (i === last) cell.classList.add('rv-last');
       if (flipped.indexOf(i) !== -1) {
         void cell.offsetWidth; // Animation neu starten
         cell.classList.add('rv-flipped');
+        // Der gesetzte Stein ist schon über rv-last markiert; nur die gedrehten hervorheben.
+        if (i !== last) cell.classList.add('rv-turned');
       }
       cell.dataset.symbol = S.board[i] || '';
     }

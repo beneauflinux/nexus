@@ -387,6 +387,8 @@
 
       els.resultTitle.className = p + '-result-title ' + cls;
       els.resultTitle.textContent = title;
+      // Manche Spiele färben das ganze Panel (z. B. .ttt-result.win) statt nur den Titel.
+      if (cfg.resultClass) els.result.className = p + '-result ' + cfg.resultClass(m, cls);
 
       const myAward = (m.awards || {})[String(P.user.id)] || (m.awards || {})[P.user.id];
       if (myAward && (myAward.points || myAward.xp)) {

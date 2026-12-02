@@ -6,6 +6,9 @@ $board = $_GET['board'] ?? 'global';          // global | game | friends
 $gameKey = $_GET['game'] ?? '';
 $difficulty = $_GET['difficulty'] ?? '';
 
+// Schach hat keine eigene Elo-Rangliste mehr; alte Links fallen auf Global zurück.
+if ($board === 'chess') $board = 'global';
+
 // ------------------------------------------------------------------ Spiel-Board?
 $game = null;
 if ($board === 'game' && $gameKey !== '') {
@@ -37,7 +40,6 @@ if ($board === 'friends' && (!$user || !$friendIds)) {
 $sortCols = [
     'level'  => 'Level',
     'points' => 'Punkte',
-    'elo'    => 'Elo',
     'flappy' => '🐤 Flappy',
     'streak' => '🔥 Tages-Serie',
     'games'  => 'Partien',
@@ -78,11 +80,6 @@ function lb_count_better(string $key, int $mine, string $dir): int
                              GROUP BY gs.user_id) f ON f.user_id = s.user_id
                      WHERE s.games_played > 0 AND f.b $op ?";
             break;
-        case 'elo':
-            $sql = "SELECT COUNT(*) FROM chess_ratings cr
-                     WHERE (cr.bullet_games + cr.blitz_games + cr.rapid_games) > 0
-                       AND ROUND((cr.bullet + cr.blitz + cr.rapid) / 3) $op ?";
-            break;
         default:
             $sql = "SELECT COUNT(*) FROM user_stats s WHERE s.games_played > 0 AND s.total_points $op ?";
     }
@@ -122,7 +119,6 @@ $rows = [];
 $columns = [];
 $ownRank = null;
 $ownRow = null;
-$chessMissing = false;
 
 if ($board === 'global') {
     $rows = dbq(
@@ -144,8 +140,6 @@ if ($board === 'global') {
 
     if ($user) {
         $ownRow = $user;
-        $ownElo = chess_ratings_public((int)$user['id']);
-        $ownRow['elo'] = $ownElo['provisional'] ? null : $ownElo['overall'];
     }
 } elseif ($board === 'friends') {
     $in = implode(',', array_fill(0, count($friendIds), '?'));
@@ -170,50 +164,6 @@ if ($board === 'global') {
     $columns = array_values($sortCols);
 
     $ownRow = $user;
-    $ownElo = chess_ratings_public((int)$user['id']);
-    $ownRow['elo'] = $ownElo['provisional'] ? null : $ownElo['overall'];
-} elseif ($board === 'chess') {
-    try {
-        $rows = dbq(
-            'SELECT u.id, u.username, u.avatar,
-                    cr.bullet, cr.blitz, cr.rapid,
-                    (cr.bullet_games + cr.blitz_games + cr.rapid_games) AS chess_games,
-                    ROUND((cr.bullet + cr.blitz + cr.rapid) / 3) AS overall
-               FROM chess_ratings cr JOIN users u ON u.id = cr.user_id
-              WHERE (cr.bullet_games + cr.blitz_games + cr.rapid_games) > 0
-              ORDER BY overall DESC, u.username
-              LIMIT 100'
-        )->fetchAll();
-    } catch (Throwable $e) {
-        $rows = [];
-        $chessMissing = true;
-        error_log('[GamingPlatform] Schach-Leaderboard: ' . $e->getMessage());
-    }
-    $columns = ['Bullet', 'Blitz', 'Schnellschach', 'Gesamt', 'Partien'];
-
-    if ($user && !$chessMissing) {
-        $me = chess_rating_row((int)$user['id']);
-        $myGames = (int)($me['bullet_games'] ?? 0) + (int)($me['blitz_games'] ?? 0) + (int)($me['rapid_games'] ?? 0);
-        if ($myGames > 0) {
-            $myOverall = chess_rating_overall($me);
-            $ownRank = 1 + (int)db_val(
-                'SELECT COUNT(*) FROM chess_ratings
-                  WHERE (bullet_games + blitz_games + rapid_games) > 0
-                    AND ROUND((bullet + blitz + rapid) / 3) > ?',
-                [$myOverall]
-            );
-            $ownRow = [
-                'id'          => $user['id'],
-                'username'    => $user['username'],
-                'avatar'      => $user['avatar'],
-                'bullet'      => (int)$me['bullet'],
-                'blitz'       => (int)$me['blitz'],
-                'rapid'       => (int)$me['rapid'],
-                'overall'     => $myOverall,
-                'chess_games' => $myGames,
-            ];
-        }
-    }
 } else { // game
     $agg = $game['score_mode'] === 'sum'
         ? 'SUM(gs.points_earned)'
@@ -296,23 +246,12 @@ if ($board === 'global' || $board === 'friends') {
     }
 }
 
-// Gesamt-Elo für globale/freundesinterne Ranglisten ergänzen.
-if ($board === 'global' || $board === 'friends') {
-    $ratingMap = chess_ratings_many(array_column($rows, 'id'));
-    foreach ($rows as &$r) {
-        $rating = $ratingMap[(int)$r['id']] ?? null;
-        $r['elo'] = ($rating && empty($rating['provisional'])) ? $rating['overall'] : null;
-    }
-    unset($r);
-}
-
 // Sortieren und Sortier-Kopfzeilen bauen (globale und Freundes-Rangliste).
 $headers = [];
 if ($board === 'global' || $board === 'friends') {
     $sortValue = function (array $r) use ($sortKey): int {
         switch ($sortKey) {
             case 'level':  return (int)$r['level'];
-            case 'elo':    return $r['elo'] === null ? -1 : (int)$r['elo'];
             case 'flappy': return (int)($r['flappy_best'] ?? 0);
             case 'streak': return (int)($r['streak'] ?? 0);
             case 'games':  return (int)$r['games_played'];
@@ -373,7 +312,6 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
         <div class="tabs">
             <a class="tab <?= $board === 'global' ? 'active' : '' ?>" href="<?= url('leaderboard.php?board=global') ?>">🌍 Global</a>
             <a class="tab <?= $board === 'game' ? 'active' : '' ?>" href="<?= url('leaderboard.php?board=game') ?>">🎮 Pro Spiel</a>
-            <a class="tab <?= $board === 'chess' ? 'active' : '' ?>" href="<?= url('leaderboard.php?board=chess') ?>">♟️ Schach-Elo</a>
             <?php if ($user): ?>
             <a class="tab <?= $board === 'friends' ? 'active' : '' ?>" href="<?= url('leaderboard.php?board=friends') ?>">👥 Freunde</a>
             <?php endif; ?>
@@ -400,14 +338,6 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
         <?php if ($board === 'friends' && !$friendIds): ?>
             <div class="card center text-muted">
                 Du hast noch keine Freunde auf der Plattform. <a href="<?= url('friends.php') ?>">Finde Spieler →</a>
-            </div>
-        <?php elseif ($board === 'chess' && !$rows): ?>
-            <div class="card center text-muted">
-                <?php if ($chessMissing): ?>
-                    Die Schach-Elo-Tabellen fehlen noch – bitte die Datenbank-Migration ausführen.
-                <?php else: ?>
-                    Noch keine gewerteten Schachpartien – <a href="<?= url('games/chess/') ?>">starte die erste!</a>
-                <?php endif; ?>
             </div>
         <?php elseif (!$rows): ?>
             <div class="card center text-muted">
@@ -445,16 +375,9 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                                 </td>
                                 <td><?= nf($r['rounds']) ?></td>
                                 <td>Lv. <?= (int)$r['level'] ?></td>
-                            <?php elseif ($board === 'chess'): ?>
-                                <td><?= nf($r['bullet']) ?></td>
-                                <td><?= nf($r['blitz']) ?></td>
-                                <td><?= nf($r['rapid']) ?></td>
-                                <td><strong style="color:var(--accent-2)"><?= nf($r['overall']) ?></strong></td>
-                                <td><?= nf($r['chess_games']) ?></td>
                             <?php else: ?>
                                 <td>Lv. <?= (int)$r['level'] ?></td>
                                 <td><strong><?= nf($r['total_points']) ?></strong></td>
-                                <td><strong style="color:var(--accent-2)"><?= $r['elo'] === null ? '–' : nf($r['elo']) ?></strong></td>
                                 <td>
                                     <?php if ((int)($r['flappy_best'] ?? 0) > 0): ?>
                                         🐤 <?= nf($r['flappy_best']) ?><?= !empty($r['flappy_diff']) ? ' <span class="lb-diff">' . e(difficulty_label($r['flappy_diff'])) . '</span>' : '' ?>
@@ -475,7 +398,7 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
 
                     // Eigene Zeile anhängen, falls nicht in Top 100
                     if ($user && $ownRow && $ownRank > 100) {
-                        echo '<tr><td colspan="10" style="padding:6px; text-align:center; color:var(--muted);">⋯</td></tr>';
+                        echo '<tr><td colspan="8" style="padding:6px; text-align:center; color:var(--muted);">⋯</td></tr>';
                         $renderRow($ownRow, $ownRank, true);
                     }
                     ?>
@@ -490,8 +413,6 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
             <strong>📍 Deine Position: #<?= nf($ownRank) ?></strong>
             <?php if ($board === 'game'): ?>
                 <span class="text-muted">in <?= e($game['name']) ?><?= valid_difficulty($difficulty) ? ' (' . difficulty_label($difficulty) . ')' : '' ?></span>
-            <?php elseif ($board === 'chess'): ?>
-                <span class="text-muted">mit <?= nf($ownRow['overall']) ?> Gesamt-Elo</span>
             <?php else: ?>
                 <span class="text-muted">mit <?= nf($user['total_points']) ?> Punkten<?= $sortKey !== 'points' ? ' · sortiert nach ' . e($sortCols[$sortKey]) : '' ?></span>
             <?php endif; ?>

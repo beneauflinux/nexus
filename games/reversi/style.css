@@ -165,6 +165,11 @@
 .rv-stone.rv-x { background: radial-gradient(circle at 35% 30%, #4a5265, var(--rv-black) 72%); }
 .rv-stone.rv-o { background: radial-gradient(circle at 35% 30%, #ffffff, #ccd4e3 78%); }
 
+/* Vom letzten Zug umgedrehte Steine bleiben markiert, bis der nächste Zug kommt. */
+.rv-cell.rv-turned .rv-stone {
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, .95), 0 2px 4px rgba(0, 0, 0, .4), inset 0 -2px 4px rgba(0, 0, 0, .35);
+}
+
 .rv-cell.rv-flipped .rv-stone { animation: rv-flip .34s ease; }
 
 @keyframes rv-flip {

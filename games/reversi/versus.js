@@ -45,7 +45,7 @@
     const flips = Array.isArray(m.flips) ? m.flips : [];
 
     cells.forEach(function (cell, i) {
-      cell.classList.remove('rv-last', 'rv-legal');
+      cell.classList.remove('rv-last', 'rv-legal', 'rv-turned');
       const sym = board.charAt(i);
       const existing = cell.querySelector('.rv-stone');
 
@@ -67,6 +67,8 @@
       if (flips.indexOf(i) !== -1) {
         void cell.offsetWidth; // Animation neu starten
         cell.classList.add('rv-flipped');
+        // Der gesetzte Stein ist schon über rv-last markiert; nur die gedrehten hervorheben.
+        if (i !== m.last) cell.classList.add('rv-turned');
       }
       cell.setAttribute('aria-label', labelFor(i, sym, legal));
     });

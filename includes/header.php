@@ -98,8 +98,8 @@ function page_header(array $opts = []): void
                 <span class="points-pill" title="Deine Gesamtpunktzahl">💠 <?= nf($user['total_points']) ?></span>
                 <a class="user-chip" href="<?= url('profile.php') ?>" title="Dein Profil (Level <?= (int)$user['level'] ?>)">
                     <?= avatar_html($user, 34) ?>
-                    <span>
-                        <span class="chip-name"><?= e($user['username']) ?></span><br>
+                    <span class="chip-text">
+                        <span class="chip-name"><?= e($user['username']) ?></span>
                         <span class="chip-meta">Level <?= (int)$user['level'] ?></span>
                     </span>
                 </a>
