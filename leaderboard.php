@@ -174,11 +174,12 @@ if ($board === 'global') {
     if ($diffFilter !== '') $params[] = $difficulty;
 
     $rows = dbq(
-        "SELECT u.id, u.username, u.avatar, s.level,
+        // LEFT JOIN: Scores ohne user_stats-Zeile bleiben in der Rangliste sichtbar.
+        "SELECT u.id, u.username, u.avatar, COALESCE(s.level, 1) AS level,
                 $agg AS best, COUNT(gs.id) AS rounds
            FROM game_scores gs
            JOIN users u ON u.id = gs.user_id
-           JOIN user_stats s ON s.user_id = u.id
+      LEFT JOIN user_stats s ON s.user_id = u.id
           WHERE gs.game_id = ? $diffFilter
           GROUP BY u.id, u.username, u.avatar, s.level
           ORDER BY best " . ($game['score_direction'] === 'asc' ? 'ASC' : 'DESC') . ", u.username

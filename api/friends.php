@@ -48,30 +48,33 @@ $input = $method === 'POST' ? (json_decode(file_get_contents('php://input'), tru
 if ($method === 'GET' && ($_GET['action'] ?? '') === 'list') {
     csrf_check();
     $friends = dbq(
-        'SELECT u.id, u.username, u.avatar, u.last_seen, s.level, s.total_points
+        'SELECT u.id, u.username, u.avatar, u.last_seen,
+                COALESCE(s.level, 1) AS level, COALESCE(s.total_points, 0) AS total_points
            FROM friendships f
            JOIN users u ON u.id = (CASE WHEN f.user_id_a = ? THEN f.user_id_b ELSE f.user_id_a END)
-           JOIN user_stats s ON s.user_id = u.id
+      LEFT JOIN user_stats s ON s.user_id = u.id
           WHERE f.status = "accepted" AND (f.user_id_a = ? OR f.user_id_b = ?)
           ORDER BY u.username',
         [$me, $me, $me]
     )->fetchAll();
 
     $incoming = dbq(
-        'SELECT u.id, u.username, u.avatar, u.last_seen, s.level, s.total_points, f.created_at
+        'SELECT u.id, u.username, u.avatar, u.last_seen,
+                COALESCE(s.level, 1) AS level, COALESCE(s.total_points, 0) AS total_points, f.created_at
            FROM friendships f
            JOIN users u ON u.id = f.user_id_a
-           JOIN user_stats s ON s.user_id = u.id
+      LEFT JOIN user_stats s ON s.user_id = u.id
           WHERE f.user_id_b = ? AND f.status = "pending"
           ORDER BY f.created_at DESC',
         [$me]
     )->fetchAll();
 
     $outgoing = dbq(
-        'SELECT u.id, u.username, u.avatar, u.last_seen, s.level, s.total_points, f.created_at
+        'SELECT u.id, u.username, u.avatar, u.last_seen,
+                COALESCE(s.level, 1) AS level, COALESCE(s.total_points, 0) AS total_points, f.created_at
            FROM friendships f
            JOIN users u ON u.id = f.user_id_b
-           JOIN user_stats s ON s.user_id = u.id
+      LEFT JOIN user_stats s ON s.user_id = u.id
           WHERE f.user_id_a = ? AND f.status = "pending"
           ORDER BY f.created_at DESC',
         [$me]
@@ -96,8 +99,9 @@ switch ($action) {
         if (mb_strlen($q) < 2) json_error('Bitte mindestens 2 Zeichen eingeben.');
 
         $rows = dbq(
-            'SELECT u.id, u.username, u.avatar, u.last_seen, s.level, s.total_points
-               FROM users u JOIN user_stats s ON s.user_id = u.id
+            'SELECT u.id, u.username, u.avatar, u.last_seen,
+                    COALESCE(s.level, 1) AS level, COALESCE(s.total_points, 0) AS total_points
+               FROM users u LEFT JOIN user_stats s ON s.user_id = u.id
               WHERE u.username LIKE ? AND u.id != ? AND u.is_active = 1
               ORDER BY u.username LIMIT 12',
             ['%' . $q . '%', $me]

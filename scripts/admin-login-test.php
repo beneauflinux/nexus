@@ -1,6 +1,6 @@
 <?php
 /**
- * NEXUS Arcade – Regressionstest: Admin-Login ohne user_stats-Zeile
+ * NEXUS Arcade – Regressionstest: Konten ohne user_stats-Zeile
  * ============================================================================
  * Konten, die von Hand in der Datenbank angelegt wurden (typisch: der erste
  * Admin), haben oft keine Zeile in `user_stats`. Der INNER JOIN in
@@ -8,9 +8,13 @@
  * dashboard.php zurück auf login.php?redirect=%2Fdashboard.php schickte –
  * eine Login-Schleife ohne Fehlermeldung.
  *
- * Der Test legt genau so ein Admin-Konto an, meldet sich per HTTP an und
- * prüft Weiterleitung, Dashboard, Admin-Panel und die nachgezogene
- * Statistik-Zeile. Ein normaler Nutzer darf am Admin-Panel weiter scheitern.
+ * Der Test prüft deshalb beides:
+ *   1. Login eines Admins ohne Statistik-Zeile (Weiterleitung, Dashboard,
+ *      Admin-Panel, automatisch nachgezogene user_stats-Zeile) und dass ein
+ *      normaler Nutzer am Panel scheitert.
+ *   2. Ein Konto, das sich nie anmeldet (also ohne Statistik-Zeile bleibt),
+ *      darf nicht unsichtbar sein: Profil, Freundesliste, Spielersuche und
+ *      Spiel-Rangliste müssen es mit Startwerten zeigen.
  *
  * Aufruf (Server läuft, z. B. php -d extension=pdo_mysql -S 127.0.0.1:8080 -t .):
  *   php -d extension=pdo_mysql scripts/admin-login-test.php http://127.0.0.1:8080
@@ -63,17 +67,37 @@ final class Client
         @unlink($this->jar);
     }
 
-    /** @return array{code:int, url:string, body:string} */
-    public function get(string $path): array
+    /**
+     * @param array<string,mixed>|null $post Formulardaten
+     * @param array<string,mixed>|null $json JSON-Body (API)
+     * @return array{code:int, url:string, body:string}
+     */
+    public function request(string $method, string $path, ?array $post = null, ?array $json = null): array
     {
+        $headers = ['X-Requested-With: fetch'];
+        if ($this->csrf !== '') $headers[] = 'X-CSRF-Token: ' . $this->csrf;
+
         $ch = curl_init($this->base . $path);
-        curl_setopt_array($ch, [
+        $opts = [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_COOKIEJAR      => $this->jar,
             CURLOPT_COOKIEFILE     => $this->jar,
             CURLOPT_TIMEOUT        => 30,
-        ]);
+        ];
+        if ($json !== null) {
+            $headers[] = 'Content-Type: application/json';
+            $opts[CURLOPT_CUSTOMREQUEST] = $method;
+            $opts[CURLOPT_POSTFIELDS]    = json_encode($json);
+        } elseif ($post !== null) {
+            $opts[CURLOPT_CUSTOMREQUEST] = $method;
+            $opts[CURLOPT_POSTFIELDS]    = http_build_query($post);
+        } elseif ($method !== 'GET') {
+            $opts[CURLOPT_CUSTOMREQUEST] = $method;
+        }
+        $opts[CURLOPT_HTTPHEADER] = $headers;
+        curl_setopt_array($ch, $opts);
+
         $body = (string)curl_exec($ch);
         $res  = [
             'code' => (int)curl_getinfo($ch, CURLINFO_HTTP_CODE),
@@ -84,32 +108,26 @@ final class Client
         return $res;
     }
 
+    /** @return array{code:int, url:string, body:string} */
+    public function get(string $path): array
+    {
+        return $this->request('GET', $path);
+    }
+
     public function login(string $user, string $pass): bool
     {
         $page = $this->get('/login.php');
         if (!preg_match('/name="csrf_token" value="([^"]+)"/', $page['body'], $m)) return false;
 
-        $ch = curl_init($this->base . '/login.php');
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_COOKIEJAR      => $this->jar,
-            CURLOPT_COOKIEFILE     => $this->jar,
-            CURLOPT_TIMEOUT        => 30,
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => http_build_query([
-                'csrf_token' => $m[1],
-                'identity'   => $user,
-                'password'   => $pass,
-                'redirect'   => '',
-            ]),
+        $res = $this->request('POST', '/login.php', [
+            'csrf_token' => $m[1],
+            'identity'   => $user,
+            'password'   => $pass,
+            'redirect'   => '',
         ]);
-        $body = (string)curl_exec($ch);
-        $url  = (string)curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
-        curl_close($ch);
 
-        if (preg_match('/<meta name="csrf-token" content="([^"]+)"/', $body, $mm)) $this->csrf = $mm[1];
-        return !str_contains($url, '/login.php');
+        if (preg_match('/<meta name="csrf-token" content="([^"]+)"/', $res['body'], $mm)) $this->csrf = $mm[1];
+        return !str_contains($res['url'], '/login.php');
     }
 }
 
@@ -126,15 +144,35 @@ function make_user(string $name, string $role, bool $withStats): int
     return $id;
 }
 
-$suffix   = bin2hex(random_bytes(3));
-$adminName = 'admt_' . $suffix;
-$userName  = 'usrt_' . $suffix;
-$adminId   = 0;
-$userId    = 0;
+$suffix     = bin2hex(random_bytes(3));
+$adminName  = 'admt_' . $suffix;
+$userName   = 'usrt_' . $suffix;
+$shadowName = 'shdw_' . $suffix;
+$adminId    = 0;
+$userId     = 0;
+$shadowId   = 0;
+$gameId     = 0;
 
 try {
-    $adminId = make_user($adminName, 'admin', false);   // Admin ohne Statistik-Zeile
-    $userId  = make_user($userName, 'user', true);
+    $adminId  = make_user($adminName, 'admin', false);   // Admin ohne Statistik-Zeile
+    $userId   = make_user($userName, 'user', true);
+    $shadowId = make_user($shadowName, 'user', false);   // meldet sich nie an
+
+    $game = db_row('SELECT id, game_key, name FROM games WHERE is_active = 1 ORDER BY sort_order LIMIT 1');
+    if (!$game) throw new RuntimeException('Kein aktives Spiel für den Ranglisten-Test gefunden.');
+    $gameId = (int)$game['id'];
+
+    // Der Schatten-Nutzer hat einen Score und eine Freundschaft, aber keine stats.
+    dbq(
+        'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, aux_value, won, points_earned, xp_earned, detail, created_at)
+         VALUES (?, ?, "medium", 7, 0, 0, 0, 0, NULL, NOW())',
+        [$shadowId, $gameId]
+    );
+    dbq(
+        'INSERT INTO friendships (user_id_a, user_id_b, status, created_at, responded_at)
+         VALUES (?, ?, "accepted", NOW(), NOW())',
+        [$userId, $shadowId]
+    );
 
     ok((int)db_val('SELECT COUNT(*) FROM user_stats WHERE user_id = ?', [$adminId]) === 0,
         'Admin startet ohne user_stats-Zeile');
@@ -162,16 +200,47 @@ try {
     $userPanel = $user->get('/admin/index.php');
     ok($userPanel['code'] === 403, 'Normaler Nutzer bekommt kein Admin-Panel', 'HTTP ' . $userPanel['code']);
 
+    // ------------------------------------------- Konto ohne Statistik bleibt sichtbar
+    ok((int)db_val('SELECT COUNT(*) FROM user_stats WHERE user_id = ?', [$shadowId]) === 0,
+        'Schatten-Konto hat weiterhin keine user_stats-Zeile');
+
+    $profile = $user->get('/profile.php?u=' . urlencode($shadowName));
+    ok($profile['code'] === 200
+        && !str_contains($profile['body'], 'Profil nicht gefunden')
+        && str_contains($profile['body'], $shadowName),
+        'Profil ohne Statistik-Zeile wird gefunden', 'HTTP ' . $profile['code']);
+    ok(preg_match('/Level\s*1\s*·/u', $profile['body']) === 1 && str_contains($profile['body'], 'Mitglied seit'),
+        'Profil zeigt Startwerte (Level 1)', 'Level-Anzeige fehlt');
+
+    $friends = json_decode($user->get('/api/friends.php?action=list')['body'], true);
+    $friendNames = array_column(array_merge(
+        $friends['friends'] ?? [], $friends['incoming'] ?? [], $friends['outgoing'] ?? []
+    ), 'username');
+    ok(in_array($shadowName, $friendNames, true),
+        'Freundesliste zeigt das Konto', 'Namen: ' . implode(', ', $friendNames));
+
+    $search = json_decode($user->request('POST', '/api/friends.php', null, [
+        'action' => 'search',
+        'q'      => substr($shadowName, 0, 7),
+    ])['body'], true);
+    ok(in_array($shadowName, array_column($search['results'] ?? [], 'username'), true),
+        'Spielersuche findet das Konto', 'Treffer: ' . implode(', ', array_column($search['results'] ?? [], 'username')));
+
+    $lb = $user->get('/leaderboard.php?board=game&game=' . urlencode((string)$game['game_key']));
+    ok($lb['code'] === 200 && str_contains($lb['body'], $shadowName),
+        'Spiel-Rangliste zeigt den Score', 'HTTP ' . $lb['code']);
+
     echo "\nErgebnis: " . ($failures === 0 ? 'alle Prüfungen bestanden' : $failures . ' Fehler') . "\n";
 } catch (Throwable $e) {
     $failures++;
     echo 'ABBRUCH: ' . $e->getMessage() . "\n";
 } finally {
-    if ($adminId) {
-        try { dbq('DELETE FROM user_stats WHERE user_id = ?', [$adminId]); } catch (Throwable $e) {}
-    }
-    if ($adminId && $userId) {
-        try { dbq('DELETE FROM users WHERE id IN (?, ?)', [$adminId, $userId]); } catch (Throwable $e) {}
+    foreach ([$adminId, $userId, $shadowId] as $id) {
+        if (!$id) continue;
+        try { dbq('DELETE FROM game_scores WHERE user_id = ?', [$id]); } catch (Throwable $e) {}
+        try { dbq('DELETE FROM friendships WHERE user_id_a = ? OR user_id_b = ?', [$id, $id]); } catch (Throwable $e) {}
+        try { dbq('DELETE FROM user_stats WHERE user_id = ?', [$id]); } catch (Throwable $e) {}
+        try { dbq('DELETE FROM users WHERE id = ?', [$id]); } catch (Throwable $e) {}
     }
     echo "Testkonten gelöscht.\n";
 }

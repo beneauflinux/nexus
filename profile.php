@@ -7,9 +7,17 @@ $param = trim($_GET['u'] ?? '');
 // ---- Wen zeigen wir? ----
 if ($param !== '') {
     $profile = db_row(
+        // LEFT JOIN: Konten ohne user_stats-Zeile (z. B. von Hand angelegte) sind
+        // trotzdem vorhanden und werden mit Startwerten angezeigt.
         'SELECT u.id, u.username, u.avatar, u.created_at, u.last_seen,
-                s.total_points, s.total_xp, s.level, s.games_played, s.wins, s.losses, s.draws
-           FROM users u JOIN user_stats s ON s.user_id = u.id
+                COALESCE(s.total_points, 0) AS total_points,
+                COALESCE(s.total_xp, 0)     AS total_xp,
+                COALESCE(s.level, 1)        AS level,
+                COALESCE(s.games_played, 0) AS games_played,
+                COALESCE(s.wins, 0)         AS wins,
+                COALESCE(s.losses, 0)       AS losses,
+                COALESCE(s.draws, 0)        AS draws
+           FROM users u LEFT JOIN user_stats s ON s.user_id = u.id
           WHERE u.username = ? AND u.is_active = 1',
         [$param]
     );
