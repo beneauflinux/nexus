@@ -392,6 +392,37 @@ function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?b
 
 // ------------------------------------------------------------------ Kompatibilität
 
+// ------------------------------------------------------------------ Deploy-Status
+
+/** Pfad der Statusdatei, die scripts/post-deploy.php nach jedem Lauf schreibt. */
+function deploy_status_path(): string
+{
+    return APP_ROOT . '/storage/logs/deploy-status.json';
+}
+
+/** Letzten Deploy-Status lesen (null, wenn noch keiner geschrieben wurde). */
+function deploy_status_read(): ?array
+{
+    $file = deploy_status_path();
+    if (!is_file($file)) return null;
+    $raw = @file_get_contents($file);
+    if (!is_string($raw) || $raw === '') return null;
+    $data = json_decode($raw, true);
+    if (!is_array($data) || !isset($data['checked_at_ts'], $data['ok'])) return null;
+    return $data;
+}
+
+/** Deploy-Status schreiben; false, wenn die Datei nicht geschrieben werden kann. */
+function deploy_status_write(array $status): bool
+{
+    $file = deploy_status_path();
+    $dir = dirname($file);
+    if (!is_dir($dir)) @mkdir($dir, 0775, true);
+    $json = json_encode($status, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if (!is_string($json)) return false;
+    return @file_put_contents($file, $json, LOCK_EX) !== false;
+}
+
 /** PHP-8-Helfer für ältere PHP-7.4-Installationen (Achievements nutzen sie). */
 if (!function_exists('str_starts_with')) {
     function str_starts_with(string $haystack, string $needle): bool

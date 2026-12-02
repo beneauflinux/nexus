@@ -52,6 +52,10 @@ $recentMatches = dbq(
 // ------------------------------------------------------------------ Migrationen
 $pendingMigrations = migration_pending();
 
+// ------------------------------------------------------------------ Live-Abgleich
+$deployStatus = deploy_status_read();
+$deployAgeDays = $deployStatus ? (int)floor((time() - (int)$deployStatus['checked_at_ts']) / 86400) : null;
+
 // ------------------------------------------------------------------ Nutzungsanalyse
 $analyticsReady = analytics_schema_ready();
 $an = analytics_summary(30);
@@ -88,6 +92,48 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
         <div class="stat-card"><span class="stat-icon">🎮</span><span class="stat-value"><?= nf($stats['sessions']) ?></span><span class="stat-label">Spielstarts</span></div>
         <div class="stat-card"><span class="stat-icon">🏆</span><span class="stat-value"><?= nf($stats['scores']) ?></span><span class="stat-label">Ergebnisse</span></div>
         <div class="stat-card"><span class="stat-icon">⚔️</span><span class="stat-value"><?= nf($stats['matches']) ?></span><span class="stat-label">1v1-Partien</span></div>
+    </div>
+
+    <div class="card" style="margin-top:1rem;">
+        <div class="admin-card-head">
+            <h2>🚀 Live-Abgleich <span class="text-muted" style="font-size:.72rem; font-weight:500;">· letzte Deploy-Prüfung</span></h2>
+            <a class="btn btn-ghost btn-sm" href="<?= url('check.php') ?>">System-Check</a>
+        </div>
+        <div style="padding:1rem 1.25rem;">
+            <?php if (!$deployStatus): ?>
+                <p class="text-muted" style="margin:0;">Noch keine Deploy-Prüfung gespeichert. Auf dem Server <code>php scripts/post-deploy.php https://duopen.de</code> ausführen – oder als Plesk-Deploy-Aktion eintragen.</p>
+            <?php else: ?>
+                <p style="margin:0 0 .6rem;">
+                    <span class="badge <?= !empty($deployStatus['ok']) ? 'badge-level' : 'badge-ach' ?>">
+                        <?= !empty($deployStatus['ok']) ? '✓ Deploy geprüft' : '✗ Deploy-Prüfung fehlgeschlagen' ?>
+                    </span>
+                    <strong><?= e((string)($deployStatus['checked_at'] ?? '?')) ?></strong>
+                    · <?= nf((int)($deployStatus['checks'] ?? 0)) ?> Prüfungen
+                    · <?= nf((int)($deployStatus['failures'] ?? 0)) ?> Fehler
+                </p>
+                <p class="text-muted" style="margin:0 0 .4rem; font-size:.9rem;">
+                    Ziel: <?= e((string)($deployStatus['url'] ?? '')) ?>
+                    · Version <?= e((string)($deployStatus['app_version'] ?? '?')) ?>
+                    · PHP <?= e((string)($deployStatus['php'] ?? '?')) ?>
+                </p>
+                <p style="margin:0; font-size:.9rem;">
+                    Offene Migrationen: <strong><?= count($deployStatus['pending_migrations'] ?? []) ?></strong>
+                    <?php if (!empty($deployStatus['pending_migrations'])): ?>
+                        – <?= e(implode(', ', (array)$deployStatus['pending_migrations'])) ?>
+                    <?php endif; ?>
+                </p>
+                <?php if (!empty($deployStatus['failed'])): ?>
+                    <p class="text-muted" style="margin:.5rem 0 0; font-size:.88rem;">
+                        Fehlgeschlagen: <?= e(implode(', ', (array)$deployStatus['failed'])) ?>
+                    </p>
+                <?php endif; ?>
+                <?php if ($deployAgeDays !== null && $deployAgeDays > 7): ?>
+                    <p class="text-muted" style="margin:.5rem 0 0; font-size:.88rem;">
+                        ⚠ Die letzte Prüfung ist <?= nf($deployAgeDays) ?> Tage alt – nach dem nächsten Deploy erneut ausführen.
+                    </p>
+                <?php endif; ?>
+            <?php endif; ?>
+        </div>
     </div>
 
     <div class="card admin-analytics-teaser">

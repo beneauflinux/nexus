@@ -194,6 +194,7 @@ try {
         'Dashboard wird gerendert', 'Seite wirkt wie das Login-Formular');
 
     $panel = $admin->get('/admin/index.php');
+    ok(str_contains($panel['body'], 'Live-Abgleich'), 'Admin-Panel zeigt den Live-Abgleich');
     ok($panel['code'] === 200 && !str_contains($panel['body'], 'Kein Zugriff'),
         'Admin-Panel öffnet sich', 'HTTP ' . $panel['code']);
 

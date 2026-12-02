@@ -66,16 +66,19 @@ if ($baseUrl === '') {
 // ---------------------------------------------------------------- Ausgabe
 $checks   = 0;
 $failures = 0;
+$failedLabels = [];
+$migrationsRan = [];
 
 function pd_check(string $label, bool $ok, string $detail = ''): void
 {
-    global $checks, $failures;
+    global $checks, $failures, $failedLabels;
     $checks++;
     if ($ok) {
         echo "  ✓ {$label}\n";
         return;
     }
     $failures++;
+    $failedLabels[] = $label;
     echo "  ✗ {$label}" . ($detail !== '' ? " – {$detail}" : '') . "\n";
 }
 
@@ -148,6 +151,7 @@ if ($dbOk) {
                 try {
                     $count = migration_run_file($file);
                     migration_mark($file, 'run');
+                    $migrationsRan[] = $file;
                     echo "    ✓ {$file} ({$count} Anweisung" . ($count === 1 ? '' : 'en') . ")\n";
                 } catch (Throwable $e) {
                     pd_check("Migration {$file}", false, $e->getMessage());
@@ -245,7 +249,25 @@ pd_check(
 );
 
 // ---------------------------------------------------------------- Ergebnis
+$status = [
+    'checked_at'         => date('Y-m-d H:i:s'),
+    'checked_at_ts'      => time(),
+    'url'                => $baseUrl,
+    'php'                => PHP_VERSION,
+    'app_version'        => APP_VERSION,
+    'ok'                 => $failures === 0,
+    'checks'             => $checks,
+    'failures'           => $failures,
+    'failed'             => $failedLabels,
+    'pending_migrations' => $dbOk ? migration_pending() : [],
+    'migrations_ran'     => $migrationsRan,
+];
+$statusSaved = deploy_status_write($status);
+
 echo "\n" . str_repeat('-', 60) . "\n";
+echo $statusSaved
+    ? "  Status gespeichert (storage/logs/deploy-status.json).\n"
+    : "  ! Statusdatei konnte nicht geschrieben werden – storage/logs prüfen.\n";
 if ($failures === 0) {
     echo "✓ Deploy-Prüfung bestanden ({$checks} Prüfungen).\n";
     exit(0);
