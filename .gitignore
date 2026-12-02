@@ -47,3 +47,6 @@ vendor/
 
 # Lokale Wegwerf-Datenbank (scripts/dev-db.php)
 storage/devdb/
+
+# Messreihen für Hoster-Nachweise (scripts/bench-watch.php)
+storage/bench/
