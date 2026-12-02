@@ -73,7 +73,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $analyticsConsent ? date('Y-m-d H:i:s') : null,
             ]);
             $userId = (int)$pdo->lastInsertId();
-            $pdo->prepare('INSERT INTO user_stats (user_id, level) VALUES (?, 1)')->execute([$userId]);
+            // Zentrale Stelle für die Statistik-Zeile: Jede Kontoanlage bekommt
+            // sie hier, damit Punkte/XP nie ins Leere laufen (idempotent).
+            ensure_user_stats($userId);
             try {
                 // Start-Elo für Schach (falls die Migration bereits eingespielt ist)
                 $pdo->prepare('INSERT IGNORE INTO chess_ratings (user_id) VALUES (?)')->execute([$userId]);

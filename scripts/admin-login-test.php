@@ -15,6 +15,7 @@
  *   2. Ein Konto, das sich nie anmeldet (also ohne Statistik-Zeile bleibt),
  *      darf nicht unsichtbar sein: Profil, Freundesliste, Spielersuche und
  *      Spiel-Rangliste müssen es mit Startwerten zeigen.
+ *   3. Eine normale Registrierung legt die Statistik-Zeile sofort mit an.
  *
  * Aufruf (Server läuft, z. B. php -d extension=pdo_mysql -S 127.0.0.1:8080 -t .):
  *   php -d extension=pdo_mysql scripts/admin-login-test.php http://127.0.0.1:8080
@@ -230,12 +231,36 @@ try {
     ok($lb['code'] === 200 && str_contains($lb['body'], $shadowName),
         'Spiel-Rangliste zeigt den Score', 'HTTP ' . $lb['code']);
 
+    // ------------------------------------------------- Registrierung schützt die Zeile
+    $regName = 'regt_' . $suffix;
+    $reg = new Client($base);
+    $regPage = $reg->get('/register.php');
+    $registered = false;
+    if (preg_match('/name="csrf_token" value="([^"]+)"/', $regPage['body'], $m)) {
+        $res = $reg->request('POST', '/register.php', [
+            'csrf_token'       => $m[1],
+            'username'         => $regName,
+            'email'            => $regName . '@example.invalid',
+            'password'         => 'Testpasswort123!',
+            'password_confirm' => 'Testpasswort123!',
+            'birthdate'        => '1990-01-01',
+            'age_confirm'      => '1',
+            'terms'            => '1',
+        ]);
+        $registered = !str_contains($res['url'], '/register.php');
+    }
+    $regId = (int)(db_val('SELECT id FROM users WHERE username = ?', [$regName]) ?? 0);
+    ok($registered && $regId > 0
+        && (int)db_val('SELECT COUNT(*) FROM user_stats WHERE user_id = ?', [$regId]) === 1,
+        'Registrierung legt die Statistik-Zeile an',
+        $registered ? 'Konto angelegt, aber ohne user_stats-Zeile' : 'Registrierung fehlgeschlagen');
+
     echo "\nErgebnis: " . ($failures === 0 ? 'alle Prüfungen bestanden' : $failures . ' Fehler') . "\n";
 } catch (Throwable $e) {
     $failures++;
     echo 'ABBRUCH: ' . $e->getMessage() . "\n";
 } finally {
-    foreach ([$adminId, $userId, $shadowId] as $id) {
+    foreach ([$adminId, $userId, $shadowId, $regId ?? 0] as $id) {
         if (!$id) continue;
         try { dbq('DELETE FROM game_scores WHERE user_id = ?', [$id]); } catch (Throwable $e) {}
         try { dbq('DELETE FROM friendships WHERE user_id_a = ? OR user_id_b = ?', [$id, $id]); } catch (Throwable $e) {}

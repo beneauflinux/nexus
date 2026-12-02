@@ -20,10 +20,16 @@ function check_achievements(PDO $pdo, int $userId): array
     $stmt->execute([$userId]);
     foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $aid) $owned[(int)$aid] = true;
 
-    // Basisdaten einmal laden
+    // Basisdaten einmal laden. Altkonten ohne Statistik-Zeile bekommen sie
+    // hier, damit spätere Bonus-Gutschriften nicht ins Leere laufen.
     $stats = $pdo->prepare('SELECT games_played, wins, total_points, level FROM user_stats WHERE user_id = ?');
     $stats->execute([$userId]);
-    $s = $stats->fetch() ?: ['games_played' => 0, 'wins' => 0, 'total_points' => 0, 'level' => 1];
+    $s = $stats->fetch();
+    if (!$s) {
+        $pdo->prepare('INSERT IGNORE INTO user_stats (user_id) VALUES (?)')->execute([$userId]);
+        $stats->execute([$userId]);
+        $s = $stats->fetch() ?: ['games_played' => 0, 'wins' => 0, 'total_points' => 0, 'level' => 1];
+    }
 
     $stmtF = $pdo->prepare('SELECT COUNT(*) FROM friendships
                              WHERE status = "accepted" AND (user_id_a = ? OR user_id_b = ?)');
@@ -155,9 +161,12 @@ function unlock_achievement(PDO $pdo, int $userId, string $achKey, string $reaso
     $pts = (int)$ach['points_reward'];
     $xp  = (int)$ach['xp_reward'];
     if ($pts > 0 || $xp > 0) {
-        [$newLevel] = level_from_xp(
-            (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userId]) + $xp
-        );
+        $xpNow = db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userId]);
+        if ($xpNow === null) {
+            $pdo->prepare('INSERT IGNORE INTO user_stats (user_id) VALUES (?)')->execute([$userId]);
+            $xpNow = 0;
+        }
+        [$newLevel] = level_from_xp((int)$xpNow + $xp);
         $pdo->prepare('UPDATE user_stats SET total_points = total_points + ?, total_xp = total_xp + ?, level = ?, updated_at = NOW()
                         WHERE user_id = ?')
             ->execute([$pts, $xp, $newLevel, $userId]);

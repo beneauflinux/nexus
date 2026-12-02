@@ -108,6 +108,18 @@ if ($dbOk) {
         : 'alle ' . count(migration_files()) . ' Migrationen registriert';
     $add('Datenbank', 'Migrationen eingespielt', $pendingMigrations === [], $migrationDetail, true);
 
+    // Konten ohne Statistik-Zeile können sich zwar anmelden (Login zieht die
+    // Zeile nach), ihre Punkte/XP wären bis dahin aber unsichtbar. Deshalb als
+    // Warnung sichtbar machen, statt still zu bleiben.
+    $missingStats = (int)db_val(
+        'SELECT COUNT(*) FROM users u LEFT JOIN user_stats s ON s.user_id = u.id WHERE s.user_id IS NULL'
+    );
+    $add('Datenbank', 'Alle Konten haben eine Statistik-Zeile', $missingStats === 0,
+        $missingStats === 0
+            ? 'keine Lücken'
+            : $missingStats . ' Konto/Konten ohne user_stats-Zeile – database/migrate-user-stats-backfill.sql einspielen (php scripts/migrate.php)',
+        true);
+
     $gameCount = (int)db_val('SELECT COUNT(*) FROM games');
     $achCount  = (int)db_val('SELECT COUNT(*) FROM achievements');
     $add('Datenbank', 'Spiele-Seed-Daten', $gameCount >= 12, $gameCount . ' Spiele registriert (erwartet: mindestens 12)');

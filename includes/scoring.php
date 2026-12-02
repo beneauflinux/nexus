@@ -145,8 +145,13 @@ function evaluate_and_award(string $token, array $result): array
         // Tages-Challenge-Versuch abschließen (gleiche Transaktion).
         $dailyResult = daily_finish($pdo, $session, $eval);
 
-        // User-Statistiken + Level atomar aktualisieren
+        // User-Statistiken + Level atomar aktualisieren. Fehlt die Zeile
+        // (Altkonto), erst anlegen – sonst gingen Punkte/XP still verloren.
         $stats = db_row('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE', [$user['id']]);
+        if (!$stats) {
+            $pdo->prepare('INSERT IGNORE INTO user_stats (user_id) VALUES (?)')->execute([$user['id']]);
+            $stats = db_row('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE', [$user['id']]);
+        }
         $oldXp = (int)$stats['total_xp'];
         $newXp = $oldXp + $eval['xp'];
         $oldLevel = (int)$stats['level'];

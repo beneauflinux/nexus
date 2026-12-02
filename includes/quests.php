@@ -265,9 +265,15 @@ function quest_claim(int $userId, string $key): array
             return ['ok' => false, 'code' => 'already', 'already' => true, 'error' => 'Belohnung wurde bereits abgeholt.'];
         }
 
+        // Altkonten ohne Statistik-Zeile: erst anlegen, sonst liefe das UPDATE
+        // unten ins Leere und die Quest-Belohnung wäre verloren.
         $stats = db_row('SELECT total_xp, level FROM user_stats WHERE user_id = ? FOR UPDATE', [$userId]);
-        $oldLevel = $stats ? (int)$stats['level'] : 1;
-        $newXp    = ($stats ? (int)$stats['total_xp'] : 0) + (int)$def['xp'];
+        if (!$stats) {
+            dbq('INSERT IGNORE INTO user_stats (user_id) VALUES (?)', [$userId]);
+            $stats = db_row('SELECT total_xp, level FROM user_stats WHERE user_id = ? FOR UPDATE', [$userId]);
+        }
+        $oldLevel = (int)$stats['level'];
+        $newXp    = (int)$stats['total_xp'] + (int)$def['xp'];
         [$newLevel] = level_from_xp($newXp);
 
         dbq(
