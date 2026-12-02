@@ -170,7 +170,8 @@ dq_section('PHP-Fehlerlog');
 
 $logFile = APP_ROOT . '/storage/logs/php-errors.log';
 if (!is_file($logFile)) {
-    dq_line('Logdatei vorhanden', 'nein (' . $logFile . ')', false);
+    // Noch keine Fehler geschrieben – kein Befund (frische Installation/CI).
+    dq_line('Logdatei', 'noch nicht vorhanden', true);
 } else {
     dq_line('Logdatei', str_replace(APP_ROOT, '.', $logFile), true);
     dq_line('Größe', number_format((int)filesize($logFile), 0, ',', '.') . ' Bytes', true);

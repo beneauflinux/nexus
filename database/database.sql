@@ -287,7 +287,8 @@ CREATE TABLE login_attempts (
   username     VARCHAR(190) NOT NULL DEFAULT '',
   attempted_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  KEY idx_la_lookup (ip, username, attempted_at)
+  KEY idx_la_lookup (ip, username, attempted_at),
+  KEY idx_la_time (attempted_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------------------------

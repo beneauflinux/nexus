@@ -79,6 +79,12 @@ jobs:
             exit 1
           fi
 
+      - name: Datenqualität (nur lesend, muss sauber durchlaufen)
+        run: |-
+          set -euo pipefail
+          php scripts/data-quality.php | tee /tmp/data-quality.log
+          grep -q "Keine Auffälligkeiten" /tmp/data-quality.log
+
       - name: Ablauftests (Server + Smoke + Reversi + Admin-Login)
         env:
           NEXUS_TEST_DB: '1'

@@ -481,6 +481,8 @@ $nameB = 'sm_' . $suffix . 'b';
 $userA = 0;
 $userB = 0;
 $userQ = 0;
+$oldLoginName = '';
+$freshLoginName = '';
 
 try {
     $userA = smoke_user($nameA);
@@ -536,6 +538,60 @@ try {
     check('Sieg gewertet', (int)($win['awarded']['points'] ?? 0) === 30, 'points=' . ($win['awarded']['points'] ?? 'fehlt'));
     $rivalPoints = (int)($win['match']['awards'][(string)$userB]['points'] ?? 0);
     check('Gegner erhält Trostpunkte', $rivalPoints >= 1, 'points=' . $rivalPoints);
+
+    echo "\n1v1 (Vier gewinnt bis zum Sieg)\n";
+    $cfWinInvite = $clientA->api('POST', '/api/invites.php', [
+        'action'   => 'send',
+        'user_id'  => $userB,
+        'game_key' => 'connect-four',
+    ]);
+    $cfWinAccept = $clientB->api('POST', '/api/invites.php', [
+        'action'        => 'accept',
+        'invitation_id' => (int)($cfWinInvite['invitation_id'] ?? 0),
+    ]);
+    $cfWinMatch = (int)($cfWinAccept['match_id'] ?? 0);
+    check('Vier gewinnt: Partie angelegt', $cfWinMatch > 0, (string)($cfWinAccept['error'] ?? ''));
+
+    // A spielt X und gewinnt senkrecht in Spalte 0, B wirft dazwischen in Spalte 1.
+    $cfWinLast = [];
+    foreach ([[$clientA, 0], [$clientB, 1], [$clientA, 0], [$clientB, 1], [$clientA, 0], [$clientB, 1], [$clientA, 0]] as [$client, $column]) {
+        $cfWinLast = $client->api('POST', '/api/match.php', ['action' => 'move', 'match_id' => $cfWinMatch, 'column' => $column]);
+        if (($cfWinLast['ok'] ?? false) !== true) {
+            check('Vier gewinnt: Zug in Spalte ' . $column . ' akzeptiert', false, (string)($cfWinLast['error'] ?? ''));
+        }
+    }
+    check('Vier gewinnt: Sieg gewertet', (int)($cfWinLast['awarded']['points'] ?? 0) === 30,
+        'points=' . ($cfWinLast['awarded']['points'] ?? 'fehlt'));
+
+    echo "\n1v1 (Schach, Aufgabe)\n";
+    $chInvite = $clientA->api('POST', '/api/invites.php', [
+        'action'   => 'send',
+        'user_id'  => $userB,
+        'game_key' => 'chess',
+        'rated'    => false,
+    ]);
+    $chAccept = $clientB->api('POST', '/api/invites.php', [
+        'action'        => 'accept',
+        'invitation_id' => (int)($chInvite['invitation_id'] ?? 0),
+    ]);
+    $chMatch = (int)($chAccept['match_id'] ?? 0);
+    check('Schach: Partie angelegt', $chMatch > 0, (string)($chAccept['error'] ?? ''));
+
+    $chMove1 = $clientA->api('POST', '/api/match.php', ['action' => 'move', 'match_id' => $chMatch, 'from' => 'e2', 'to' => 'e4']);
+    check('Schach: erster Zug akzeptiert', ($chMove1['ok'] ?? false) === true, (string)($chMove1['error'] ?? ''));
+    $chMove2 = $clientB->api('POST', '/api/match.php', ['action' => 'move', 'match_id' => $chMatch, 'from' => 'e7', 'to' => 'e5']);
+    check('Schach: Antwortzug akzeptiert', ($chMove2['ok'] ?? false) === true, (string)($chMove2['error'] ?? ''));
+
+    $chResign = $clientB->api('POST', '/api/match.php', ['action' => 'resign', 'match_id' => $chMatch]);
+    check('Schach: Aufgabe akzeptiert', ($chResign['ok'] ?? false) === true, (string)($chResign['error'] ?? ''));
+    $chRow = db_row('SELECT status, winner_user_id FROM multiplayer_matches WHERE id = ?', [$chMatch]);
+    check('Schach: Partie beendet, Gegner siegt',
+        ($chRow['status'] ?? '') === 'finished' && (int)($chRow['winner_user_id'] ?? 0) === $userA,
+        'status=' . ($chRow['status'] ?? '?') . ', winner=' . ($chRow['winner_user_id'] ?? '?'));
+    check('Schach: Sieger erhält Punkte', (int)db_val(
+        'SELECT COALESCE(SUM(points_earned), 0) FROM game_scores WHERE user_id = ? AND game_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 10 MINUTE)',
+        [$userA, (int)db_val('SELECT id FROM games WHERE game_key = "chess"')]
+    ) > 0);
 
     echo "\nAbbruch-Regel (Vier gewinnt)\n";
     $cfInvite = $clientA->api('POST', '/api/invites.php', [
@@ -1034,6 +1090,37 @@ try {
     check('Runde trotz Tageslimit gewertet', ($capped['ok'] ?? false) === true, (string)($capped['error'] ?? ''));
     check('Genau ein Mindestpunkt', (int)($capped['points'] ?? 0) === 1, 'points=' . ($capped['points'] ?? 'fehlt'));
 
+    echo "\nLogin-Aufräumen\n";
+    $loginIp = '127.0.0.1';
+    $oldLoginName = 'sm_' . $suffix . 'old';
+    $freshLoginName = 'sm_' . $suffix . 'fresh';
+
+    dbq('INSERT INTO login_attempts (ip, username, attempted_at) VALUES
+         (?, ?, DATE_SUB(NOW(), INTERVAL 3 DAY)), (?, ?, DATE_SUB(NOW(), INTERVAL 2 DAY))',
+        [$loginIp, $oldLoginName, $loginIp, $oldLoginName]);
+    $staleLogin = new SmokeClient($baseUrl);
+    $staleLogin->login($oldLoginName, 'FalschesPasswort1!');
+    check('Alter Login-Versuch verschwindet beim nächsten Versuch',
+        (int)db_val('SELECT COUNT(*) FROM login_attempts
+                      WHERE username = ? AND attempted_at < DATE_SUB(NOW(), INTERVAL 1 DAY)', [$oldLoginName]) === 0);
+
+    for ($i = 0; $i < 5; $i++) {
+        dbq('INSERT INTO login_attempts (ip, username, attempted_at) VALUES (?, ?, NOW())', [$loginIp, $freshLoginName]);
+    }
+    $lockedLogin = new SmokeClient($baseUrl);
+    $loginPage = $lockedLogin->request('GET', '/login.php');
+    preg_match('/name="csrf_token" value="([^"]+)"/', $loginPage['body'], $loginCsrf);
+    $lockResponse = $lockedLogin->request('POST', '/login.php', [
+        'csrf_token' => $loginCsrf[1] ?? '',
+        'identity'   => $freshLoginName,
+        'password'   => 'FalschesPasswort1!',
+    ]);
+    check('Aktive Sperre greift weiterhin',
+        str_contains($lockResponse['body'], 'Zu viele fehlgeschlagene Anmeldeversuche'));
+    check('Frische Login-Versuche bleiben erhalten',
+        (int)db_val('SELECT COUNT(*) FROM login_attempts WHERE username = ?', [$freshLoginName]) === 5,
+        'verbleibend: ' . (int)db_val('SELECT COUNT(*) FROM login_attempts WHERE username = ?', [$freshLoginName]));
+
     echo "\nKonto löschen\n";
     // Raum von A, in dem B nur Gast ist: Der Raum gehört A und verschwindet nicht
     // über Bs CASCADE – er muss trotzdem mit, samt aktiver Partie.
@@ -1072,6 +1159,8 @@ try {
     if ($userB > 0) dbq('DELETE FROM users WHERE id = ?', [$userB]);
     if ($userQ > 0) dbq('DELETE FROM users WHERE id = ?', [$userQ]);
     dbq('DELETE FROM login_attempts WHERE ip = "10.0.0.9"');
+    if ($oldLoginName !== '') dbq('DELETE FROM login_attempts WHERE username = ?', [$oldLoginName]);
+    if ($freshLoginName !== '') dbq('DELETE FROM login_attempts WHERE username = ?', [$freshLoginName]);
 
     $left = (int)db_val('SELECT COUNT(*) FROM users WHERE id IN (?, ?, ?)', [$userA, $userB, $userQ]);
     $claimsLeft = (int)db_val('SELECT COUNT(*) FROM user_quest_claims WHERE user_id IN (?, ?, ?)', [$userA, $userB, $userQ]);
