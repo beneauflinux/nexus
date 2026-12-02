@@ -9,6 +9,9 @@ $identity = '';
 if (($_GET['age'] ?? '') === 'blocked') {
     $error = 'Dein Account wurde gesperrt und gelöscht, da die Nutzung erst ab 18 Jahren möglich ist.';
 }
+if (($_GET['err'] ?? '') === 'csrf') {
+    $error = 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.';
+}
 
 $notice = '';
 if (($_GET['deleted'] ?? '') === '1') {
@@ -16,7 +19,17 @@ if (($_GET['deleted'] ?? '') === '1') {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    csrf_check();
+    // Abgelaufenes Token nicht als rohe JSON-Antwort ausliefern, sondern zum
+    // Formular zurück (inkl. gewünschtem Ziel), damit eine lesbare Meldung erscheint.
+    if (!csrf_valid()) {
+        $back = 'login.php?err=csrf';
+        $red  = $_POST['redirect'] ?? ($_GET['redirect'] ?? '');
+        if (is_string($red) && preg_match('#^/?[A-Za-z0-9_\-./]+\.php#', $red) && !str_contains($red, '..')) {
+            $back .= '&redirect=' . urlencode(ltrim($red, '/'));
+        }
+        redirect($back);
+    }
+
     $identity = trim($_POST['identity'] ?? '');
     $password = $_POST['password'] ?? '';
     $remember = !empty($_POST['remember']);

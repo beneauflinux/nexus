@@ -14,9 +14,15 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect('dashboard.php');
 }
 
-csrf_check();
 $user = current_user();
 $redirect = consent_safe_redirect((string)($_POST['redirect'] ?? 'dashboard.php'));
+
+// Abgelaufenes Token: zurück zur Seite mit dem Pflicht-Popup und lesbarer
+// Meldung statt einer rohen JSON-Antwort.
+if (!csrf_valid()) {
+    consent_set_error('Deine Sitzung ist abgelaufen. Bitte bestätige erneut.');
+    redirect($redirect);
+}
 $birthdate = trim((string)($_POST['birthdate'] ?? ''));
 $age = age_from_birthdate($birthdate);
 $ageConfirm = !empty($_POST['age_confirm']);
