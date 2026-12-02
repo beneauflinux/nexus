@@ -10,6 +10,7 @@
  * Aufruf:
  *   php scripts/bench.php https://deine-domain.tld
  *   php scripts/bench.php https://deine-domain.tld --runs=5 --timeout=20
+ *   php scripts/bench.php https://deine-domain.tld --insecure   (nur messen, ohne Zertifikatsprüfung)
  *   php scripts/bench.php http://127.0.0.1:8080 --path=/ --path=/dashboard.php
  *
  * Ohne URL wird APP_URL aus includes/config.php verwendet.
@@ -43,14 +44,17 @@ const BENCH_PAGES = [
 ];
 
 // ---------------------------------------------------------------- Argumente
-$baseUrl = '';
-$runs    = 3;
-$timeout = 15;
-$paths   = [];
+$baseUrl  = '';
+$runs     = 3;
+$timeout  = 15;
+$paths    = [];
+$insecure = false;
 
 foreach (array_slice($argv, 1) as $arg) {
     if (str_starts_with($arg, '--runs=')) {
         $runs = max(1, min(20, (int)substr($arg, 7)));
+    } elseif ($arg === '--insecure') {
+        $insecure = true;
     } elseif (str_starts_with($arg, '--timeout=')) {
         $timeout = max(3, min(60, (int)substr($arg, 10)));
     } elseif (str_starts_with($arg, '--path=')) {
@@ -83,6 +87,37 @@ $pages = $paths ?: BENCH_PAGES;
 // ---------------------------------------------------------------- Messung
 
 /**
+ * CA-Bündel suchen: ohne konfiguriertes curl.cainfo schlägt die
+ * Zertifikatsprüfung unter Windows sonst mit „unable to get local issuer
+ * certificate“ fehl, obwohl die Seite in Ordnung ist.
+ */
+function bench_ca_bundle(): ?string
+{
+    static $found = false;
+    if ($found !== false) return $found;
+
+    $candidates = [
+        (string)ini_get('curl.cainfo'),
+        (string)ini_get('openssl.cafile'),
+        (string)(openssl_get_cert_locations()['default_cert_file'] ?? ''),
+        'C:/Program Files/Git/usr/ssl/certs/ca-bundle.crt',
+        'C:/Program Files (x86)/Git/usr/ssl/certs/ca-bundle.crt',
+        '/etc/ssl/certs/ca-certificates.crt',
+        '/etc/pki/tls/certs/ca-bundle.crt',
+        '/usr/local/etc/openssl/cert.pem',
+    ];
+
+    $found = null;
+    foreach ($candidates as $file) {
+        if ($file !== '' && is_file($file)) {
+            $found = $file;
+            break;
+        }
+    }
+    return $found;
+}
+
+/**
  * Eine Anfrage messen.
  * @return array{ok:bool, status:int, connect:float, ttfb:float, total:float, size:int, error:string}
  */
@@ -98,7 +133,17 @@ function bench_request(string $url, int $timeout): array
             CURLOPT_USERAGENT       => 'NEXUS-Bench/1.0',
             CURLOPT_HTTPHEADER      => ['Cache-Control: no-cache', 'Pragma: no-cache'],
         ]);
-        $body   = curl_exec($ch);
+
+        $ca = bench_ca_bundle();
+        if ($ca !== null) {
+            curl_setopt($ch, CURLOPT_CAINFO, $ca);
+        }
+        if (($GLOBALS['bench_insecure'] ?? false) === true) {
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+        }
+
+        $body = curl_exec($ch);
         $info   = curl_getinfo($ch);
         $err    = curl_error($ch);
         curl_close($ch);
@@ -194,7 +239,15 @@ function bench_ms(float $seconds, int $decimals = 0): string
 echo "NEXUS Arcade – Antwortzeiten\n";
 echo "  Ziel:   {$baseUrl}\n";
 echo "  Läufe:  {$runs} pro Seite, Zeitlimit {$timeout}s\n";
-echo "  Client: " . (function_exists('curl_init') ? 'cURL' : 'Socket') . ', PHP ' . PHP_VERSION . "\n\n";
+$GLOBALS['bench_insecure'] = $insecure;
+
+echo "  Client: " . (function_exists('curl_init') ? 'cURL' : 'Socket') . ', PHP ' . PHP_VERSION . "\n";
+if ($insecure) {
+    echo "  TLS:    Zertifikatsprüfung aus (nur Messung)\n";
+} elseif (function_exists('curl_init') && str_starts_with($baseUrl, 'https') && bench_ca_bundle() === null) {
+    echo "  TLS:    kein CA-Bündel gefunden (curl.cainfo/openssl.cafile) – HTTPS braucht --insecure\n";
+}
+echo "\n";
 
 printf("  %-38s %-6s %9s %11s %11s %8s\n", 'Seite', 'Status', 'Connect', 'TTFB', 'Gesamt', 'Größe');
 echo '  ' . str_repeat('-', 88) . "\n";
@@ -232,15 +285,25 @@ foreach ($pages as $path => $label) {
     }
 
     $reachable++;
+    $medianTotal = bench_median($totals);
+    $worstTotal  = max($totals);
+    $spikeLimit  = max(0.4, $medianTotal * 3);
+    $spikes      = 0;
+    foreach ($totals as $total) {
+        if ($total > $spikeLimit) $spikes++;
+    }
+
     $results[$path] = [
         'label'   => $label,
         'ok'      => true,
         'status'  => $status,
         'ttfb'    => bench_median($ttfbs),
-        'total'   => bench_median($totals),
+        'total'   => $medianTotal,
         'connect' => bench_median($connects),
         'size'    => $size,
         'spread'  => max($ttfbs) - min($ttfbs),
+        'spikes'  => $spikes,
+        'worst'   => $worstTotal,
     ];
 
     printf(
@@ -272,7 +335,25 @@ foreach ($results as $path => $r) {
 $phpMedian = bench_median($phpTtfb);
 $connectMedian = bench_median(array_map(static fn(array $r): float => (float)$r['connect'], array_filter($results, static fn(array $r): bool => (bool)$r['ok'])));
 
-echo "Einordnung\n";
+echo "\nEinordnung\n";
+
+$phpSpikes   = 0;
+$staticSpikes = 0;
+$spikeLines  = [];
+foreach ($results as $path => $r) {
+    if (!$r['ok'] || ($r['spikes'] ?? 0) === 0) continue;
+    if ($path === '/assets/css/style.css') {
+        $staticSpikes += (int)$r['spikes'];
+    } else {
+        $phpSpikes += (int)$r['spikes'];
+    }
+    $spikeLines[] = '  – ' . $r['label'] . ': ' . $r['spikes'] . ' von ' . $runs
+        . ' Läufen über ' . bench_ms((float)max(0.4, $r['total'] * 3)) . ' ms, schlechtester '
+        . bench_ms((float)$r['worst']) . ' ms';
+}
+if ($spikeLines !== []) {
+    echo "  • Ausreißer (mehr als das Dreifache des Medians):\n" . implode("\n", $spikeLines) . "\n";
+}
 
 if ($static !== null && $static['ok'] && $connectMedian > 0.2) {
     echo "  • Verbindungsaufbau im Median " . bench_ms($connectMedian) . " ms: Das ist Netz-/Serverdistanz,\n"
@@ -283,7 +364,14 @@ if ($static !== null && $static['ok'] && $connectMedian > 0.2) {
 if ($static !== null && $static['ok']) {
     $staticTtfb = $static['ttfb'];
 
-    if ($staticTtfb > 0.4) {
+    if ($staticSpikes === 0 && $phpSpikes > 0) {
+        echo "  • Ausfälle treffen nur PHP-Seiten, die statische Datei ist stabil: Das spricht für\n"
+            . "    PHP-FPM, MySQL oder die Platte des Hosters (Worker-Start, Verbindungsaufbau,\n"
+            . "    IO-Spitzen) – nicht für die Leitung und nicht für zu große Datenmengen.\n";
+    } elseif ($staticSpikes > 0) {
+        echo "  • Auch die statische Datei hat Ausreißer: Das deutet auf den Host oder die Leitung\n"
+            . "    (Auslastung, IO, Packet Loss), nicht auf PHP.\n";
+    } elseif ($staticTtfb > 0.4) {
         echo "  • Auch die statische CSS-Datei braucht " . bench_ms($staticTtfb) . " ms bis zum ersten Byte.\n"
             . "    Eine Datei ohne PHP und ohne Datenbank ist langsam – das spricht für den Server\n"
             . "    (CPU, Platte, Auslastung) oder die Leitung, nicht für den Anwendungscode.\n";

@@ -148,6 +148,8 @@ php scripts/bench.php https://deine-domain.tld --runs=5
 
 Bleibt auch die CSS-Datei langsam, bremst Server oder Leitung; ist nur PHP langsam, liegt es an der Anwendung oder der Datenbank. Die Messung läuft ohne Cache und ohne Kompression, damit die Werte vergleichbar sind.
 
+Findet PHP unter Windows kein CA-Bündel (`curl.cainfo`/`openssl.cafile`), bricht die Messung gegen HTTPS mit „unable to get local issuer certificate" ab. Dann entweder in der `php.ini` auf ein `cacert.pem` zeigen oder mit `--insecure` nur messen (die Zeiten sind davon unberührt, die Zertifikatsprüfung ist dann aus).
+
 ## Deployment per Plesk Git (ohne SSH)
 
 Statt Dateien per SFTP hochzuladen, kann Plesk den Stand direkt aus dem GitHub-Repo holen und in den Docroot legen. Voraussetzung: die Erweiterung **Git** ist in deinem Plesk vorhanden.
