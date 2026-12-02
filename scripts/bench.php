@@ -15,6 +15,10 @@
  * Ohne URL wird APP_URL aus includes/config.php verwendet.
  * Exit-Codes: 0 = Messung gelaufen, 1 = keine Seite erreichbar, 2 = Aufruf ohne URL.
  *
+ * Hinweis für Git Bash unter Windows: Argumente wie --path=/dashboard.php werden
+ * von der Shell in einen Windows-Pfad umgeschrieben. Dort mit
+ * MSYS2_ARG_CONV_EXCL='*' php scripts/bench.php … aufrufen.
+ *
  * Gemessen wird ohne Cache (Cache-Control: no-cache plus eigener Query-Parameter)
  * und ohne Kompression, damit die Werte untereinander vergleichbar sind.
  */
@@ -51,6 +55,13 @@ foreach (array_slice($argv, 1) as $arg) {
         $timeout = max(3, min(60, (int)substr($arg, 10)));
     } elseif (str_starts_with($arg, '--path=')) {
         $path = substr($arg, 7);
+        if (!str_starts_with($path, '/')) {
+            // Git Bash übersetzt Argumente wie --path=/dashboard.php in einen
+            // Windows-Pfad, bevor PHP sie sieht.
+            fwrite(STDERR, "--path muss mit / beginnen (erhalten: {$path}).\n");
+            fwrite(STDERR, "In Git Bash den Aufruf mit MSYS2_ARG_CONV_EXCL='*' schützen.\n");
+            exit(2);
+        }
         $paths[$path] = $path;
     } elseif (str_starts_with($arg, '--')) {
         fwrite(STDERR, "Unbekannte Option: {$arg}\n");
