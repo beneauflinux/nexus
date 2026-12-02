@@ -4,13 +4,15 @@
  * ============================================================================
  * Prüft die Live-Datenbank auf die Folgen von Konten, die ohne Statistik-Zeile
  * entstanden sind (von Hand eingetragen), sowie auf alte Login-Sperren und
- * Fehler im PHP-Log. Das Skript schreibt nichts – es ist auch auf der
- * Live-Installation unbedenklich:
+ * Fehler im PHP-Log. Das Skript schreibt keine Datenbankinhalte – es ist auch
+ * auf der Live-Installation unbedenklich:
  *
- *   php scripts/data-quality.php
+ *   php scripts/data-quality.php          # Kurzfassung für Plesk & Co.
+ *   php scripts/data-quality.php --full   # alle Details auf der Konsole
  *
- * Ausgabe: Kennzahlen und bis zu zehn betroffene Datensätze je Befund.
- * Zugangsdaten und Log-Meldungen werden nicht ausgegeben.
+ * Der vollständige Bericht landet immer in storage/logs/data-quality.txt
+ * (im Plesk-Dateimanager zu öffnen). Zugangsdaten und Log-Meldungen selbst
+ * werden nicht ausgegeben.
  */
 
 declare(strict_types=1);
@@ -22,19 +24,40 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../includes/init.php';
 
-/** Kopfzeile eines Abschnitts. */
+$full = in_array('--full', $argv ?? [], true);
+
+/** Gesammelte Ausgabe: Kopf, Ergebnisse (mit Details) und Volltext. */
+$DQ = ['head' => [], 'results' => [], 'lines' => []];
+
+function dq_head(string $line): void
+{
+    $GLOBALS['DQ']['head'][] = $line;
+    $GLOBALS['DQ']['lines'][] = $line;
+}
+
 function dq_section(string $title): void
 {
-    echo "\n" . $title . "\n" . str_repeat('-', mb_strlen($title)) . "\n";
+    $GLOBALS['DQ']['lines'][] = '';
+    $GLOBALS['DQ']['lines'][] = $title;
+    $GLOBALS['DQ']['lines'][] = str_repeat('-', mb_strlen($title));
 }
 
-/** Kennzahl mit Bewertung. */
-function dq_line(string $label, $value, bool $ok): void
+/** Ein Befund. $details erscheinen in der Kurzfassung nur bei Auffälligkeiten. */
+function dq_line(string $label, $value, bool $ok, array $details = []): void
 {
-    printf("  %s %-52s %s\n", $ok ? 'ok  ' : '!   ', $label, is_bool($value) ? ($value ? 'ja' : 'nein') : $value);
+    $GLOBALS['DQ']['results'][] = ['label' => $label, 'value' => $value, 'ok' => $ok, 'details' => $details];
+    $GLOBALS['DQ']['lines'][] = sprintf(
+        "  %s %-52s %s\n",
+        $ok ? 'ok  ' : '!   ',
+        $label,
+        is_bool($value) ? ($value ? 'ja' : 'nein') : $value
+    );
+    foreach ($details as $d) {
+        $GLOBALS['DQ']['lines'][] = '       ' . $d . "\n";
+    }
 }
 
-/** Liste von IDs (max. 10) für einen Befund. */
+/** IDs (max. 10) zu einem Befund. */
 function dq_ids(string $sql, array $params = []): string
 {
     $ids = array_map('intval', dbq($sql . ' LIMIT 10', $params)->fetchAll(PDO::FETCH_COLUMN));
@@ -45,8 +68,8 @@ $pdo = db();
 $dbName = defined('DB_NAME') ? DB_NAME : '?';
 $dbHost = defined('DB_HOST') ? DB_HOST : '?';
 
-echo "Datenqualität – " . APP_NAME . "\n";
-echo 'Datenbank: ' . $dbName . ' auf ' . $dbHost . ' · ' . date('d.m.Y H:i') . "\n";
+dq_head('Datenqualität – ' . APP_NAME);
+dq_head('Datenbank: ' . $dbName . ' auf ' . $dbHost . ' · ' . date('d.m.Y H:i'));
 
 // ---------------------------------------------------------------- Konten/Stats
 dq_section('Konten und Statistik-Zeilen');
@@ -62,13 +85,12 @@ $orphan = (int)db_val('SELECT COUNT(*) FROM user_stats s
 
 dq_line('Konten gesamt', $users, true);
 dq_line('Statistik-Zeilen gesamt', $stats, true);
-dq_line('Konten ohne Statistik-Zeile', $noStat, $noStat === 0);
-if ($noStat > 0) {
-    echo '       ' . dq_ids('SELECT u.id FROM users u
-                               LEFT JOIN user_stats s ON s.user_id = u.id
-                              WHERE s.user_id IS NULL ORDER BY u.id') . "\n";
-    echo "       Behebung: php scripts/migrate.php (Backfill) oder Login des Kontos.\n";
-}
+dq_line('Konten ohne Statistik-Zeile', $noStat, $noStat === 0, $noStat > 0 ? [
+    dq_ids('SELECT u.id FROM users u
+              LEFT JOIN user_stats s ON s.user_id = u.id
+             WHERE s.user_id IS NULL ORDER BY u.id'),
+    'Behebung: php scripts/migrate.php (Backfill) oder Login des Kontos.',
+] : []);
 dq_line('Statistik-Zeilen ohne Konto', $orphan, $orphan === 0);
 
 // ------------------------------------------------------------- Ranglisten-Werte
@@ -78,11 +100,10 @@ $pointsNoGames = (int)db_val('SELECT COUNT(*) FROM user_stats WHERE total_points
 $negative      = (int)db_val('SELECT COUNT(*) FROM user_stats WHERE total_points < 0 OR total_xp < 0 OR level < 1');
 $outcomesOver  = (int)db_val('SELECT COUNT(*) FROM user_stats WHERE wins + losses + draws > games_played');
 
-dq_line('Punkte, aber keine gespielte Partie', $pointsNoGames, $pointsNoGames === 0);
-if ($pointsNoGames > 0) {
-    echo '       ' . dq_ids('SELECT user_id FROM user_stats
-                              WHERE total_points > 0 AND games_played = 0 ORDER BY user_id') . "\n";
-}
+dq_line('Punkte, aber keine gespielte Partie', $pointsNoGames, $pointsNoGames === 0, $pointsNoGames > 0 ? [
+    dq_ids('SELECT user_id FROM user_stats
+              WHERE total_points > 0 AND games_played = 0 ORDER BY user_id'),
+] : []);
 dq_line('Negative Punkte/XP oder Level < 1', $negative, $negative === 0);
 dq_line('Siege + Niederlagen + Remis > Partien', $outcomesOver, $outcomesOver === 0);
 
@@ -96,8 +117,8 @@ foreach (dbq('SELECT user_id, total_xp, level FROM user_stats ORDER BY user_id')
         if (count($mismatchIds) < 10) $mismatchIds[] = (int)$row['user_id'];
     }
 }
-dq_line('Level passt nicht zu den XP', $levelMismatch, $levelMismatch === 0);
-if ($mismatchIds) echo '       IDs: ' . implode(', ', $mismatchIds) . "\n";
+dq_line('Level passt nicht zu den XP', $levelMismatch, $levelMismatch === 0,
+    $mismatchIds ? ['IDs: ' . implode(', ', $mismatchIds)] : []);
 
 // ------------------------------------------------------------- Login-Sperren
 dq_section('Login-Versuche und alte Sperren');
@@ -117,7 +138,7 @@ $blocked = (int)db_val(
 
 dq_line('Einträge gesamt', $attempts, true);
 dq_line('Älter als ein Tag (Cleanup verpasst)', $olderThanDay, $olderThanDay === 0);
-dq_line('Aktuell gesperrte IP/Name-Kombinationen', $blocked, $blocked === 0);
+$blockedDetails = [];
 if ($blocked > 0) {
     foreach (dbq(
         'SELECT ip, username, COUNT(*) AS n, MAX(attempted_at) AS last
@@ -131,10 +152,11 @@ if ($blocked > 0) {
         $ip = (string)$row['ip'];
         $dot = strrpos($ip, '.');
         $masked = $dot !== false ? substr($ip, 0, $dot + 1) . 'x' : substr($ip, 0, 4) . '…';
-        printf("       %-18s %-24s %2d Versuche, zuletzt %s\n",
+        $blockedDetails[] = sprintf('%-18s %-24s %2d Versuche, zuletzt %s',
             $masked, (string)$row['username'], (int)$row['n'], (string)$row['last']);
     }
 }
+dq_line('Aktuell gesperrte IP/Name-Kombinationen', $blocked, $blocked === 0, $blockedDetails);
 
 // ------------------------------------------------------------------ Fehlerlog
 dq_section('PHP-Fehlerlog');
@@ -163,12 +185,46 @@ if (!is_file($logFile)) {
 
     dq_line('Uncaught-Fehler', $uncaught, $uncaught === 0);
     dq_line('Fehlgeschlagene DB-Verbindungen', $dbErrors, $dbErrors === 0);
+
     if ($byDay) {
-        echo "       Verteilung nach Tag:\n";
-        foreach ($byDay as $day => $count) {
-            printf("       %-14s %s\n", $day, $count);
-        }
+        $days = [];
+        foreach ($byDay as $day => $count) $days[] = $day . ': ' . $count;
+        // Neueste Tage zuerst, damit die Kurzfassung nicht an alten Tagen hängt.
+        $days = array_reverse($days);
+        dq_line('Log-Zeilen je Tag (neueste zuerst)', count($byDay) . ' Tage', true, $days);
     }
 }
 
-echo "\nFertig. Es wurden keine Daten verändert.\n";
+$GLOBALS['DQ']['lines'][] = '';
+$GLOBALS['DQ']['lines'][] = 'Fertig. Es wurden keine Daten verändert.';
+
+// ------------------------------------------------------------------- Ausgabe
+$fullText = implode("\n", $GLOBALS['DQ']['lines']) . "\n";
+
+// Vollständigen Bericht immer ablegen (storage/logs ist vom Web gesperrt).
+$reportFile = APP_ROOT . '/storage/logs/data-quality.txt';
+$written = @file_put_contents($reportFile, $fullText) !== false;
+
+echo implode("\n", $GLOBALS['DQ']['head']) . "\n";
+
+if ($full) {
+    echo "\n" . implode("\n", array_slice($GLOBALS['DQ']['lines'], count($GLOBALS['DQ']['head'])));
+} else {
+    // Kurzfassung: alle Kennzahlen, Details nur bei Auffälligkeiten.
+    foreach ($GLOBALS['DQ']['results'] as $r) {
+        echo sprintf("  %s %-50s %s\n",
+            $r['ok'] ? 'ok  ' : '!   ',
+            $r['label'],
+            is_bool($r['value']) ? ($r['value'] ? 'ja' : 'nein') : $r['value']);
+        if (!$r['ok']) {
+            foreach ($r['details'] as $d) {
+                echo '       ' . $d . "\n";
+            }
+        }
+    }
+    echo "\n";
+    echo $written
+        ? 'Vollständiger Bericht: ' . str_replace(APP_ROOT, '.', $reportFile) . "\n"
+        : "Bericht konnte nicht geschrieben werden (" . $reportFile . ").\n";
+    echo "Alle Details auf der Konsole: php scripts/data-quality.php --full\n";
+}
