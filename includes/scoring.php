@@ -1281,7 +1281,9 @@ function award_multiplayer_result(PDO $pdo, int $gameId, string $gameKey, string
         $stmt->execute([$uid]);
         $stats = $stmt->fetch();
         if (!$stats) {
-            $pdo->prepare('INSERT INTO user_stats (user_id) VALUES (?)')->execute([$uid]);
+            // Altkonto ohne Statistik-Zeile: anlegen, sonst gingen die Punkte
+            // der 1v1-Partie still verloren.
+            $pdo->prepare('INSERT IGNORE INTO user_stats (user_id) VALUES (?)')->execute([$uid]);
             $stmt->execute([$uid]);
             $stats = $stmt->fetch();
         }
