@@ -53,12 +53,9 @@ if ($baseUrl === '') {
 }
 $baseUrl = rtrim($baseUrl, '/');
 
-$ca = null;
-foreach ([(string)ini_get('curl.cainfo'), (string)ini_get('openssl.cafile'),
-          'C:/Program Files/Git/usr/ssl/certs/ca-bundle.crt',
-          '/etc/ssl/certs/ca-certificates.crt'] as $file) {
-    if ($file !== '' && is_file($file)) { $ca = $file; break; }
-}
+require __DIR__ . '/lib/ca-bundle.php';
+
+$ca = ca_bundle_path();
 
 /** Ein Handle für eine Anfrage vorbereiten. */
 function st_handle(string $url, ?string $cookie, ?string $ca): CurlHandle

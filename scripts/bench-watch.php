@@ -66,27 +66,9 @@ if ($baseUrl === '') {
 }
 $baseUrl = rtrim($baseUrl, '/');
 
-/** CA-Bündel suchen (fehlt unter Windows oft). */
-function watch_ca_bundle(): ?string
-{
-    static $found = false;
-    if ($found !== false) return $found;
-    $candidates = [
-        (string)ini_get('curl.cainfo'),
-        (string)ini_get('openssl.cafile'),
-        (string)(openssl_get_cert_locations()['default_cert_file'] ?? ''),
-        'C:/Program Files/Git/usr/ssl/certs/ca-bundle.crt',
-        '/etc/ssl/certs/ca-certificates.crt',
-        '/etc/pki/tls/certs/ca-bundle.crt',
-    ];
-    $found = null;
-    foreach ($candidates as $file) {
-        if ($file !== '' && is_file($file)) { $found = $file; break; }
-    }
-    return $found;
-}
+require __DIR__ . '/lib/ca-bundle.php';
 
-$ca = watch_ca_bundle();
+$ca = ca_bundle_path();
 
 // ---------------------------------------------------------------- Ausgabedatei
 if ($outFile === '') {
