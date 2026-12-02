@@ -12,6 +12,11 @@
  *   php scripts/session-test.php https://duopen.de
  *   php scripts/session-test.php https://duopen.de --rounds=8 --k=4
  *   php scripts/session-test.php https://duopen.de --seconds=120   (Dauerbetrieb)
+ *   php scripts/session-test.php https://duopen.de --out=storage/bench/session.csv
+ *
+ * Jede einzelne Anfrage landet sofort in einer CSV (eine Zeile je Aufruf, mit
+ * fflush) und die Zusammenfassung in einer .txt daneben — standardmäßig unter
+ * storage/bench/, also nicht in git. Damit sind die Zahlen belegbar.
  *
  * Verglichen werden drei Fälle, jeweils k Anfragen gleichzeitig:
  *   gleiche-session    ein Cookie für alle
@@ -32,6 +37,7 @@ $baseUrl = '';
 $rounds  = 6;
 $k       = 4;
 $seconds = 0;
+$outFile = '';
 
 foreach (array_slice($argv, 1) as $arg) {
     if (str_starts_with($arg, '--rounds=')) {
@@ -40,6 +46,8 @@ foreach (array_slice($argv, 1) as $arg) {
         $k = max(2, min(12, (int)substr($arg, 4)));
     } elseif (str_starts_with($arg, '--seconds=')) {
         $seconds = max(10, min(3600, (int)substr($arg, 10)));
+    } elseif (str_starts_with($arg, '--out=')) {
+        $outFile = substr($arg, 6);
     } elseif (str_starts_with($arg, '--')) {
         fwrite(STDERR, "Unbekannte Option: {$arg}\n");
         exit(2);
@@ -104,7 +112,7 @@ function st_cookie(string $baseUrl, ?string $ca): ?string
 /**
  * k Anfragen gleichzeitig abschicken.
  * @param string[] $cookies  je Anfrage ein Cookie (leer = ohne)
- * @return array{wall:int, times:int[], status:int[]}
+ * @return array{start:float, wall:int, times:int[], status:int[], bytes:int[], errors:string[]}
  */
 function st_burst(string $url, array $cookies, ?string $ca): array
 {
@@ -122,16 +130,39 @@ function st_burst(string $url, array $cookies, ?string $ca): array
     } while ($running > 0);
     $wall = (int)round((microtime(true) - $t0) * 1000);
 
-    $times = []; $status = [];
+    $times = []; $status = []; $bytes = []; $errors = [];
     foreach ($handles as $ch) {
         $info = curl_getinfo($ch);
         $times[]  = (int)round((float)($info['total_time'] ?? 0) * 1000);
         $status[] = (int)($info['http_code'] ?? 0);
+        $bytes[]  = (int)($info['size_download'] ?? 0);
+        $errors[] = (string)(curl_error($ch) ?: '');
         curl_multi_remove_handle($mh, $ch);
         curl_close($ch);
     }
     curl_multi_close($mh);
-    return ['wall' => $wall, 'times' => $times, 'status' => $status];
+    return ['start' => $t0, 'wall' => $wall, 'times' => $times, 'status' => $status, 'bytes' => $bytes, 'errors' => $errors];
+}
+
+/** Eine Zeile je Anfrage des Bursts sofort in die CSV schreiben. */
+function st_write_rows($fp, array $burst, float $runStart, int $round, string $fall, string $pfad): void
+{
+    $t = (float)$burst['start'];
+    $zeit = date('Y-m-d H:i:s', (int)$t) . sprintf('.%03d', (int)(($t - floor($t)) * 1000));
+    foreach ($burst['times'] as $i => $ms) {
+        fputcsv($fp, [
+            $zeit,
+            round($t - $runStart, 3),
+            $round,
+            $fall,
+            $pfad,
+            $burst['status'][$i] ?? 0,
+            $ms,
+            $burst['bytes'][$i] ?? 0,
+            $burst['errors'][$i] ?? '',
+        ]);
+        fflush($fp);
+    }
 }
 
 function st_median(array $v): int
@@ -147,6 +178,29 @@ if ($cookie === null) {
     fwrite(STDERR, "Kein Session-Cookie erhalten – läuft die Seite?\n");
     exit(1);
 }
+
+// ---------------------------------------------------------------- Ausgabedatei
+if ($outFile === '') {
+    $outFile = dirname(__DIR__) . '/storage/bench/session-' . date('Ymd-His') . '.csv';
+}
+$outDir = dirname($outFile);
+if (!is_dir($outDir) && !mkdir($outDir, 0775, true) && !is_dir($outDir)) {
+    fwrite(STDERR, "Zielordner nicht anlegbar: {$outDir}\n");
+    exit(2);
+}
+$fp = fopen($outFile, 'w');
+if ($fp === false) {
+    fwrite(STDERR, "Datei nicht schreibbar: {$outFile}\n");
+    exit(2);
+}
+fputcsv($fp, ['zeit', 'sekunde', 'runde', 'fall', 'pfad', 'status', 'total_ms', 'bytes', 'fehler']);
+fflush($fp);
+$summaryFile = preg_replace('/\.csv$/i', '', $outFile) . '-summary.txt';
+
+// Ausgabe sammeln: einmal auf den Schirm, einmal in die Zusammenfassung.
+ob_start();
+
+fwrite(STDERR, "Ziel: {$baseUrl}\nDatei: {$outFile}\n");
 
 echo "Session-Lock-Test gegen {$baseUrl}\n";
 echo "  Cookie: {$cookie}\n";
@@ -166,8 +220,10 @@ echo '  ' . str_repeat('-', 70) . "\n";
 
 $result = [];
 $stallEvents = ['single' => 0, 'together' => 0, 'queued' => 0];
-$deadline = $seconds > 0 ? microtime(true) + $seconds : 0.0;
+$runStart = microtime(true);
+$deadline = $seconds > 0 ? $runStart + $seconds : 0.0;
 $round = 0;
+$lastNote = $runStart;
 
 while (true) {
     if ($deadline > 0) {
@@ -178,6 +234,7 @@ while (true) {
 
     foreach ($cases as $name => $makeCookies) {
         $burst = st_burst($baseUrl . '/login.php', $makeCookies(), $ca);
+        st_write_rows($fp, $burst, $runStart, $round + 1, $name, '/login.php');
         $times = $burst['times'];
         sort($times);
         $fastest = $times[0] ?? 0;
@@ -206,6 +263,7 @@ while (true) {
     }
 
     $burst = st_burst($baseUrl . '/assets/css/style.css', array_fill(0, $k, ''), $ca);
+    st_write_rows($fp, $burst, $runStart, $round + 1, 'statisch', '/assets/css/style.css');
     $times = $burst['times']; sort($times);
     $result['statisch'][] = [
         'wall' => $burst['wall'], 'fastest' => $times[0] ?? 0, 'slowest' => $times[count($times) - 1] ?? 0,
@@ -214,8 +272,14 @@ while (true) {
     ];
 
     $round++;
+    if (microtime(true) - $lastNote > 30) {
+        fwrite(STDERR, sprintf("  %s: %d Runden\n", date('H:i:s'), $round));
+        $lastNote = microtime(true);
+    }
     usleep(300000);
 }
+
+fclose($fp);
 
 foreach ($result as $name => $runs) {
     $walls = array_column($runs, 'wall');
@@ -275,5 +339,13 @@ if ($statWall > 0 && $ownWall > 0) {
     printf("\n  Vergleich: statische Datei %d ms Wand für %d parallele Anfragen, PHP mit eigenen Sessions %d ms.\n",
         $statWall, $k, $ownWall);
 }
+
+// Ausgabe jetzt zeigen und zugleich als Zusammenfassung ablegen.
+$report = (string)ob_get_clean();
+echo $report;
+if (file_put_contents($summaryFile, $report) === false) {
+    fwrite(STDERR, "Zusammenfassung nicht schreibbar: {$summaryFile}\n");
+}
+printf("\nRohdaten: %s\nZusammenfassung: %s\n", $outFile, $summaryFile);
 
 exit(0);
