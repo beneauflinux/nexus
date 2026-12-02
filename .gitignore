@@ -44,3 +44,6 @@ desktop.ini
 # ---------------------------------------------------------------------------
 node_modules/
 vendor/
+
+# Lokale Wegwerf-Datenbank (scripts/dev-db.php)
+storage/devdb/

@@ -123,6 +123,20 @@ php -d extension=pdo_mysql -S 127.0.0.1:8080 -t .
 
 Der PHP-Entwicklungsserver ignoriert `.htaccess` und ist nicht für den Produktivbetrieb gedacht.
 
+### Lokale Datenbank (portables MariaDB)
+
+Für eine Wegwerf-Datenbank ohne Installation und ohne Dienst: MariaDB als ZIP nach `C:\dev\mariadb` entpacken (oder `MARIADB_HOME` auf das Verzeichnis setzen), dann genügt
+
+```bash
+php scripts/dev-db.php init     # Datenverzeichnis, Datenbank, Benutzer, database.sql
+php scripts/dev-db.php start    # starten (127.0.0.1:<Port aus DB_HOST>)
+php scripts/dev-db.php status   # läuft sie?
+php scripts/dev-db.php stop     # herunterfahren
+php scripts/dev-db.php reset    # Datenverzeichnis löschen und neu aufsetzen
+```
+
+Die Binaries liegen außerhalb des Repos, die Daten unter `storage/devdb/` (steht in `.gitignore` und kann jederzeit gelöscht werden). Datenbankname, Benutzer und Passwort werden aus `includes/config.php` übernommen; an der Anwendung ist dafür nichts zu ändern.
+
 ## Deployment per Plesk Git (ohne SSH)
 
 Statt Dateien per SFTP hochzuladen, kann Plesk den Stand direkt aus dem GitHub-Repo holen und in den Docroot legen. Voraussetzung: die Erweiterung **Git** ist in deinem Plesk vorhanden.
