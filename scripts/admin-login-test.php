@@ -26,8 +26,12 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/init.php';
+require_once __DIR__ . '/lib/test-guard.php';
 
 if (PHP_SAPI !== 'cli') exit("Nur CLI.\n");
+
+// Keine Wegwerf-Konten in einer produktiven Datenbank anlegen.
+test_guard('scripts/admin-login-test.php');
 
 $base = rtrim($argv[1] ?? 'http://127.0.0.1:8080', '/');
 $failures = 0;

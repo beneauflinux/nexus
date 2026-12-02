@@ -1,11 +1,12 @@
 name: CI
 
 # Prüft bei jedem Push und Pull Request, dass
-#   1. der Dump auf eine frische MySQL-Datenbank importierbar ist,
+#   1. der Dump auf eine frische MariaDB-Datenbank importierbar ist,
 #   2. der Migrations-Runner die Dateien gegen das vollständige Schema
 #      einmal ausführt (Guards müssen greifen) und beim zweiten Lauf
 #      "Nichts zu tun" meldet,
-#   3. der Smoke-Test die Kernabläufe gegen einen echten Server durchspielt.
+#   3. der Gesamtlauf (scripts/test-all.php) Smoke-, Reversi- und
+#      Admin-Login-Test gegen einen echten Server besteht.
 
 on:
   push:
@@ -15,21 +16,21 @@ on:
 
 jobs:
   test:
-    name: Migrationen + Smoke (PHP 8.2, MySQL 8)
+    name: Migrationen + Ablauftests (PHP 8.2, MariaDB 10.11)
     runs-on: ubuntu-latest
 
     services:
-      mysql:
-        image: mysql:8.0
+      mariadb:
+        image: mariadb:10.11
         env:
-          MYSQL_ROOT_PASSWORD: root
-          MYSQL_DATABASE: nexus_test
-          MYSQL_USER: nexus
-          MYSQL_PASSWORD: nexus
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: nexus_test
+          MARIADB_USER: nexus
+          MARIADB_PASSWORD: nexus
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -proot --silent"
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=12
@@ -45,7 +46,7 @@ jobs:
           coverage: none
 
       - name: Konfiguration für CI anlegen
-        run: |
+        run: |-
           cp includes/config.example.php includes/config.php
           sed -i \
             -e "s/^define('DB_HOST'.*/define('DB_HOST', '127.0.0.1:3306');/" \
@@ -57,7 +58,7 @@ jobs:
           mkdir -p storage/logs storage/uploads
 
       - name: Datenbank importieren
-        run: |
+        run: |-
           if ! command -v mysql >/dev/null 2>&1; then
             sudo apt-get update
             sudo apt-get install -y mysql-client
@@ -70,7 +71,7 @@ jobs:
         run: php scripts/migrate.php
 
       - name: Migrationen (2. Lauf, muss idempotent sein)
-        run: |
+        run: |-
           set -euo pipefail
           php scripts/migrate.php | tee /tmp/migrate-2.log
           if ! grep -q "Nichts zu tun" /tmp/migrate-2.log; then
@@ -78,25 +79,12 @@ jobs:
             exit 1
           fi
 
-      - name: Dev-Server starten
-        run: |
-          php -S 127.0.0.1:8080 -t . > /tmp/server.log 2>&1 &
-          echo $! > /tmp/server.pid
-          for i in $(seq 1 30); do
-            if curl -fsS -o /dev/null http://127.0.0.1:8080/login.php; then
-              echo "Server antwortet auf http://127.0.0.1:8080"
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "::error::Der PHP-Dev-Server antwortet nicht."
-          cat /tmp/server.log
-          exit 1
-
-      - name: Smoke-Test
-        run: php scripts/smoke.php http://127.0.0.1:8080
+      - name: Ablauftests (Server + Smoke + Reversi + Admin-Login)
+        env:
+          NEXUS_TEST_DB: '1'
+        run: php scripts/test-all.php
 
       - name: Server-Log bei Abbruch
         if: failure()
-        run: |
-          test -f /tmp/server.log && tail -60 /tmp/server.log || true
+        run: |-
+          test -f /tmp/nexus-test-server.log && tail -80 /tmp/nexus-test-server.log || true
