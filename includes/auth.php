@@ -61,17 +61,32 @@ function current_user(): ?array
             ? 'u.analytics_consent' : '0 AS analytics_consent',
     ]);
 
+    // LEFT JOIN: Konten ohne user_stats-Zeile (z. B. von Hand angelegte Admins)
+    // sollen sich anmelden können, statt in einer Login-Schleife zu landen.
     $user = db_row(
         'SELECT u.id, u.username, u.email, u.avatar, u.created_at, u.last_seen, u.is_active, u.role,
                 ' . $consentFields . ',
-                s.total_points, s.total_xp, s.level, s.games_played, s.wins, s.losses, s.draws
-           FROM users u JOIN user_stats s ON s.user_id = u.id
+                COALESCE(s.total_points, 0) AS total_points,
+                COALESCE(s.total_xp, 0) AS total_xp,
+                COALESCE(s.level, 1) AS level,
+                COALESCE(s.games_played, 0) AS games_played,
+                COALESCE(s.wins, 0) AS wins,
+                COALESCE(s.losses, 0) AS losses,
+                COALESCE(s.draws, 0) AS draws,
+                s.user_id AS stats_id
+           FROM users u LEFT JOIN user_stats s ON s.user_id = u.id
           WHERE u.id = ? AND u.is_active = 1',
         [$userId]
     );
     if (!$user) {
         unset($_SESSION['user_id']);
         return null;
+    }
+
+    // Fehlende Statistik-Zeile nachziehen, damit Punkte/XP künftig ankommen.
+    if ($user['stats_id'] === null) {
+        ensure_user_stats((int)$userId);
+        $user['stats_id'] = $userId;
     }
 
     // Online-Status gedrosselt aktualisieren
@@ -81,6 +96,15 @@ function current_user(): ?array
     }
 
     return $user;
+}
+
+/**
+ * Stellt sicher, dass ein Konto eine user_stats-Zeile hat.
+ * Ältere/importierte Konten (typisch: der erste Admin) haben oft keine.
+ */
+function ensure_user_stats(int $userId): void
+{
+    dbq('INSERT IGNORE INTO user_stats (user_id) VALUES (?)', [$userId]);
 }
 
 /** Ist jemand eingeloggt? */
@@ -160,6 +184,7 @@ function login_user(int $userId, bool $remember = false): void
     session_regenerate_id(true);
     $_SESSION['user_id'] = $userId;
     $_SESSION['last_seen_updated'] = time();
+    ensure_user_stats($userId);
 
     if ($remember) {
         $selector   = bin2hex(random_bytes(8));
