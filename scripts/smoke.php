@@ -593,6 +593,47 @@ try {
         [$userA, (int)db_val('SELECT id FROM games WHERE game_key = "chess"')]
     ) > 0);
 
+    echo "\n1v1 (Schach, Narrenmatt)\n";
+    $fmInvite = $clientA->api('POST', '/api/invites.php', [
+        'action'   => 'send',
+        'user_id'  => $userB,
+        'game_key' => 'chess',
+        'rated'    => false,
+    ]);
+    $fmAccept = $clientB->api('POST', '/api/invites.php', [
+        'action'        => 'accept',
+        'invitation_id' => (int)($fmInvite['invitation_id'] ?? 0),
+    ]);
+    $fmMatch = (int)($fmAccept['match_id'] ?? 0);
+    check('Narrenmatt: Partie angelegt', $fmMatch > 0, (string)($fmAccept['error'] ?? ''));
+
+    // 1. f3 e5 2. g4 Qh4# – Weiß (A) wird in vier Halbzügen matt gesetzt.
+    $fmMoves = [
+        [$clientA, 'f2', 'f3'],
+        [$clientB, 'e7', 'e5'],
+        [$clientA, 'g2', 'g4'],
+        [$clientB, 'd8', 'h4'],
+    ];
+    $fmLast = [];
+    foreach ($fmMoves as [$client, $from, $to]) {
+        $fmLast = $client->api('POST', '/api/match.php', ['action' => 'move', 'match_id' => $fmMatch, 'from' => $from, 'to' => $to]);
+        if (($fmLast['ok'] ?? false) !== true) {
+            check("Narrenmatt: Zug {$from}-{$to} akzeptiert", false, (string)($fmLast['error'] ?? ''));
+        }
+    }
+
+    $fmRow = db_row('SELECT status, winner_user_id, state FROM multiplayer_matches WHERE id = ?', [$fmMatch]);
+    $fmState = json_decode((string)($fmRow['state'] ?? ''), true) ?: [];
+    check('Narrenmatt: Partie ist beendet', ($fmRow['status'] ?? '') === 'finished', 'status=' . ($fmRow['status'] ?? '?'));
+    check('Narrenmatt: Grund ist Schachmatt', ($fmState['result_reason'] ?? '') === 'checkmate',
+        'reason=' . ($fmState['result_reason'] ?? 'fehlt'));
+    check('Narrenmatt: Schwarz siegt', (int)($fmRow['winner_user_id'] ?? 0) === $userB,
+        'winner=' . ($fmRow['winner_user_id'] ?? '?'));
+    check('Narrenmatt: Sieger erhält Punkte', (int)db_val(
+        'SELECT COALESCE(SUM(points_earned), 0) FROM game_scores WHERE user_id = ? AND game_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 10 MINUTE)',
+        [$userB, (int)db_val('SELECT id FROM games WHERE game_key = "chess"')]
+    ) > 0);
+
     echo "\nAbbruch-Regel (Vier gewinnt)\n";
     $cfInvite = $clientA->api('POST', '/api/invites.php', [
         'action'   => 'send',
