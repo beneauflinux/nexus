@@ -150,6 +150,19 @@ Bleibt auch die CSS-Datei langsam, bremst Server oder Leitung; ist nur PHP langs
 
 Findet PHP unter Windows kein CA-Bündel (`curl.cainfo`/`openssl.cafile`), bricht die Messung gegen HTTPS mit „unable to get local issuer certificate" ab. Dann entweder in der `php.ini` auf ein `cacert.pem` zeigen oder mit `--insecure` nur messen (die Zeiten sind davon unberührt, die Zertifikatsprüfung ist dann aus).
 
+Für eine belastbare Quote über längere Zeit schreibt `scripts/bench-watch.php` jede Anfrage sofort in eine CSV (Startseite mit Datenbank, `login.php` ohne Datenbank, CSS als statische Referenz) und legt eine Zusammenfassung daneben. Die Dateien liegen unter `storage/bench/` und sind nicht in git:
+
+```bash
+php scripts/bench-watch.php https://deine-domain.tld --seconds=3600
+php scripts/bench-watch.php https://deine-domain.tld --analyze=storage/bench/watch-….csv
+```
+
+Ob parallele Anfragen sich blockieren, klärt `scripts/session-test.php`: gleiche Session, getrennte Sessions und eine statische Datei, jeweils gleichzeitig. Treppen nur beim gleichen Cookie bedeuten Session-Lock, Treppen in beiden Fällen einen zu kleinen PHP-FPM-Pool, einzelne lange Anfragen einen hängenden Worker.
+
+```bash
+php scripts/session-test.php https://deine-domain.tld --seconds=120
+```
+
 ## Deployment per Plesk Git (ohne SSH)
 
 Statt Dateien per SFTP hochzuladen, kann Plesk den Stand direkt aus dem GitHub-Repo holen und in den Docroot legen. Voraussetzung: die Erweiterung **Git** ist in deinem Plesk vorhanden.
