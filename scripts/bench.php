@@ -32,6 +32,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require __DIR__ . '/../includes/init.php';
+require __DIR__ . '/lib/ca-bundle.php';
 
 /** Seiten, die für das Gefühl „die Seite ist langsam" den Ausschlag geben. */
 const BENCH_PAGES = [
@@ -87,37 +88,6 @@ $pages = $paths ?: BENCH_PAGES;
 // ---------------------------------------------------------------- Messung
 
 /**
- * CA-Bündel suchen: ohne konfiguriertes curl.cainfo schlägt die
- * Zertifikatsprüfung unter Windows sonst mit „unable to get local issuer
- * certificate“ fehl, obwohl die Seite in Ordnung ist.
- */
-function bench_ca_bundle(): ?string
-{
-    static $found = false;
-    if ($found !== false) return $found;
-
-    $candidates = [
-        (string)ini_get('curl.cainfo'),
-        (string)ini_get('openssl.cafile'),
-        (string)(openssl_get_cert_locations()['default_cert_file'] ?? ''),
-        'C:/Program Files/Git/usr/ssl/certs/ca-bundle.crt',
-        'C:/Program Files (x86)/Git/usr/ssl/certs/ca-bundle.crt',
-        '/etc/ssl/certs/ca-certificates.crt',
-        '/etc/pki/tls/certs/ca-bundle.crt',
-        '/usr/local/etc/openssl/cert.pem',
-    ];
-
-    $found = null;
-    foreach ($candidates as $file) {
-        if ($file !== '' && is_file($file)) {
-            $found = $file;
-            break;
-        }
-    }
-    return $found;
-}
-
-/**
  * Eine Anfrage messen.
  * @return array{ok:bool, status:int, connect:float, ttfb:float, total:float, size:int, error:string}
  */
@@ -134,7 +104,7 @@ function bench_request(string $url, int $timeout): array
             CURLOPT_HTTPHEADER      => ['Cache-Control: no-cache', 'Pragma: no-cache'],
         ]);
 
-        $ca = bench_ca_bundle();
+        $ca = ca_bundle_path();
         if ($ca !== null) {
             curl_setopt($ch, CURLOPT_CAINFO, $ca);
         }
@@ -244,7 +214,7 @@ $GLOBALS['bench_insecure'] = $insecure;
 echo "  Client: " . (function_exists('curl_init') ? 'cURL' : 'Socket') . ', PHP ' . PHP_VERSION . "\n";
 if ($insecure) {
     echo "  TLS:    Zertifikatsprüfung aus (nur Messung)\n";
-} elseif (function_exists('curl_init') && str_starts_with($baseUrl, 'https') && bench_ca_bundle() === null) {
+} elseif (function_exists('curl_init') && str_starts_with($baseUrl, 'https') && ca_bundle_path() === null) {
     echo "  TLS:    kein CA-Bündel gefunden (curl.cainfo/openssl.cafile) – HTTPS braucht --insecure\n";
 }
 echo "\n";
