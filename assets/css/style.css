@@ -627,6 +627,7 @@ select.input option { background: var(--surface); color: var(--text); }
 .cover-stack      { background: linear-gradient(135deg, #312e81 0%, #7c3aed 55%, #22d3ee 100%); }
 .cover-wordle     { background: linear-gradient(135deg, #14532d 0%, #22c55e 55%, #facc15 100%); }
 .cover-connect-four { background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 50%, #facc15 100%); }
+.cover-reversi    { background: linear-gradient(135deg, #0f172a 0%, #2f7355 55%, #94a3b8 100%); }
 .cover-default    { background: linear-gradient(135deg, #1e1b4b, #4c1d95); }
 
 /* ------------------------------------------------------------------ Game-Cards */

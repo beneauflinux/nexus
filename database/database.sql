@@ -460,7 +460,8 @@ INSERT INTO games (game_key, name, description, category, cover_key, score_label
 ('flappy', 'Flattervogel', 'Ein Flügelschlag, ein Tipp zu viel – fliege durch die Lücken zwischen den Röhren und sammle so viele wie möglich. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'flappy', 'Höchste Röhrenzahl', 'best', 'desc', 9),
 ('wordle', 'Wörtle', 'Sechs Versuche für ein Wort mit fünf Buchstaben. Grün heißt richtige Stelle, gelb heißt im Wort enthalten. Die Lösung bleibt auf dem Server – jede Runde wird dort geprüft.', 'Wortspiele', 'wordle', 'Beste Versuche', 'best', 'asc', 10),
 ('connect-four', 'Vier gewinnt', 'Wirf deine Steine in eine der sieben Spalten und verbinde vier in einer Reihe, Spalte oder Diagonale. Drei KI-Stufen – jede Runde wird serverseitig nachgespielt.', 'Strategie', 'connect-four', 'Punkte', 'sum', 'desc', 11),
-('stack', 'Stack Tower', 'Ein Block schwebt über dem Turm, du tippst im richtigen Moment. Was übersteht, wird abgeschnitten – jeder perfekte Treffer hält die Breite. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'stack', 'Höchste Blockzahl', 'best', 'desc', 12);
+('stack', 'Stack Tower', 'Ein Block schwebt über dem Turm, du tippst im richtigen Moment. Was übersteht, wird abgeschnitten – jeder perfekte Treffer hält die Breite. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'stack', 'Höchste Blockzahl', 'best', 'desc', 12),
+('reversi', 'Reversi', 'Umdrehe gegnerische Steine, indem du sie zwischen deinen einschließt. Am Ende gewinnt, wer die meisten Steine auf dem Brett hat – drei KI-Stufen, jede Runde wird serverseitig nachgespielt.', 'Strategie', 'reversi', 'Punkte', 'sum', 'desc', 13);
 
 -- Achievements
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
@@ -531,6 +532,10 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('connect_four_win',   'Vier in einer Reihe',   'Gewinne deine erste Partie Vier gewinnt.',                '🏆', 'gamecount:connect-four',     1,  40,  40, 57),
 ('connect_four_10',    'Reihenmeister',         'Gewinne zehn Partien Vier gewinnt.',                      '🟡', 'gamecount:connect-four',    10, 120, 120, 58),
 ('connect_four_hard',  'KI-Besieger (Vier gewinnt)', 'Schlage die KI in Vier gewinnt auf "Schwer".',     '🤖', 'gamecount_hard:connect-four', 1, 150, 150, 59),
+('reversi_first', 'Reversi: Einstieg', 'Spiele deine erste Runde Reversi.',                    '⚫', 'gameplays:reversi',     1,  30,  30, 64),
+('reversi_win',   'Umdreher',         'Gewinne deine erste Partie Reversi.',                   '⚪', 'gamecount:reversi',     1,  40,  40, 65),
+('reversi_10',    'Brettbeherrscher', 'Gewinne zehn Partien Reversi.',                         '🏁', 'gamecount:reversi',    10, 120, 120, 66),
+('reversi_hard',  'KI auf dem Brett', 'Schlage die KI in Reversi auf "Schwer".',              '🤖', 'gamecount_hard:reversi', 1, 150, 150, 67),
 ('sudoku_25',    'Sudoku-Routinier',  'Spiele 25 Sudokus.',                                   '🧮', 'gameplays:sudoku', 25,           90,  90, 60),
 ('ttt_first',    'Drei gewinnt',      'Spiele deine erste Partie Tic-Tac-Toe.',               '⭕', 'gameplays:tic-tac-toe', 1,       30,  30, 62),
 ('ttt_win',      'Erster Dreier',     'Gewinne deine erste Partie Tic-Tac-Toe.',              '❌', 'gamecount:tic-tac-toe', 1,       40,  40, 63),

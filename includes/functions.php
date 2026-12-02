@@ -345,6 +345,7 @@ function game_icon(string $coverKey): string
         'stack'       => '🏗️',
         'wordle'      => '🅰️',
         'connect-four' => '🔴',
+        'reversi'     => '⚫',
         'default'     => '🎮',
     ];
     return $map[$coverKey] ?? $map['default'];

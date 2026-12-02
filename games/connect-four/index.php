@@ -8,7 +8,7 @@ if (!$game) { http_response_code(404); die('Spiel nicht gefunden.'); }
 page_header([
     'title' => 'Vier gewinnt – Nexus Arcade',
     'css'   => ['games/connect-four/style.css'],
-    'js'    => ['games/connect-four/game.js', 'games/connect-four/versus.js'],
+    'js'    => ['assets/js/versus.js', 'games/connect-four/game.js', 'games/connect-four/versus.js'],
     'nav'   => 'games',
 ]);
 ?>

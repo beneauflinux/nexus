@@ -14,6 +14,7 @@
 require_once __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/../includes/chess.php';
 require_once __DIR__ . '/../includes/connect_four.php';
+require_once __DIR__ . '/../includes/reversi.php';
 require_once __DIR__ . '/../includes/multiplayer.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -64,6 +65,9 @@ function match_state(array $m): array
     }
     if (($m['game_key'] ?? '') === 'connect-four') {
         return array_merge(cf_pvp_initial_state(), $s);
+    }
+    if (($m['game_key'] ?? '') === 'reversi') {
+        return array_merge(rv_pvp_initial_state(), $s);
     }
     return array_merge([
         'board' => '.........',
@@ -171,6 +175,23 @@ function match_payload(array $m, int $me): array
             'moves' => (int)$state['moves'],
             'last' => isset($state['last']) ? (int)$state['last'] : null,
             'win_line' => is_array($state['win_line'] ?? null) ? $state['win_line'] : null,
+            'my_turn' => $active && $state['turn'] === $m['my_symbol'],
+        ];
+    } elseif (($m['game_key'] ?? '') === 'reversi') {
+        $boardStr = (string)$state['board'];
+        $board = rv_board_parse($boardStr);
+        $payload += [
+            'board'  => $boardStr,
+            'turn'   => $active ? $state['turn'] : null,
+            'moves'  => (int)$state['moves'],
+            'last'   => isset($state['last']) ? (int)$state['last'] : null,
+            'flips'  => is_array($state['flips'] ?? null) ? $state['flips'] : [],
+            'pass'   => $state['pass'] ?? null,
+            'winner' => $state['winner'] ?? null,
+            'counts' => rv_counts($board),
+            'legal'  => ($active && $state['turn'] === $m['my_symbol'])
+                ? rv_legal_moves($board, (string)$m['my_symbol'])
+                : [],
             'my_turn' => $active && $state['turn'] === $m['my_symbol'],
         ];
     } else {
@@ -511,6 +532,95 @@ if ($action === 'move' && ($m0 = load_participant_match(validate_int($input['mat
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         error_log('[GamingPlatform] match/connect-four: ' . $e->getMessage());
+        json_error('Zug konnte nicht verarbeitet werden.', 500);
+    }
+}
+
+// -------------------------------------------------------------- Reversi
+if ($action === 'move' && ($m0 = load_participant_match(validate_int($input['match_id'] ?? null, 1, 9223372036854775807, 'Partie'), $me))
+    && ($m0['game_key'] ?? '') === 'reversi') {
+    $cell = validate_int($input['cell'] ?? null, 0, RV_CELLS - 1, 'Feld');
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $m = load_participant_match((int)$m0['id'], $me, true);
+        if ($m['status'] !== 'active') {
+            $pdo->rollBack();
+            json_error('Diese Partie ist bereits beendet.', 409);
+        }
+
+        $state = match_state($m);
+        $mySymbol = (string)$m['my_symbol'];
+        $board = rv_board_parse((string)$state['board']);
+        if (($state['turn'] ?? '') !== $mySymbol) {
+            $pdo->rollBack();
+            json_error('Nicht dein Zug.', 409);
+        }
+
+        $flips = rv_apply_move($board, $cell, $mySymbol);
+        if (!$flips) {
+            $pdo->rollBack();
+            json_error('Dieses Feld ist nicht spielbar.', 409);
+        }
+
+        $state['board'] = rv_board_string($board);
+        $state['moves'] = (int)$state['moves'] + 1;
+        $state['last'] = $cell;
+        $state['flips'] = $flips;
+        $state['updated_at'] = time();
+
+        // Aussetzen: Kann der Gegner nicht ziehen, bleibt die ziehende Seite
+        // am Zug; kann niemand mehr ziehen, ist die Partie beendet.
+        $oppSymbol = rv_opponent($mySymbol);
+        $state['pass'] = null;
+        if (rv_legal_moves($board, $oppSymbol)) {
+            $state['turn'] = $oppSymbol;
+        } elseif (rv_legal_moves($board, $mySymbol)) {
+            $state['turn'] = $mySymbol;
+            $state['pass'] = $oppSymbol;
+        } else {
+            $state['turn'] = null;
+        }
+
+        if ($state['turn'] !== null) {
+            $pdo->prepare('UPDATE multiplayer_matches SET state = ? WHERE id = ?')
+                ->execute([json_encode($state, JSON_UNESCAPED_UNICODE), (int)$m['id']]);
+            $pdo->commit();
+
+            $fresh = load_participant_match((int)$m['id'], $me);
+            json_out(['ok' => true, 'match' => match_payload($fresh, $me)]);
+        }
+
+        $winnerSymbol = rv_winner($board);
+        $state['winner'] = $winnerSymbol;
+
+        // X gehört immer dem Host – unabhängig davon, wer den letzten Zug machte.
+        $hostId = (int)$m['host_id'];
+        $guestId = (int)db_val(
+            'SELECT user_id FROM game_participants WHERE room_id = ? AND user_id <> ?',
+            [(int)$m['room_id'], $hostId]
+        );
+        $opponentId = $me === $hostId ? $guestId : $hostId;
+        $winnerUserId = $winnerSymbol === 'draw'
+            ? null
+            : ($winnerSymbol === 'X' ? $hostId : $guestId);
+
+        $awards = award_multiplayer_result($pdo, (int)$m['game_id'], $m['game_key'], $m['game_name'], [$me, $opponentId], $winnerUserId);
+        $state['awards'] = $awards;
+
+        finish_match($pdo, $m, json_encode($state, JSON_UNESCAPED_UNICODE), $winnerUserId);
+        $pdo->commit();
+
+        $fresh = load_participant_match((int)$m['id'], $me);
+        json_out([
+            'ok' => true,
+            'match' => match_payload($fresh, $me),
+            'awarded' => $awards[$me] ?? null,
+        ]);
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('[GamingPlatform] match/reversi: ' . $e->getMessage());
         json_error('Zug konnte nicht verarbeitet werden.', 500);
     }
 }

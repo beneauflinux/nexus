@@ -18,6 +18,7 @@ require_once __DIR__ . '/sudoku.php';
 require_once __DIR__ . '/memory.php';
 require_once __DIR__ . '/chess.php';
 require_once __DIR__ . '/connect_four.php';
+require_once __DIR__ . '/reversi.php';
 require_once __DIR__ . '/blockfill.php';
 require_once __DIR__ . '/wordle.php';
 require_once __DIR__ . '/flappy.php';
@@ -99,6 +100,7 @@ function evaluate_and_award(string $token, array $result): array
             case 'sudoku':      $eval = score_sudoku($session, $result, $serverDuration);      break;
             case 'tic-tac-toe': $eval = score_tictactoe($session, $result, $serverDuration);   break;
             case 'connect-four': $eval = score_connect_four($session, $result, $serverDuration); break;
+            case 'reversi':     $eval = score_reversi($session, $result, $serverDuration); break;
             case 'memory':      $eval = score_memory($session, $result, $serverDuration);      break;
             case 'g2048':       $eval = score_2048($session, $result, $serverDuration, $recordBroken); break;
             case 'chess':       $eval = score_chess($session, $result, $serverDuration);      break;
@@ -417,6 +419,82 @@ function score_connect_four(array $session, array $result, int $serverDuration):
         'reason'      => 'Vier gewinnt: ' . ['win' => 'Sieg', 'draw' => 'Unentschieden', 'loss' => 'Niederlage'][$outcome]
                           . ' (' . difficulty_label($diff) . ')',
         'detail'      => ['outcome' => $outcome, 'moves' => $moves, 'verified' => 'server'],
+        'outcome'     => $outcome,
+    ];
+}
+
+/**
+ * Reversi-Ergebnis bewerten (nur aus dem Serverzustand).
+ *
+ * Geprüft wird, dass die Partie wirklich beendet ist, die Steinzahl zur
+ * Zugzahl passt und der gemeldete Sieger zur Endstellung gehört. Punkte
+ * richten sich nach Ergebnis und Schwierigkeitsgrad.
+ */
+function score_reversi(array $session, array $result, int $serverDuration): array
+{
+    $diff = (string)$session['difficulty'];
+
+    $state = null;
+    if (!empty($session['state_json'])) {
+        $decoded = json_decode((string)$session['state_json'], true);
+        if (is_array($decoded) && isset($decoded['board'])) $state = $decoded;
+    }
+
+    if (!$state || ($state['status'] ?? '') !== 'finished' || empty($state['winner'])) {
+        json_error('Diese Runde wurde nicht serverseitig gespielt. Bitte starte eine neue Runde.', 409);
+    }
+
+    if ($serverDuration < 5) json_error('Runde zu kurz – Ergebnis ungültig.');
+
+    $board = is_array($state['board'] ?? null) ? $state['board'] : [];
+    if (count($board) !== RV_CELLS) json_error('Spielverlauf unplausibel.');
+
+    // Jeder Zug setzt genau einen Stein, Umdrehen ändert die Zahl nicht:
+    // Steine = 4 (Startstellung) + Züge.
+    $stones = 0;
+    foreach ($board as $cell) if ($cell === 'X' || $cell === 'O') $stones++;
+    $moves = (int)($state['moves'] ?? 0);
+    if ($moves < 6 || $stones !== 4 + $moves) json_error('Spielverlauf unplausibel.');
+
+    // Beendet heißt: keine Seite kann mehr ziehen.
+    if (rv_legal_moves($board, 'X') || rv_legal_moves($board, 'O')) {
+        json_error('Partie ist noch nicht beendet.');
+    }
+
+    $counts = rv_counts($board);
+    $expected = rv_winner($board);
+    $winner = (string)$state['winner'];
+    if ($winner !== $expected) json_error('Spielverlauf unplausibel.');
+
+    $player = (string)($state['player'] ?? 'X');
+    $outcome = $winner === 'draw' ? 'draw' : ($winner === $player ? 'win' : 'loss');
+
+    $map = [
+        'win'  => ['easy' => 25, 'medium' => 50, 'hard' => 90],
+        'draw' => ['easy' => 8,  'medium' => 15, 'hard' => 25],
+        'loss' => ['easy' => 2,  'medium' => 4,  'hard' => 7],
+    ];
+    $points = $map[$outcome][$diff] ?? 0;
+
+    $mine  = $counts[$player];
+    $theirs = $counts[rv_opponent($player)];
+
+    return [
+        'points'      => $points,
+        'xp'          => $points,
+        'score_value' => $points,
+        'aux_value'   => null,
+        'won'         => $outcome === 'win',
+        'reason'      => 'Reversi: ' . ['win' => 'Sieg', 'draw' => 'Unentschieden', 'loss' => 'Niederlage'][$outcome]
+                          . ' (' . difficulty_label($diff) . ')',
+        'detail'      => [
+            'outcome'  => $outcome,
+            'moves'    => $moves,
+            'stones'   => $stones,
+            'counts'   => $counts,
+            'margin'   => abs($mine - $theirs),
+            'verified' => 'server',
+        ],
         'outcome'     => $outcome,
     ];
 }
