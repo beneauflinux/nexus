@@ -224,9 +224,23 @@ function logout_user(): void
 
 // ---------------------------------------------------------------- Rate-Limiting
 
+/**
+ * Alte Fehlversuche entfernen (älter als ein Tag).
+ *
+ * Läuft bei jedem Login-Versuch, nicht nur beim Protokollieren eines neuen
+ * Fehlversuchs – sonst blieben die Zeilen liegen, solange niemand mehr ein
+ * falsches Passwort eingibt.
+ */
+function cleanup_login_attempts(): void
+{
+    dbq('DELETE FROM login_attempts WHERE attempted_at < DATE_SUB(NOW(), INTERVAL 1 DAY)');
+}
+
 /** Prüfen, ob Login für IP/Username aktuell gesperrt ist. Gibt verbleibende Sekunden zurück (0 = erlaubt). */
 function login_lock_remaining(string $ip, string $identity): int
 {
+    cleanup_login_attempts();
+
     $row = db_val(
         'SELECT COUNT(*) FROM login_attempts
           WHERE ip = ? AND (username = ? OR username = "")
@@ -244,12 +258,10 @@ function login_lock_remaining(string $ip, string $identity): int
     return max(1, $unlockAt - time());
 }
 
-/** Fehlversuch protokollieren */
+/** Fehlversuch protokollieren (Aufräumen erledigt login_lock_remaining()). */
 function log_login_attempt(string $ip, string $identity): void
 {
     dbq('INSERT INTO login_attempts (ip, username, attempted_at) VALUES (?, ?, NOW())', [$ip, $identity]);
-    // Aufräumen: alte Einträge löschen
-    dbq('DELETE FROM login_attempts WHERE attempted_at < DATE_SUB(NOW(), INTERVAL 1 DAY)');
 }
 
 /** Erfolgreiche Versuche des Nutzers löschen */
