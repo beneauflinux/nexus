@@ -7,8 +7,13 @@
  * Fehler im PHP-Log. Das Skript schreibt keine Datenbankinhalte – es ist auch
  * auf der Live-Installation unbedenklich:
  *
- *   php scripts/data-quality.php          # Kurzfassung für Plesk & Co.
- *   php scripts/data-quality.php --full   # alle Details auf der Konsole
+ *   php scripts/data-quality.php                       # Kurzfassung
+ *   php scripts/data-quality.php --full                # alle Details
+ *   php scripts/data-quality.php --fail-on-findings    # Exit 1 bei Befund
+ *
+ * Mit --fail-on-findings lässt sich das Skript als geplante Aufgabe nutzen:
+ * Plesk (oder cron) meldet dann per E-Mail, wenn eine Prüfung auffällig war.
+ * Ohne die Option ist der Exit-Code immer 0.
  *
  * Der vollständige Bericht landet immer in storage/logs/data-quality.txt
  * (im Plesk-Dateimanager zu öffnen). Zugangsdaten und Log-Meldungen selbst
@@ -25,9 +30,10 @@ if (PHP_SAPI !== 'cli') {
 require_once __DIR__ . '/../includes/init.php';
 
 $full = in_array('--full', $argv ?? [], true);
+$failOnFindings = in_array('--fail-on-findings', $argv ?? [], true);
 
 /** Gesammelte Ausgabe: Kopf, Ergebnisse (mit Details) und Volltext. */
-$DQ = ['head' => [], 'results' => [], 'lines' => []];
+$DQ = ['head' => [], 'results' => [], 'lines' => [], 'anomalies' => 0];
 
 function dq_head(string $line): void
 {
@@ -45,6 +51,7 @@ function dq_section(string $title): void
 /** Ein Befund. $details erscheinen in der Kurzfassung nur bei Auffälligkeiten. */
 function dq_line(string $label, $value, bool $ok, array $details = []): void
 {
+    if (!$ok) $GLOBALS['DQ']['anomalies']++;
     $GLOBALS['DQ']['results'][] = ['label' => $label, 'value' => $value, 'ok' => $ok, 'details' => $details];
     $GLOBALS['DQ']['lines'][] = sprintf(
         "  %s %-52s %s\n",
@@ -227,4 +234,11 @@ if ($full) {
         ? 'Vollständiger Bericht: ' . str_replace(APP_ROOT, '.', $reportFile) . "\n"
         : "Bericht konnte nicht geschrieben werden (" . $reportFile . ").\n";
     echo "Alle Details auf der Konsole: php scripts/data-quality.php --full\n";
+}
+
+$anomalies = (int)$GLOBALS['DQ']['anomalies'];
+if ($anomalies === 0) {
+    echo "\nKeine Auffälligkeiten.\n";
+} elseif ($failOnFindings) {
+    exit(1);
 }

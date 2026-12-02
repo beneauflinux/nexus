@@ -185,7 +185,19 @@ git add -A && git commit -m "…" && git push
 
 Danach in Plesk *Update* → *Deploy now*. `includes/config.php` ist nicht im Repo und wird beim Deploy nicht angefasst; `storage/logs/` und `storage/uploads/` bleiben ebenfalls liegen.
 
+Wichtig: Auf dem Server ist `APP_URL` oft leer (Live-Betrieb direkt auf der Maschine), deshalb in der Deploy-Aktion **immer die Domain mitgeben**. Ohne URL bricht `post-deploy.php` mit Exit 2 ab und der Deploy gilt als fehlgeschlagen – genau so soll es sein.
+
 Die Migrations-Aktion läuft bei jedem Deploy mit und meldet „Nichts zu tun", solange nichts aussteht. Beim allerersten Einsatz vorher **ein Datenbank-Backup ziehen** (siehe nächster Abschnitt) und `php scripts/migrate.php --dry-run` laufen lassen: Sind dort Dateien offen, die schon von Hand eingespielt wurden, erst die Baseline setzen – sonst bricht der Deploy an einem doppelten `ADD COLUMN` ab. Nach jedem Deploy einmal `check.php` aufrufen – oder die Deploy-Aktion gleich `php scripts/post-deploy.php <URL>` übernehmen lassen, das Migrationen, Datenbank und Seiten in einem Lauf prüft.
+
+### Regelmäßige Prüfung als Plesk-Aufgabe
+
+Datenqualität lässt sich ohne SSH wiederkehrend prüfen: *Websites & Domains → Geplante Aufgaben → Aufgabe hinzufügen*, Befehl z. B.
+
+```bash
+/opt/plesk/php/8.3/bin/php scripts/data-quality.php --fail-on-findings
+```
+
+Zeitplan nach Wunsch (wöchentlich reicht), Benachrichtigung bei Fehlern aktivieren. `--fail-on-findings` beendet das Skript mit Exit-Code 1, sobald eine Prüfung auffällig ist (Konten ohne Statistik, krumme Ranglisten-Werte, alte Login-Versuche, Fehler im PHP-Log); dann mailt Plesk. Ohne die Option endet es immer mit 0. Der vollständige Bericht steht zusätzlich in `storage/logs/data-quality.txt`.
 
 ## Update einer bestehenden Installation
 
