@@ -71,7 +71,7 @@ jobs:
 
       - name: Migrationen (2. Lauf, muss idempotent sein)
         run: |
-          set -o pipefail
+          set -euo pipefail
           php scripts/migrate.php | tee /tmp/migrate-2.log
           if ! grep -q "Nichts zu tun" /tmp/migrate-2.log; then
             echo "::error::Der zweite Lauf hat wieder Migrationen ausgeführt – nicht idempotent."

@@ -136,7 +136,7 @@ Statt Dateien per SFTP hochzuladen, kann Plesk den Stand direkt aus dem GitHub-R
    - Branch: `main`
    - Deployment mode: `Manual` – nach jedem Push im Git-Kärtchen erst **Update**, dann **Deploy now**. `Automatic` würde jeden Push sofort live stellen.
    - Deployment path: `httpdocs` (Repo-Wurzel = App-Wurzel)
-   - Additional deployment actions: `php scripts/migrate.php`, bei Bedarf mit vollem PHP-Pfad, z. B. `/opt/plesk/php/8.3/bin/php scripts/migrate.php`. Das Feld erwartet Shell-Befehle, eine Zeile pro Befehl (nicht „PHP Scripts/migrate.php").
+   - Additional deployment actions: `php scripts/post-deploy.php https://deine-domain.tld`, bei Bedarf mit vollem PHP-Pfad, z. B. `/opt/plesk/php/8.3/bin/php scripts/post-deploy.php https://deine-domain.tld`. Das Feld erwartet Shell-Befehle, eine Zeile pro Befehl (nicht „PHP Scripts/migrate.php"). Das Skript spielt erst die Migrationen ein und klopft dann echte Seiten ab (Startseite, Login, Dashboard-Weiterleitung, `check.php`, CSS, Manifest); bei einem Problem endet es mit Fehlercode und der Deploy gilt als fehlgeschlagen. Mit `--skip-migrate` prüft es nur.
 5. **Ablauf pro Update**
 
 ```bash
@@ -145,7 +145,7 @@ git add -A && git commit -m "…" && git push
 
 Danach in Plesk *Update* → *Deploy now*. `includes/config.php` ist nicht im Repo und wird beim Deploy nicht angefasst; `storage/logs/` und `storage/uploads/` bleiben ebenfalls liegen.
 
-Die Migrations-Aktion läuft bei jedem Deploy mit und meldet „Nichts zu tun", solange nichts aussteht. Beim allerersten Einsatz vorher **ein Datenbank-Backup ziehen** (siehe nächster Abschnitt) und `php scripts/migrate.php --dry-run` laufen lassen: Sind dort Dateien offen, die schon von Hand eingespielt wurden, erst die Baseline setzen – sonst bricht der Deploy an einem doppelten `ADD COLUMN` ab. Nach jedem Deploy einmal `check.php` aufrufen.
+Die Migrations-Aktion läuft bei jedem Deploy mit und meldet „Nichts zu tun", solange nichts aussteht. Beim allerersten Einsatz vorher **ein Datenbank-Backup ziehen** (siehe nächster Abschnitt) und `php scripts/migrate.php --dry-run` laufen lassen: Sind dort Dateien offen, die schon von Hand eingespielt wurden, erst die Baseline setzen – sonst bricht der Deploy an einem doppelten `ADD COLUMN` ab. Nach jedem Deploy einmal `check.php` aufrufen – oder die Deploy-Aktion gleich `php scripts/post-deploy.php <URL>` übernehmen lassen, das Migrationen, Datenbank und Seiten in einem Lauf prüft.
 
 ## Update einer bestehenden Installation
 
