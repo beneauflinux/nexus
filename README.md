@@ -184,6 +184,12 @@ Danach genügt nach jedem Update `php scripts/migrate.php`. Ausstehende Migratio
 
 4. Cache-Leerung ist nicht nötig. Assets werden mit ihrer Änderungszeit ausgeliefert (`asset_url()` hängt `?v=<filemtime>` an), und der Service Worker registriert sich mit der jüngsten Asset-Änderung (`asset_version()`). Nach dem Upload holt der Browser geänderte Dateien neu und wirft den alten Offline-Cache weg – `APP_VERSION` muss nicht mehr hochgezählt werden.
 
+## Zeitzone
+
+Seit der Umstellung in `includes/init.php` läuft PHP auf `Europe/Berlin`; `includes/database.php` gibt den aktuellen Offset an MySQL weiter, damit `time()` und `NOW()` dieselbe Uhr benutzen. Vorher lief PHP in UTC, also eine Stunde (in der Sommerzeit zwei) hinter der Ortszeit.
+
+Alle Zeitstempel, die **vor** dieser Umstellung geschrieben wurden, stehen deshalb in UTC, alle späteren in Ortszeit. Eine Angleichung der Altdaten ist nicht nötig: Die Auswertungen arbeiten mit Zeitfenstern und Differenzen, nicht mit Absolutwerten. Der Unterschied zeigt sich nur einmalig an Tagesgrenzen – Abschlüsse zwischen 00:00 und 01:00 Ortszeit (Sommerzeit: 02:00), die noch unter UTC gebucht wurden, zählen zum Vortag. Das kann eine Daily-Serie einmal abreißen lassen oder einen Quest-Zeitraum um einen Tag verschieben. Nachträglich „+1 Stunde" wäre falsch, weil Zeilen aus der Sommerzeit +2 Stunden bräuchten.
+
 ## Projektstruktur
 
 ```text
