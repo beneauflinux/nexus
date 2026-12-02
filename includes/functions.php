@@ -173,11 +173,22 @@ function csrf_field(): string
     return '<input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '">';
 }
 
+/**
+ * Gültiges CSRF-Token gesendet? Für klassische Formulare, die bei einem
+ * abgelaufenen Token lieber selbst weiterleiten statt JSON anzuzeigen.
+ */
+function csrf_valid(): bool
+{
+    $sent = $_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+    return !empty($_SESSION['csrf_token'])
+        && is_string($sent)
+        && hash_equals($_SESSION['csrf_token'], $sent);
+}
+
 /** CSRF-Prüfung: Header X-CSRF-Token (AJAX) oder POST-Feld csrf_token */
 function csrf_check(): void
 {
-    $sent = $_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
-    if (empty($_SESSION['csrf_token']) || !hash_equals($_SESSION['csrf_token'], (string)$sent)) {
+    if (!csrf_valid()) {
         json_error('Ungültiges Sicherheitstoken (CSRF). Bitte Seite neu laden.', 403);
     }
 }
@@ -242,7 +253,10 @@ function time_ago(?string $datetime): string
     if ($diff < 60)      return 'gerade eben';
     if ($diff < 3600)    return 'vor ' . floor($diff / 60) . ' Min.';
     if ($diff < 86400)   return 'vor ' . floor($diff / 3600) . ' Std.';
-    if ($diff < 604800)  return 'vor ' . floor($diff / 86400) . ' Tagen';
+    if ($diff < 604800) {
+        $days = (int)floor($diff / 86400);
+        return $days === 1 ? 'vor 1 Tag' : 'vor ' . $days . ' Tagen';
+    }
     return date('d.m.Y', $ts);
 }
 

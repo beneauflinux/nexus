@@ -312,6 +312,7 @@ function quest_claim_error_message(string $code): string
         'already'  => 'Belohnung wurde bereits abgeholt.',
         'progress' => 'Ziel noch nicht erreicht.',
         'unknown'  => 'Unbekannte Quest.',
+        'csrf'     => 'Deine Sitzung ist abgelaufen. Bitte die Seite neu laden und die Belohnung erneut abholen.',
     ];
 
     return $messages[$code] ?? 'Belohnung konnte nicht verbucht werden.';

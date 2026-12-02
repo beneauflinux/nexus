@@ -7,6 +7,12 @@
 
 declare(strict_types=1);
 
+// ---------- Zeitzone ----------
+// Alle Zeitangaben (Daily, Quests, Fristen, Datumsanzeigen) laufen auf
+// deutscher Zeit. includes/database.php gibt denselben Offset an MySQL weiter,
+// damit PHP time() und MySQL NOW() dieselbe Uhr benutzen.
+date_default_timezone_set('Europe/Berlin');
+
 // ---------- Basispfade ----------
 define('APP_ROOT', dirname(__DIR__));
 

@@ -8,7 +8,11 @@ $user = current_user();
 // ---- Quests: Belohnung abholen (POST → Redirect, damit Neuladen nicht doppelt bucht) ----
 $questError = null;
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'claim_quest') {
-    csrf_check();
+    // Abgelaufenes Token nicht als rohe JSON-Antwort ausliefern, sondern mit
+    // lesbarer Meldung zurück zur Quest-Karte schicken.
+    if (!csrf_valid()) {
+        redirect('dashboard.php?qerr=csrf#quests');
+    }
     $questKey = (string)($_POST['quest'] ?? '');
     $claim    = quest_claim((int)$user['id'], $questKey);
     if (($claim['ok'] ?? false) === true) {
@@ -188,7 +192,7 @@ page_header([
                 </div>
                 <div class="daily-meta">
                     <span class="daily-chip">🔥 <strong><?= nf($dailyStreak['current']) ?></strong> Tage Serie</span>
-                    <span class="daily-chip">⏳ Endet in <strong data-countdown data-ends-in="<?= $dailyEndsIn ?>"><?= format_time($dailyEndsIn) ?></strong></span>
+                    <span class="daily-chip">⏳ Endet in <strong data-countdown data-ends-in="<?= $dailyEndsIn ?>"><?= e(format_remaining((int)$dailyEndsIn)) ?></strong></span>
                 </div>
             </div>
             <div class="daily-list">

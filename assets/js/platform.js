@@ -13,6 +13,7 @@
  *   Platform.toast(message, type)
  *   Platform.confirm(message, opts)             → Promise<boolean>
  *   Platform.formatTime(seconds)
+ *   Platform.formatRemaining(seconds)  → "4 Tagen 6 Std." für Fristen
  */
 (function () {
   'use strict';
@@ -261,6 +262,26 @@
     const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
     const mm = String(m).padStart(2, '0'), ss = String(s).padStart(2, '0');
     return h > 0 ? h + ':' + mm + ':' + ss : m + ':' + ss;
+  };
+
+  /**
+   * Restzeit bis zu einer Frist in Worten – gleiches Format wie
+   * format_remaining() in PHP: "4 Tagen 6 Std.", "5 Std. 12 Min.", "7 Min."
+   */
+  Platform.formatRemaining = function (seconds) {
+    seconds = Math.max(0, Math.floor(seconds));
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const mins = Math.floor((seconds % 3600) / 60);
+
+    if (days > 0) {
+      let text = days === 1 ? '1 Tag' : days + ' Tagen';
+      if (hours > 0) text += ' ' + hours + ' Std.';
+      return text;
+    }
+    if (hours > 0) return hours + ' Std.' + (mins > 0 ? ' ' + mins + ' Min.' : '');
+    if (mins > 0) return mins + ' Min.';
+    return 'unter einer Minute';
   };
 
   Platform.escapeHtml = escapeHtml;

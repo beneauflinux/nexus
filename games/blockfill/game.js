@@ -859,7 +859,7 @@
     const cd = $('bf-daily-countdown');
     if (cd && Number.isFinite(Number(meta.ends_in))) {
       cd.setAttribute('data-ends-in', String(meta.ends_in));
-      cd.textContent = P.formatTime(meta.ends_in);
+      cd.textContent = P.formatRemaining(meta.ends_in);
     }
 
     const diff = $('bf-daily-diff');

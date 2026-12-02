@@ -59,7 +59,7 @@ page_header([
       </div>
       <div class="daily-stat">
         <span class="daily-stat-icon">⏳</span>
-        <span class="daily-stat-value" data-countdown data-ends-in="<?= $endsIn ?>"><?= format_time($endsIn) ?></span>
+        <span class="daily-stat-value" data-countdown data-ends-in="<?= $endsIn ?>"><?= e(format_remaining((int)$endsIn)) ?></span>
         <span class="daily-stat-label">Zeit bis Mitternacht</span>
       </div>
       <div class="daily-stat">
