@@ -24,6 +24,14 @@
  * Alle SQL-Aufgaben laufen über den mitgelieferten mariadb-Client; das Skript
  * selbst braucht deshalb kein PDO (und funktioniert auch, wenn pdo_mysql in der
  * php.ini fehlt).
+ *
+ * Hinweis zu start: Der Server wird mit "start /B" von der Konsole gelöst und
+ * schreibt seine Ausgabe in storage/devdb/mysqld.log. In einem normalen
+ * Terminal kehrt der Befehl sofort zurück. In einer Automationsshell (CI, Agent,
+ * Skript mit Prozessgruppe) kann der Aufrufer trotzdem auf den losgelösten
+ * Kindprozess warten: Dann läuft der Aufruf in sein Zeitlimit, obwohl die
+ * Datenbank längst erreichbar ist – mit "status" prüfen, nicht am Rückgabewert
+ * des Startbefehls aufhängen.
  */
 
 declare(strict_types=1);

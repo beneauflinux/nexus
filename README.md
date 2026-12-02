@@ -137,6 +137,17 @@ php scripts/dev-db.php reset    # Datenverzeichnis löschen und neu aufsetzen
 
 Die Binaries liegen außerhalb des Repos, die Daten unter `storage/devdb/` (steht in `.gitignore` und kann jederzeit gelöscht werden). Datenbankname, Benutzer und Passwort werden aus `includes/config.php` übernommen; an der Anwendung ist dafür nichts zu ändern.
 
+### Antwortzeiten messen
+
+Wenn sich die Seite träge anfühlt, misst `scripts/bench.php` TTFB und Gesamtzeit der wichtigsten Seiten und stellt sie einer statischen Datei gegenüber – lokal oder live:
+
+```bash
+php scripts/bench.php http://127.0.0.1:8080 --runs=3
+php scripts/bench.php https://deine-domain.tld --runs=5
+```
+
+Bleibt auch die CSS-Datei langsam, bremst Server oder Leitung; ist nur PHP langsam, liegt es an der Anwendung oder der Datenbank. Die Messung läuft ohne Cache und ohne Kompression, damit die Werte vergleichbar sind.
+
 ## Deployment per Plesk Git (ohne SSH)
 
 Statt Dateien per SFTP hochzuladen, kann Plesk den Stand direkt aus dem GitHub-Repo holen und in den Docroot legen. Voraussetzung: die Erweiterung **Git** ist in deinem Plesk vorhanden.
