@@ -238,18 +238,18 @@ function quest_nav_summary(int $userId): array
 /**
  * Belohnung abholen (idempotent pro Zeitraum).
  *
- * @return array{ok:bool, error?:string, already?:bool, points?:int, xp?:int, level?:int, level_up?:bool}
+ * @return array{ok:bool, error?:string, code?:string, already?:bool, points?:int, xp?:int, level?:int, level_up?:bool}
  */
 function quest_claim(int $userId, string $key): array
 {
     $def = quest_definition($key);
     if (!$def) {
-        return ['ok' => false, 'error' => 'Unbekannte Quest.'];
+        return ['ok' => false, 'code' => 'unknown', 'error' => 'Unbekannte Quest.'];
     }
 
     $period = quest_period_start($def['scope']);
     if (quest_progress_value($userId, $def) < $def['target']) {
-        return ['ok' => false, 'error' => 'Ziel noch nicht erreicht.'];
+        return ['ok' => false, 'code' => 'progress', 'error' => 'Ziel noch nicht erreicht.'];
     }
 
     $pdo = db();
@@ -262,7 +262,7 @@ function quest_claim(int $userId, string $key): array
         );
         if ($ins->rowCount() === 0) {
             $pdo->rollBack();
-            return ['ok' => false, 'already' => true, 'error' => 'Belohnung wurde bereits abgeholt.'];
+            return ['ok' => false, 'code' => 'already', 'already' => true, 'error' => 'Belohnung wurde bereits abgeholt.'];
         }
 
         $stats = db_row('SELECT total_xp, level FROM user_stats WHERE user_id = ? FOR UPDATE', [$userId]);
@@ -299,4 +299,20 @@ function quest_claim(int $userId, string $key): array
         'level'    => $newLevel,
         'level_up' => $newLevel > $oldLevel,
     ];
+}
+
+/**
+ * Fehlertext zu einem Fehlercode aus quest_claim(). Über den Code (statt über
+ * den Text selbst) ist die Weiterleitung adressierbar und ein manipuliertes
+ * ?qerr= kann nur bekannte Meldungen zeigen.
+ */
+function quest_claim_error_message(string $code): string
+{
+    $messages = [
+        'already'  => 'Belohnung wurde bereits abgeholt.',
+        'progress' => 'Ziel noch nicht erreicht.',
+        'unknown'  => 'Unbekannte Quest.',
+    ];
+
+    return $messages[$code] ?? 'Belohnung konnte nicht verbucht werden.';
 }

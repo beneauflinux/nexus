@@ -264,6 +264,33 @@ function format_time(int $seconds): string
     return sprintf('%d:%02d', $m, $s);
 }
 
+/**
+ * Restzeit für Fristen lesbar machen: Tage und Stunden statt einer
+ * Stundenzahl wie "166:12:00" (Quest-Fristen, Wochenziele).
+ */
+function format_remaining(int $seconds): string
+{
+    $seconds = max(0, $seconds);
+    $days    = intdiv($seconds, 86400);
+    $hours   = intdiv($seconds % 86400, 3600);
+    $mins    = intdiv($seconds % 3600, 60);
+
+    if ($days > 0) {
+        $text = $days === 1 ? '1 Tag' : $days . ' Tagen';
+        if ($hours > 0) {
+            $text .= ' ' . $hours . ' Std.';
+        }
+        return $text;
+    }
+    if ($hours > 0) {
+        return $hours . ' Std.' . ($mins > 0 ? ' ' . $mins . ' Min.' : '');
+    }
+    if ($mins > 0) {
+        return $mins . ' Min.';
+    }
+    return 'unter einer Minute';
+}
+
 /** Deutsche Zahlenformatierung */
 function nf($number): string
 {

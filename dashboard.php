@@ -16,10 +16,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
         // statt wieder ganz oben zu stehen.
         redirect('dashboard.php?qdone=' . urlencode($questKey) . '#quests');
     }
-    $questError = (string)($claim['error'] ?? 'Belohnung konnte nicht verbucht werden.');
+    // Auch der Fehlerfall antwortet mit einer Weiterleitung: sonst bleibt die
+    // POST-Seite stehen bzw. man landet oben und sieht die Meldung nicht.
+    redirect('dashboard.php?qerr=' . urlencode((string)($claim['code'] ?? 'failed')) . '#quests');
 }
 
-$quests    = quest_overview((int)$user['id']);
+// ---- Quest-Meldung nach der Weiterleitung (Erfolg oder Fehler) ----
 $questFlash = null;
 if (isset($_GET['qdone'])) {
     $doneDef = quest_definition((string)$_GET['qdone']);
@@ -38,6 +40,11 @@ if (isset($_GET['qdone'])) {
         }
     }
 }
+if (isset($_GET['qerr'])) {
+    $questError = quest_claim_error_message((string)$_GET['qerr']);
+}
+
+$quests = quest_overview((int)$user['id']);
 
 // ---- Eigene Ranglistenposition (globales Board) ----
 $rank = 1 + (int)db_val(
@@ -237,7 +244,7 @@ page_header([
             </div>
 
             <?php foreach ([['Heute', $quests['daily'], $quests['day_ends_in']], ['Diese Woche', $quests['weekly'], $quests['week_ends_in']]] as [$questGroup, $questItems, $questEndsIn]): ?>
-            <h4 class="quest-group"><?= e($questGroup) ?> <span>· endet in <?= format_time($questEndsIn) ?></span></h4>
+            <h4 class="quest-group"><?= e($questGroup) ?> <span>· endet in <?= e(format_remaining((int)$questEndsIn)) ?></span></h4>
             <?php foreach ($questItems as $q): ?>
             <div class="quest-item<?= $q['done'] ? ' is-done' : '' ?>">
                 <span class="quest-icon"><?= $q['icon'] ?></span>
