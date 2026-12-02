@@ -33,7 +33,8 @@ if (!extension_loaded('pdo_mysql')) {
 require __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/lib/test-guard.php';
 
-// Keine Wegwerf-Konten in einer produktiven Datenbank anlegen.
+// Keine Wegwerf-Konten in einer produktiven Datenbank anlegen – nur mit
+// ausdrücklicher Freigabe (NEXUS_TEST_DB=1) laufen lassen.
 test_guard('scripts/smoke.php');
 
 const SMOKE_PASSWORD = 'SmokeTest123!';

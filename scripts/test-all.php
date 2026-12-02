@@ -18,8 +18,13 @@
  * Ohne URL startet das Skript selbst einen Server (127.0.0.1, freier Port).
  * Mit URL werden die Tests gegen den bereits laufenden Server ausgeführt.
  *
- * Der Guard aus scripts/lib/test-guard.php bricht ab, wenn die Konfiguration
- * auf eine produktive Datenbank zeigt (Freigabe: NEXUS_TEST_DB=1).
+ * Der Guard aus scripts/lib/test-guard.php lässt den Lauf nur mit
+ * ausdrücklicher Freigabe zu:
+ *
+ *   NEXUS_TEST_DB=1 php scripts/test-all.php
+ *
+ * Ohne Freigabe bricht er ab, auch wenn DB_HOST auf localhost und APP_URL
+ * leer sind (typische Live-Konfiguration direkt auf dem Server).
  */
 
 declare(strict_types=1);
