@@ -37,6 +37,7 @@ page_header(['title' => 'Admin · Analyse – ' . APP_NAME, 'nav' => 'admin']);
     <div class="admin-subnav">
         <a class="btn btn-ghost btn-sm" href="<?= url('admin/index.php') ?>">← Übersicht</a>
         <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>">👥 Nutzer</a>
+        <a class="btn btn-ghost btn-sm" href="<?= url('admin/newsletter.php') ?>">📧 Newsletter</a>
         <span class="admin-subnav-active">📊 Analyse</span>
     </div>
 

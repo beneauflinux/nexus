@@ -11,7 +11,7 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
 <div class="container section legal-page">
     <div class="section-head">
         <h1>🔒 Datenschutzerklärung</h1>
-        <p class="sub">Informationen zur Verarbeitung personenbezogener Daten (DSGVO) · Stand: 22.11.2026</p>
+        <p class="sub">Informationen zur Verarbeitung personenbezogener Daten (DSGVO) · Stand: 03.12.2026</p>
     </div>
     <div class="card legal-card">
         <h2>1. Verantwortlicher</h2>
@@ -38,6 +38,7 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
             <li><b>Spieldaten:</b> Spielstände, Ergebnisse, Punkte, XP, Level, Achievements, Ranglisten und Spielverläufe (z. B. 1v1-Partien).</li>
             <li><b>Soziale Daten:</b> Freundschaften, Spieleinladungen und Partien mit anderen Nutzern.</li>
             <li><b>Technische Daten:</b> Zeitpunkt der letzten Aktivität (Online-Anzeige). Zur Abwehr von Login-Angriffen speichern wir fehlgeschlagene Login-Versuche mit IP-Adresse und Zeitpunkt für maximal 24 Stunden. Server- und Fehlerprotokolle können technisch bedingt IP-Adressen enthalten und werden nur zur Sicherheit und Fehleranalyse verarbeitet.</li>
+            <li><b>Newsletter:</b> Wenn du dich im Profil freiwillig für den Newsletter entscheidest: E-Mail-Adresse, Status (angefragt, aktiv oder abgemeldet), Zeitpunkt der Anmeldung, Bestätigung und Abmeldung sowie die IP-Adresse, von der die Anmeldung ausgelöst wurde, zum Nachweis deiner Einwilligung. Der Versand erfolgt über das Postfach <code>newsletter@duopen.de</code>. Der Bestätigungslink ist 30 Tage gültig.</li>
             <li><b>Lokale Browserdaten:</b> Für Gäste werden Spielstände, Bestwerte und Einstellungen im <code>localStorage</code> deines Browsers gespeichert. Diese Daten verbleiben auf deinem Gerät und werden nicht an uns übertragen.</li>
         </ul>
 
@@ -90,13 +91,13 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
         <ul>
             <li><b>Art. 6 Abs. 1 lit. b DSGVO:</b> Account, Spielbetrieb, Spielstände, Punkte, Freundschaften und 1v1-Partien – erforderlich für die von dir genutzte Plattform.</li>
             <li><b>Art. 6 Abs. 1 lit. f DSGVO:</b> Login-Schutz, Fehlerprotokolle und Missbrauchsprävention – berechtigtes Interesse an einem sicheren Betrieb.</li>
-            <li><b>Art. 6 Abs. 1 lit. a DSGVO:</b> anonyme Nutzungsstatistik – ausschließlich auf Grundlage deiner ausdrücklichen Einwilligung.</li>
+            <li><b>Art. 6 Abs. 1 lit. a DSGVO:</b> anonyme Nutzungsstatistik und Newsletter – ausschließlich auf Grundlage deiner ausdrücklichen Einwilligung. Diese kannst du jederzeit mit Wirkung für die Zukunft widerrufen.</li>
             <li><b>Art. 6 Abs. 1 lit. c DSGVO:</b> Aufbewahrung, soweit gesetzliche Pflichten bestehen.</li>
         </ul>
         <p>
             Eine erteilte Einwilligung kannst du jederzeit mit Wirkung für die Zukunft widerrufen
-            (Profil → „Daten &amp; Privatsphäre“). Die Rechtmäßigkeit der bis zum Widerruf erfolgten
-            Verarbeitung bleibt davon unberührt.
+            (Profil → „Newsletter“ bzw. „Daten &amp; Privatsphäre“). Die Rechtmäßigkeit der bis zum
+            Widerruf erfolgten Verarbeitung bleibt davon unberührt.
         </p>
 
         <h2>7. Hosting</h2>
@@ -120,7 +121,9 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
         <p>
             Wir geben personenbezogene Daten nicht zu Werbezwecken weiter. Empfänger sind ausschließlich
             der Hosting-Anbieter (Auftragsverarbeiter) und – technisch bedingt beim Laden der Schriften –
-            Google. Eine darüber hinausgehende Übermittlung erfolgt nur, wenn wir gesetzlich dazu
+            Google. Der Newsletter wird über das bei unserem Hosting-Anbieter eingerichtete Postfach
+            <code>newsletter@duopen.de</code> versendet; eine Weitergabe an Werbenetzwerke findet nicht statt.
+            Eine darüber hinausgehende Übermittlung erfolgt nur, wenn wir gesetzlich dazu
             verpflichtet sind oder du ausdrücklich eingewilligt hast.
         </p>
 
@@ -128,6 +131,7 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
         <ul>
             <li><b>Account- und Spieldaten:</b> solange dein Account besteht. Bei Löschung des Accounts werden die zugehörigen Daten entfernt.</li>
             <li><b>Geburtsdatum und Einwilligungszeitpunkte:</b> solange der Account besteht, um die Altersfreigabe und die Einwilligung nachweisen zu können.</li>
+            <li><b>Newsletter:</b> E-Mail-Adresse und Einwilligungs-IP werden bis zur Abmeldung gespeichert. Bei einer Abmeldung werden beide gelöscht; Status und Abmeldezeitpunkt bleiben bis zur Löschung des Kontos, damit kein weiterer Versand erfolgt. Nicht bestätigte Anmeldungen werden nach 30 Tagen spätestens bei der nächsten Newsletter-Anmeldung oder beim nächsten Aufruf der Newsletter-Verwaltung gelöscht. Mit der Löschung des Kontos wird auch der Newsletter-Datensatz entfernt.</li>
             <li><b>Statistik-Rohdaten:</b> maximal 90 Tage; danach anonyme Tages-Aggregate ohne Personenbezug.</li>
             <li><b>Login-Sperrversuche:</b> maximal 24 Stunden.</li>
             <li><b>Session-Cookie:</b> bis zum Schließen des Browsers. <b>Remember-Me-Cookie:</b> 30 Tage.</li>

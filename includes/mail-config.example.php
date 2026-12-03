@@ -22,4 +22,16 @@ return [
     'password'   => 'HIER_DAS_POSTFACH_PASSWORT',
     'from'       => 'noreply@duopen.de',
     'from_name'  => 'NEXUS Arcade',
+
+    // Eigenes Postfach für den Newsletter. Fehlt dieser Block, wird bewusst
+    // kein Newsletter versendet (kein versehentlicher Versand über noreply).
+    'newsletter' => [
+        'host'       => 'mail.duopen.de',
+        'port'       => 465,
+        'encryption' => 'ssl',
+        'username'   => 'newsletter@duopen.de',
+        'password'   => 'HIER_DAS_NEWSLETTER_PASSWORT',
+        'from'       => 'newsletter@duopen.de',
+        'from_name'  => 'NEXUS Arcade Newsletter',
+    ],
 ];

@@ -12,7 +12,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- Alte Tabellen entfernen (in FK-Abhängigkeits-Reihenfolge)
 -- --------------------------------------------------------------------------
 DROP TABLE IF EXISTS multiplayer_matches, game_participants, game_invitations,
-  game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts, password_resets,
+  newsletter_campaigns, newsletter_subscribers, game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts, password_resets,
   remember_tokens, friendships, xp_transactions, point_transactions, game_sessions,
   chess_rating_history, chess_ratings, game_saves, game_scores, games, user_stats, users,
   analytics_pageviews, analytics_daily, user_quest_claims, schema_migrations;
@@ -590,4 +590,39 @@ CREATE TABLE IF NOT EXISTS password_resets (
   KEY idx_pr_user (user_id),
   KEY idx_pr_expires (expires_at),
   CONSTRAINT fk_pr_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Newsletter: Double-Opt-in, Abmeldung und Versandprotokoll
+-- --------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+  user_id         INT UNSIGNED NOT NULL,
+  email           VARCHAR(190) NOT NULL,
+  status          ENUM('pending','active','unsubscribed') NOT NULL DEFAULT 'pending',
+  token           CHAR(64)     NOT NULL,
+  consent_at      DATETIME     NOT NULL,
+  consent_ip      VARBINARY(16) NULL DEFAULT NULL,
+  confirmed_at    DATETIME     NULL DEFAULT NULL,
+  unsubscribed_at DATETIME     NULL DEFAULT NULL,
+  created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id),
+  UNIQUE KEY uq_nl_token (token),
+  KEY idx_nl_status (status),
+  CONSTRAINT fk_nl_subscriber_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS newsletter_campaigns (
+  id                INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  subject           VARCHAR(190) NOT NULL,
+  body_text         MEDIUMTEXT   NOT NULL,
+  created_by        INT UNSIGNED NULL DEFAULT NULL,
+  created_at        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  sent_at           DATETIME     NULL DEFAULT NULL,
+  recipients_total  INT UNSIGNED NOT NULL DEFAULT 0,
+  recipients_sent   INT UNSIGNED NOT NULL DEFAULT 0,
+  recipients_failed INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  KEY idx_nl_campaign_sent (sent_at),
+  CONSTRAINT fk_nl_campaign_user FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -11,7 +11,8 @@ NEXUS Arcade ist eine Browsergaming-Plattform mit dreizehn Spielen, täglicher C
 - **Fortschritt:** Punkte, XP, Level, globale, spielbezogene und Freundes-Ranglisten sowie persönliche Bestwerte.
 - **Community:** Spielersuche, Freundschaftsanfragen, Profile und Einladungen zu 1v1-Partien.
 - **Passwort-Reset:** Link per E-Mail, 60 Minuten gültig, einmal verwendbar; in der Datenbank steht nur der Token-Hash.
-- **Administration:** Nutzerverwaltung, Nutzungsanalyse und System-Check (`check.php`).
+- **Newsletter:** Double-Opt-in im Profil, Abbestelllink in jeder Mail, Versand an aktive Abonnenten über den Admin-Bereich.
+- **Administration:** Nutzerverwaltung, Newsletter, Nutzungsanalyse und System-Check (`check.php`).
 - **PWA:** Manifest und Service Worker für die Installation auf Android und iOS.
 - **Datenschutz:** optionale, widerrufbare Nutzungsanalyse nur mit Einwilligung.
 
@@ -55,11 +56,13 @@ Danach `includes/config.php` bearbeiten:
 
 `includes/config.php` wird von Git ignoriert und darf niemals eingecheckt werden.
 
-Für den Passwort-Reset zusätzlich die Mailvorlage kopieren und den SMTP-Zugang eintragen:
+Für Passwort-Reset und Newsletter zusätzlich die Mailvorlage kopieren und den SMTP-Zugang eintragen:
 
 ```bash
 cp includes/mail-config.example.php includes/mail-config.php
 ```
+
+In `includes/mail-config.php` stehen die obersten Werte für Systemmails (Passwort-Reset, `noreply@…`) und der Block `'newsletter'` für das eigene Postfach. Das Passwort aus Plesk wird **nur dort** eingetragen, nie im Git-Repo. Details unter [Newsletter](#newsletter).
 
 Auch `includes/mail-config.php` ist in `.gitignore` und wird beim Deploy nicht angefasst.
 
@@ -255,6 +258,40 @@ Im Login führt „Passwort vergessen?“ zu `password-reset.php`. Die Mail enth
 - **Migration:** `php scripts/migrate.php` legt `password_resets` an. Bei Plesk erledigt das `post-deploy.php` automatisch.
 - **Diagnose:** Bei Problemen steht der Grund in `storage/logs/mail.log` (ohne Token und ohne Passwort). Der Testlauf `NEXUS_TEST_DB=1 php scripts/test-all.php` prüft Token, Ablauf, Drosselung und Einmaligkeit, ersetzt aber den Mailtransport – es geht keine echte Mail raus.
 
+## Newsletter
+
+Der Newsletter ist **kein Bestandteil der Registrierung**. Wer ihn möchte, meldet sich nach dem Login im Profil unter „📬 Newsletter“ an. Die Anmeldung ist ein Double-Opt-in: Der Button schickt eine Bestätigungsmail, der Link öffnet eine Bestätigungsseite, und erst der Klick auf den dortigen Button aktiviert das Abo. Ein reiner Aufruf des Links (z. B. durch einen Link-Scanner) ändert nichts. Der Link ist **30 Tage** gültig; danach fordert man im Profil einfach eine neue Mail an. Jede Bestätigungs- und Newsletter-Mail enthält unten einen Abbestelllink sowie Links zu Datenschutz und Impressum; zusätzlich tragen Newsletter die Header `List-Unsubscribe` und `List-Unsubscribe-Post` (One-Click-Abmeldung nach RFC 8058).
+
+### Postfach und Passwort eintragen
+
+Das Postfach `newsletter@duopen.de` wird zuerst in Plesk angelegt (**Mail → E-Mail-Adressen → E-Mail-Adresse hinzufügen**). Das dort vergebene Passwort ist das Passwort, das in die Konfiguration gehört – nicht das Passwort des Plesk-Logins.
+
+Danach auf dem Server `includes/mail-config.php` bearbeiten. Die Datei ist gitignored und wird beim Deploy nicht überschrieben. Der Newsletter nutzt einen eigenen Abschnitt, damit er nicht versehentlich über `noreply@…` läuft:
+
+```php
+'newsletter' => [
+    'host'       => 'mail.duopen.de',
+    'port'       => 465,
+    'encryption' => 'ssl',
+    'username'   => 'newsletter@duopen.de',
+    'password'   => 'DAS_PASSWORT_AUS_PLESK',
+    'from'       => 'newsletter@duopen.de',
+    'from_name'  => 'NEXUS Arcade Newsletter',
+],
+```
+
+Der Block steht bereits in `includes/mail-config.example.php`. Fehlt `includes/mail-config.php` noch, diese Datei kopieren und die echten Zugangsdaten eintragen. Die obersten Werte der Datei bleiben für Systemmails (Passwort-Reset) zuständig; der Block `'newsletter'` bringt eigene Zugangsdaten mit und erbt bewusst keine von `noreply`. Fehlt der Block oder sind Benutzername/Passwort leer, wird bewusst **keine** Newsletter-Mail versendet und der Admin-Bereich zeigt einen Hinweis.
+
+In `includes/config.php` sollte `APP_URL` die vollständige HTTPS-Adresse sein (z. B. `https://duopen.de`). Fehlt sie, leitet der Newsletter den Host aus dem aktuellen Web-Request ab; für zuverlässige Links in allen Fällen ist `APP_URL` besser.
+
+### Datenbank und Versand
+
+- **Migration:** `php scripts/migrate.php` legt `newsletter_subscribers` und `newsletter_campaigns` an. Bei Plesk erledigt das `post-deploy.php` automatisch; ohne SSH kann die Migration auch über phpMyAdmin mit `database/migrate-newsletter.sql` eingespielt werden.
+- **Admin:** Nach dem Login unter **Admin → 📧 Newsletter** Betreff und Text eingeben. „Testmail an mich senden“ geht nur an das eigene Admin-Konto. Erst das Häkchen bestätigt den Versand an alle **aktiven** Abonnenten; gesperrte Konten und nicht bestätigte Anmeldungen werden übersprungen. Der Versand läuft synchron und aktualisiert die Zähler nach jeder Mail; bei sehr großen Listen (mehrere Hundert Empfänger) kann das PHP-Zeitlimit erreichen. Dann nicht blind erneut an alle senden, sondern die Kampagnenzahlen und `storage/logs/mail.log` prüfen.
+- **Protokoll:** Die Admin-Seite zeigt aktive, wartende und abgemeldete Abonnenten sowie die letzten Kampagnen mit Empfänger-, Versand- und Fehlerzahlen.
+- **Abbestellen:** Der sichtbare Link öffnet eine Abmeldeseite mit Bestätigungsbutton; Mailprogramme mit `List-Unsubscribe-Post` melden per One-Click direkt ab. Alternativ geht es im Profil. Die Abmeldung löscht das Konto nicht; E-Mail und Einwilligungs-IP werden entfernt, Status und Abmeldezeitpunkt bleiben bis zur Kontolöschung. Nicht bestätigte Anmeldungen werden nach 30 Tagen spätestens bei der nächsten Anmeldung oder Admin-Aktivität entfernt. Einzelheiten stehen in der Datenschutzerklärung.
+- **Diagnose:** Schlägt der Versand fehl, steht der Grund in `storage/logs/mail.log` (ohne Passwort und ohne Mailinhalt). Der Newsletter-Test `NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/newsletter-test.php` prüft Double-Opt-in, Abmeldung und Versand, ohne eine echte Mail zu senden.
+
 ## Zeitzone
 
 Seit der Umstellung in `includes/init.php` läuft PHP auf `Europe/Berlin`; `includes/database.php` gibt den aktuellen Offset an MySQL weiter, damit `time()` und `NOW()` dieselbe Uhr benutzen. Vorher lief PHP in UTC, also eine Stunde (in der Sommerzeit zwei) hinter der Ortszeit.
@@ -302,7 +339,7 @@ Alle Zeitstempel, die **vor** dieser Umstellung geschrieben wurden, stehen desha
 - Aktuelle Version: 1.20.4
 - Die Tägliche Challenge läuft für sechs Spiele: Blockfill (drei Level, Wertung nach serverseitiger Zeit), Sudoku (gleiches Rätsel, schnellste Zeit), Wörtle (wenigste Versuche), Flattervogel und Stack Tower (meiste Punkte) sowie Vier gewinnt (gleiche KI-Stufe, meiste Spielpunkte).
 - Geprüft wird zweistufig: `check.php` prüft die Installation, und `NEXUS_TEST_DB=1 php scripts/smoke.php [URL]` spielt gegen einen laufenden Server die Kernabläufe durch (zwei Logins, Wörtle-Wertung, Daily-Runde, 1v1 in Tic-Tac-Toe, Vier gewinnt und Schach bis zum Sieg, Login-Aufräumen samt aktiver Sperre, Abbruch- und Mindestpunkt-Regel) und löscht seine Testkonten selbst wieder. Alles darüber hinaus wird manuell im Browser getestet.
-- Alle Ablauftests in einem Lauf: `NEXUS_TEST_DB=1 php scripts/test-all.php` startet einen Dev-Server auf einem freien Port, führt Smoke-, Reversi-, Admin-Login- und Passwort-Reset-Test nacheinander aus, beendet den Server wieder und liefert nur bei komplett grünem Lauf Exit-Code 0. Ohne die Freigabe `NEXUS_TEST_DB=1` brechen alle Testskripte ab (Exit-Code 3) – auch dann, wenn `DB_HOST` auf localhost und `APP_URL` leer sind, wie es live direkt auf dem Server üblich ist. GitHub Actions (`.github/workflows/ci.yml`) setzt die Freigabe, lässt vorher `scripts/data-quality.php` lesend über das frische Schema laufen und fährt denselben Lauf gegen MariaDB.
+- Alle Ablauftests in einem Lauf: `NEXUS_TEST_DB=1 php scripts/test-all.php` startet einen Dev-Server auf einem freien Port, führt Smoke-, Reversi-, Admin-Login-, Passwort-Reset- und Newsletter-Test nacheinander aus, beendet den Server wieder und liefert nur bei komplett grünem Lauf Exit-Code 0. Ohne die Freigabe `NEXUS_TEST_DB=1` brechen alle Testskripte ab (Exit-Code 3) – auch dann, wenn `DB_HOST` auf localhost und `APP_URL` leer sind, wie es live direkt auf dem Server üblich ist. GitHub Actions (`.github/workflows/ci.yml`) setzt die Freigabe, lässt vorher `scripts/data-quality.php` lesend über das frische Schema laufen und fährt denselben Lauf gegen MariaDB.
 - Konten ohne `user_stats`-Zeile prüft `NEXUS_TEST_DB=1 php scripts/admin-login-test.php [URL]` gegen einen laufenden Server: Es legt einen Admin ohne Statistik-Zeile an (so entstehen von Hand eingetragene Konten), meldet sich per HTTP an und prüft Dashboard, Admin-Panel und die nachgezogene Statistik-Zeile – ein normaler Nutzer muss am Panel scheitern. Ein zweites Konto, das sich nie anmeldet, muss trotzdem in Profil, Freundesliste, Spielersuche und Spiel-Rangliste mit Startwerten erscheinen, und eine normale Registrierung muss die Statistik-Zeile sofort mit anlegen. Danach räumt der Test alle Konten ab. Damit kommen weder die Login-Schleife `login.php?redirect=%2Fdashboard.php` noch unsichtbare Konten zurück.
 - Die Datenqualität zählt `php scripts/data-quality.php` durch (nur lesend, daher auch auf der Live-Installation aufrufbar): Konten ohne Statistik-Zeile, auffällige Ranglisten-Werte, Level/XP-Abweichungen, alte Login-Einträge und der PHP-Fehlerlog mit Tagesverteilung.
 - Reversi hat einen eigenen Ablauftest: `NEXUS_TEST_DB=1 php scripts/reversi-vs-test.php http://127.0.0.1:8080` spielt mit zwei Wegwerfkonten eine komplette 1v1-Partie inklusive Aussetzen, prüft Sieger, Punkte und Datenbankstand, danach eine Aufgabe – und räumt alles wieder ab. Die Regel-Engine prüft `php scripts/reversi-selftest.php` ohne Server und Datenbank.

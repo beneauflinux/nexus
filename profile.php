@@ -39,6 +39,7 @@ $isOwn = $me && (int)$me['id'] === (int)$profile['id'];
 
 // ---- Eigene Bearbeitung: Avatar & Passwort ----
 $notice = $error = '';
+$newsletterMailFailed = false;
 if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $action = $_POST['action'] ?? '';
@@ -114,8 +115,29 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 ? 'Analyse-Tracking aktiviert. Vielen Dank – du hilfst uns, die Seite zu verbessern.'
                 : 'Analyse-Tracking deaktiviert. Es werden keine Nutzungsdaten mehr erfasst.';
         }
+    } elseif ($action === 'newsletter') {
+        if (!newsletter_schema_ready()) {
+            $error = 'Die Newsletter-Migration fehlt. Bitte den Administrator informieren.';
+        } elseif (($_POST['newsletter_action'] ?? '') === 'unsubscribe') {
+            if (newsletter_unsubscribe_user((int)$me['id'])) {
+                $notice = 'Du hast den Newsletter abbestellt. Du erhältst keine Newsletter-Mails mehr.';
+            } else {
+                $error = 'Die Abmeldung konnte nicht gespeichert werden. Bitte versuche es später erneut.';
+            }
+        } else {
+            $result = newsletter_subscribe((int)$me['id'], (string)($_SERVER['REMOTE_ADDR'] ?? ''));
+            if ($result['ok']) {
+                $notice = $result['message'];
+            } else {
+                $error = $result['message'];
+                $newsletterMailFailed = ($result['status'] ?? '') === 'error';
+            }
+        }
     }
 }
+
+// ---- Newsletter-Status für das eigene Profil ----
+$newsletter = $isOwn ? newsletter_subscriber((int)$me['id']) : null;
 
 // ---- Daten für das Profil ----
 [$lvl, $xpIn, $xpNeed, $xpPct] = level_from_xp((int)$profile['total_xp']);
@@ -383,6 +405,75 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                         <button type="submit" class="btn btn-secondary btn-sm">Einstellung speichern</button>
                         <a class="btn btn-ghost btn-sm" href="<?= url('datenschutz.php') ?>">Datenschutz</a>
                     </form>
+                </div>
+                <?php endif; ?>
+
+                <?php if (newsletter_schema_ready()): ?>
+                <div class="card mb-3" id="newsletter">
+                    <div class="flex items-center gap-1" style="justify-content:space-between; flex-wrap:wrap; margin-bottom:8px;">
+                        <h3 style="margin:0;">📬 Newsletter</h3>
+                        <?php if ($newsletter && $newsletter['status'] === 'active'): ?>
+                            <span class="badge badge-level">✓ Aktiv</span>
+                        <?php elseif ($newsletter && $newsletter['status'] === 'pending'): ?>
+                            <span class="badge">⏳ Wartet auf Bestätigung</span>
+                        <?php else: ?>
+                            <span class="badge">Nicht abonniert</span>
+                        <?php endif; ?>
+                    </div>
+
+                    <?php if ($newsletter && $newsletter['status'] === 'active'): ?>
+                        <p class="text-muted" style="font-size:.85rem; margin-top:0;">
+                            Du bist mit <strong><?= e($newsletter['email']) ?></strong> für den Newsletter angemeldet.
+                            Du bekommst gelegentlich Neuigkeiten, neue Spiele und Aktionen per E-Mail.
+                            Jede Mail enthält unten einen Abbestelllink.
+                        </p>
+                        <form method="post" action="<?= url('profile.php') ?>" onsubmit="return confirm('Newsletter wirklich abbestellen?');">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="action" value="newsletter">
+                            <input type="hidden" name="newsletter_action" value="unsubscribe">
+                            <button type="submit" class="btn btn-ghost btn-sm">Newsletter abbestellen</button>
+                        </form>
+                    <?php elseif ($newsletter && $newsletter['status'] === 'pending'): ?>
+                        <?php if ($newsletterMailFailed): ?>
+                        <div class="alert alert-error" style="margin-bottom:12px;">
+                            <strong>Die Bestätigungsmail konnte nicht versendet werden.</strong>
+                            Deine Anmeldung ist gespeichert, aber noch nicht aktiv. Bitte prüfe die Mailkonfiguration
+                            oder versuche es später erneut.
+                        </div>
+                        <?php else: ?>
+                        <div class="alert alert-success" style="margin-bottom:12px;">
+                            Fast geschafft: Wir haben dir eine Bestätigungsmail an <strong><?= e($newsletter['email']) ?></strong> geschickt.
+                            <strong>Erst nach dem Klick auf den Link bist du angemeldet.</strong>
+                            Prüfe auch den Spam-Ordner.
+                        </div>
+                        <?php endif; ?>
+                        <div class="flex gap-1 flex-wrap">
+                            <form method="post" action="<?= url('profile.php') ?>">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="action" value="newsletter">
+                                <button type="submit" class="btn btn-secondary btn-sm">Bestätigungsmail erneut senden</button>
+                            </form>
+                            <form method="post" action="<?= url('profile.php') ?>">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="action" value="newsletter">
+                                <input type="hidden" name="newsletter_action" value="unsubscribe">
+                                <button type="submit" class="btn btn-ghost btn-sm">Anmeldung abbrechen</button>
+                            </form>
+                        </div>
+                    <?php else: ?>
+                        <p class="text-muted" style="font-size:.85rem; margin-top:0;">
+                            Du bekommst Neuigkeiten, neue Spiele und Aktionen per E-Mail. Die Anmeldung ist freiwillig
+                            und jederzeit im Profil oder über den Abbestelllink in jeder Mail kündbar.
+                        </p>
+                        <form method="post" action="<?= url('profile.php') ?>">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="action" value="newsletter">
+                            <button type="submit" class="btn btn-primary btn-sm">Newsletter abonnieren</button>
+                        </form>
+                        <p class="text-muted" style="font-size:.78rem; margin:10px 0 0;">
+                            Double-Opt-in: Du bekommst zuerst eine Bestätigungsmail. Erst nach dem Klick bist du angemeldet.
+                        </p>
+                    <?php endif; ?>
                 </div>
                 <?php endif; ?>
 

@@ -13,30 +13,38 @@
 
 declare(strict_types=1);
 
-/** Konfiguration aus includes/mail-config.php; leeres Array, wenn sie fehlt. */
-function nexus_mail_config(): array
+/**
+ * Konfiguration aus includes/mail-config.php.
+ *
+ * "default" nutzt die obersten Schlüssel. Ein anderer Kanal (z. B.
+ * "newsletter") muss als Array unter demselben Namen stehen und bringt
+ * seine eigenen Zugangsdaten mit; er erbt bewusst keine Benutzer/Passwörter
+ * vom Standard. Fehlt der Kanal, ist das Ergebnis leer – so wird nicht
+ * versehentlich vom falschen Postfach versendet.
+ */
+function nexus_mail_config(string $channel = 'default'): array
 {
-    static $config = null;
-    if (is_array($config)) {
-        return $config;
+    static $configs = [];
+    if (array_key_exists($channel, $configs)) {
+        return $configs[$channel];
     }
 
     $file = __DIR__ . '/mail-config.php';
     if (!is_file($file)) {
-        return $config = [];
+        return $configs[$channel] = [];
     }
     try {
         $loaded = require $file;
     } catch (Throwable $e) {
         // Eine kaputte optionale Mailkonfiguration darf die Seite nicht mitnehmen.
         nexus_mail_log('Mailkonfiguration nicht lesbar: ' . $e->getMessage());
-        return $config = [];
+        return $configs[$channel] = [];
     }
     if (!is_array($loaded)) {
-        return $config = [];
+        return $configs[$channel] = [];
     }
 
-    return $config = array_merge([
+    $defaults = [
         'host'       => '',
         'port'       => 465,
         'encryption' => 'ssl',
@@ -45,7 +53,16 @@ function nexus_mail_config(): array
         'from'       => '',
         'from_name'  => APP_NAME,
         'timeout'    => 15,
-    ], $loaded);
+    ];
+
+    if ($channel !== 'default') {
+        if (!isset($loaded[$channel]) || !is_array($loaded[$channel])) {
+            return $configs[$channel] = [];
+        }
+        return $configs[$channel] = array_merge($defaults, $loaded[$channel]);
+    }
+
+    return $configs[$channel] = array_merge($defaults, $loaded);
 }
 
 /** Fehler/Infos zum Mailversand protokollieren (ohne Mailinhalt und Token). */
@@ -74,7 +91,7 @@ function nexus_mail_mask_address(string $email): string
 /**
  * Transport für Tests ersetzen (null = wieder echter SMTP-Versand).
  * Die Callback-Signatur ist (string $to, string $subject, string $text,
- * ?string $html): bool.
+ * ?string $html, string $channel, array $extraHeaders): bool.
  */
 function nexus_mail_override_transport(?callable $transport): void
 {
@@ -82,9 +99,9 @@ function nexus_mail_override_transport(?callable $transport): void
 }
 
 /** Ist die Mailkonfiguration vollständig genug für echten Versand? */
-function nexus_mail_configured(): bool
+function nexus_mail_configured(string $channel = 'default'): bool
 {
-    $cfg = nexus_mail_config();
+    $cfg = nexus_mail_config($channel);
     return ($cfg['host'] ?? '') !== ''
         && (int)($cfg['port'] ?? 0) > 0
         && filter_var((string)($cfg['from'] ?? ''), FILTER_VALIDATE_EMAIL) !== false;
@@ -94,8 +111,14 @@ function nexus_mail_configured(): bool
  * Mail versenden. Gibt false zurück, wenn Versand oder Konfiguration
  * fehlschlagen – der Aufrufer entscheidet, ob das eine Rolle spielt.
  */
-function nexus_send_mail(string $to, string $subject, string $text, ?string $html = null): bool
-{
+function nexus_send_mail(
+    string $to,
+    string $subject,
+    string $text,
+    ?string $html = null,
+    string $channel = 'default',
+    array $extraHeaders = []
+): bool {
     $to = trim($to);
     if (!filter_var($to, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $to) === 1) {
         nexus_mail_log('Ungültiger Empfänger: ' . nexus_mail_mask_address($to));
@@ -107,26 +130,26 @@ function nexus_send_mail(string $to, string $subject, string $text, ?string $htm
     $override = $GLOBALS['nexus_mail_transport'] ?? null;
     if (is_callable($override)) {
         try {
-            return (bool)$override($to, $subject, $text, $html);
+            return (bool)$override($to, $subject, $text, $html, $channel, $extraHeaders);
         } catch (Throwable $e) {
             nexus_mail_log('Test-Transport fehlgeschlagen: ' . $e->getMessage());
             return false;
         }
     }
 
-    if (!nexus_mail_configured()) {
-        nexus_mail_log('Mailversand nicht konfiguriert (includes/mail-config.php fehlt oder ist unvollständig)');
+    if (!nexus_mail_configured($channel)) {
+        nexus_mail_log('Mailversand für Kanal "' . $channel . '" nicht konfiguriert (includes/mail-config.php fehlt oder ist unvollständig)');
         return false;
     }
 
-    $cfg = nexus_mail_config();
+    $cfg = nexus_mail_config($channel);
     $from = trim((string)$cfg['from']);
     if (!filter_var($from, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $from) === 1) {
         nexus_mail_log('Ungültiger Absender in includes/mail-config.php');
         return false;
     }
 
-    $message = nexus_mail_build_message($cfg, $from, $to, $subject, $text, $html);
+    $message = nexus_mail_build_message($cfg, $from, $to, $subject, $text, $html, $extraHeaders);
 
     try {
         nexus_smtp_send($cfg, $from, $to, $message);
@@ -138,8 +161,15 @@ function nexus_send_mail(string $to, string $subject, string $text, ?string $htm
 }
 
 /** Vollständige RFC-5322-Nachricht (Header + Body) bauen. */
-function nexus_mail_build_message(array $cfg, string $from, string $to, string $subject, string $text, ?string $html): string
-{
+function nexus_mail_build_message(
+    array $cfg,
+    string $from,
+    string $to,
+    string $subject,
+    string $text,
+    ?string $html,
+    array $extraHeaders = []
+): string {
     $host = parse_url((string)APP_URL, PHP_URL_HOST);
     if (!is_string($host) || $host === '') {
         $host = 'localhost';
@@ -159,6 +189,15 @@ function nexus_mail_build_message(array $cfg, string $from, string $to, string $
         'MIME-Version: 1.0',
         'X-Mailer: NEXUS Arcade',
     ];
+
+    foreach ($extraHeaders as $name => $value) {
+        $name = (string)preg_replace('/[^A-Za-z0-9-]/', '', (string)$name);
+        $value = trim((string)preg_replace('/[\r\n]+/', ' ', (string)$value));
+        if ($name === '' || $value === '') {
+            continue;
+        }
+        $headers[] = $name . ': ' . $value;
+    }
 
     $text = str_replace(["\r\n", "\r"], "\n", $text);
     $text = str_replace("\n", "\r\n", $text);

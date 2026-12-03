@@ -1,0 +1,20 @@
+Hallo {{USERNAME}},
+
+du möchtest den Newsletter von {{APP_NAME}} abonnieren.
+Bitte öffne diesen Link und bestätige dort mit einem Klick:
+
+{{CONFIRM_URL}}
+
+Der Bestätigungslink ist 30 Tage gültig. Erst nach dem Klick bist du
+angemeldet. Wenn du das nicht warst, klicke hier zum Abbrechen:
+{{UNSUBSCRIBE_URL}}
+
+Jede Newsletter-Mail enthält unten einen Abbestelllink. Du kannst
+dich jederzeit im Profil wieder abmelden.
+
+Viele Grüße
+{{APP_NAME}}
+{{APP_URL}}
+
+Datenschutz: {{PRIVACY_URL}}
+Impressum: {{IMPRESSUM_URL}}
