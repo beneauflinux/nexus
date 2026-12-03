@@ -12,7 +12,7 @@ NEXUS Arcade ist eine Browsergaming-Plattform mit dreizehn Spielen, täglicher C
 - **Community:** Spielersuche, Freundschaftsanfragen, Profile und Einladungen zu 1v1-Partien.
 - **Passwort-Reset:** Link per E-Mail, 60 Minuten gültig, einmal verwendbar; in der Datenbank steht nur der Token-Hash.
 - **Newsletter:** Double-Opt-in im Profil, dauerhaft eingereihte Willkommensmail mit Retry, Abbestelllink in jeder Mail, asynchroner Batch-Versand über einen Plesk-Cron-Worker.
-- **Administration:** Nutzerverwaltung, Newsletter, Nutzungsanalyse und System-Check (`check.php`).
+- **Administration:** Nutzerverwaltung, Newsletter, Nutzungsanalyse und System-Check (`check.php`, im Admin unter `/admin/check.php`).
 - **PWA:** Manifest und Service Worker für die Installation auf Android und iOS.
 - **Datenschutz:** optionale, widerrufbare Nutzungsanalyse nur mit Einwilligung.
 
@@ -107,7 +107,7 @@ Die `.htaccess` blockiert den direkten Zugriff auf `includes/`, `storage/` und `
 
 ### 6. Installation prüfen
 
-`https://deine-domain.tld/check.php` aufrufen. Die Seite prüft Datenbankverbindung, Tabellen, PHP-Erweiterungen, Schreibrechte, HTTPS und ausstehende Migrationen.
+`https://deine-domain.tld/check.php` aufrufen. Die Seite prüft Datenbankverbindung, Tabellen, PHP-Erweiterungen, Schreibrechte, HTTPS und ausstehende Migrationen. Angemeldete Admins erreichen denselben Check mit Admin-Navigation unter `/admin/check.php`.
 
 Solange noch kein Admin existiert, ist `check.php` erreichbar. Danach sehen sie nur noch Admins.
 
@@ -119,7 +119,7 @@ Zuerst normal registrieren, dann in der Datenbank ausführen:
 UPDATE users SET role = 'admin' WHERE username = 'DEIN_BENUTZERNAME';
 ```
 
-Danach ist der Admin-Bereich unter `/admin/` erreichbar. `check.php` kann nach erfolgreicher Einrichtung optional vom Server entfernt werden.
+Danach ist der Admin-Bereich unter `/admin/` erreichbar. Der System-Check ist dort unter `/admin/check.php` verlinkt; die Datei `check.php` bleibt dafür auf dem Server.
 
 ## Lokale Entwicklung
 
@@ -287,7 +287,7 @@ In `includes/config.php` sollte `APP_URL` die vollständige HTTPS-Adresse sein (
 ### Datenbank und Versand
 
 - **Migration:** `php scripts/migrate.php` legt `newsletter_subscribers`, `newsletter_campaigns` und `newsletter_campaign_recipients` an und spielt Härtung sowie Warteschlange nach. Bei Plesk erledigt das `post-deploy.php` automatisch; ohne SSH können `database/migrate-newsletter.sql`, `database/migrate-newsletter_hardening.sql` und `database/migrate-newsletter_queue.sql` über phpMyAdmin eingespielt werden.
-- **Admin:** Nach dem Login unter **Admin → 📧 Newsletter** Betreff und Text eingeben. „Testmail an mich senden“ geht nur an das eigene Admin-Konto. Erst das Häkchen stellt die Kampagne für alle **aktiven** Abonnenten in die Warteschlange; gesperrte Konten und nicht bestätigte Anmeldungen werden übersprungen. Der Versandtoken hängt an der Admin-Sitzung und wird erst nach dem Einreihen verbraucht: Doppelklick, zweiter Tab oder ein Retry legen keine zweite Kampagne an. Der eigentliche Versand läuft im Worker, nicht im Browser. Jede Kampagne bekommt einen Empfänger-Snapshot und wird in Batches von 25 Mails abgearbeitet; ein DB-Lock verhindert parallele Worker-Läufe. Nach jedem Batch bleibt die Kampagne bei offenen Empfängern auf „In Warteschlange“ und wird beim nächsten Cron-Lauf fortgesetzt. Bereits versendete Empfänger werden nie erneut angeschrieben. Bei einem Abbruch werden unklare Zustellungen als `uncertain` markiert und nicht blind wiederholt. Die Admin-Seite zeigt den Fortschritt, fehlgeschlagene Empfänger und einen Button „Fehlgeschlagene erneut“, der nur die `failed`-Zeilen erneut einreiht. Fehlt der Newsletter-Mailkanal, sind Test- und Massenversand gesperrt.
+- **Admin:** Nach dem Login unter **Admin → 📧 Newsletter** Betreff und Text eingeben. „Testmail an mich senden“ geht nur an das eigene Admin-Konto. Erst das Häkchen stellt die Kampagne für alle **aktiven** Abonnenten in die Warteschlange; gesperrte Konten und nicht bestätigte Anmeldungen werden übersprungen. Der Versandtoken hängt an der Admin-Sitzung und wird erst nach dem Einreihen verbraucht: Doppelklick, zweiter Tab oder ein Retry legen keine zweite Kampagne an. Der eigentliche Versand läuft im Worker, nicht im Browser. Jede Kampagne bekommt einen Empfänger-Snapshot und wird in Batches von 25 Mails abgearbeitet; ein DB-Lock verhindert parallele Worker-Läufe. Nach jedem Batch bleibt die Kampagne bei offenen Empfängern auf „In Warteschlange“ und wird beim nächsten Cron-Lauf fortgesetzt. Bereits versendete Empfänger werden nie erneut angeschrieben. Bei einem Abbruch werden unklare Zustellungen als `uncertain` markiert und nicht blind wiederholt. Die Admin-Seite zeigt den Fortschritt, fehlgeschlagene Empfänger und einen Button „Fehlgeschlagene erneut“, der nur die `failed`-Zeilen erneut einreiht. Fehlt der Newsletter-Mailkanal, sind Test- und Massenversand gesperrt. Ist die Warteschlange nicht leer und die letzte Mailaktivität älter als 15 Minuten (oder fehlt ganz), erscheint zusätzlich eine rote Warnung mit dem Plesk-Cron-Befehl.
 - **Willkommens-Retry:** Nach der Bestätigung steht der Job auf `pending`. Der Worker versucht die Mail bis zu drei Mal (jeweils nach fünf Minuten); danach bleibt er als `failed` sichtbar und kann im Admin-Bereich manuell erneut eingereiht werden. Ein fehlgeschlagener Willkommensversand macht das Abo nicht ungültig.
 - **Protokoll:** Die Admin-Seite zeigt aktive, wartende und abgemeldete Abonnenten, offene Willkommensjobs sowie die letzten Kampagnen mit Empfänger-, Versand-, Fehler- und Übersprungen-Zahlen.
 - **Abbestellen:** Der sichtbare Link öffnet eine Abmeldeseite mit Bestätigungsbutton; Mailprogramme mit `List-Unsubscribe-Post` melden per One-Click direkt ab. Alternativ geht es im Profil. Die Abmeldung löscht das Konto nicht; E-Mail und Einwilligungs-IP werden entfernt, Status und Abmeldezeitpunkt bleiben bis zur Kontolöschung. Nicht bestätigte Anmeldungen werden nach 30 Tagen spätestens bei der nächsten Anmeldung oder einem Admin-Versand entfernt. Einzelheiten stehen in der Datenschutzerklärung.
@@ -301,7 +301,7 @@ Ohne Worker bleibt jede Kampagne und jede Willkommensmail in der Warteschlange. 
 /opt/plesk/php/8.3/bin/php scripts/newsletter-worker.php
 ```
 
-Der Worker arbeitet pro Lauf die fälligen Willkommensjobs und einen Batch von 25 Kampagnen-Mails ab. Ein Datenbank-Lock (`GET_LOCK`) verhindert, dass zwei Cron-Läufe gleichzeitig dieselben Empfänger anschreiben. Der letzte Kampagnen-Heartbeat und die Zahl der wartenden Mails stehen im Admin-Bereich. Mit `--batch=50` lässt sich die Batch-Größe erhöhen; `--campaign=ID` verarbeitet gezielt eine einzelne Kampagne (nur für Tests/Reparaturen).
+Der Worker arbeitet pro Lauf die fälligen Willkommensjobs und einen Batch von 25 Kampagnen-Mails ab. Ein Datenbank-Lock (`GET_LOCK`) verhindert, dass zwei Cron-Läufe gleichzeitig dieselben Empfänger anschreiben. Die letzte Mailaktivität und die Zahl der wartenden Mails stehen im Admin-Bereich; liegt sie bei offener Warteschlange mehr als 15 Minuten zurück, erscheint dort eine Warnung. Mit `--batch=50` lässt sich die Batch-Größe erhöhen; `--campaign=ID` verarbeitet gezielt eine einzelne Kampagne (nur für Tests/Reparaturen).
 
 Bei einem abgebrochenen Lauf bleiben die betroffenen Empfänger zehn Minuten als `sending` stehen; danach markiert der nächste Lauf sie als `uncertain` und setzt die Kampagne fort. `uncertain` wird bewusst nicht automatisch erneut versendet, weil unklar ist, ob die Mail beim Empfänger ankam. Solche Zeilen müssen im Mail-Log und in der Kampagnenliste geprüft werden.
 

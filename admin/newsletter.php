@@ -54,6 +54,7 @@ $ready     = newsletter_schema_ready();
 $mailReady = newsletter_mail_ready();
 $stats     = newsletter_stats();
 $queue     = newsletter_queue_stats();
+$worker    = newsletter_worker_health();
 $campaigns = newsletter_campaigns(10);
 $welcomeJobs = newsletter_welcome_jobs(20);
 $sendToken = newsletter_send_token();
@@ -71,6 +72,7 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
         <a class="btn btn-ghost btn-sm" href="<?= url('admin/index.php') ?>">← Übersicht</a>
         <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>">👥 Nutzer</a>
         <a class="btn btn-ghost btn-sm" href="<?= url('admin/analytics.php') ?>">📈 Analyse</a>
+        <a class="btn btn-ghost btn-sm" href="<?= url('admin/check.php') ?>">🩺 System-Check</a>
         <span class="admin-subnav-active">📧 Newsletter</span>
     </div>
 
@@ -90,6 +92,26 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
         Mit SSH: <code>php scripts/migrate.php</code>.
     </div>
     <?php else: ?>
+        <?php if ($worker['stale']): ?>
+        <div class="alert alert-error">
+            <strong>⚠ Die Newsletter-Warteschlange wird nicht abgearbeitet.</strong>
+            <?= nf($worker['pending_work']) ?> Mail(s) warten in der Warteschlange.
+            <?php if ($worker['last_activity'] !== null): ?>
+                Letzte Mailaktivität: <strong><?= e(date('d.m.Y H:i:s', strtotime((string)$worker['last_activity']))) ?></strong>
+                (vor <?= nf($worker['minutes_since']) ?> Minuten).
+            <?php else: ?>
+                Es wurde noch <strong>keine Mailaktivität</strong> protokolliert.
+            <?php endif; ?>
+            <?php if (!$mailReady): ?>
+                Der Newsletter-Mailkanal ist nicht eingerichtet; deshalb kann der Worker nicht senden.
+            <?php else: ?>
+                Bitte den Plesk-Cron prüfen:
+                <code>/opt/plesk/php/8.3/bin/php scripts/newsletter-worker.php</code>
+                (jede Minute).
+            <?php endif; ?>
+        </div>
+        <?php endif; ?>
+
         <?php if (!$mailReady): ?>
         <div class="alert alert-error">
             <strong>Der Newsletter-Mailkanal ist noch nicht vollständig eingerichtet.</strong>
@@ -118,10 +140,10 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
             <strong>Asynchroner Versand:</strong> Kampagnen und Willkommensmails werden nicht im Browser,
             sondern vom Worker in Batches verschickt. In Plesk unter <em>Geplante Aufgaben</em> jede Minute
             <code>/opt/plesk/php/8.3/bin/php scripts/newsletter-worker.php</code> ausführen.
-            <?php if ($queue['last_heartbeat']): ?>
-                Letzter Kampagnen-Kontakt: <strong><?= e(date('d.m.Y H:i:s', strtotime((string)$queue['last_heartbeat']))) ?></strong>.
+            <?php if ($queue['last_activity']): ?>
+                Letzte Mailaktivität: <strong><?= e(date('d.m.Y H:i:s', strtotime((string)$queue['last_activity']))) ?></strong>.
             <?php else: ?>
-                Noch kein Kampagnen-Lauf protokolliert.
+                Noch keine Mailaktivität protokolliert.
             <?php endif; ?>
         </div>
 

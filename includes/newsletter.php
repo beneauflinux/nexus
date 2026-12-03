@@ -20,6 +20,7 @@ const NEWSLETTER_WORKER_LOCK = 'nexus_newsletter_worker';
 const NEWSLETTER_WORKER_BATCH_SIZE = 25;
 const NEWSLETTER_WELCOME_MAX_ATTEMPTS = 3;
 const NEWSLETTER_WELCOME_RETRY_MINUTES = 5;
+const NEWSLETTER_WORKER_STALE_MINUTES = 15;
 
 /** Sind Tabellen und Härtungsspalten vorhanden? */
 function newsletter_schema_ready(): bool
@@ -178,13 +179,13 @@ function newsletter_stats(): array
 /**
  * Zähler für die asynchrone Warteschlange.
  *
- * @return array{queued_campaigns:int,running_campaigns:int,pending_emails:int,failed_emails:int,last_heartbeat:?string}
+ * @return array{queued_campaigns:int,running_campaigns:int,pending_emails:int,failed_emails:int,last_activity:?string}
  */
 function newsletter_queue_stats(): array
 {
     $out = [
         'queued_campaigns' => 0, 'running_campaigns' => 0,
-        'pending_emails' => 0, 'failed_emails' => 0, 'last_heartbeat' => null,
+        'pending_emails' => 0, 'failed_emails' => 0, 'last_activity' => null,
     ];
     if (!newsletter_schema_ready()) {
         return $out;
@@ -199,7 +200,7 @@ function newsletter_queue_stats(): array
         );
         $out['queued_campaigns'] = (int)($campaigns['queued_count'] ?? 0);
         $out['running_campaigns'] = (int)($campaigns['running_count'] ?? 0);
-        $out['last_heartbeat'] = $campaigns['last_heartbeat'] ?? null;
+        $lastHeartbeat = $campaigns['last_heartbeat'] ?? null;
 
         $recipients = db_row(
             'SELECT
@@ -209,8 +210,61 @@ function newsletter_queue_stats(): array
         );
         $out['pending_emails'] = (int)($recipients['pending_count'] ?? 0);
         $out['failed_emails'] = (int)($recipients['failed_count'] ?? 0);
+
+        // Willkommensmails laufen auch ohne Kampagne. Für die Warnung zählt
+        // daher die jüngste Aktivität aus beiden Quellen.
+        $welcomeActivity = db_val(
+            'SELECT MAX(welcome_last_attempt_at) FROM newsletter_subscribers'
+        );
+        $out['last_activity'] = $lastHeartbeat;
+        if (is_string($welcomeActivity) && $welcomeActivity !== '') {
+            if ($out['last_activity'] === null
+                || strtotime($welcomeActivity) > strtotime((string)$out['last_activity'])) {
+                $out['last_activity'] = $welcomeActivity;
+            }
+        }
     } catch (Throwable $e) {
         error_log('[GamingPlatform] Newsletter-Warteschlange: ' . $e->getMessage());
+    }
+    return $out;
+}
+
+/**
+ * Ist Arbeit offen, die der Worker automatisch abarbeiten müsste, und liegt
+ * die letzte Aktivität zu weit zurück? Manuell fehlgeschlagene
+ * Willkommensjobs ohne geplanten Retry zählen bewusst nicht als offene Arbeit.
+ *
+ * @return array{pending_work:int,last_activity:?string,minutes_since:?int,stale:bool}
+ */
+function newsletter_worker_health(): array
+{
+    $out = [
+        'pending_work' => 0, 'last_activity' => null,
+        'minutes_since' => null, 'stale' => false,
+    ];
+    if (!newsletter_schema_ready()) {
+        return $out;
+    }
+    try {
+        $queue = newsletter_queue_stats();
+        $welcomeOpen = (int)db_val(
+            'SELECT COUNT(*)
+               FROM newsletter_subscribers ns
+               JOIN users u ON u.id = ns.user_id
+              WHERE ns.status = "active" AND u.is_active = 1
+                AND (ns.welcome_status IN ("pending", "sending")
+                     OR (ns.welcome_status = "failed" AND ns.welcome_next_attempt_at IS NOT NULL))'
+        );
+        $out['pending_work'] = (int)$queue['pending_emails'] + $welcomeOpen;
+        $out['last_activity'] = $queue['last_activity'];
+        if ($out['last_activity'] !== null) {
+            $out['minutes_since'] = max(0, (int)floor((time() - (int)strtotime((string)$out['last_activity'])) / 60));
+        }
+        $out['stale'] = $out['pending_work'] > 0
+            && ($out['last_activity'] === null
+                || $out['minutes_since'] >= NEWSLETTER_WORKER_STALE_MINUTES);
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Newsletter-Worker-Health: ' . $e->getMessage());
     }
     return $out;
 }
@@ -1298,6 +1352,7 @@ function newsletter_worker_process_campaign(int $campaignId, int $batchSize = NE
                 [$skipReason, $recipientId]
             );
             $skipped++;
+            dbq('UPDATE newsletter_campaigns SET heartbeat_at = NOW() WHERE id = ?', [$campaignId]);
             continue;
         }
 
@@ -1331,6 +1386,10 @@ function newsletter_worker_process_campaign(int $campaignId, int $batchSize = NE
             );
             $failed++;
         }
+
+        // Ein Batch kann durch SMTP-Zeitüberschreitungen länger als das
+        // Stale-Fenster dauern. Deshalb den Heartbeat pro Mail erneuern.
+        dbq('UPDATE newsletter_campaigns SET heartbeat_at = NOW() WHERE id = ?', [$campaignId]);
     }
 
     dbq('UPDATE newsletter_campaigns SET heartbeat_at = NOW() WHERE id = ?', [$campaignId]);

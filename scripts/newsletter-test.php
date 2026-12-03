@@ -367,11 +367,25 @@ try {
     check('Queue-Statistik zählt wartende Kampagne', $queueStats['queued_campaigns'] >= 1);
     check('Queue-Statistik zählt wartende Mails', $queueStats['pending_emails'] >= $expectedRecipients);
 
+    // Für die Warnung zählt die jüngste Aktivität aus Kampagnen-Heartbeat und
+    // Willkommensversuchen. Beides künstlich altern lassen, damit der offene
+    // Queue-Bestand als überfällig erkannt wird.
+    dbq('UPDATE newsletter_campaigns SET heartbeat_at = NULL WHERE id = ?', [$campaignId]);
+    dbq('UPDATE newsletter_subscribers SET welcome_last_attempt_at = DATE_SUB(NOW(), INTERVAL 30 MINUTE) WHERE welcome_last_attempt_at IS NOT NULL');
+    $staleHealth = newsletter_worker_health();
+    check('Worker-Warnung erkennt überfällige Warteschlange', $staleHealth['stale'] === true,
+        'pending=' . ($staleHealth['pending_work'] ?? 0) . ', last=' . ($staleHealth['last_activity'] ?? 'nie'));
+    check('Worker-Warnung zählt wartende Arbeit', $staleHealth['pending_work'] >= $expectedRecipients,
+        'pending=' . ($staleHealth['pending_work'] ?? 0));
+
     $worker = nl_drain_campaign($campaignId);
     check('Worker verarbeitet die Kampagne', $worker['ok'] === true, $worker['message']);
     check('Worker meldet gesendet', ($worker['status'] ?? '') === 'sent', (string)($worker['status'] ?? ''));
     check('Worker zählt alle Empfänger', ($worker['sent'] ?? 0) === $expectedRecipients,
         'sent=' . ($worker['sent'] ?? 0));
+    $healthyAfterRun = newsletter_worker_health();
+    check('Worker-Warnung verschwindet nach dem Lauf', $healthyAfterRun['stale'] === false,
+        'pending=' . ($healthyAfterRun['pending_work'] ?? 0) . ', last=' . ($healthyAfterRun['last_activity'] ?? 'nie'));
     check('Mails an alle Empfänger', count($mails) === $mailCount + $expectedRecipients);
     $campaignMail = nl_last_mail_to($mails, $email) ?? [];
     check('Kampagnenmail an Abonnent', ($campaignMail['to'] ?? '') === $email);

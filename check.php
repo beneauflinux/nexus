@@ -1,9 +1,14 @@
 <?php
 /**
  * Installationsprüfung – prüft Datenbank, Tabellen, PHP-Umgebung und Verzeichnisse.
- * Nach erfolgreicher Installation DARF diese Datei vom Server gelöscht werden (optional).
+ * Diese Datei ist zugleich die Grundlage für admin/check.php und muss auf dem
+ * Server bleiben, solange der System-Check im Admin-Bereich verlinkt ist.
  */
 require_once __DIR__ . '/includes/init.php';
+
+// Wird von admin/check.php gesetzt. Direkt aufgerufen bleibt der Check die
+// öffentliche Installationsprüfung.
+$adminCheck = $adminCheck ?? false;
 
 /**
  * Diese Seite zeigt interne Systemdetails (Datenbankname, Versionen, Tabellen).
@@ -134,11 +139,21 @@ foreach (['storage/logs' => 'Fehler-Logs', 'storage/uploads' => 'Uploads (reserv
     $add('Verzeichnisse', $label . ' (' . $dir . ')', $ok, $ok ? 'beschreibbar' : 'NICHT beschreibbar – Rechte prüfen (z. B. 755/775)', !$ok);
 }
 
-page_header(['title' => 'System-Check – ' . APP_NAME, 'nav' => 'check']);
+page_header(['title' => ($adminCheck ? 'System-Check – Admin – ' : 'System-Check – ') . APP_NAME, 'nav' => $adminCheck ? 'admin' : 'check']);
 ?>
 
 <main>
     <div class="container section" style="max-width: 860px;">
+        <?php if ($adminCheck): ?>
+        <div class="admin-subnav">
+            <a class="btn btn-ghost btn-sm" href="<?= url('admin/index.php') ?>">← Übersicht</a>
+            <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>">👥 Nutzer</a>
+            <a class="btn btn-ghost btn-sm" href="<?= url('admin/newsletter.php') ?>">📧 Newsletter</a>
+            <a class="btn btn-ghost btn-sm" href="<?= url('admin/analytics.php') ?>">📈 Analyse</a>
+            <span class="admin-subnav-active">🩺 System-Check</span>
+        </div>
+        <?php endif; ?>
+
         <div class="section-head">
             <div>
                 <h2>Installationsprüfung</h2>
@@ -185,12 +200,12 @@ page_header(['title' => 'System-Check – ' . APP_NAME, 'nav' => 'check']);
             <?php if ($anyFail): ?>
                 <h3 style="color:var(--danger);">✘ Es gibt Probleme</h3>
                 <p class="text-muted">Behebe die roten Punkte (database.sql importieren, config.php ausfüllen) und lade diese Seite neu.</p>
-                <a class="btn btn-secondary" href="<?= url('check.php') ?>">Prüfung wiederholen</a>
+                <a class="btn btn-secondary" href="<?= url($adminCheck ? 'admin/check.php' : 'check.php') ?>">Prüfung wiederholen</a>
             <?php else: ?>
                 <h3 style="color:var(--success);">🎉 Alles bereit!</h3>
                 <p class="text-muted">Die Plattform ist vollständig installiert und einsatzbereit.
-                Tipp: Diese Datei kann nach erfolgreicher Installation vom Server gelöscht werden.</p>
-                <a class="btn btn-primary" href="<?= url('/admin/index.php') ?>">Admin Panel</a>
+                Der Check ist auch im Admin-Bereich unter "System-Check" verlinkt.</p>
+                <a class="btn btn-primary" href="<?= url('admin/index.php') ?>">Admin Panel</a>
             <?php endif; ?>
         </div>
     </div>

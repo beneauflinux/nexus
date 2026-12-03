@@ -74,7 +74,7 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
         <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>">👥 Nutzer</a>
         <a class="btn btn-ghost btn-sm" href="<?= url('admin/newsletter.php') ?>">📧 Newsletter</a>
         <a class="btn btn-ghost btn-sm" href="<?= url('admin/analytics.php') ?>">📈 Analyse</a>
-        <?php if (is_admin()): ?><a class="btn btn-ghost btn-sm" href="<?= url('check.php') ?>">🩺 System-Check</a><?php endif; ?>
+        <?php if (is_admin()): ?><a class="btn btn-ghost btn-sm" href="<?= url('admin/check.php') ?>">🩺 System-Check</a><?php endif; ?>
     </div>
 
     <?php if ($pendingMigrations): ?>
@@ -82,7 +82,7 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
         <strong>⚠ <?= count($pendingMigrations) ?> Migration(en) ausstehend:</strong>
         <?= e(implode(', ', $pendingMigrations)) ?>
         <br><span style="font-size:.88rem;">Auf dem Server im Projektordner <code>php scripts/migrate.php</code> ausführen.
-        Vorher prüfen mit <code>--dry-run</code>, Details unter <a href="<?= url('check.php') ?>">System-Check</a>.</span>
+        Vorher prüfen mit <code>--dry-run</code>, Details unter <a href="<?= url('admin/check.php') ?>">System-Check</a>.</span>
     </div>
     <?php endif; ?>
 
@@ -98,7 +98,7 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
     <div class="card" style="margin-top:1rem;">
         <div class="admin-card-head">
             <h2>🚀 Live-Abgleich <span class="text-muted" style="font-size:.72rem; font-weight:500;">· letzte Deploy-Prüfung</span></h2>
-            <a class="btn btn-ghost btn-sm" href="<?= url('check.php') ?>">System-Check</a>
+            <a class="btn btn-ghost btn-sm" href="<?= url('admin/check.php') ?>">System-Check</a>
         </div>
         <div style="padding:1rem 1.25rem;">
             <?php if (!$deployStatus): ?>
