@@ -77,7 +77,7 @@ page_header([
           <li><span class="maze-swatch maze-swatch-player"></span><span>Steckst du fest? <strong>Tippe ein bemaltes Nachbarfeld an</strong> – so läufst du Schritt für Schritt zurück und kommst an jedes Restfeld.</span></li>
           <li><span>Jedes Level wird frisch erzeugt und bleibt durch den Rückweg immer lösbar.</span></li>
         </ul>
-        <p class="maze-tip">💡 <strong>Tipp:</strong> Pfeiltasten, WASD, Wischen oder das Steuerkreuz rutschen bis zur Wand. Mit <strong>Shift + Pfeil</strong> (oder Antippen eines bemalten Nachbarfelds) gehst du einen einzelnen Schritt. Jedes Labyrinth ist eine Runde – oben steht die aktuelle Levelnummer.</p>
+        <p class="maze-tip">💡 <strong>Tipp:</strong> Pfeiltasten, WASD, Wischen oder das Steuerkreuz rutschen bis zur Wand. Mit <strong>Shift + Pfeil</strong> (oder Antippen eines bemalten Nachbarfelds) gehst du einen einzelnen Schritt. Eine Runde umfasst 15 Labyrinthe – oben steht die aktuelle Levelnummer.</p>
         <div class="maze-starinfo">
           <span>⭐⭐⭐ fast ohne Umwege</span>
           <span>⭐⭐ mit kleinen Umwegen</span>

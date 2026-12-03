@@ -5,9 +5,10 @@
  * nicht möglich. Ziel ist es, jeden Boden des Labyrinths zu bemalen.
  * Bereits bemalte Felder dürfen erneut überquert werden.
  *
- * Jedes Level wird zur Laufzeit erzeugt. Der Generator baut das
- * Labyrinth aus einer echten Lösungsroute auf und prüft sie am Ende
- * noch einmal – jedes Rätsel ist damit garantiert lösbar.
+ * Für eingeloggte Spieler erzeugt der Server die komplette Runde. Der Client
+ * sendet beim Abschluss nur die Zugfolge je Level; die Wertung prüft sie
+ * gegen die gespeicherten Serverlevel. Gäste spielen dieselbe Mechanik mit
+ * lokal erzeugten Leveln ohne Punkte.
  *
  * Vanilla JS · nutzt window.Platform für Session, Punkte & Spielstände.
  */
@@ -20,7 +21,8 @@
   const GAME_KEY = root.dataset.gameKey || 'maze';
   const P = window.Platform;
   const $ = (id) => document.getElementById(id);
-  const MAX_ROUND_LEVELS = 200;
+  // Eine Runde umfasst 15 Level; das deckt auch die 15-Level-Achievements ab.
+  const ROUND_LEVELS = 15;
 
   const DIFFS = {
     easy:   { n: 5, target: 13, min: 9,  label: 'Leicht' },
@@ -63,6 +65,11 @@
     els: [],
     undoStack: [],
     swipeStart: null,
+    seed: 0,
+    levels: [],
+    maxLevels: ROUND_LEVELS,
+    routes: [],
+    levelRoute: [],
   };
 
   // ------------------------------------------------------------------ Helfer
@@ -259,6 +266,49 @@
     return best || fallbackMaze(conf);
   }
 
+  /** Client-Maze in das kompakte Serverformat bringen (für Gastrunden). */
+  function mazeToLevel(maze) {
+    let walls = '';
+    for (let i = 0; i < maze.n * maze.n; i++) walls += maze.wall[i] ? '1' : '0';
+    return {
+      n: maze.n,
+      walls: walls,
+      start: maze.start,
+      floor_count: maze.floorCount,
+      par: maze.par,
+    };
+  }
+
+  /** Serverlevel in den Spielzustand übernehmen. */
+  function levelToMaze(level) {
+    const n = parseInt(level.n, 10);
+    const walls = typeof level.walls === 'string' ? level.walls : '';
+    const wall = new Uint8Array(n * n);
+    let floorCount = 0;
+    for (let i = 0; i < n * n; i++) {
+      wall[i] = walls[i] === '1' ? 1 : 0;
+      if (!wall[i]) floorCount++;
+    }
+    const painted = new Uint8Array(n * n);
+    const start = parseInt(level.start, 10);
+    painted[start] = 1;
+    return {
+      n: n,
+      wall: wall,
+      painted: painted,
+      start: start,
+      player: start,
+      floorCount: floorCount || parseInt(level.floor_count, 10) || 0,
+      par: Math.max(1, parseInt(level.par, 10) || 1),
+    };
+  }
+
+  function guestLevels() {
+    const levels = [];
+    for (let i = 0; i < ROUND_LEVELS; i++) levels.push(mazeToLevel(generateMaze(S.difficulty)));
+    return levels;
+  }
+
   // ------------------------------------------------------------------ Rendering
 
   function buildBoard() {
@@ -333,6 +383,7 @@
       paintedCount: S.paintedCount,
       moves: S.moves,
       levelMoves: S.levelMoves,
+      route: S.levelRoute.slice(),
     });
     if (S.undoStack.length > 80) S.undoStack.shift();
   }
@@ -364,7 +415,11 @@
     if (S.wall[idx] || !S.painted[idx]) return false;
 
     pushUndo();
+    const dr = r - pr, dc = c - pc;
+    const dir = DIRS.findIndex(([er, ec]) => er === dr && ec === dc);
+    if (dir < 0) return false;
     S.player = idx;
+    S.levelRoute.push(4 + dir);
     refresh();
     saveSoon();
     return true;
@@ -408,6 +463,7 @@
     S.paintedCount += newly;
     S.moves++;
     S.levelMoves++;
+    S.levelRoute.push(dir);
 
     refresh();
     saveSoon();
@@ -423,6 +479,7 @@
     S.paintedCount = st.paintedCount;
     S.moves = st.moves;
     S.levelMoves = st.levelMoves;
+    S.levelRoute = Array.isArray(st.route) ? st.route.slice() : [];
     S.completed = false;
     refresh();
     saveSoon();
@@ -438,6 +495,7 @@
     S.paintedCount = 1;
     S.player = S.start;
     S.levelMoves = 0;
+    S.levelRoute = [];
     S.completed = false;
     refresh();
     saveSoon();
@@ -446,7 +504,7 @@
 
   // ------------------------------------------------------------------ Level
 
-  function loadMaze(maze) {
+  function loadMaze(maze, route) {
     S.n = maze.n;
     S.wall = maze.wall;
     S.start = maze.start;
@@ -461,6 +519,7 @@
     S.levelMoves = 0;
     S.levelResets = 0;
     S.undoStack = [];
+    S.levelRoute = Array.isArray(route) ? route.slice() : [];
 
     buildBoard();
     refresh();
@@ -468,7 +527,12 @@
   }
 
   function nextLevel() {
-    loadMaze(generateMaze(S.difficulty));
+    const level = S.levels[S.solved];
+    if (!level) {
+      finishRound('complete');
+      return;
+    }
+    loadMaze(levelToMaze(level));
     startTimer();
     saveSoon();
   }
@@ -496,11 +560,19 @@
 
     S.totalStars += stars;
     if (stars === 3) S.perfect++;
+    S.routes.push(S.levelRoute.slice());
+    S.levelRoute = [];
     S.solved++;
 
     stopTimer();
     refresh();
     saveCompleted();
+
+    // Nach dem letzten Level direkt die Runde werten.
+    if (S.solved >= S.maxLevels) {
+      finishRound('complete');
+      return;
+    }
 
     showOverlay({
       icon: '🎨',
@@ -591,6 +663,10 @@
     S.tokenPromise = null;
     if (token) {
       awarded = await P.submitResult(token, {
+        // Nur die Zugfolge ist für die Serverprüfung relevant. Die Aggregate
+        // bleiben für ältere Clients/Anzeigen enthalten, werden aber nicht
+        // mehr für die Wertung verwendet.
+        routes: S.routes,
         levels: S.solved,
         moves: S.moves,
         stars: S.totalStars,
@@ -676,7 +752,7 @@
     for (let i = 0; i < S.n * S.n; i++) walls += S.wall[i] ? '1' : '0';
 
     return {
-      v: 2,
+      v: 3,
       started: true,
       finished: false,
       difficulty: S.difficulty,
@@ -696,6 +772,10 @@
       walls: walls,
       painted: painted,
       completed: S.completed,
+      seed: S.seed,
+      token: S.token,
+      routes: S.routes,
+      levelRoute: S.levelRoute,
     };
   }
 
@@ -712,24 +792,48 @@
 
   // ------------------------------------------------------------------ Start
 
-  function beginSession() {
+  /**
+   * Serverrunde starten und die Level abholen. Gäste und fehlgeschlagene
+   * Starts fallen auf lokal erzeugte Level zurück (ohne Wertung).
+   */
+  async function beginSession(seed) {
     S.token = null;
     S.tokenPromise = null;
-    if (P.isGuest) return;
-    const my = P.startSession(GAME_KEY, S.difficulty).catch(() => null);
-    S.tokenPromise = my;
-    my.then((token) => {
-      if (S.tokenPromise === my) S.token = token;
-    });
+    S.levels = [];
+    S.seed = 0;
+    if (P.isGuest) {
+      S.levels = guestLevels();
+      return;
+    }
+
+    const payload = { game_key: GAME_KEY, difficulty: S.difficulty };
+    if (seed) payload.seed = seed;
+    let res = null;
+    try { res = await P.post('/start-game.php', payload); } catch (err) { res = null; }
+
+    if (res && res.ok && res.token && res.maze && Array.isArray(res.maze.levels)) {
+      S.token = res.token;
+      S.tokenPromise = Promise.resolve(res.token);
+      S.seed = parseInt(res.maze.seed, 10) || 0;
+      S.levels = res.maze.levels;
+      return;
+    }
+
+    if (res && res.error) P.toast(res.error, 'error');
+    // Ohne Serverlevel kann die Runde nicht gewertet werden. Lokal spielbar
+    // bleiben, damit ein Netzwerkfehler den Spaß nicht blockiert.
+    S.levels = guestLevels();
   }
 
-  function startRun(difficulty) {
+  async function startRun(difficulty) {
     if (S.saveTimerId) { clearTimeout(S.saveTimerId); S.saveTimerId = null; }
     stopTimer();
     P.clearSave(GAME_KEY).catch(() => {});
 
     S.difficulty = DIFFS[difficulty] ? difficulty : 'medium';
-    S.started = true;
+    // Während die Serverlevel geladen werden, keine Eingaben auf dem alten
+    // Brett annehmen. Danach wird die Runde freigeschaltet.
+    S.started = false;
     S.finished = false;
     S.solved = 0;
     S.totalStars = 0;
@@ -737,39 +841,71 @@
     S.moves = 0;
     S.resets = 0;
     S.duration = 0;
+    S.routes = [];
+    S.levelRoute = [];
+    S.maxLevels = ROUND_LEVELS;
 
-    beginSession();
-    loadMaze(generateMaze(S.difficulty));
+    await beginSession();
+    S.maxLevels = Math.max(1, Math.min(ROUND_LEVELS, S.levels.length || ROUND_LEVELS));
+    const level = S.levels[0];
+    loadMaze(level ? levelToMaze(level) : generateMaze(S.difficulty));
+    S.started = true;
     startTimer();
     saveSoon();
   }
 
-  function resumeRun(state) {
+  async function resumeRun(state) {
     S.difficulty = DIFFS[state.difficulty] ? state.difficulty : 'medium';
-    S.started = true;
+    S.started = false;
     S.finished = false;
-    S.solved = Math.max(0, Math.min(MAX_ROUND_LEVELS, parseInt(state.solved, 10) || 0));
+    S.solved = Math.max(0, Math.min(ROUND_LEVELS, parseInt(state.solved, 10) || 0));
     S.totalStars = Math.max(0, parseInt(state.totalStars, 10) || 0);
     S.perfect = Math.max(0, Math.min(S.solved, parseInt(state.perfect, 10) || 0));
     S.moves = Math.max(0, parseInt(state.moves, 10) || 0);
     S.resets = Math.max(0, parseInt(state.resets, 10) || 0);
     S.duration = Math.max(0, parseInt(state.duration, 10) || 0);
+    S.routes = Array.isArray(state.routes) ? state.routes : [];
+    S.levelRoute = Array.isArray(state.levelRoute) ? state.levelRoute : [];
+    S.maxLevels = ROUND_LEVELS;
+    const savedToken = typeof state.token === 'string' && /^[a-f0-9]{64}$/.test(state.token)
+      ? state.token : null;
 
-    beginSession();
+    await beginSession(parseInt(state.seed, 10) || 0);
+    // Die alte Session weiterverwenden: Sonst würde die Serverdauer beim
+    // Fortsetzen neu starten und eine echte, lange Runde als "zu schnell"
+    // abgelehnt. Der Server prüft das Token ohnehin gegen Nutzer und Spiel.
+    if (savedToken) {
+      S.token = savedToken;
+      S.tokenPromise = Promise.resolve(savedToken);
+    }
+    S.maxLevels = Math.max(1, Math.min(ROUND_LEVELS, S.levels.length || ROUND_LEVELS));
+    if (S.solved >= S.maxLevels) {
+      finishRound('complete');
+      return;
+    }
 
+    const expected = S.levels[S.solved] || null;
     const n = parseInt(state.n, 10);
     const walls = typeof state.walls === 'string' ? state.walls : '';
     const painted = typeof state.painted === 'string' ? state.painted : '';
     const start = parseInt(state.start, 10);
     const player = parseInt(state.player, 10);
 
-    const valid = n >= 4 && n <= 10 && walls.length === n * n && painted.length === n * n
+    const valid = !!expected
+      && String(expected.walls) === walls
+      && parseInt(expected.start, 10) === start
+      && n >= 4 && n <= 12 && walls.length === n * n && painted.length === n * n
       && Number.isInteger(start) && start >= 0 && start < n * n
       && Number.isInteger(player) && player >= 0 && player < n * n
       && walls[start] === '0' && walls[player] === '0';
 
     if (!valid) {
-      loadMaze(generateMaze(S.difficulty));
+      if (expected) {
+        loadMaze(levelToMaze(expected));
+        S.levelRoute = [];
+      } else {
+        loadMaze(generateMaze(S.difficulty));
+      }
     } else {
       const wall = new Uint8Array(n * n);
       const paint = new Uint8Array(n * n);
@@ -788,7 +924,7 @@
       loadMaze({
         n: n, wall: wall, painted: paint, start: start, player: player,
         floorCount: floorCount, par: Math.max(1, parseInt(state.par, 10) || 1),
-      });
+      }, S.levelRoute);
       S.paintedCount = Math.max(1, paintedCount);
       S.levelMoves = Math.max(0, parseInt(state.levelMoves, 10) || 0);
       S.levelResets = Math.max(0, parseInt(state.levelResets, 10) || 0);
@@ -797,12 +933,15 @@
 
       if (S.completed || S.paintedCount >= S.floorCount) {
         // Bereits fertig gespeichert → direkt mit dem nächsten Level weitermachen.
-        loadMaze(generateMaze(S.difficulty));
+        const next = S.levels[S.solved];
+        if (next) loadMaze(levelToMaze(next));
+        else finishRound('complete');
       } else {
         refresh();
       }
     }
 
+    S.started = true;
     startTimer();
     saveSoon();
   }
@@ -924,8 +1063,8 @@
     let resumed = false;
     try {
       const state = await P.loadGame(GAME_KEY);
-      if (state && state.v === 2 && state.started && !state.finished
-          && (parseInt(state.solved, 10) || 0) < MAX_ROUND_LEVELS) {
+      if (state && state.v === 3 && state.started && !state.finished
+          && (parseInt(state.solved, 10) || 0) < ROUND_LEVELS) {
         const lvl = (parseInt(state.solved, 10) || 0) + 1;
         const go = await P.confirm(
           'Dein gespeichertes Labyrinth (Level ' + lvl + ') wurde gefunden – fortsetzen?',

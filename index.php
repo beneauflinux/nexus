@@ -9,9 +9,9 @@ $totalPlays    = (int)db_val('SELECT COUNT(*) FROM game_scores');
 $totalPoints   = (int)db_val('SELECT COALESCE(SUM(total_points), 0) FROM user_stats');
 $totalAch      = (int)db_val('SELECT COUNT(*) FROM user_achievements');
 
-// ---- Spiele + Partie-Zahlen ----
+// ---- Spiele + Aktivität (Runden bzw. Level bei mehrstufigen Spielen) ----
 $gamesWithStats = dbq(
-    'SELECT g.*, COUNT(gs.id) AS plays
+    'SELECT g.*, COUNT(gs.id) AS plays, ' . game_activity_sql() . ' AS units
        FROM games g LEFT JOIN game_scores gs ON gs.game_id = g.id
       WHERE g.is_active = 1
       GROUP BY g.id
@@ -19,7 +19,7 @@ $gamesWithStats = dbq(
 )->fetchAll();
 
 $popular = $gamesWithStats;
-usort($popular, fn($a, $b) => $b['plays'] <=> $a['plays']);
+usort($popular, fn($a, $b) => ((int)$b['units'] <=> (int)$a['units']) ?: ((int)$b['plays'] <=> (int)$a['plays']));
 $popular = array_slice($popular, 0, 4);
 
 // ---- Top-Spieler ----
@@ -131,7 +131,7 @@ page_header(['title' => APP_NAME . ' – Spiele, level auf, werde Legende', 'nav
                 <a class="link-more" href="<?= url('games.php') ?>">Alle Spiele →</a>
             </div>
             <div class="games-grid">
-                <?php foreach ($popular as $g) echo game_card($g, ['plays' => (int)$g['plays']]); ?>
+                <?php foreach ($popular as $g) echo game_card($g, ['plays' => (int)$g['plays'], 'units' => (int)$g['units']]); ?>
             </div>
         </div>
     </section>
@@ -183,7 +183,7 @@ page_header(['title' => APP_NAME . ' – Spiele, level auf, werde Legende', 'nav
                 <a class="link-more" href="<?= url('games.php') ?>">Spiele-Bibliothek →</a>
             </div>
             <div class="games-grid">
-                <?php foreach ($gamesWithStats as $g) echo game_card($g, ['plays' => (int)$g['plays']]); ?>
+                <?php foreach ($gamesWithStats as $g) echo game_card($g, ['plays' => (int)$g['plays'], 'units' => (int)$g['units']]); ?>
             </div>
         </div>
     </section>

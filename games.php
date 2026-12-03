@@ -4,11 +4,11 @@ require_once __DIR__ . '/includes/init.php';
 $user = current_user();
 
 $games = dbq(
-    'SELECT g.*, COUNT(gs.id) AS plays
+    'SELECT g.*, COUNT(gs.id) AS plays, ' . game_activity_sql() . ' AS units
        FROM games g LEFT JOIN game_scores gs ON gs.game_id = g.id
       WHERE g.is_active = 1
       GROUP BY g.id
-      ORDER BY plays DESC, g.sort_order'
+      ORDER BY units DESC, plays DESC, g.sort_order'
 )->fetchAll();
 
 // Persönliche Bestwerte & gespeicherte Spielstände
@@ -131,8 +131,8 @@ page_header([
                 $haystack = mb_strtolower($g['name'] . ' ' . $g['description'] . ' ' . $g['category']);
             ?>
             <div class="game-slot" data-cat="<?= e($g['category']) ?>" data-search="<?= e($haystack) ?>"
-                 data-plays="<?= (int)$g['plays'] ?>" data-order="<?= (int)$g['sort_order'] ?>" data-name="<?= e($g['name']) ?>">
-                <?php echo game_card($g, ['plays' => (int)$g['plays']], $bestText, isset($mySaves[$g['id']])); ?>
+                 data-plays="<?= (int)$g['units'] ?>" data-order="<?= (int)$g['sort_order'] ?>" data-name="<?= e($g['name']) ?>">
+                <?php echo game_card($g, ['plays' => (int)$g['plays'], 'units' => (int)$g['units']], $bestText, isset($mySaves[$g['id']])); ?>
             </div>
             <?php endforeach; ?>
         </div>

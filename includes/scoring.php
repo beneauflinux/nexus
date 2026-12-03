@@ -20,6 +20,7 @@ require_once __DIR__ . '/chess.php';
 require_once __DIR__ . '/connect_four.php';
 require_once __DIR__ . '/reversi.php';
 require_once __DIR__ . '/blockfill.php';
+require_once __DIR__ . '/maze.php';
 require_once __DIR__ . '/wordle.php';
 require_once __DIR__ . '/flappy.php';
 require_once __DIR__ . '/stack.php';
@@ -238,6 +239,10 @@ function apply_daily_cap(int $userId, array $eval): array
 
     if ($remaining <= 0) {
         $eval['points'] = 1;
+        // Auch XP am Limit deckeln: Sonst ließen sich mit vielen sehr kurzen
+        // Runden weiterhin große XP-Mengen farmen, obwohl keine Punkte mehr
+        // gutgeschrieben werden.
+        $eval['xp'] = 1;
         $eval['reason'] .= ' (Tageslimit erreicht – Mindestpunkt)';
     } else {
         $ratio = $remaining / $eval['points'];
@@ -860,7 +865,7 @@ function score_blockfill(array $session, array $result, int $serverDuration): ar
 }
 
 /**
- * Labyrinth malen: Slide-Paint-Labyrinthe, die zur Laufzeit erzeugt werden.
+ * Labyrinth malen: Slide-Paint-Labyrinthe, serverseitig erzeugt und geprüft.
  *
  * Flags (aux_value):
  *  1 = mindestens ein Level mit 3 Sternen
@@ -869,28 +874,40 @@ function score_blockfill(array $session, array $result, int $serverDuration): ar
  */
 function score_maze(array $session, array $result, int $serverDuration): array
 {
-    $levels  = validate_int($result['levels'] ?? null, 0, MAZE_MAX_LEVELS, 'Level');
-    $moves   = validate_int($result['moves'] ?? null, 0, 200000, 'Züge');
-    $stars   = validate_int($result['stars'] ?? null, 0, MAZE_MAX_LEVELS * 3, 'Sterne');
-    $perfect = validate_int($result['perfect_levels'] ?? 0, 0, MAZE_MAX_LEVELS, 'Perfekte Level');
-    $time    = validate_int($result['duration_seconds'] ?? null, 0, 86400, 'Spieldauer');
+    $state = null;
+    if (!empty($session['state_json'])) {
+        $decoded = json_decode((string)$session['state_json'], true);
+        if (is_array($decoded) && isset($decoded['levels'])) $state = $decoded;
+    }
+    if ($state === null) {
+        json_error('Diese Runde wurde nicht serverseitig gestartet. Bitte starte eine neue Runde.', 409);
+    }
 
-    if ($serverDuration < 10) json_error('Ergebnis zu schnell eingereicht.');
-    if ($time > $serverDuration + 86400) json_error('Spieldauer unplausibel.');
-    if ($levels > 0 && $moves < $levels) json_error('Züge unplausibel.');
-    if ($levels > 0 && $stars < $levels) json_error('Sterne unplausibel.');
-    if ($stars > $levels * 3) json_error('Sterne unplausibel.');
-    if ($perfect > $levels) json_error('Perfekte Level unplausibel.');
-    // Zeit ist bei Labyrinth malen nur informativ (Punkte, Flags und
-    // Achievements hängen nicht an ihr), deshalb genügt eine grobe
-    // Untergrenze von einer Sekunde pro Labyrinth. Die alte Grenze von drei
-    // Sekunden pro Level hat schnelle, aber echte Runden abgelehnt.
-    if ($levels > 0 && $time < $levels) json_error('Spieldauer unplausibel.');
+    $routes = $result['routes'] ?? null;
+    if (!is_array($routes)) json_error('Zugfolge fehlt.');
+
+    // Level, Züge und Sterne entstehen ausschließlich aus dem Replay der
+    // gespeicherten Serverlevel. Client-Angaben dazu werden ignoriert.
+    $replay = maze_replay_routes((array)$state['levels'], $routes);
+    if (($replay['ok'] ?? false) !== true) {
+        json_error((string)($replay['error'] ?? 'Ungültige Labyrinth-Runde.'), 422);
+    }
+
+    $levels  = (int)$replay['levels'];
+    $moves   = (int)$replay['moves'];
+    $stars   = (int)$replay['stars'];
+    $perfect = (int)$replay['perfect'];
+
+    if ($levels < 1 || $levels > MAZE_MAX_LEVELS) json_error('Level unplausibel.');
+    // Eine echte Runde braucht Zeit. Der Replay beweist die Lösung, die
+    // Serverdauer verhindert extrem kurze Klick-/Skript-Runden zusätzlich.
+    if ($serverDuration < max(5, $levels * 2)) {
+        json_error('Ergebnis zu schnell eingereicht.');
+    }
 
     $cleared = $levels >= MAZE_CLEAR_LEVELS;
     $points = $levels * 16 + $stars * 3;
     if ($cleared) $points += 45;
-    if ($levels === 0) $points = 3;
     $points = max(0, min(450, $points));
 
     $flags = 0;
@@ -907,7 +924,9 @@ function score_maze(array $session, array $result, int $serverDuration): array
         'reason'      => 'Labyrinth malen: ' . $levels . ' Labyrinthe, ' . $stars . ' Sterne',
         'detail'      => [
             'levels' => $levels, 'moves' => $moves, 'stars' => $stars,
-            'perfect_levels' => $perfect, 'duration' => $time, 'cleared' => $cleared,
+            'perfect_levels' => $perfect, 'duration' => $serverDuration,
+            'cleared' => $cleared, 'verified' => 'server',
+            'level_details' => $replay['details'] ?? [],
         ],
         'outcome'     => $cleared ? 'win' : 'loss',
     ];

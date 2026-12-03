@@ -44,5 +44,29 @@ if ($gameKey === 'blockfill') {
     ];
 }
 
+// Labyrinth malen: Die komplette Runde wird serverseitig aus dem Seed
+// erzeugt und in der Session gespeichert. Der Client bekommt nur die Level
+// zum Spielen; die Wertung prüft später seine Zugfolge gegen genau diese Level.
+$mazeResponse = null;
+if ($gameKey === 'maze') {
+    if (!valid_difficulty($difficulty)) json_error('Ungültiger Schwierigkeitsgrad.');
+    $seed = isset($input['seed'])
+        ? validate_int($input['seed'], 1, 2147483647, 'Seed')
+        : random_int(1, 2147483647);
+    $round = maze_generate_round($difficulty, $seed);
+    $meta = [
+        'seed'       => $seed,
+        'difficulty' => $difficulty,
+        'levels'     => $round['levels'],
+    ];
+    $mazeResponse = [
+        'seed'       => $seed,
+        'difficulty' => $difficulty,
+        'levels'     => $round['levels'],
+    ];
+}
+
 $token = start_game_session($gameKey, $difficulty, $meta);
-json_out(['ok' => true, 'token' => $token]);
+$response = ['ok' => true, 'token' => $token];
+if ($mazeResponse !== null) $response['maze'] = $mazeResponse;
+json_out($response);

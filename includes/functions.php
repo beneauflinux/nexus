@@ -351,10 +351,31 @@ function game_icon(string $coverKey): string
     return $map[$coverKey] ?? $map['default'];
 }
 
+/**
+ * SQL-Ausdruck für die Aktivität eines Spiels.
+ *
+ * Normale Spiele zählen eine Runde. Labyrinth und Blockfill bestehen aus
+ * mehreren Leveln; dort zählt die Anzahl der geschafften Level, damit eine
+ * lange Runde nicht wie eine einzelne Partie aussieht. Mindestens 1 pro
+ * gewerteter Runde, falls score_value bei alten Einträgen 0 ist.
+ */
+function game_activity_sql(string $gameAlias = 'g', string $scoreAlias = 'gs'): string
+{
+    return "COALESCE(SUM(CASE WHEN {$gameAlias}.game_key IN ('maze','blockfill')
+        THEN GREATEST(1, COALESCE({$scoreAlias}.score_value, 1)) ELSE 1 END), 0)";
+}
+
 /** Spielkarte (wird auf Landingpage und Spiele-Seite verwendet) */
 function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?bool $hasSave = null): string
 {
-    $plays = $stats['plays'] ?? 0;
+    $plays = (int)($stats['plays'] ?? 0);
+    // Spiele mit mehreren Leveln pro Runde werden nach Leveln statt nur nach
+    // Runden gezählt. Sonst wirkt eine 15-Level-Runde wie eine einzige Partie.
+    $multiLevel = in_array((string)$game['game_key'], ['maze', 'blockfill'], true) && (int)($stats['units'] ?? 0) > 0;
+    $units = (int)($stats['units'] ?? $plays);
+    $activity = $multiLevel ? $units : $plays;
+    $activityLabel = $multiLevel ? 'Level' : 'Partien';
+    $activityTitle = $multiLevel ? 'Level aus allen Runden' : 'Abgeschlossene Partien';
     ob_start(); ?>
     <article class="game-card card-hover">
         <div class="game-cover cover-<?= e($game['cover_key']) ?>">
@@ -379,7 +400,7 @@ function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?b
             <h3><?= e($game['name']) ?></h3>
             <p class="game-desc"><?= e($game['description']) ?></p>
             <div class="card-foot">
-                <span class="plays">🎯 <?= nf($plays) ?> Partien</span>
+                <span class="plays" title="<?= e($activityTitle) ?>">🎯 <?= nf($activity) ?> <?= $activityLabel ?></span>
                 <a class="btn btn-primary btn-sm" href="<?= game_url($game['game_key']) ?>">
                     <?= ($hasSave ?? false) ? 'Weiter spielen ▶' : 'Jetzt spielen' ?>
                 </a>

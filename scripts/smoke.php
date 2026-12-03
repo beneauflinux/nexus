@@ -1124,12 +1124,24 @@ try {
     check('Kategorie-Filter weiterhin vorhanden', str_contains($gamesPage, 'id="games-chips"')
         && str_contains($gamesPage, 'data-cat="Puzzle"'));
 
+    echo "\nLabyrinth: Serverlevel beim Start\n";
+    $mazeStart = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'maze', 'difficulty' => 'easy']);
+    $mazeLevels = $mazeStart['maze']['levels'] ?? [];
+    check('Maze-Runde gestartet', ($mazeStart['ok'] ?? false) === true && ($mazeStart['token'] ?? '') !== '',
+        (string)($mazeStart['error'] ?? ''));
+    check('Server liefert 15 Level', count($mazeLevels) === 15, 'levels=' . count($mazeLevels));
+    check('Level enthalten Wände und Startfeld',
+        is_array($mazeLevels[0] ?? null)
+        && strlen((string)($mazeLevels[0]['walls'] ?? '')) === 49
+        && (($mazeLevels[0]['walls'][(int)($mazeLevels[0]['start'] ?? -1)] ?? '1') === '0'));
+
     echo "\nMindestpunkt bei ausgeschöpftem Tageslimit\n";
     dbq('INSERT INTO point_transactions (user_id, delta, reason, created_at)
          VALUES (?, 3000, "Smoke-Test: Tageslimit", NOW())', [$userB]);
     $capped = smoke_wordle_round($clientB);
     check('Runde trotz Tageslimit gewertet', ($capped['ok'] ?? false) === true, (string)($capped['error'] ?? ''));
     check('Genau ein Mindestpunkt', (int)($capped['points'] ?? 0) === 1, 'points=' . ($capped['points'] ?? 'fehlt'));
+    check('XP am Tageslimit ebenfalls begrenzt', (int)($capped['xp'] ?? 0) === 1, 'xp=' . ($capped['xp'] ?? 'fehlt'));
 
     echo "\nLogin-Aufräumen\n";
     $loginIp = '127.0.0.1';
