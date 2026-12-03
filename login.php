@@ -109,7 +109,7 @@ page_header(['title' => 'Login – ' . APP_NAME, 'nav' => 'login']);
             </form>
 
             <p class="center mt-2 text-muted">
-                Noch kein Account? <a href="<?= url('register.php') ?>">Jetzt registrieren</a>
+                Noch kein Account? <a href="<?= url('register.php' . ($redirectPath !== null ? '?redirect=' . rawurlencode($redirectPath) : '')) ?>">Jetzt registrieren</a>
             </p>
         </div>
     </div>

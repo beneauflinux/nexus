@@ -1,7 +1,11 @@
 <?php
 require_once __DIR__ . '/includes/init.php';
 
-if (is_logged_in()) redirect('dashboard.php');
+// Ziel nach erfolgreicher Registrierung (z. B. die Premium-Paywall eines
+// Spiels) einmal prüfen und über Fehler und das Formular hinweg erhalten.
+$redirectPath = safe_redirect_path((string)($_POST['redirect'] ?? ($_GET['redirect'] ?? '')));
+
+if (is_logged_in()) redirect($redirectPath ?? 'dashboard.php');
 
 $errors = [];
 $username = $email = $birthdate = '';
@@ -91,7 +95,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!$errors) {
             login_user($userId, false);
-            redirect('dashboard.php?welcome=1');
+            redirect($redirectPath ?? 'dashboard.php?welcome=1');
         }
     }
 }
@@ -111,8 +115,9 @@ page_header(['title' => 'Registrieren – ' . APP_NAME, 'nav' => 'register']);
             </div>
             <?php endif; ?>
 
-            <form method="post" action="<?= url('register.php') ?>" autocomplete="on">
+            <form method="post" action="<?= e(url('register.php' . ($redirectPath !== null ? '?redirect=' . rawurlencode($redirectPath) : ''))) ?>" autocomplete="on">
                 <?= csrf_field() ?>
+                <input type="hidden" name="redirect" value="<?= e($redirectPath ?? '') ?>">
                 <div class="field">
                     <label for="username">Benutzername</label>
                     <input class="input" type="text" id="username" name="username" maxlength="20"
@@ -161,7 +166,7 @@ page_header(['title' => 'Registrieren – ' . APP_NAME, 'nav' => 'register']);
             </form>
 
             <p class="center mt-2 text-muted">
-                Bereits registriert? <a href="<?= url('login.php') ?>">Jetzt anmelden</a>
+                Bereits registriert? <a href="<?= url('login.php' . ($redirectPath !== null ? '?redirect=' . rawurlencode($redirectPath) : '')) ?>">Jetzt anmelden</a>
             </p>
         </div>
     </div>

@@ -537,6 +537,52 @@ try {
         st_check('Loginformular liefert CSRF-Token', false);
     }
 
+    st_check('Paywall bietet Registrierung mit Spiel als Ziel',
+        str_contains($guestPaywall, 'register.php?redirect=games%2F2048%2F'));
+    st_check('Login verlinkt die Registrierung mit demselben Ziel',
+        str_contains($guestLogin['body'], 'register.php?redirect=games%2F2048%2F'));
+
+    // Registrierung: Das neue Konto muss nach dem Anlegen beim Spiel landen –
+    // auch wenn die Validierung vorher einen Fehler zurück aufs Formular wirft.
+    $newbie = new StoreClient($baseUrl);
+    $regPage = $newbie->request('GET', '/register.php?redirect=games%2F2048%2F');
+    st_check('Registrierungsformular behält das Spiel als Ziel',
+        preg_match('~name="redirect" value="games/2048/"~', $regPage['body']) === 1
+        && str_contains($regPage['body'], 'login.php?redirect=games%2F2048%2F'));
+    if (preg_match('/name="csrf_token" value="([^"]+)"/', $regPage['body'], $regm) === 1) {
+        $regUsername = 'st_reg_' . substr(hash('sha256', random_bytes(6)), 0, 12);
+        $regFields = [
+            'csrf_token'       => $regm[1],
+            'redirect'         => 'games/2048/',
+            'username'         => $regUsername,
+            'email'            => $regUsername . '@example.invalid',
+            'birthdate'        => '1990-01-01',
+            'password'         => STORE_TEST_PASSWORD,
+            'password_confirm' => STORE_TEST_PASSWORD,
+            'age_confirm'      => '1',
+            'terms'            => '1',
+        ];
+        $badFields = $regFields;
+        $badFields['password_confirm'] = 'AnderesPasswort1!';
+        $badReg = $newbie->postForm('/register.php?redirect=games%2F2048%2F', $badFields);
+        st_check('Fehlerhafte Registrierung behält das Rücksprungziel',
+            preg_match('~name="redirect" value="games/2048/"~', $badReg['body']) === 1
+            && (int)db_val('SELECT COUNT(*) FROM users WHERE username = ?', [$regUsername]) === 0);
+
+        $regBack = $newbie->postForm('/register.php?redirect=games%2F2048%2F', $regFields, false);
+        st_check('Registrierung leitet zum Spiel statt zum Dashboard', (int)$regBack['code'] === 302
+            && str_ends_with($regBack['location'], '/games/2048/'));
+        $registeredId = (int)db_val('SELECT id FROM users WHERE username = ?', [$regUsername]);
+        if ($registeredId > 0) $createdIds[] = $registeredId;
+        $regTarget = $newbie->request('GET', '/games/2048/');
+        st_check('Nach der Registrierung erscheint die Premium-Paywall des Spiels',
+            (int)$regTarget['code'] === 200
+            && str_contains($regTarget['body'], 'Premium-Spiel')
+            && preg_match('~Dein Level:\s*<strong>1</strong>~', $regTarget['body']) === 1);
+    } else {
+        st_check('Registrierungsformular liefert CSRF-Token', false);
+    }
+
     $evil = new StoreClient($baseUrl);
     $evilPage = $evil->request('GET', '/login.php?redirect=%2F%2Fevil.example%2F');
     st_check('Externes Rücksprungziel wird verworfen',
