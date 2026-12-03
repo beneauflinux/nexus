@@ -13,7 +13,7 @@ $challenge = $gameKey !== '' ? daily_challenge($gameKey) : null;
 $attempt   = $gameKey !== '' ? daily_attempt((int)$user['id'], $gameKey, $date) : null;
 if ($attempt) $attempt = daily_attempt_view($attempt);
 $finished  = $attempt && $attempt['finished_at'] !== null;
-$myRank    = $finished && empty($attempt['view_closed']) ? daily_rank($gameKey, $date, $attempt) : null;
+$myRank    = $finished ? daily_rank($gameKey, $date, $attempt) : null;
 $board     = $gameKey !== '' ? daily_leaderboard($gameKey, $date, 20) : [];
 $streak    = daily_streak((int)$user['id']);
 $endsIn    = daily_ends_in();
@@ -92,9 +92,12 @@ page_header([
         </div>
         <div class="daily-result">
           <?php if ($finished): ?>
-            <span class="badge badge-level"><?= $myRank ? 'Rang #' . nf($myRank) : 'Gewertet' ?></span>
+            <span class="badge badge-level"><?= $myRank ? (!empty($attempt['view_closed']) ? 'Gewertet · ' : '') . 'Rang #' . nf($myRank) : 'Gewertet' ?></span>
             <strong><?= daily_value($gameKey, (int)$attempt['score_value']) ?> <?= e($cfg['score_label']) ?></strong>
             <span class="text-muted">· <?= nf($attempt['points']) ?> Punkte</span>
+            <?php if (!empty($attempt['assisted'])): ?>
+            <span class="badge badge-medium" title="Mit gekauften Tipps gespielt">Tipp-Hilfe</span>
+            <?php endif; ?>
           <?php elseif ($attempt): ?>
             <span class="badge badge-medium">Versuch läuft</span>
             <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1">Fortsetzen ▶</a>
@@ -146,6 +149,11 @@ page_header([
           </tbody>
         </table>
       </div>
+      <?php if ($gameKey === 'sudoku'): ?>
+      <p class="text-muted" style="padding:10px 14px; margin:0; font-size:.82rem;">
+        Läufe mit gekauften Tipps sind als assisted markiert und nicht in der Tagesrangliste.
+      </p>
+      <?php endif; ?>
     </div>
 
     <?php if ($finished && $myRank > count($board)): ?>

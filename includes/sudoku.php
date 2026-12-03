@@ -15,7 +15,7 @@
 
 require_once __DIR__ . '/game2048.php'; // mulberry32 (rng2048_next)
 
-const SUDOKU_TARGETS = ['easy' => 38, 'medium' => 32, 'hard' => 28];
+const SUDOKU_TARGETS = ['easy' => 38, 'medium' => 32, 'hard' => 28, 'boss' => 24];
 const SUDOKU_MIN_GIVENS = 22;
 
 /** Mögliche Ziffern für eine Zelle (Zeile/Spalte/Block). */

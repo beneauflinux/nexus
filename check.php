@@ -75,7 +75,8 @@ $requiredTables = ['users', 'user_stats', 'games', 'game_scores', 'game_saves', 
                    'login_attempts', 'achievements', 'user_achievements', 'leaderboard_cache',
                    'game_rooms', 'game_invitations', 'game_participants', 'multiplayer_matches',
                    'chess_ratings', 'chess_rating_history', 'analytics_pageviews', 'analytics_daily',
-                   'daily_challenges', 'daily_attempts', 'user_daily_streaks', 'user_quest_claims'];
+                   'daily_challenges', 'daily_attempts', 'user_daily_streaks', 'user_quest_claims',
+                   'user_entitlements', 'user_cosmetic_equipment', 'user_consumables'];
 if ($dbOk) {
     $existing = db()->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
     foreach ($requiredTables as $t) {
@@ -90,6 +91,23 @@ if ($dbOk) {
             'terms_accepted_at'   => 'migrate-consent-analytics.sql',
             'analytics_consent'   => 'migrate-consent-analytics.sql',
             'analytics_consent_at' => 'migrate-consent-analytics.sql',
+        ],
+        'user_stats' => [
+            'points_spent' => 'migrate-store.sql',
+        ],
+        'games' => [
+            'is_premium' => 'migrate-store.sql',
+            'unlock_price' => 'migrate-store.sql',
+            'unlock_min_level' => 'migrate-store.sql',
+            'boss_enabled' => 'migrate-store.sql',
+            'boss_price' => 'migrate-store.sql',
+            'boss_min_level' => 'migrate-store.sql',
+        ],
+        'game_scores' => [
+            'assisted' => 'migrate-store.sql',
+        ],
+        'daily_attempts' => [
+            'assisted' => 'migrate-store-daily-assisted.sql',
         ],
         'chess_ratings' => [
             'assessed_at' => 'migrate-chess-selfassessment.sql',

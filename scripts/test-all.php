@@ -178,6 +178,7 @@ $tests = [
     ['Admin-Login',         'scripts/admin-login-test.php'],
     ['Passwort-Reset',      'scripts/password-reset-test.php'],
     ['Labyrinth-Serverprüfung', 'scripts/maze-test.php'],
+    ['Shop & Premium-Gates', 'scripts/store-test.php'],
     ['Newsletter',          'scripts/newsletter-test.php'],
 ];
 

@@ -14,6 +14,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS multiplayer_matches, game_participants, game_invitations,
   newsletter_campaign_recipients, newsletter_campaigns, newsletter_subscribers, game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts, password_resets,
   remember_tokens, friendships, xp_transactions, point_transactions, game_sessions,
+  user_consumables, user_cosmetic_equipment, user_entitlements,
   chess_rating_history, chess_ratings, game_saves, game_scores, games, user_stats, users,
   analytics_pageviews, analytics_daily, user_quest_claims, schema_migrations;
 
@@ -48,6 +49,7 @@ CREATE TABLE users (
 CREATE TABLE user_stats (
   user_id      INT UNSIGNED NOT NULL,
   total_points INT NOT NULL DEFAULT 0,
+  points_spent INT NOT NULL DEFAULT 0,                 -- nur Shop-Ausgaben; total_points bleibt Lebenszeit
   total_xp     INT NOT NULL DEFAULT 0,
   level        INT NOT NULL DEFAULT 1,
   games_played INT NOT NULL DEFAULT 0,
@@ -59,6 +61,40 @@ CREATE TABLE user_stats (
   CONSTRAINT fk_stats_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
   KEY idx_stats_points (total_points),
   KEY idx_stats_xp (total_xp)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Shop: dauerhafte Freischaltungen, ausgerüstete Kosmetik und Verbrauchsgüter
+-- --------------------------------------------------------------------------
+CREATE TABLE user_entitlements (
+  user_id     INT UNSIGNED NOT NULL,
+  item_key    VARCHAR(64)  NOT NULL,
+  kind        ENUM('cosmetic','game','boss') NOT NULL,
+  price_paid  INT UNSIGNED NOT NULL DEFAULT 0,
+  acquired_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, item_key),
+  KEY idx_entitlements_kind (user_id, kind),
+  CONSTRAINT fk_entitlement_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE user_cosmetic_equipment (
+  user_id   INT UNSIGNED NOT NULL,
+  slot      VARCHAR(24) NOT NULL,
+  item_key  VARCHAR(64) NOT NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, slot),
+  KEY idx_equipment_item (user_id, item_key),
+  CONSTRAINT fk_equipment_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_equipment_entitlement FOREIGN KEY (user_id, item_key)
+    REFERENCES user_entitlements (user_id, item_key) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE user_consumables (
+  user_id  INT UNSIGNED NOT NULL,
+  item_key VARCHAR(32) NOT NULL,
+  quantity INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, item_key),
+  CONSTRAINT fk_consumable_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------------------------
@@ -111,6 +147,12 @@ CREATE TABLE games (
   score_mode     ENUM('best','sum')  NOT NULL DEFAULT 'best',
   score_direction ENUM('asc','desc') NOT NULL DEFAULT 'desc',
   is_active      TINYINT(1)   NOT NULL DEFAULT 1,
+  is_premium     TINYINT(1)   NOT NULL DEFAULT 0,            -- 0 = frei, 1 = einmalig freischalten
+  unlock_price   INT UNSIGNED NOT NULL DEFAULT 0,
+  unlock_min_level INT UNSIGNED NOT NULL DEFAULT 1,
+  boss_enabled   TINYINT(1)   NOT NULL DEFAULT 0,
+  boss_price     INT UNSIGNED NOT NULL DEFAULT 0,
+  boss_min_level INT UNSIGNED NOT NULL DEFAULT 1,
   sort_order     INT          NOT NULL DEFAULT 0,
   created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
@@ -124,10 +166,11 @@ CREATE TABLE game_scores (
   id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id       INT UNSIGNED    NOT NULL,
   game_id       INT UNSIGNED    NOT NULL,
-  difficulty    ENUM('easy','medium','hard') NOT NULL DEFAULT 'easy',
+  difficulty    ENUM('easy','medium','hard','boss') NOT NULL DEFAULT 'easy',
   score_value   INT             NOT NULL DEFAULT 0,   -- Leaderboard-Wert (Zeit, Punkte, Score)
   aux_value     INT             NULL,                 -- Zusatzmetrik (z.B. höchste 2048-Kachel)
   won           TINYINT(1)      NOT NULL DEFAULT 0,
+  assisted      TINYINT(1)      NOT NULL DEFAULT 0,   -- z. B. gekaufte Sudoku-Tipps
   points_earned INT             NOT NULL DEFAULT 0,
   xp_earned     INT             NOT NULL DEFAULT 0,
   detail        TEXT            NULL,                 -- rohes Spielresultat (JSON)
@@ -163,7 +206,7 @@ CREATE TABLE game_sessions (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id     INT UNSIGNED    NOT NULL,
   game_id     INT UNSIGNED    NOT NULL,
-  difficulty  ENUM('easy','medium','hard') NOT NULL DEFAULT 'easy',
+  difficulty  ENUM('easy','medium','hard','boss') NOT NULL DEFAULT 'easy',
   state_json  MEDIUMTEXT      NULL DEFAULT NULL,
   token       CHAR(64)        NOT NULL,
   status      ENUM('active','finished') NOT NULL DEFAULT 'active',
@@ -197,6 +240,7 @@ CREATE TABLE daily_attempts (
   finished_at    DATETIME        NULL DEFAULT NULL,
   score_value    INT             NULL DEFAULT NULL,
   points         INT             NULL DEFAULT NULL,
+  assisted       TINYINT(1)      NOT NULL DEFAULT 0,
   detail_json    JSON            NULL,
   PRIMARY KEY (challenge_date, game_key, user_id),
   UNIQUE KEY uq_daily_session (session_id),

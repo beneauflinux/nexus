@@ -1,0 +1,714 @@
+<?php
+/**
+ * Style-Shop und Punkte-Währung.
+ * ============================================================================
+ * total_points bleibt die Lebenszeit-Punktzahl. Ausgegeben wird ausschließlich
+ * über points_spent; damit bleiben Rangliste, Level und Erfolge unverändert.
+ *
+ * Alle Preise, Mindestlevel und Slot-Zuordnungen kommen aus diesem Server-
+ * Katalog. Formulare liefern nur einen Item-Schlüssel, niemals einen Preis.
+ */
+
+declare(strict_types=1);
+
+// ---------------------------------------------------------------- Katalog
+
+/** Kostenlose Avatar-Farben (Bestand). */
+function store_free_avatar_presets(): array
+{
+    return array_values(array_filter(
+        avatar_presets(),
+        static fn(string $preset): bool => str_starts_with($preset, 'a')
+    ));
+}
+
+/**
+ * Kosmetische Katalogartikel.
+ *
+ * avatar_value ist der Wert, der aus Kompatibilitätsgründen in users.avatar
+ * gespeichert wird. Die Item-Schlüssel sind länger und stabil.
+ */
+function store_cosmetic_catalog(): array
+{
+    return [
+        // ---------------------------------------------------- Avatar-Farben
+        'avatar_polar' => [
+            'key' => 'avatar_polar', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
+            'name' => 'Polarlicht', 'description' => 'Kühler Verlauf aus Violett und Türkis.',
+            'price' => 200, 'min_level' => 5, 'avatar_value' => 'c1',
+            'css_class' => 'c1', 'icon' => '🎨',
+        ],
+        'avatar_ember' => [
+            'key' => 'avatar_ember', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
+            'name' => 'Glut', 'description' => 'Warmer Verlauf aus Rot und Orange.',
+            'price' => 350, 'min_level' => 8, 'avatar_value' => 'c2',
+            'css_class' => 'c2', 'icon' => '🔥',
+        ],
+        'avatar_ocean' => [
+            'key' => 'avatar_ocean', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
+            'name' => 'Tiefsee', 'description' => 'Dunkler Ozean aus Blau und Cyan.',
+            'price' => 550, 'min_level' => 12, 'avatar_value' => 'c3',
+            'css_class' => 'c3', 'icon' => '🌊',
+        ],
+        'avatar_candy' => [
+            'key' => 'avatar_candy', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
+            'name' => 'Bonbon', 'description' => 'Süßer Verlauf aus Pink und Lila.',
+            'price' => 800, 'min_level' => 16, 'avatar_value' => 'c4',
+            'css_class' => 'c4', 'icon' => '🍬',
+        ],
+        'avatar_neon' => [
+            'key' => 'avatar_neon', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
+            'name' => 'Neon', 'description' => 'Knalliger Verlauf aus Grün und Gelb.',
+            'price' => 1100, 'min_level' => 20, 'avatar_value' => 'c5',
+            'css_class' => 'c5', 'icon' => '⚡',
+        ],
+        'avatar_void' => [
+            'key' => 'avatar_void', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
+            'name' => 'Obsidian', 'description' => 'Dunkler Verlauf aus Graphit und Violett.',
+            'price' => 1500, 'min_level' => 25, 'avatar_value' => 'c6',
+            'css_class' => 'c6', 'icon' => '🌑',
+        ],
+
+        // ---------------------------------------------------- Avatar-Rahmen
+        'frame_bronze' => [
+            'key' => 'frame_bronze', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Bronze-Rahmen', 'description' => 'Ein dezenter Rahmen für den Anfang.',
+            'price' => 150, 'min_level' => 3, 'css_class' => 'frame-bronze', 'icon' => '🥉',
+        ],
+        'frame_silver' => [
+            'key' => 'frame_silver', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Silber-Rahmen', 'description' => 'Klarer Glanz um dein Profilbild.',
+            'price' => 350, 'min_level' => 7, 'css_class' => 'frame-silver', 'icon' => '🥈',
+        ],
+        'frame_gold' => [
+            'key' => 'frame_gold', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Gold-Rahmen', 'description' => 'Ein warmer Goldring für erfahrene Spieler.',
+            'price' => 700, 'min_level' => 12, 'css_class' => 'frame-gold', 'icon' => '🥇',
+        ],
+        'frame_neon' => [
+            'key' => 'frame_neon', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Neon-Rahmen', 'description' => 'Leuchtender Rahmen mit Cyanzauber.',
+            'price' => 1200, 'min_level' => 18, 'css_class' => 'frame-neon', 'icon' => '💠',
+        ],
+        'frame_aurora' => [
+            'key' => 'frame_aurora', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Aurora-Rahmen', 'description' => 'Ein schimmernder Rahmen in allen Farben.',
+            'price' => 2000, 'min_level' => 26, 'css_class' => 'frame-aurora', 'icon' => '🌌',
+        ],
+
+        // ---------------------------------------------------- Profil-Themes
+        'theme_midnight' => [
+            'key' => 'theme_midnight', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Mitternacht', 'description' => 'Tiefes Blau mit silbernen Akzenten.',
+            'price' => 250, 'min_level' => 4, 'css_class' => 'theme-midnight', 'icon' => '🌙',
+        ],
+        'theme_sunset' => [
+            'key' => 'theme_sunset', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Sunset', 'description' => 'Warmer Abendhimmel für dein Profil.',
+            'price' => 450, 'min_level' => 8, 'css_class' => 'theme-sunset', 'icon' => '🌅',
+        ],
+        'theme_matrix' => [
+            'key' => 'theme_matrix', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Matrix', 'description' => 'Grüne Schaltkreise und dunkle Tiefe.',
+            'price' => 800, 'min_level' => 13, 'css_class' => 'theme-matrix', 'icon' => '🟩',
+        ],
+        'theme_sakura' => [
+            'key' => 'theme_sakura', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Sakura', 'description' => 'Sanfte Blüten in Rosa und Lavendel.',
+            'price' => 1200, 'min_level' => 18, 'css_class' => 'theme-sakura', 'icon' => '🌸',
+        ],
+        'theme_cosmos' => [
+            'key' => 'theme_cosmos', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Kosmos', 'description' => 'Sterne, Nebel und ein Hauch Unendlichkeit.',
+            'price' => 2000, 'min_level' => 26, 'css_class' => 'theme-cosmos', 'icon' => '🪐',
+        ],
+
+        // ---------------------------------------------------- Titel
+        'title_tinkerer' => [
+            'key' => 'title_tinkerer', 'kind' => 'cosmetic', 'slot' => 'title',
+            'name' => 'Tüftler', 'description' => 'Der Titel für neugierige Köpfe.',
+            'price' => 100, 'min_level' => 3, 'title_text' => 'Tüftler', 'icon' => '🔧',
+        ],
+        'title_maze' => [
+            'key' => 'title_maze', 'kind' => 'cosmetic', 'slot' => 'title',
+            'name' => 'Labyrinth-Legende', 'description' => 'Für alle, die jeden Irrweg meistern.',
+            'price' => 300, 'min_level' => 9, 'title_text' => 'Labyrinth-Legende', 'icon' => '🌀',
+        ],
+        'title_collector' => [
+            'key' => 'title_collector', 'kind' => 'cosmetic', 'slot' => 'title',
+            'name' => 'Punktesammler', 'description' => 'Zeig, dass du das Arcade-Universum kennst.',
+            'price' => 600, 'min_level' => 14, 'title_text' => 'Punktesammler', 'icon' => '💎',
+        ],
+        'title_veteran' => [
+            'key' => 'title_veteran', 'kind' => 'cosmetic', 'slot' => 'title',
+            'name' => 'Arcade-Veteran', 'description' => 'Ein Titel für alte Hasen.',
+            'price' => 1000, 'min_level' => 20, 'title_text' => 'Arcade-Veteran', 'icon' => '🎖️',
+        ],
+        'title_legend' => [
+            'key' => 'title_legend', 'kind' => 'cosmetic', 'slot' => 'title',
+            'name' => 'Nexus-Legende', 'description' => 'Der höchste Style-Titel der Arcade.',
+            'price' => 1800, 'min_level' => 30, 'title_text' => 'Nexus-Legende', 'icon' => '👑',
+        ],
+
+        // ---------------------------------------------------- Namenseffekte
+        'effect_glow' => [
+            'key' => 'effect_glow', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Glow', 'description' => 'Ein sanfter Schein um deinen Namen.',
+            'price' => 500, 'min_level' => 10, 'css_class' => 'name-effect-glow', 'icon' => '✨',
+        ],
+        'effect_gradient' => [
+            'key' => 'effect_gradient', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Gradient', 'description' => 'Dein Name fließt durch einen Farbverlauf.',
+            'price' => 800, 'min_level' => 15, 'css_class' => 'name-effect-gradient', 'icon' => '🌈',
+        ],
+        'effect_pulse' => [
+            'key' => 'effect_pulse', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Puls', 'description' => 'Ein ruhiger Puls, der Blicke auf sich zieht.',
+            'price' => 1400, 'min_level' => 22, 'css_class' => 'name-effect-pulse', 'icon' => '💓',
+        ],
+        'effect_prism' => [
+            'key' => 'effect_prism', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Prisma', 'description' => 'Ein prismatischer Effekt für deinen Namen.',
+            'price' => 2500, 'min_level' => 30, 'css_class' => 'name-effect-prism', 'icon' => '🔮',
+        ],
+
+        // ---------------------------------------------------- Schaufenster
+        'showcase_pin' => [
+            'key' => 'showcase_pin', 'kind' => 'cosmetic', 'slot' => 'showcase',
+            'name' => 'Lieblingsspiel-Pin', 'description' => 'Zeigt dein meistgespieltes Spiel im Profil.',
+            'price' => 250, 'min_level' => 6, 'icon' => '📌',
+        ],
+    ];
+}
+
+/** Verbrauchsgüter (Tipp-Pakete). */
+function store_consumable_catalog(): array
+{
+    return [
+        'hint_1' => [
+            'key' => 'hint_1', 'kind' => 'consumable', 'item' => 'hint',
+            'name' => '1 Tipp', 'description' => 'Eine Tipp-Marke für Sudoku.',
+            'price' => 50, 'min_level' => 2, 'quantity' => 1, 'icon' => '💡',
+        ],
+        'hint_3' => [
+            'key' => 'hint_3', 'kind' => 'consumable', 'item' => 'hint',
+            'name' => '3 Tipps', 'description' => 'Drei Tipp-Marken – günstiger als einzeln.',
+            'price' => 120, 'min_level' => 4, 'quantity' => 3, 'icon' => '💡',
+        ],
+        'hint_10' => [
+            'key' => 'hint_10', 'kind' => 'consumable', 'item' => 'hint',
+            'name' => '10 Tipps', 'description' => 'Zehn Tipp-Marken für ausgedehnte Rätselrunden.',
+            'price' => 350, 'min_level' => 8, 'quantity' => 10, 'icon' => '💡',
+        ],
+    ];
+}
+
+/** Statischer Katalog (ohne Spiele/Bosse, die aus der games-Tabelle kommen). */
+function store_static_catalog(): array
+{
+    return store_cosmetic_catalog() + store_consumable_catalog();
+}
+
+/** Ein Item aus dem statischen Katalog. */
+function store_static_item(string $key): ?array
+{
+    $catalog = store_static_catalog();
+    return $catalog[$key] ?? null;
+}
+
+/** Item-Schlüssel für ein Spiel bzw. dessen Boss-Modus. */
+function store_game_item_key(array $game, bool $boss = false): string
+{
+    return ($boss ? 'boss:' : 'game:') . (int)$game['id'];
+}
+
+/**
+ * Spiele mit einem tatsächlich spielbaren Boss-Modus.
+ *
+ * `boss_enabled` allein reicht nicht: Ohne UI und spielspezifische Wertung wäre
+ * der Kauf ein Produkt ohne Startweg. Neue Bosse werden hier bewusst ergänzt.
+ */
+function store_game_supports_boss(array $game): bool
+{
+    return in_array((string)($game['game_key'] ?? ''), ['sudoku'], true);
+}
+
+/** Shop-Item aus einem games-Datensatz bauen. */
+function store_game_item(array $game, bool $boss = false): ?array
+{
+    if ($boss) {
+        if (!store_game_supports_boss($game)
+            || empty($game['boss_enabled']) || (int)($game['boss_price'] ?? 0) <= 0) return null;
+        return [
+            'key'        => store_game_item_key($game, true),
+            'kind'       => 'boss',
+            'game_id'    => (int)$game['id'],
+            'game_key'   => (string)$game['game_key'],
+            'name'       => (string)$game['name'] . ' – Boss',
+            'description'=> 'Einmalige Freischaltung des Boss-Modus für ' . $game['name'] . '.',
+            'price'      => (int)$game['boss_price'],
+            'min_level'  => (int)$game['boss_min_level'],
+            'icon'       => '👹',
+        ];
+    }
+
+    if (empty($game['is_premium']) || (int)($game['unlock_price'] ?? 0) <= 0) return null;
+    return [
+        'key'        => store_game_item_key($game, false),
+        'kind'       => 'game',
+        'game_id'    => (int)$game['id'],
+        'game_key'   => (string)$game['game_key'],
+        'name'       => (string)$game['name'],
+        'description'=> (string)($game['description'] ?? 'Premium-Spiel') . ' Einmalig freischalten und dauerhaft spielen.',
+        'price'      => (int)$game['unlock_price'],
+        'min_level'  => (int)$game['unlock_min_level'],
+        'icon'       => '🔓',
+    ];
+}
+
+/** Alle Spiele-Items aus der Datenbank (optional gefiltert). */
+function store_game_items(bool $boss = false): array
+{
+    $where = $boss
+        ? 'boss_enabled = 1 AND boss_price > 0'
+        : 'is_premium = 1 AND unlock_price > 0';
+    $games = dbq('SELECT * FROM games WHERE is_active = 1 AND ' . $where . ' ORDER BY sort_order, name')->fetchAll();
+    $out = [];
+    foreach ($games as $game) {
+        $item = store_game_item($game, $boss);
+        if ($item !== null) $out[$item['key']] = $item;
+    }
+    return $out;
+}
+
+/** Item anhand seines Schlüssels auflösen. */
+function store_item(string $key): ?array
+{
+    $static = store_static_item($key);
+    if ($static !== null) return $static;
+
+    if (preg_match('/^(game|boss):(\d+)$/', $key, $m) === 1) {
+        $game = db_row('SELECT * FROM games WHERE id = ? AND is_active = 1', [(int)$m[2]]);
+        if (!$game) return null;
+        return store_game_item($game, $m[1] === 'boss');
+    }
+    return null;
+}
+
+/** Alle kaufbaren Items für die Shopseite. */
+function store_all_catalog(): array
+{
+    return store_static_catalog() + store_game_items(false) + store_game_items(true);
+}
+
+// ---------------------------------------------------------------- Guthaben
+
+/** Level direkt aus der Datenbank (nicht aus einer evtl. veralteten Session). */
+function store_user_level_by_id(int $userId): int
+{
+    $xp = db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userId]);
+    [$level] = level_from_xp((int)$xp);
+    return (int)$level;
+}
+
+/** Verfügbares Guthaben: Lebenszeit-Punkte minus ausgegebene Punkte. */
+function user_points_balance(int $userId): int
+{
+    $hasSpent = db_table_has_column('user_stats', 'points_spent');
+    $row = db_row(
+        'SELECT total_points' . ($hasSpent ? ', points_spent' : '') . ' FROM user_stats WHERE user_id = ?',
+        [$userId]
+    );
+    if (!$row) return 0;
+    return max(0, (int)$row['total_points'] - (int)($row['points_spent'] ?? 0));
+}
+
+/** Anzahl eines Verbrauchsguts (z. B. Tipp-Marken). */
+function store_consumable_quantity(int $userId, string $itemKey): int
+{
+    if (!db_table_exists('user_consumables')) return 0;
+    return (int)db_val(
+        'SELECT quantity FROM user_consumables WHERE user_id = ? AND item_key = ?',
+        [$userId, $itemKey]
+    );
+}
+
+/**
+ * Punkte atomar abbuchen. Der Aufrufer muss eine Transaktion gestartet haben.
+ *
+ * @return array{ok:bool,balance?:int,error?:string}
+ */
+function spend_points(PDO $pdo, int $userId, int $amount, string $reason): array
+{
+    if ($amount <= 0) return ['ok' => false, 'error' => 'Ungültiger Preis.'];
+    if (!db_table_has_column('user_stats', 'points_spent')) {
+        return ['ok' => false, 'error' => 'Shop-Migration fehlt.'];
+    }
+
+    $stmt = $pdo->prepare('SELECT total_points, points_spent FROM user_stats WHERE user_id = ? FOR UPDATE');
+    $stmt->execute([$userId]);
+    $row = $stmt->fetch();
+    if (!$row) return ['ok' => false, 'error' => 'Spielerstatistik fehlt.'];
+
+    $balance = (int)$row['total_points'] - (int)$row['points_spent'];
+    if ($balance < $amount) {
+        return ['ok' => false, 'error' => 'Nicht genug Punkte. Dir fehlen ' . nf($amount - max(0, $balance)) . '.'];
+    }
+
+    $pdo->prepare('UPDATE user_stats SET points_spent = points_spent + ?, updated_at = NOW() WHERE user_id = ?')
+        ->execute([$amount, $userId]);
+
+    $reason = mb_substr('Shop: ' . $reason, 0, 190, 'UTF-8');
+    $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, created_at) VALUES (?, ?, ?, NOW())')
+        ->execute([$userId, -$amount, $reason]);
+
+    return ['ok' => true, 'balance' => $balance - $amount];
+}
+
+// ---------------------------------------------------------------- Besitz / Ausrüstung
+
+/** Besitz-Entitlements eines Nutzers (optional nach Art gefiltert). */
+function store_owned(int $userId, string $kind = ''): array
+{
+    if (!db_table_exists('user_entitlements')) return [];
+    $sql = 'SELECT item_key, kind, price_paid, acquired_at FROM user_entitlements WHERE user_id = ?';
+    $params = [$userId];
+    if ($kind !== '') {
+        $sql .= ' AND kind = ?';
+        $params[] = $kind;
+    }
+    $out = [];
+    foreach (dbq($sql, $params)->fetchAll() as $row) {
+        $out[(string)$row['item_key']] = $row;
+    }
+    return $out;
+}
+
+function user_owns(int $userId, string $itemKey): bool
+{
+    if ($userId <= 0 || $itemKey === '') return false;
+    if (!db_table_exists('user_entitlements')) return false;
+    return db_val('SELECT 1 FROM user_entitlements WHERE user_id = ? AND item_key = ?', [$userId, $itemKey]) !== null;
+}
+
+/** Requestweiter Cache für store_equipped(); explizit über store_clear_cache() löschbar. */
+function &store_equipped_cache(): array
+{
+    static $cache = [];
+    return $cache;
+}
+
+/** Ausgerüstete Kosmetik als slot => item_key. */
+function store_equipped(int $userId): array
+{
+    $cache = &store_equipped_cache();
+    if (array_key_exists($userId, $cache)) return $cache[$userId];
+    if (!db_table_exists('user_cosmetic_equipment')) {
+        return $cache[$userId] = [];
+    }
+
+    $out = [];
+    foreach (dbq('SELECT slot, item_key FROM user_cosmetic_equipment WHERE user_id = ?', [$userId])->fetchAll() as $row) {
+        $out[(string)$row['slot']] = (string)$row['item_key'];
+    }
+    return $cache[$userId] = $out;
+}
+
+/** Cache nach Käufen/Ausrüsten leeren. */
+function store_clear_cache(): void
+{
+    $cache = &store_equipped_cache();
+    $cache = [];
+}
+
+/** Ist eine Avatar-Farbe frei oder gekauft? */
+function store_avatar_allowed(int $userId, string $preset): bool
+{
+    if (in_array($preset, store_free_avatar_presets(), true)) return true;
+    foreach (store_cosmetic_catalog() as $item) {
+        if (($item['slot'] ?? '') === 'avatar_color' && ($item['avatar_value'] ?? '') === $preset) {
+            return user_owns($userId, (string)$item['key']);
+        }
+    }
+    return false;
+}
+
+/** Katalog-Item zu einem gespeicherten Avatar-Wert (a1–a6, c1–c6). */
+function store_avatar_item_for_value(string $preset): ?array
+{
+    foreach (store_cosmetic_catalog() as $item) {
+        if (($item['slot'] ?? '') === 'avatar_color' && ($item['avatar_value'] ?? '') === $preset) {
+            return $item;
+        }
+    }
+    return null;
+}
+
+/** Alle für den Nutzer wählbaren Avatar-Farben (frei + gekauft). */
+function store_available_avatars(int $userId): array
+{
+    $out = store_free_avatar_presets();
+    foreach (store_cosmetic_catalog() as $item) {
+        if (($item['slot'] ?? '') !== 'avatar_color') continue;
+        if (user_owns($userId, (string)$item['key'])) $out[] = (string)$item['avatar_value'];
+    }
+    return array_values(array_unique($out));
+}
+
+// ---------------------------------------------------------------- Kaufen / Ausrüsten
+
+/** Ausrüsten innerhalb einer laufenden Transaktion. */
+function store_equip_internal(PDO $pdo, int $userId, array $item): void
+{
+    $slot = (string)($item['slot'] ?? '');
+    if ($slot === '' || ($item['kind'] ?? '') !== 'cosmetic') return;
+
+    if ($slot === 'avatar_color' && !empty($item['avatar_value'])) {
+        $pdo->prepare('UPDATE users SET avatar = ? WHERE id = ?')
+            ->execute([(string)$item['avatar_value'], $userId]);
+    }
+
+    $pdo->prepare(
+        'INSERT INTO user_cosmetic_equipment (user_id, slot, item_key, updated_at)
+         VALUES (?, ?, ?, NOW())
+         ON DUPLICATE KEY UPDATE item_key = VALUES(item_key), updated_at = NOW()'
+    )->execute([$userId, $slot, (string)$item['key']]);
+}
+
+/**
+ * Kosmetik, Spiel oder Boss permanent freischalten.
+ *
+ * @return array{ok:bool,message?:string,error?:string}
+ */
+function store_buy_entitlement(array $user, string $itemKey): array
+{
+    $item = store_item($itemKey);
+    if (!$item || !in_array($item['kind'] ?? '', ['cosmetic', 'game', 'boss'], true)) {
+        return ['ok' => false, 'error' => 'Dieser Artikel ist nicht verfügbar.'];
+    }
+
+    $level = store_user_level_by_id((int)$user['id']);
+    if ($level < (int)($item['min_level'] ?? 1)) {
+        return ['ok' => false, 'error' => 'Dafür brauchst du Level ' . (int)$item['min_level'] . '.'];
+    }
+
+    $userId = (int)$user['id'];
+    if (($item['kind'] ?? '') === 'boss' && !empty($item['game_id'])) {
+        $bossGame = db_row('SELECT * FROM games WHERE id = ? AND is_active = 1', [(int)$item['game_id']]);
+        if (!$bossGame) {
+            return ['ok' => false, 'error' => 'Dieses Spiel ist nicht mehr verfügbar.'];
+        }
+        if (!store_game_unlocked($userId, $bossGame)) {
+            return ['ok' => false, 'error' => 'Schalte zuerst das Premium-Spiel frei.'];
+        }
+    }
+    if (user_owns($userId, $itemKey)) {
+        return ['ok' => false, 'error' => 'Diesen Artikel besitzt du bereits.'];
+    }
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $owned = $pdo->prepare('SELECT item_key FROM user_entitlements WHERE user_id = ? AND item_key = ? FOR UPDATE');
+        $owned->execute([$userId, $itemKey]);
+        if ($owned->fetch()) {
+            $pdo->rollBack();
+            return ['ok' => false, 'error' => 'Diesen Artikel besitzt du bereits.'];
+        }
+
+        $spent = spend_points($pdo, $userId, (int)$item['price'], (string)$item['name']);
+        if (!$spent['ok']) {
+            $pdo->rollBack();
+            return ['ok' => false, 'error' => (string)($spent['error'] ?? 'Kauf fehlgeschlagen.')];
+        }
+
+        $pdo->prepare(
+            'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at)
+             VALUES (?, ?, ?, ?, NOW())'
+        )->execute([$userId, $itemKey, (string)$item['kind'], (int)$item['price']]);
+
+        if (($item['kind'] ?? '') === 'cosmetic') {
+            store_equip_internal($pdo, $userId, $item);
+        }
+
+        $pdo->commit();
+        store_clear_cache();
+        return ['ok' => true, 'message' => $item['name'] . ' freigeschaltet.'];
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        if ((string)$e->getCode() === '23000') {
+            return ['ok' => false, 'error' => 'Diesen Artikel besitzt du bereits.'];
+        }
+        error_log('[GamingPlatform] store buy entitlement: ' . $e->getMessage());
+        return ['ok' => false, 'error' => 'Kauf konnte nicht abgeschlossen werden.'];
+    }
+}
+
+/** Tipp-Paket kaufen. */
+function store_buy_consumable(array $user, string $itemKey): array
+{
+    $item = store_static_item($itemKey);
+    if (!$item || ($item['kind'] ?? '') !== 'consumable') {
+        return ['ok' => false, 'error' => 'Dieses Paket ist nicht verfügbar.'];
+    }
+    if (store_user_level_by_id((int)$user['id']) < (int)($item['min_level'] ?? 1)) {
+        return ['ok' => false, 'error' => 'Dafür brauchst du Level ' . (int)$item['min_level'] . '.'];
+    }
+
+    $userId = (int)$user['id'];
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $spent = spend_points($pdo, $userId, (int)$item['price'], (string)$item['name']);
+        if (!$spent['ok']) {
+            $pdo->rollBack();
+            return ['ok' => false, 'error' => (string)($spent['error'] ?? 'Kauf fehlgeschlagen.')];
+        }
+
+        $pdo->prepare(
+            'INSERT INTO user_consumables (user_id, item_key, quantity)
+             VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE quantity = quantity + VALUES(quantity)'
+        )->execute([$userId, (string)$item['item'], (int)$item['quantity']]);
+
+        $pdo->commit();
+        store_clear_cache();
+        return ['ok' => true, 'message' => $item['name'] . ' gekauft.'];
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('[GamingPlatform] store buy consumable: ' . $e->getMessage());
+        return ['ok' => false, 'error' => 'Kauf konnte nicht abgeschlossen werden.'];
+    }
+}
+
+/** Kosmetik ausrüsten. */
+function store_equip_cosmetic(array $user, string $itemKey): array
+{
+    $item = store_static_item($itemKey);
+    if (!$item || ($item['kind'] ?? '') !== 'cosmetic') {
+        return ['ok' => false, 'error' => 'Dieser Artikel ist nicht ausrüstbar.'];
+    }
+    $userId = (int)$user['id'];
+    if (!user_owns($userId, $itemKey)) {
+        return ['ok' => false, 'error' => 'Diesen Artikel besitzt du nicht.'];
+    }
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        store_equip_internal($pdo, $userId, $item);
+        $pdo->commit();
+        store_clear_cache();
+        return ['ok' => true, 'message' => $item['name'] . ' ausgerüstet.'];
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('[GamingPlatform] store equip: ' . $e->getMessage());
+        return ['ok' => false, 'error' => 'Ausrüsten fehlgeschlagen.'];
+    }
+}
+
+/** Einen Kosmetik-Slot leeren. */
+function store_unequip_cosmetic(array $user, string $slot): array
+{
+    $valid = ['avatar_color', 'avatar_frame', 'profile_theme', 'title', 'name_effect', 'showcase'];
+    if (!in_array($slot, $valid, true)) return ['ok' => false, 'error' => 'Unbekannter Slot.'];
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('DELETE FROM user_cosmetic_equipment WHERE user_id = ? AND slot = ?')
+            ->execute([(int)$user['id'], $slot]);
+        if ($slot === 'avatar_color') {
+            $pdo->prepare('UPDATE users SET avatar = "" WHERE id = ?')->execute([(int)$user['id']]);
+        }
+        $pdo->commit();
+        store_clear_cache();
+        return ['ok' => true, 'message' => 'Ausgerüstet entfernt.'];
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        return ['ok' => false, 'error' => 'Entfernen fehlgeschlagen.'];
+    }
+}
+
+// ---------------------------------------------------------------- Zugriffsgates
+
+function store_game_unlocked(int $userId, array $game): bool
+{
+    if (empty($game['is_premium'])) return true;
+    if ($userId <= 0) return false;
+    return user_owns($userId, store_game_item_key($game, false));
+}
+
+function store_boss_unlocked(int $userId, array $game): bool
+{
+    if (!store_game_supports_boss($game) || empty($game['boss_enabled'])) return false;
+    if ($userId <= 0) return false;
+    return user_owns($userId, store_game_item_key($game, true));
+}
+
+/**
+ * Vor dem Laden einer Spielseite aufrufen. Bei fehlender Freischaltung wird
+ * eine Paywall mit Kaufbutton gerendert und das Skript beendet.
+ */
+function store_require_game_access(array $game): void
+{
+    if (empty($game['is_premium'])) return;
+
+    $user = current_user();
+    if ($user && store_game_unlocked((int)$user['id'], $game)) return;
+
+    $item = store_game_item($game, false);
+    page_header(['title' => (string)$game['name'] . ' – Premium | ' . APP_NAME, 'nav' => 'games']);
+    ?>
+    <main>
+      <div class="container section">
+        <div class="card game-paywall">
+          <div class="game-paywall-icon"><?= game_icon((string)$game['cover_key']) ?></div>
+          <span class="badge badge-ach">🔒 Premium-Spiel</span>
+          <h1><?= e((string)$game['name']) ?></h1>
+          <p class="text-muted"><?= e((string)$game['description']) ?></p>
+          <?php if ($item): ?>
+            <div class="paywall-price">
+              <strong><?= nf((int)$item['price']) ?> 💠</strong>
+              <span>ab Level <?= (int)$item['min_level'] ?></span>
+            </div>
+          <?php endif; ?>
+          <?php if ($user): ?>
+            <p class="text-muted" style="font-size:.9rem;">Dein Guthaben: <strong><?= nf(user_points_balance((int)$user['id'])) ?> 💠</strong></p>
+            <?php if (!$item): ?>
+              <p class="text-muted">Dieses Premium-Spiel ist derzeit nicht im Shop verfügbar. Bitte versuche es später erneut.</p>
+            <?php endif; ?>
+            <?php if ($item): ?>
+            <form method="post" action="<?= url('shop.php') ?>">
+              <?= csrf_field() ?>
+              <input type="hidden" name="action" value="buy">
+              <input type="hidden" name="item" value="<?= e((string)$item['key']) ?>">
+              <input type="hidden" name="next" value="game">
+              <button class="btn btn-primary" type="submit">Für <?= nf((int)$item['price']) ?> 💠 freischalten</button>
+            </form>
+            <?php endif; ?>
+          <?php else: ?>
+            <a class="btn btn-primary" href="<?= url('login.php?redirect=' . urlencode('games.php')) ?>">Anmelden &amp; freischalten</a>
+          <?php endif; ?>
+          <a class="btn btn-ghost" href="<?= url('shop.php?tab=games') ?>">Zum Style-Shop</a>
+        </div>
+      </div>
+    </main>
+    <?php
+    page_footer();
+    exit;
+}
+
+/** CSS-Klasse eines ausgerüsteten Kosmetik-Items (nur Katalog, nie Nutzereingabe). */
+function store_cosmetic_class(string $itemKey, string $field = 'css_class'): string
+{
+    $item = store_static_item($itemKey);
+    return is_array($item) ? (string)($item[$field] ?? '') : '';
+}
+
+/** Anzeigetext eines ausgerüsteten Titels. */
+function store_title_text(string $itemKey): string
+{
+    $item = store_static_item($itemKey);
+    return is_array($item) ? (string)($item['title_text'] ?? '') : '';
+}

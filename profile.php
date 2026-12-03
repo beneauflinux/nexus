@@ -11,6 +11,7 @@ if ($param !== '') {
         // trotzdem vorhanden und werden mit Startwerten angezeigt.
         'SELECT u.id, u.username, u.avatar, u.created_at, u.last_seen,
                 COALESCE(s.total_points, 0) AS total_points,
+                COALESCE(s.points_spent, 0) AS points_spent,
                 COALESCE(s.total_xp, 0)     AS total_xp,
                 COALESCE(s.level, 1)        AS level,
                 COALESCE(s.games_played, 0) AS games_played,
@@ -36,6 +37,7 @@ if ($param !== '') {
 }
 
 $isOwn = $me && (int)$me['id'] === (int)$profile['id'];
+$profile['cosmetics'] = store_equipped((int)$profile['id']);
 
 // ---- Eigene Bearbeitung: Avatar & Passwort ----
 $notice = $error = '';
@@ -46,12 +48,25 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'avatar') {
         $preset = $_POST['preset'] ?? '';
-        if (in_array($preset, avatar_presets(), true)) {
-            dbq('UPDATE users SET avatar = ? WHERE id = ?', [$preset, $me['id']]);
-            $notice = 'Profilbild aktualisiert.';
-            // Profil-Daten neu laden
-            $profile['avatar'] = $preset;
-            $me['avatar'] = $preset;
+        if (store_avatar_allowed((int)$me['id'], (string)$preset)) {
+            $avatarItem = store_avatar_item_for_value((string)$preset);
+            $saved = true;
+            if ($avatarItem !== null) {
+                $equipResult = store_equip_cosmetic($me, (string)$avatarItem['key']);
+                $saved = !empty($equipResult['ok']);
+                if (!$saved) $error = (string)($equipResult['error'] ?? 'Profilbild konnte nicht gespeichert werden.');
+            } else {
+                dbq('UPDATE users SET avatar = ? WHERE id = ?', [$preset, $me['id']]);
+                dbq('DELETE FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_color"', [$me['id']]);
+            }
+            if ($saved) {
+                $notice = 'Profilbild aktualisiert.';
+                // Profil-Daten neu laden
+                $profile['avatar'] = $preset;
+                $me['avatar'] = $preset;
+            }
+        } else {
+            $error = 'Diese Profilbild-Farbe besitzt du noch nicht.';
         }
     } elseif ($action === 'password') {
         $current = $_POST['current_password'] ?? '';
@@ -160,12 +175,13 @@ $rank = 1 + (int)db_val('SELECT COUNT(*) FROM user_stats WHERE total_points > ?'
 $games = dbq('SELECT * FROM games WHERE is_active = 1 ORDER BY sort_order')->fetchAll();
 $bests = [];
 foreach ($games as $g) {
+    $assistFilter = $g['game_key'] === 'sudoku' ? ' AND assisted = 0' : '';
     if ($g['score_mode'] === 'sum') {
-        $val = db_val('SELECT COALESCE(SUM(points_earned), 0) FROM game_scores WHERE user_id = ? AND game_id = ?', [$profile['id'], $g['id']]);
+        $val = db_val('SELECT COALESCE(SUM(points_earned), 0) FROM game_scores WHERE user_id = ? AND game_id = ?' . $assistFilter, [$profile['id'], $g['id']]);
     } elseif ($g['score_direction'] === 'asc') {
-        $val = db_val('SELECT MIN(score_value) FROM game_scores WHERE user_id = ? AND game_id = ?', [$profile['id'], $g['id']]);
+        $val = db_val('SELECT MIN(score_value) FROM game_scores WHERE user_id = ? AND game_id = ?' . $assistFilter, [$profile['id'], $g['id']]);
     } else {
-        $val = db_val('SELECT MAX(score_value) FROM game_scores WHERE user_id = ? AND game_id = ?', [$profile['id'], $g['id']]);
+        $val = db_val('SELECT MAX(score_value) FROM game_scores WHERE user_id = ? AND game_id = ?' . $assistFilter, [$profile['id'], $g['id']]);
     }
     if ($val !== null) {
         $bests[$g['id']] = [
@@ -184,7 +200,7 @@ foreach ($rows as $r) $unlockedMap[(int)$r['achievement_id']] = $r['unlocked_at'
 
 // Letzte Partien
 $recentGames = dbq(
-    'SELECT g.name, g.game_key, g.cover_key, gs.difficulty, gs.score_value, gs.won, gs.created_at, g.score_label, g.score_direction
+    'SELECT g.name, g.game_key, g.cover_key, gs.difficulty, gs.score_value, gs.won, gs.assisted, gs.created_at, g.score_label, g.score_direction
        FROM game_scores gs JOIN games g ON g.id = gs.game_id
       WHERE gs.user_id = ?
       ORDER BY gs.created_at DESC
@@ -218,15 +234,34 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
 
         <!-- Profil-Kopf -->
         <div class="card mb-3">
-            <div class="profile-head">
+            <?php
+            $themeClass = store_cosmetic_class((string)($profile['cosmetics']['profile_theme'] ?? ''));
+            $nameEffect = store_cosmetic_class((string)($profile['cosmetics']['name_effect'] ?? ''));
+            $profileTitle = store_title_text((string)($profile['cosmetics']['title'] ?? ''));
+            ?>
+            <div class="profile-head <?= e($themeClass) ?>">
                 <?= avatar_html($profile, 88) ?>
                 <div class="ph-info">
                     <h1 class="flex items-center gap-1">
-                        <?= e($profile['username']) ?>
+                        <span class="<?= e($nameEffect) ?>"><?= e($profile['username']) ?></span>
                         <?php if (!$isOwn): ?>
                         <span class="online-dot <?= is_online($profile['last_seen']) ? '' : 'offline' ?>" title="<?= is_online($profile['last_seen']) ? 'Online' : 'Offline · ' . time_ago($profile['last_seen']) ?>"></span>
                         <?php endif; ?>
                     </h1>
+                    <?php if ($profileTitle !== ''): ?>
+                    <span class="profile-title"><?= e($profileTitle) ?></span>
+                    <?php endif; ?>
+                    <?php if (($profile['cosmetics']['showcase'] ?? '') !== ''):
+                        $pinGame = db_row(
+                            'SELECT g.name, g.game_key FROM game_scores gs JOIN games g ON g.id = gs.game_id
+                              WHERE gs.user_id = ? GROUP BY g.id ORDER BY COUNT(*) DESC LIMIT 1',
+                            [(int)$profile['id']]
+                        );
+                    ?>
+                    <a class="profile-pin" href="<?= e($pinGame ? game_url((string)$pinGame['game_key']) : url('games.php')) ?>">
+                        📌 <?= e($pinGame['name'] ?? 'Lieblingsspiel') ?>
+                    </a>
+                    <?php endif; ?>
                     <p class="ph-meta">
                         Level <?= (int)$profile['level'] ?> ·
                         Rang <strong style="color:var(--accent-2)">#<?= nf($rank) ?></strong> ·
@@ -258,6 +293,7 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
         <!-- Statistik -->
         <div class="stats-grid mb-3">
             <div class="stat-card"><span class="stat-icon">💠</span><span class="stat-value"><?= nf($profile['total_points']) ?></span><span class="stat-label">Punkte</span></div>
+            <div class="stat-card"><span class="stat-icon">🛍️</span><span class="stat-value"><?= nf(max(0, (int)$profile['total_points'] - (int)$profile['points_spent'])) ?></span><span class="stat-label">Verfügbar</span></div>
             <div class="stat-card"><span class="stat-icon">🎯</span><span class="stat-value"><?= nf($profile['games_played']) ?></span><span class="stat-label">Partien</span></div>
             <div class="stat-card"><span class="stat-icon">🥇</span><span class="stat-value"><?= nf($profile['wins']) ?></span><span class="stat-label">Siege</span></div>
             <div class="stat-card"><span class="stat-icon">📉</span><span class="stat-value"><?= nf($profile['losses']) ?></span><span class="stat-label">Niederlagen</span></div>
@@ -323,6 +359,7 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                                 <td>
                                     <strong><?= e($g['name']) ?></strong>
                                     <span class="badge badge-<?= e($g['difficulty']) ?>" style="margin-left:6px;"><?= e(difficulty_label($g['difficulty'])) ?></span><br>
+                                    <?php if (!empty($g['assisted'])): ?><span class="badge badge-ach" title="Mit gekauften Tipps gespielt">💡 Tipp</span><br><?php endif; ?>
                                     <span class="text-muted" style="font-size:.8rem;"><?= time_ago($g['created_at']) ?></span>
                                 </td>
                                 <td style="text-align:right;">
@@ -384,12 +421,15 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                 <?php if ($isOwn): ?>
                 <!-- Eigene Einstellungen -->
                 <div class="card mb-3">
-                    <h3 style="margin-bottom:14px;">🎨 Profilbild wählen</h3>
+                    <div class="flex items-center gap-1" style="justify-content:space-between; flex-wrap:wrap; margin-bottom:14px;">
+                        <h3 style="margin:0;">🎨 Profilbild wählen</h3>
+                        <a class="btn btn-secondary btn-sm" href="<?= url('shop.php') ?>">Style-Shop</a>
+                    </div>
                     <form method="post" action="<?= url('profile.php') ?>">
                         <?= csrf_field() ?>
                         <input type="hidden" name="action" value="avatar">
                         <div class="flex gap-1 flex-wrap">
-                            <?php foreach (avatar_presets() as $p):
+                            <?php foreach (store_available_avatars((int)$profile['id']) as $p):
                                 $pv = $profile; $pv['avatar'] = $p; ?>
                             <label style="cursor:pointer; position:relative;">
                                 <input type="radio" name="preset" value="<?= e($p) ?>" <?= $profile['avatar'] === $p ? 'checked' : '' ?> style="position:absolute; opacity:0; inset:0; cursor:pointer;">

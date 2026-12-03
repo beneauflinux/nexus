@@ -18,6 +18,7 @@ if ($gameKey === '' || strlen($gameKey) > 40) {
 
 // Tägliche Challenge: ein Versuch pro Tag, Seed vom Server.
 if (!empty($input['daily'])) {
+    csrf_check();
     $token = daily_start($gameKey);
     json_out(['ok' => true, 'token' => $token, 'daily' => true]);
 }

@@ -67,6 +67,7 @@ function current_user(): ?array
         'SELECT u.id, u.username, u.email, u.avatar, u.created_at, u.last_seen, u.is_active, u.role,
                 ' . $consentFields . ',
                 COALESCE(s.total_points, 0) AS total_points,
+                COALESCE(s.points_spent, 0) AS points_spent,
                 COALESCE(s.total_xp, 0) AS total_xp,
                 COALESCE(s.level, 1) AS level,
                 COALESCE(s.games_played, 0) AS games_played,
@@ -88,6 +89,10 @@ function current_user(): ?array
         ensure_user_stats((int)$userId);
         $user['stats_id'] = $userId;
     }
+
+    // Ausgerüstete Shop-Artikel einmal pro Request laden. Das hält
+    // avatar_html() und die Navbar ohne zusätzliche Abfragen pro Anzeige aktuell.
+    $user['cosmetics'] = store_equipped((int)$userId);
 
     // Online-Status gedrosselt aktualisieren
     if (empty($_SESSION['last_seen_updated']) || time() - $_SESSION['last_seen_updated'] > 60) {

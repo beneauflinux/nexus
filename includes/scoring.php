@@ -40,10 +40,22 @@ function start_game_session(string $gameKey, string $difficulty, array $state = 
     $user = current_user();
     if (!$user) json_error('Nicht eingeloggt.', 401);
     csrf_check();
-    if (!valid_difficulty($difficulty)) json_error('Ungültiger Schwierigkeitsgrad.');
 
-    $game = db_row('SELECT id FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
+    $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
     if (!$game) json_error('Unbekanntes Spiel.');
+
+    if (!store_game_unlocked((int)$user['id'], $game)) {
+        json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
+    }
+
+    if ($difficulty === 'boss') {
+        if (empty($game['boss_enabled'])) json_error('Für dieses Spiel gibt es keinen Boss-Modus.');
+        if (!store_boss_unlocked((int)$user['id'], $game)) {
+            json_error('Der Boss-Modus ist noch nicht freigeschaltet.', 403);
+        }
+    } elseif (!valid_difficulty($difficulty)) {
+        json_error('Ungültiger Schwierigkeitsgrad.');
+    }
 
     $token = bin2hex(random_bytes(32));
     dbq(
@@ -74,7 +86,7 @@ function evaluate_and_award(string $token, array $result): array
     $pdo->beginTransaction();
     try {
         // Session sperrend lesen (verhindert doppelte Belohnung bei parallelen Requests)
-        $stmt = $pdo->prepare('SELECT gs.*, g.game_key FROM game_sessions gs JOIN games g ON g.id = gs.game_id
+        $stmt = $pdo->prepare('SELECT gs.*, g.game_key, g.is_premium FROM game_sessions gs JOIN games g ON g.id = gs.game_id
                                 WHERE gs.token = ? FOR UPDATE');
         $stmt->execute([$token]);
         $session = $stmt->fetch();
@@ -86,6 +98,10 @@ function evaluate_and_award(string $token, array $result): array
         if ($session['status'] !== 'active') {
             $pdo->rollBack();
             json_error('Diese Spielsitzung wurde bereits abgerechnet.', 409);
+        }
+        if (!store_game_unlocked((int)$user['id'], ['id' => (int)$session['game_id'], 'is_premium' => (int)$session['is_premium']])) {
+            $pdo->rollBack();
+            json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
         }
 
         $serverDuration = max(0, time() - strtotime($session['started_at']));
@@ -134,12 +150,12 @@ function evaluate_and_award(string $token, array $result): array
 
         // Ergebnis protokollieren
         $pdo->prepare('INSERT INTO game_scores
-                          (user_id, game_id, difficulty, score_value, aux_value, won, points_earned, xp_earned, detail, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())')
+                          (user_id, game_id, difficulty, score_value, aux_value, won, assisted, points_earned, xp_earned, detail, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())')
             ->execute([
                 $user['id'], $session['game_id'], $session['difficulty'],
                 $eval['score_value'], $eval['aux_value'],
-                $eval['won'] ? 1 : 0, $eval['points'], $eval['xp'],
+                $eval['won'] ? 1 : 0, $eval['assisted'] ?? 0, $eval['points'], $eval['xp'],
                 json_encode($eval['detail'], JSON_UNESCAPED_UNICODE),
             ]);
 
@@ -298,11 +314,12 @@ function score_sudoku(array $session, array $result, int $serverDuration): array
     if ($serverDuration < 20) json_error('Ergebnis zu schnell eingereicht.');
 
     $diff   = $session['difficulty'];
-    $base   = ['easy' => 80, 'medium' => 150, 'hard' => 260][$diff] ?? 80;
-    $target = ['easy' => 300, 'medium' => 900, 'hard' => 1800][$diff] ?? 900;
+    $base   = ['easy' => 80, 'medium' => 150, 'hard' => 260, 'boss' => 260][$diff] ?? 80;
+    $target = ['easy' => 300, 'medium' => 900, 'hard' => 1800, 'boss' => 1800][$diff] ?? 900;
 
     $points = $base;
     if ($serverDuration <= $target) $points += 20;
+    $paidHints = max(0, (int)($state['paid_hints'] ?? 0));
 
     return [
         'points'      => $points,
@@ -310,11 +327,13 @@ function score_sudoku(array $session, array $result, int $serverDuration): array
         'score_value' => $serverDuration,   // Leaderboard: schnellste Zeit (Serverzeit)
         'aux_value'   => null,
         'won'         => true,
+        'assisted'    => $paidHints > 0 ? 1 : 0,
         'reason'      => 'Sudoku gelöst (' . difficulty_label($diff) . ')',
         'detail'      => [
             'time' => $serverDuration,
             'duration' => $serverDuration,
             'givens' => (int)($state['givens'] ?? 0),
+            'paid_hints' => $paidHints,
             'verified' => 'server',
         ],
         'outcome'     => 'win',

@@ -4,6 +4,9 @@ require_once __DIR__ . '/../../includes/init.php';
 $gameKey = 'sudoku';
 $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
 if (!$game) { http_response_code(404); die('Spiel nicht gefunden.'); }
+store_require_game_access($game);
+$hintMarks = current_user() ? store_consumable_quantity((int)current_user()['id'], 'hint') : 0;
+$bossOwned = current_user() && store_boss_unlocked((int)current_user()['id'], $game);
 
 page_header([
     'title' => 'Sudoku – Nexus Arcade',
@@ -41,18 +44,25 @@ page_header([
             <button type="button" class="diff-btn active" data-diff="easy">🟢 Leicht</button>
             <button type="button" class="diff-btn" data-diff="medium">🟡 Mittel</button>
             <button type="button" class="diff-btn" data-diff="hard">🔴 Schwer</button>
+            <?php if (!empty($game['boss_enabled'])): ?>
+              <?php if ($bossOwned): ?>
+              <button type="button" class="diff-btn" data-diff="boss">👹 Boss</button>
+              <?php else: ?>
+              <a class="diff-btn" href="<?= url('shop.php?tab=boss') ?>" title="Boss-Modus im Shop freischalten">🔒 Boss</a>
+              <?php endif; ?>
+            <?php endif; ?>
           </div>
           <div class="gp-toolbar-actions">
             <button type="button" id="btn-new" class="btn btn-secondary btn-sm">🔄 Neues Rätsel</button>
             <button type="button" id="btn-pause" class="btn btn-ghost btn-sm">⏸ Pause</button>
             <button type="button" id="btn-notes" class="btn btn-ghost btn-sm" aria-pressed="false">✏️ Notizen</button>
-            <button type="button" id="btn-hint" class="btn btn-ghost btn-sm">💡 Hinweis (<span id="hint-left">3</span>)</button>
+            <button type="button" id="btn-hint" class="btn btn-ghost btn-sm" data-marks="<?= (int)$hintMarks ?>"><span>💡 Hinweis (<span id="hint-left">3</span>)</span></button>
           </div>
         </div>
 
         <!-- Brett -->
         <div class="gp-board-wrap">
-          <div class="gp-board" id="board" aria-label="Sudoku-Spielfeld"></div>
+          <div class="gp-board" id="board" role="group" tabindex="0" aria-label="Sudoku-Spielfeld – Pfeiltasten navigieren, 1 bis 9 setzen"></div>
 
           <!-- Pause-Overlay -->
           <div class="gp-pause" id="pause-overlay" hidden>
@@ -82,6 +92,7 @@ page_header([
         <p class="gp-help text-muted center">
           Tastatur: <strong>1–9</strong> setzen · <strong>0/Backspace</strong> löschen · <strong>Pfeile</strong> navigieren ·
           richtig gesetzte Zahlen sind gesperrt. Dein Spielstand wird automatisch gespeichert.
+          Nach den 3 kostenlosen Hinweisen kannst du <a href="<?= url('shop.php?tab=hints') ?>">Tipp-Pakete im Style-Shop</a> kaufen.
         </p>
       </div>
     </section>

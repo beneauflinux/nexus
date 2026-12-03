@@ -35,7 +35,7 @@ $pdo->beginTransaction();
 
 try {
     $stmt = $pdo->prepare(
-        'SELECT gs.*, g.game_key
+        'SELECT gs.*, g.game_key, g.is_premium
            FROM game_sessions gs JOIN games g ON g.id = gs.game_id
           WHERE gs.token = ? FOR UPDATE'
     );
@@ -49,6 +49,10 @@ try {
     if ($session['game_key'] !== 'sudoku') {
         $pdo->rollBack();
         json_error('Diese Spielsitzung gehört nicht zu Sudoku.', 400);
+    }
+    if (!store_game_unlocked((int)$user['id'], ['id' => (int)$session['game_id'], 'is_premium' => (int)$session['is_premium']])) {
+        $pdo->rollBack();
+        json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
     }
     if ($session['status'] !== 'active') {
         $pdo->rollBack();
@@ -82,6 +86,9 @@ try {
         'difficulty' => (string)$session['difficulty'],
         'puzzle'     => $state['puzzle'],
         'givens'     => (int)$state['givens'],
+        'free_hints_used' => max(0, min(3, (int)($state['free_hints_used'] ?? 0))),
+        'paid_hints' => max(0, (int)($state['paid_hints'] ?? 0)),
+        'hints_left' => store_consumable_quantity((int)$user['id'], 'hint'),
     ]);
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();

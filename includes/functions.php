@@ -225,7 +225,9 @@ function level_from_xp(int $xp): array
 /** Verfügbare Avatar-Farbverläufe */
 function avatar_presets(): array
 {
-    return ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'];
+    // a1–a6 sind frei; c1–c6 sind Premium-Farben aus dem Shop. Die Prüfung
+    // auf Besitz erfolgt beim Speichern bzw. beim Kauf, nicht hier.
+    return ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'];
 }
 
 /** Avatar-HTML: Farbverlauf-Kreis mit Initiale */
@@ -237,8 +239,15 @@ function avatar_html(?array $user, int $size = 40): string
     if (!in_array($preset, avatar_presets(), true)) {
         $preset = 'a' . ((crc32($name) % 6) + 1);
     }
+    $frame = $user['cosmetics']['avatar_frame'] ?? null;
+    $frameClass = (is_string($frame) && function_exists('store_cosmetic_class'))
+        ? store_cosmetic_class($frame)
+        : '';
+    $classes = 'avatar ' . e($preset);
+    if ($frameClass !== '') $classes .= ' ' . e($frameClass);
+
     $fs = (int)round($size * 0.42);
-    return '<span class="avatar ' . e($preset) . '" style="width:' . $size . 'px;height:' . $size . 'px;font-size:' . $fs . 'px">' . e($initial) . '</span>';
+    return '<span class="' . $classes . '" style="width:' . $size . 'px;height:' . $size . 'px;font-size:' . $fs . 'px">' . e($initial) . '</span>';
 }
 
 // ---------------------------------------------------------------- Utilities
@@ -312,9 +321,11 @@ function nf($number): string
 }
 
 /** Nur erlaubte Schwierigkeitsgrade durchlassen */
-function valid_difficulty(?string $d): bool
+function valid_difficulty(?string $d, bool $allowBoss = false): bool
 {
-    return in_array($d, ['easy', 'medium', 'hard'], true);
+    $valid = ['easy', 'medium', 'hard'];
+    if ($allowBoss) $valid[] = 'boss';
+    return in_array($d, $valid, true);
 }
 
 /** XSS/JSON-sicheres Einbetten von Daten in HTML-Attribute */
@@ -326,7 +337,7 @@ function json_attr(array $data): string
 /** Deutsche Schwierigkeits-Labels */
 function difficulty_label(string $d): string
 {
-    return ['easy' => 'Leicht', 'medium' => 'Mittel', 'hard' => 'Schwer'][$d] ?? $d;
+    return ['easy' => 'Leicht', 'medium' => 'Mittel', 'hard' => 'Schwer', 'boss' => 'Boss'][$d] ?? $d;
 }
 
 /** Spiel-Icon (Emoji) passend zum cover_key */
@@ -369,6 +380,9 @@ function game_activity_sql(string $gameAlias = 'g', string $scoreAlias = 'gs'): 
 function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?bool $hasSave = null): string
 {
     $plays = (int)($stats['plays'] ?? 0);
+    $achUser = current_user();
+    $premium = !empty($game['is_premium']);
+    $unlocked = !$premium || ($achUser && store_game_unlocked((int)$achUser['id'], $game));
     // Spiele mit mehreren Leveln pro Runde werden nach Leveln statt nur nach
     // Runden gezählt. Sonst wirkt eine 15-Level-Runde wie eine einzige Partie.
     $multiLevel = in_array((string)$game['game_key'], ['maze', 'blockfill'], true) && (int)($stats['units'] ?? 0) > 0;
@@ -384,8 +398,10 @@ function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?b
         <div class="card-body">
             <div class="card-tags">
                 <span class="badge badge-cat"><?= e($game['category']) ?></span>
+                <?php if ($premium && !$unlocked): ?>
+                <span class="badge badge-ach">🔒 Premium · <?= nf((int)($game['unlock_price'] ?? 0)) ?> 💠</span>
+                <?php endif; ?>
                 <?php
-                $achUser  = current_user();
                 $achGroup = game_achievement_progress((string)$game['game_key'], $achUser ? (int)$achUser['id'] : null);
                 if ($achGroup):
                 ?>
@@ -402,7 +418,7 @@ function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?b
             <div class="card-foot">
                 <span class="plays" title="<?= e($activityTitle) ?>">🎯 <?= nf($activity) ?> <?= $activityLabel ?></span>
                 <a class="btn btn-primary btn-sm" href="<?= game_url($game['game_key']) ?>">
-                    <?= ($hasSave ?? false) ? 'Weiter spielen ▶' : 'Jetzt spielen' ?>
+                    <?= ($premium && !$unlocked) ? 'Freischalten' : (($hasSave ?? false) ? 'Weiter spielen ▶' : 'Jetzt spielen') ?>
                 </a>
             </div>
         </div>

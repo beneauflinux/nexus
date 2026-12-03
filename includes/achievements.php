@@ -83,11 +83,13 @@ function eval_achievement_condition(PDO $pdo, int $userId, string $type, int $va
             ) >= $value;
         }
         if ($kind === 'all') {
+            $required = array_keys(daily_games());
+            if (!$required) return false;
             $done = dbq(
                 'SELECT DISTINCT game_key FROM daily_attempts WHERE user_id = ? AND finished_at IS NOT NULL',
                 [$userId]
             )->fetchAll(PDO::FETCH_COLUMN);
-            return !array_diff(array_keys(daily_games()), $done);
+            return !array_diff($required, $done);
         }
         return false;
     }

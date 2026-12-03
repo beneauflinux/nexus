@@ -19,7 +19,7 @@ if ($user) {
         'SELECT g.id, g.score_direction, g.score_mode, g.score_label,
                 MAX(gs.score_value) AS max_v, MIN(gs.score_value) AS min_v, SUM(gs.points_earned) AS sum_v
            FROM game_scores gs JOIN games g ON g.id = gs.game_id
-          WHERE gs.user_id = ?
+          WHERE gs.user_id = ? AND (g.game_key <> "sudoku" OR gs.assisted = 0)
           GROUP BY g.id',
         [$user['id']]
     )->fetchAll();

@@ -36,6 +36,7 @@ foreach (daily_games() as $key => $cfg) {
     }
 
     $attempt = daily_attempt((int)$user['id'], $key, $date);
+    if ($attempt) $attempt = daily_attempt_view($attempt);
     $finished = $attempt && $attempt['finished_at'] !== null;
 
     $entry = [
@@ -50,6 +51,7 @@ foreach (daily_games() as $key => $cfg) {
         'finished'    => $finished,
         'score_value' => $finished ? (int)$attempt['score_value'] : null,
         'points'      => $finished ? (int)$attempt['points'] : null,
+        'assisted'    => $finished ? (bool)($attempt['assisted'] ?? false) : false,
         'rank'        => $finished ? daily_rank($key, $date, $attempt) : null,
     ];
     $games[] = $entry;

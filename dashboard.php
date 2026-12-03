@@ -60,19 +60,20 @@ $rank = 1 + (int)db_val(
 $games = dbq('SELECT * FROM games WHERE is_active = 1 ORDER BY sort_order')->fetchAll();
 $bests = [];
 foreach ($games as $g) {
+    $assistFilter = $g['game_key'] === 'sudoku' ? ' AND assisted = 0' : '';
     if ($g['score_mode'] === 'sum') {
         $val = db_val(
-            'SELECT COALESCE(SUM(points_earned), 0) FROM game_scores WHERE user_id = ? AND game_id = ?',
+            'SELECT COALESCE(SUM(points_earned), 0) FROM game_scores WHERE user_id = ? AND game_id = ?' . $assistFilter,
             [$user['id'], $g['id']]
         );
     } elseif ($g['score_direction'] === 'asc') {
         $val = db_val(
-            'SELECT MIN(score_value) FROM game_scores WHERE user_id = ? AND game_id = ?',
+            'SELECT MIN(score_value) FROM game_scores WHERE user_id = ? AND game_id = ?' . $assistFilter,
             [$user['id'], $g['id']]
         );
     } else {
         $val = db_val(
-            'SELECT MAX(score_value) FROM game_scores WHERE user_id = ? AND game_id = ?',
+            'SELECT MAX(score_value) FROM game_scores WHERE user_id = ? AND game_id = ?' . $assistFilter,
             [$user['id'], $g['id']]
         );
     }
@@ -139,9 +140,10 @@ foreach (daily_games() as $key => $cfg) {
         'score_label'=> (string)$cfg['score_label'],
         'levels'     => (int)($cfg['levels'] ?? 0),
         'points'     => $finished ? (int)$attempt['points'] : null,
-        'rank'       => $finished && empty($attempt['view_closed'])
+        'rank'       => $finished
             ? daily_rank($key, (string)$challenge['challenge_date'], $attempt)
             : null,
+        'assisted'   => $finished && !empty($attempt['assisted']),
         'url'        => game_url($key),
     ];
 }
@@ -203,7 +205,7 @@ page_header([
                         <strong><?= e($d['label']) ?> <span class="badge badge-<?= e($d['difficulty']) ?>"><?= e(difficulty_label($d['difficulty'])) ?></span></strong>
                         <span>
                             <?php if ($d['finished']): ?>
-                                Gewertet<?= $d['rank'] ? ' · Rang #' . nf($d['rank']) : '' ?> · <?= e($d['score_text']) ?> <?= e($d['score_label']) ?> · <?= nf($d['points']) ?> Punkte
+                                Gewertet<?= $d['rank'] ? ' · Rang #' . nf($d['rank']) : '' ?><?= $d['assisted'] ? ' · Tipp-Hilfe' : '' ?> · <?= e($d['score_text']) ?> <?= e($d['score_label']) ?> · <?= nf($d['points']) ?> Punkte
                             <?php elseif ($d['started']): ?>
                                 Versuch läuft – heute nicht neu startbar
                             <?php else: ?>

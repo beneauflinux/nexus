@@ -307,20 +307,47 @@
     const navLinks = document.querySelector('.nav-links');
     if (!navToggle || !navLinks) return;
 
+    function setNavOpen(open) {
+      navLinks.classList.toggle('open', open);
+      navToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      navToggle.setAttribute('aria-label', open ? 'Menü schließen' : 'Menü öffnen');
+    }
+
     navToggle.addEventListener('click', function (e) {
       e.stopPropagation();
-      const open = navLinks.classList.toggle('open');
-      navToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      setNavOpen(!navLinks.classList.contains('open'));
     });
     // Klick auf einen Link schließt das Menü wieder
     navLinks.addEventListener('click', function (e) {
-      if (e.target.tagName === 'A') navLinks.classList.remove('open');
+      if (e.target.tagName === 'A') setNavOpen(false);
     });
     // Klick außerhalb schließt das Menü
     document.addEventListener('click', function (e) {
       if (navLinks.classList.contains('open') && !navLinks.contains(e.target) && e.target !== navToggle) {
-        navLinks.classList.remove('open');
-        navToggle.setAttribute('aria-expanded', 'false');
+        setNavOpen(false);
+      }
+    });
+    // Escape schließt das Menü und gibt den Fokus zurück. Tab bleibt im Menü.
+    document.addEventListener('keydown', function (e) {
+      if (!navLinks.classList.contains('open')) return;
+      if (e.key === 'Escape') {
+        setNavOpen(false);
+        navToggle.focus();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const focusables = [navToggle].concat(Array.from(navLinks.querySelectorAll('a')))
+          .filter(function (el) { return el.offsetParent !== null; });
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     });
   });

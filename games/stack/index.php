@@ -4,6 +4,7 @@ require_once __DIR__ . '/../../includes/init.php';
 $gameKey = 'stack';
 $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
 if (!$game) { http_response_code(404); die('Spiel nicht gefunden.'); }
+store_require_game_access($game);
 
 page_header([
     'title' => $game['name'] . ' – Nexus Arcade',

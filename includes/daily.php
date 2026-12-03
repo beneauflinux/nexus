@@ -18,10 +18,16 @@
  * Abschluss eines Tages verlängert sie, weitere Spiele am selben Tag nicht.
  */
 
-/** Spiele mit Tages-Challenge (nur serverseitig erzeugte Runden). */
+/**
+ * Spiele mit Tages-Challenge (nur serverseitig erzeugte Runden).
+ * Premium-Spiele werden anhand der Spieldatenbank ausgeblendet, damit sie
+ * weder Tabs noch Dashboard-Karten, Achievements oder API-Einträge erzeugen.
+ */
 function daily_games(): array
 {
-    return [
+    static $catalog = null;
+    if ($catalog === null) {
+        $catalog = [
         'blockfill' => [
             'label'        => 'Blockfill',
             'difficulty'   => 'medium',
@@ -69,7 +75,18 @@ function daily_games(): array
             'note'         => 'gleiche KI-Stufe für alle',
             'rule'         => 'gleiche KI-Stufe für alle · gewertet werden die meisten Punkte',
         ],
-    ];
+        ];
+    }
+
+    // Vor der Migration/frischen Installation bleibt der statische Katalog
+    // sichtbar; danach entscheidet ausschließlich die Datenbank.
+    if (!db_table_exists('games') || !db_table_has_column('games', 'is_premium')) {
+        return $catalog;
+    }
+    $free = dbq(
+        'SELECT game_key FROM games WHERE is_active = 1 AND is_premium = 0'
+    )->fetchAll(PDO::FETCH_COLUMN);
+    return array_intersect_key($catalog, array_flip($free));
 }
 
 function daily_config(string $gameKey): ?array
@@ -180,7 +197,7 @@ function daily_attempt_view(array $attempt): array
         ? (string)$session['finished_at']
         : (string)db_val('SELECT NOW()');
     $scored = db_row(
-        'SELECT score_value, points_earned FROM game_scores
+        'SELECT score_value, points_earned, assisted FROM game_scores
           WHERE user_id = ? AND game_id = ? AND difficulty = ?
             AND created_at BETWEEN DATE_SUB(?, INTERVAL 60 SECOND) AND DATE_ADD(?, INTERVAL 60 SECOND)
           ORDER BY id DESC LIMIT 1',
@@ -190,6 +207,7 @@ function daily_attempt_view(array $attempt): array
     $attempt['finished_at'] = $finishedAt;
     $attempt['score_value'] = (int)($scored['score_value'] ?? 0);
     $attempt['points'] = (int)($scored['points_earned'] ?? 0);
+    $attempt['assisted'] = ((int)($attempt['assisted'] ?? 0) || (int)($scored['assisted'] ?? 0)) ? 1 : 0;
     $attempt['view_closed'] = true;
     return $attempt;
 }
@@ -213,6 +231,11 @@ function daily_start(string $gameKey): string
 {
     $user = current_user();
     if (!$user) json_error('Nicht eingeloggt.', 401);
+    // Premium zuerst prüfen: daily_config() blendet diese Spiele bereits aus.
+    $dailyGame = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
+    if ($dailyGame && !empty($dailyGame['is_premium'])) {
+        json_error('Premium-Spiele nehmen nicht an der Tages-Challenge teil.', 403);
+    }
     if (!daily_config($gameKey)) json_error('Für dieses Spiel gibt es keine Tages-Challenge.', 400);
 
     $pdo = db();
@@ -251,7 +274,7 @@ function daily_start(string $gameKey): string
                     ? (string)$session['finished_at']
                     : (string)db_val('SELECT NOW()');
                 $scored = db_row(
-                    'SELECT score_value, points_earned FROM game_scores
+                    'SELECT score_value, points_earned, assisted FROM game_scores
                       WHERE user_id = ? AND game_id = ? AND difficulty = ?
                         AND created_at BETWEEN DATE_SUB(?, INTERVAL 60 SECOND) AND DATE_ADD(?, INTERVAL 60 SECOND)
                       ORDER BY id DESC LIMIT 1',
@@ -259,12 +282,13 @@ function daily_start(string $gameKey): string
                 );
                 $pdo->prepare(
                     'UPDATE daily_attempts
-                        SET finished_at = ?, score_value = ?, points = ?, detail_json = COALESCE(detail_json, ?)
+                        SET finished_at = ?, score_value = ?, points = ?, assisted = ?, detail_json = COALESCE(detail_json, ?)
                       WHERE challenge_date = ? AND game_key = ? AND user_id = ? AND finished_at IS NULL'
                 )->execute([
                     $finishedAt,
                     (int)($scored['score_value'] ?? 0),
                     (int)($scored['points_earned'] ?? 0),
+                    (int)($scored['assisted'] ?? 0) ? 1 : 0,
                     json_encode(['closed_on_resume' => true], JSON_UNESCAPED_UNICODE),
                     $date,
                     $gameKey,
@@ -385,6 +409,7 @@ function daily_finish(PDO $pdo, array $session, array $eval): ?array
     $cfg = daily_config((string)$session['game_key']);
     $isTime = ($cfg['value_format'] ?? '') === 'time';
 
+    $assisted = (!empty($eval['assisted']) || (int)($eval['detail']['paid_hints'] ?? 0) > 0) ? 1 : 0;
     $scoreValue = (int)$eval['score_value'];
     if ($isTime) {
         $scoreValue = (int)($eval['detail']['duration'] ?? 0);
@@ -399,11 +424,12 @@ function daily_finish(PDO $pdo, array $session, array $eval): ?array
 
     $pdo->prepare(
         'UPDATE daily_attempts
-            SET finished_at = NOW(), score_value = ?, points = ?, detail_json = ?
+            SET finished_at = NOW(), score_value = ?, points = ?, assisted = ?, detail_json = ?
           WHERE challenge_date = ? AND game_key = ? AND user_id = ? AND finished_at IS NULL'
     )->execute([
         $scoreValue,
         (int)$eval['points'],
+        $assisted,
         json_encode($eval['detail'], JSON_UNESCAPED_UNICODE),
         $date,
         $session['game_key'],
@@ -414,6 +440,7 @@ function daily_finish(PDO $pdo, array $session, array $eval): ?array
         'score_value'  => $scoreValue,
         'value_format' => $cfg['value_format'] ?? 'number',
         'score_label'  => $cfg['score_label'] ?? 'Wert',
+        'assisted'     => (bool)$assisted,
     ];
 }
 
@@ -431,6 +458,7 @@ function daily_leaderboard(string $gameKey, string $date, int $limit = 10): arra
            JOIN users u ON u.id = da.user_id
            LEFT JOIN user_daily_streaks ds ON ds.user_id = da.user_id
           WHERE da.challenge_date = ? AND da.game_key = ? AND da.finished_at IS NOT NULL
+            AND da.assisted = 0
           ORDER BY da.score_value ' . $dir . ', da.finished_at ASC
           LIMIT ' . $limit,
         [$date, $gameKey]
@@ -440,13 +468,14 @@ function daily_leaderboard(string $gameKey, string $date, int $limit = 10): arra
 /** Platz eines abgeschlossenen Versuchs in der Tageswertung. */
 function daily_rank(string $gameKey, string $date, array $attempt): ?int
 {
-    if ($attempt['finished_at'] === null) return null;
+    if ($attempt['finished_at'] === null || !empty($attempt['assisted'])) return null;
 
     $cfg = daily_config($gameKey);
     $cmp = ($cfg['order'] ?? 'desc') === 'asc' ? '<' : '>';
     $better = (int)db_val(
         'SELECT COUNT(*) FROM daily_attempts
           WHERE challenge_date = ? AND game_key = ? AND finished_at IS NOT NULL
+            AND assisted = 0
             AND (score_value ' . $cmp . ' ? OR (score_value = ? AND finished_at < ?))',
         [$date, $gameKey, (int)$attempt['score_value'], (int)$attempt['score_value'], $attempt['finished_at']]
     );

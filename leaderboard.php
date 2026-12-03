@@ -76,7 +76,7 @@ function lb_count_better(string $key, int $mine, string $dir): int
             $sql = "SELECT COUNT(*) FROM user_stats s
                       JOIN (SELECT gs.user_id, MAX(gs.score_value) AS b
                               FROM game_scores gs JOIN games g ON g.id = gs.game_id
-                             WHERE g.game_key = 'flappy'
+          WHERE g.game_key = 'flappy' AND gs.difficulty <> 'boss'
                              GROUP BY gs.user_id) f ON f.user_id = s.user_id
                      WHERE s.games_played > 0 AND f.b $op ?";
             break;
@@ -168,7 +168,11 @@ if ($board === 'global') {
     $agg = $game['score_mode'] === 'sum'
         ? 'SUM(gs.points_earned)'
         : ($game['score_direction'] === 'asc' ? 'MIN(gs.score_value)' : 'MAX(gs.score_value)');
-    $diffFilter = valid_difficulty($difficulty) ? ' AND gs.difficulty = ?' : '';
+    $allowBoss = !empty($game['boss_enabled']);
+    $diffFilter = valid_difficulty($difficulty, $allowBoss) ? ' AND gs.difficulty = ?' : '';
+    // Gekaufte Sudoku-Tipps sind Hilfe: Sie erscheinen nicht in der
+    // unassisted Bestenliste und werden auch nicht zum persönlichen Bestwert.
+    $assistFilter = $game['game_key'] === 'sudoku' ? ' AND gs.assisted = 0' : '';
 
     $params = [$game['id']];
     if ($diffFilter !== '') $params[] = $difficulty;
@@ -180,7 +184,7 @@ if ($board === 'global') {
            FROM game_scores gs
            JOIN users u ON u.id = gs.user_id
       LEFT JOIN user_stats s ON s.user_id = u.id
-          WHERE gs.game_id = ? $diffFilter
+          WHERE gs.game_id = ? $diffFilter $assistFilter
           GROUP BY u.id, u.username, u.avatar, s.level
           ORDER BY best " . ($game['score_direction'] === 'asc' ? 'ASC' : 'DESC') . ", u.username
           LIMIT 100",
@@ -191,7 +195,7 @@ if ($board === 'global') {
     if ($user) {
         $myParams = array_merge([$user['id'], $game['id']], $diffFilter !== '' ? [$difficulty] : []);
         $myVal = db_val(
-            "SELECT $agg FROM game_scores gs WHERE gs.user_id = ? AND gs.game_id = ? $diffFilter",
+            "SELECT $agg FROM game_scores gs WHERE gs.user_id = ? AND gs.game_id = ? $diffFilter $assistFilter",
             $myParams
         );
         if ($myVal !== null) {
@@ -199,7 +203,7 @@ if ($board === 'global') {
             $betterParams = array_merge([$game['id'], $myVal, (int)$user['id']], $diffFilter !== '' ? [$difficulty] : []);
             $countBetter = (int)db_val(
                 "SELECT COUNT(DISTINCT gs.user_id) FROM game_scores gs
-                  WHERE gs.game_id = ? AND gs.score_value $cmp ? AND gs.user_id != ? $diffFilter",
+                  WHERE gs.game_id = ? AND gs.score_value $cmp ? AND gs.user_id != ? $diffFilter $assistFilter",
                 $betterParams
             );
             $ownRank = $countBetter + 1;
@@ -332,8 +336,14 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                 <option value="easy"   <?= $difficulty === 'easy'   ? 'selected' : '' ?>>Leicht</option>
                 <option value="medium" <?= $difficulty === 'medium' ? 'selected' : '' ?>>Mittel</option>
                 <option value="hard"   <?= $difficulty === 'hard'   ? 'selected' : '' ?>>Schwer</option>
+                <?php if (!empty($game['boss_enabled'])): ?>
+                <option value="boss"   <?= $difficulty === 'boss'   ? 'selected' : '' ?>>👹 Boss</option>
+                <?php endif; ?>
             </select>
         </form>
+        <?php if (($game['game_key'] ?? '') === 'sudoku'): ?>
+        <p class="text-muted" style="font-size:.82rem;margin:-8px 0 14px;">💡 Läufe mit gekauften Sudoku-Tipps werden hier nicht als unassisted Bestwert gewertet.</p>
+        <?php endif; ?>
         <?php endif; ?>
 
         <?php if ($board === 'friends' && !$friendIds): ?>
@@ -413,7 +423,7 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
         <div class="card mt-2 flex items-center gap-2 flex-wrap">
             <strong>📍 Deine Position: #<?= nf($ownRank) ?></strong>
             <?php if ($board === 'game'): ?>
-                <span class="text-muted">in <?= e($game['name']) ?><?= valid_difficulty($difficulty) ? ' (' . difficulty_label($difficulty) . ')' : '' ?></span>
+                <span class="text-muted">in <?= e($game['name']) ?><?= valid_difficulty($difficulty, $allowBoss) ? ' (' . difficulty_label($difficulty) . ')' : '' ?></span>
             <?php else: ?>
                 <span class="text-muted">mit <?= nf($user['total_points']) ?> Punkten<?= $sortKey !== 'points' ? ' · sortiert nach ' . e($sortCols[$sortKey]) : '' ?></span>
             <?php endif; ?>

@@ -44,7 +44,8 @@ function page_header(array $opts = []): void
     <?php $user = current_user(); if ($user): ?>
     <script type="application/json" id="platform-user"><?= json_encode([
         'id' => (int)$user['id'], 'username' => $user['username'],
-        'avatar' => $user['avatar'], 'points' => (int)$user['total_points'],
+        'avatar' => $user['avatar'],
+        'points' => max(0, (int)$user['total_points'] - (int)($user['points_spent'] ?? 0)),
         'level' => (int)$user['level'],
     ], JSON_UNESCAPED_UNICODE) ?></script>
     <?php endif; ?>
@@ -62,9 +63,9 @@ function page_header(array $opts = []): void
             <span class="logo">⬢</span> NEXUS <span class="accent">ARCADE</span>
         </a>
 
-        <button class="nav-toggle" aria-expanded="false" aria-label="Menü öffnen">☰</button>
+        <button class="nav-toggle" aria-expanded="false" aria-controls="nav-links" aria-label="Menü öffnen">☰</button>
 
-        <ul class="nav-links">
+        <ul class="nav-links" id="nav-links">
             <li><a href="<?= url('index.php') ?>" class="<?= $nav === 'home' ? 'active' : '' ?>">Home</a></li>
             <li><a href="<?= url('games.php') ?>" class="<?= $nav === 'games' ? 'active' : '' ?>">Spiele</a></li>
             <li><a href="<?= url('leaderboard.php') ?>" class="<?= $nav === 'leaderboard' ? 'active' : '' ?>">Leaderboard</a></li>
@@ -72,6 +73,7 @@ function page_header(array $opts = []): void
             <li><a href="<?= url('daily.php') ?>" class="<?= $nav === 'daily' ? 'active' : '' ?>">Daily</a></li>
             <li><a href="<?= url('friends.php') ?>" class="<?= $nav === 'friends' ? 'active' : '' ?>">Freunde</a></li>
             <li><a href="<?= url('dashboard.php') ?>" class="<?= $nav === 'dashboard' ? 'active' : '' ?>">Dashboard</a></li>
+            <li><a href="<?= url('shop.php') ?>" class="<?= $nav === 'shop' ? 'active' : '' ?>">Style</a></li>
             <?php if (($user['role'] ?? 'user') === 'admin'): ?>
             <li><a href="<?= url('admin/index.php') ?>" class="<?= $nav === 'admin' ? 'active' : '' ?>">Admin</a></li>
             <?php endif; ?>
@@ -95,7 +97,8 @@ function page_header(array $opts = []): void
                     <span aria-hidden="true">🎯</span><span><?= $questNav['done'] ?>/<?= $questNav['total'] ?></span>
                 </a>
                 <?php endif; ?>
-                <span class="points-pill" title="Deine Gesamtpunktzahl">💠 <?= nf($user['total_points']) ?></span>
+                <?php $balance = max(0, (int)$user['total_points'] - (int)($user['points_spent'] ?? 0)); ?>
+                <a class="points-pill" href="<?= url('shop.php') ?>" title="Verfügbare Punkte: <?= nf($balance) ?> · Insgesamt gesammelt: <?= nf($user['total_points']) ?>">💠 <?= nf($balance) ?></a>
                 <a class="user-chip" href="<?= url('profile.php') ?>" title="Dein Profil (Level <?= (int)$user['level'] ?>)">
                     <?= avatar_html($user, 34) ?>
                     <span class="chip-text">

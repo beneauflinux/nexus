@@ -16,7 +16,7 @@
     const DAILY = !P.isGuest && new URLSearchParams(location.search).get('daily') === '1';
 
     // ------------------------------------------------------------- Konstanten
-    const TARGETS = { easy: 38, medium: 32, hard: 28 };   // Ziel-Anzahl Vorgaben
+    const TARGETS = { easy: 38, medium: 32, hard: 28, boss: 24 };   // Ziel-Anzahl Vorgaben
     const MIN_GIVENS = 22;
 
     // ------------------------------------------------------------- Zustand
@@ -34,6 +34,9 @@
         finished: false,
         errors: 0,
         hintsUsed: 0,
+        paidHints: 0,
+        hintMarks: 0,
+        hintPending: false,
         token: null,
         loaded: false,
     };
@@ -188,10 +191,44 @@
         }
         $('hud-time').textContent = P.formatTime(S.time);
         $('hud-errors').textContent = S.errors;
-        $('hud-hints').textContent = 3 - S.hintsUsed;
-        $('hint-left').textContent = 3 - S.hintsUsed;
-        $('btn-hint').disabled = S.hintsUsed >= 3 || S.finished;
+        const freeHints = Math.max(0, 3 - S.hintsUsed);
+        $('hud-hints').textContent = freeHints;
+        $('btn-hint').disabled = S.finished || S.hintPending;
+        $('btn-hint').innerHTML = freeHints > 0
+            ? '<span>💡 Hinweis (<span id="hint-left">' + freeHints + '</span>)</span>'
+            : (S.hintMarks > 0 ? '💡 Tipp (' + S.hintMarks + ')' : '💡 Tipp kaufen');
+        // Während ein Hinweis läuft, darf keine neue Runde den Request überholen.
+        document.querySelectorAll('#diff-picker .diff-btn').forEach(b => {
+            b.disabled = S.hintPending;
+        });
+        const newGameBtn = $('btn-new');
+        if (newGameBtn) newGameBtn.disabled = S.hintPending;
         renderPad();
+    }
+
+    /** Eindeutige ID für einen Hinweis-Request (idempotenter Retry). */
+    function newHintRequestId() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+        return 'hint-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    }
+
+    /** Serverseitige Hinweis-Zähler in den UI-Zustand übernehmen. */
+    function applyServerHintMeta(meta) {
+        if (!meta) return;
+        if (meta.free_hints_used !== undefined) {
+            const used = Number(meta.free_hints_used);
+            if (!Number.isNaN(used)) S.hintsUsed = Math.max(0, Math.min(3, used));
+        }
+        if (meta.paid_hints !== undefined) {
+            const paid = Number(meta.paid_hints);
+            if (!Number.isNaN(paid)) S.paidHints = Math.max(0, paid);
+        }
+        if (meta.hints_left !== undefined) {
+            const marks = Number(meta.hints_left);
+            if (!Number.isNaN(marks)) S.hintMarks = Math.max(0, marks);
+        }
     }
 
     /** Wie oft eine Ziffer bereits RICHTIG steht (Vorgaben zählen mit). */
@@ -230,13 +267,13 @@
     // ============================================================= AKTIONEN
 
     function selectCell(i) {
-        if (S.finished || S.paused) return;
+        if (S.finished || S.paused || S.hintPending) return;
         S.sel = i;
         render();
     }
 
     function inputDigit(d) {
-        if (S.finished || S.paused || S.sel < 0) return;
+        if (S.finished || S.paused || S.hintPending || S.sel < 0) return;
         const i = S.sel;
         if (S.given[i]) return;
         // Richtig gesetzte Zahlen sind gesperrt (nicht überschreibbar/löschbar)
@@ -284,22 +321,102 @@
         return true;
     }
 
-    function useHint() {
-        if (S.finished || S.paused || S.hintsUsed >= 3) return;
-        let idx = S.sel;
-        if (idx < 0 || S.given[idx] || S.board[idx] === S.solution[idx]) {
-            idx = -1;
-            for (let i = 0; i < 81; i++) {
-                if (!S.given[i] && S.board[i] !== S.solution[i]) { idx = i; break; }
+    async function useHint() {
+        if (S.finished || S.paused || S.hintPending) return;
+
+        let idx = -1;
+        let value = 0;
+        const sessionToken = S.token;
+
+        // Gäste haben keinen Serverzustand; ihre drei Hinweise bleiben lokal.
+        if (P.isGuest) {
+            const freeHints = Math.max(0, 3 - S.hintsUsed);
+            if (freeHints <= 0) {
+                P.toast('Keine Tipp-Marken – kaufe Tipps im Style-Shop.', 'error');
+                return;
+            }
+            idx = S.sel;
+            if (idx < 0 || S.given[idx] || S.board[idx] === S.solution[idx]) {
+                idx = -1;
+                for (let i = 0; i < 81; i++) {
+                    if (!S.given[i] && S.board[i] !== S.solution[i]) { idx = i; break; }
+                }
             }
             if (idx === -1) return;
+            value = S.solution[idx];
+            S.hintsUsed++;
+            P.toast('💡 Hinweis eingesetzt (' + (3 - S.hintsUsed) + ' übrig)', 'info');
+
+            S.board[idx] = value;
+            S.notes[idx] = 0;
+            S.sel = idx;
+            removeNoteFromPeers(idx, value);
+            scheduleSave();
+            render();
+            if (isSolved()) win();
+            return;
         }
-        S.board[idx] = S.solution[idx];
+
+        if (!S.token) {
+            P.toast('Rätsel ist nicht serverseitig verbunden – bitte starte ein neues.', 'error');
+            return;
+        }
+
+        // Angemeldet: Freie und bezahlte Hinweise zählt ausschließlich der Server.
+        if (S.hintPending) return;
+        S.hintPending = true;
+        render();
+        const requestId = newHintRequestId();
+        const payload = {
+            token: S.token,
+            cell: S.sel,
+            board: S.board.slice(),
+            request_id: requestId,
+        };
+        let res;
+        try {
+            try {
+                res = await P.post('/sudoku-hint.php', payload);
+            } catch (firstError) {
+                // Ein Retry mit derselben ID ist nach einem verlorenen Commit sicher.
+                res = await P.post('/sudoku-hint.php', payload);
+            }
+            // Falls die Runde trotz deaktivierter Buttons gewechselt wurde:
+            // niemals eine Antwort auf ein anderes Rätsel anwenden.
+            if (S.token !== sessionToken || S.finished) return;
+            if (!res || !res.ok) {
+                if (res && /keine tipp-marken/i.test(String(res.error || ''))) {
+                    window.location.href = P.url('shop.php?tab=hints');
+                    return;
+                }
+                P.toast((res && res.error) || 'Tipp nicht verfügbar.', 'error');
+                return;
+            }
+            idx = parseInt(res.cell, 10);
+            value = parseInt(res.value, 10);
+            if (!Number.isInteger(idx) || !Number.isInteger(value)) {
+                P.toast('Ungültige Tipp-Antwort.', 'error');
+                return;
+            }
+
+            applyServerHintMeta(res);
+            if (res.paid) {
+                P.toast('💡 Tipp eingesetzt · ' + S.hintMarks + ' Marken übrig', 'info');
+            } else {
+                P.toast('💡 Hinweis eingesetzt (' + Math.max(0, 3 - S.hintsUsed) + ' übrig)', 'info');
+            }
+        } catch (e) {
+            P.toast('Tipp nicht verfügbar. Bitte versuche es erneut.', 'error');
+            return;
+        } finally {
+            S.hintPending = false;
+            render();
+        }
+
+        S.board[idx] = value;
         S.notes[idx] = 0;
-        S.hintsUsed++;
         S.sel = idx;
-        removeNoteFromPeers(idx, S.solution[idx]);
-        P.toast('💡 Hinweis eingesetzt (' + (3 - S.hintsUsed) + ' übrig)', 'info');
+        removeNoteFromPeers(idx, value);
         scheduleSave();
         render();
         if (isSolved()) win();
@@ -349,11 +466,11 @@
             time: S.time,
             errors: S.errors,
             hintsUsed: S.hintsUsed,
+            paidHints: S.paidHints,
             token: S.token,
         };
     }
 
-    let savePending = false;
     function scheduleSave() {
         if (saveTimerId) return;
         saveTimerId = setTimeout(() => { saveTimerId = null; saveNow(); }, 800);
@@ -369,7 +486,7 @@
     }
 
     function restoreState(state) {
-        S.diff = ['easy', 'medium', 'hard'].includes(state.difficulty) ? state.difficulty : 'easy';
+        S.diff = ['easy', 'medium', 'hard', 'boss'].includes(state.difficulty) ? state.difficulty : 'easy';
         S.board = state.board.slice();
         S.given = state.given.slice();
         S.solution = state.solution.slice();
@@ -378,6 +495,7 @@
         S.time = Math.max(0, state.time | 0);
         S.errors = Math.max(0, state.errors | 0);
         S.hintsUsed = Math.max(0, Math.min(3, state.hintsUsed | 0));
+        S.paidHints = Math.max(0, state.paidHints | 0);
         S.token = typeof state.token === 'string' ? state.token : null;
         S.sel = -1;
     }
@@ -385,6 +503,7 @@
     // ============================================================= SPIELFLUSS
 
     async function newGame(diff, skipConfirm) {
+        if (S.hintPending) return;
         const inProgress = !S.finished && S.board.some((v, i) => !S.given[i] && v !== 0);
         if (!skipConfirm && inProgress) {
             const go = await P.confirm('Neues Rätsel starten? Dein aktueller Fortschritt geht verloren.', {
@@ -398,6 +517,7 @@
         S.paused = false;
         S.errors = 0;
         S.hintsUsed = 0;
+        S.paidHints = 0;
         S.time = 0;
         S.sel = -1;
         S.token = null;
@@ -414,6 +534,7 @@
         // Lösung serverseitig geprüft werden kann. Gäste spielen lokal.
         let puzzle = null;
         let solution = null;
+        let serverHintMeta = null;
         if (!P.isGuest) {
             const token = await P.startSession(GAME_KEY, diff, DAILY ? { daily: true } : null);
             if (token) {
@@ -422,6 +543,7 @@
                     S.token = token;
                     puzzle = res.puzzle.map(v => parseInt(v, 10) || 0);
                     solution = solvePuzzle(puzzle);
+                    serverHintMeta = res;
                     // Beim Tagesrätsel gibt der Server die Stufe vor.
                     if (DAILY && ['easy', 'medium', 'hard'].includes(res.difficulty)) {
                         S.diff = res.difficulty;
@@ -462,9 +584,11 @@
                 while (S.notes.length < 81) S.notes.push(0);
                 S.time = Math.max(0, saved.time | 0);
                 S.errors = Math.max(0, saved.errors | 0);
-                S.hintsUsed = Math.max(0, Math.min(3, saved.hintsUsed | 0));
             }
         }
+
+        // Serverzähler haben Vorrang vor einem evtl. veralteten lokalen Save.
+        if (serverHintMeta) applyServerHintMeta(serverHintMeta);
 
         startTimer();
         saveNow();
@@ -487,7 +611,7 @@
 
         $('res-time').textContent = P.formatTime(S.time);
         $('res-errors').textContent = S.errors;
-        $('res-hints').textContent = S.hintsUsed;
+        $('res-hints').textContent = S.hintsUsed + S.paidHints;
 
         const reward = $('res-reward');
         if (awarded && awarded.points > 0) {
@@ -508,6 +632,7 @@
     // ============================================================= EVENTS
 
     buildBoard();
+    S.hintMarks = Math.max(0, parseInt($('btn-hint').dataset.marks || '0', 10) || 0);
     document.querySelectorAll('#diff-picker .diff-btn').forEach(btn =>
         btn.addEventListener('click', () => newGame(btn.dataset.diff)));
 
@@ -583,6 +708,10 @@
                         S.finished = false;
                         document.querySelectorAll('#diff-picker .diff-btn').forEach(b =>
                             b.classList.toggle('active', b.dataset.diff === S.diff));
+                        if (!P.isGuest && S.token) {
+                            const synced = await loadServerPuzzle(S.token);
+                            if (synced && synced.ok) applyServerHintMeta(synced);
+                        }
                         startTimer();
                         render();
                         S.loaded = true;
@@ -595,7 +724,9 @@
         } catch (e) { /* fallback: neues Spiel */ }
 
         S.loaded = true;
-        newGame('easy', true);
+        const bossStart = new URLSearchParams(location.search).get('boss') === '1'
+            && root.querySelector('#diff-picker .diff-btn[data-diff="boss"]') !== null;
+        newGame(bossStart ? 'boss' : 'easy', true);
     })();
 
 })();

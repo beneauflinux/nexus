@@ -252,8 +252,11 @@ if ($action === 'send') {
     if (!in_array($gameKey, versus_games(), true)) {
         json_error('Dieses Spiel unterstützt noch keine 1v1-Partien.');
     }
-    $game = db_row('SELECT id, name FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
+    $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
     if (!$game) json_error('Unbekanntes Spiel.');
+    if (!store_game_unlocked($me, $game)) {
+        json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
+    }
 
     // Schach: Zeitkontrolle + gewertet/Freundschaftsspiel an der Einladung speichern.
     $settingsJson = null;
@@ -277,6 +280,9 @@ if ($action === 'send') {
     if ($targetId === $me) json_error('Du kannst dich nicht selbst herausfordern.');
     $target = db_row('SELECT id, is_active FROM users WHERE id = ?', [$targetId]);
     if (!$target || !(int)$target['is_active']) json_error('Dieser Spieler existiert nicht (mehr).');
+    if (!store_game_unlocked((int)$target['id'], $game)) {
+        json_error('Dein Mitspieler hat dieses Premium-Spiel noch nicht freigeschaltet.', 409);
+    }
 
     $friendship = db_row(
         'SELECT id FROM friendships
@@ -377,6 +383,19 @@ if ($action === 'accept') {
 
         // Partie anlegen (idempotent, falls Accept parallel doppelt durchrutscht)
         $gameKey = (string)db_val('SELECT game_key FROM games WHERE id = ?', [(int)$room['game_id']]);
+        $roomGame = db_row('SELECT * FROM games WHERE id = ?', [(int)$room['game_id']]);
+        if (!$roomGame) {
+            $pdo->rollBack();
+            json_error('Dieses Spiel ist nicht mehr verfügbar.', 409);
+        }
+        // Beide Teilnehmer müssen das Spiel besitzen: Der Host kann seine
+        // Freischaltung verloren haben, während die Einladung offen war.
+        foreach (array_unique([(int)$room['host_id'], $me]) as $participantId) {
+            if (!store_game_unlocked((int)$participantId, $roomGame)) {
+                $pdo->rollBack();
+                json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
+            }
+        }
         $settings = inv_settings(['settings_json' => $room['settings_json'] ?? null]);
         if ($gameKey === 'chess' && $settings['rated'] && !chess_rating_has_assessment($me)) {
             $pdo->rollBack();

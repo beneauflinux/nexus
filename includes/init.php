@@ -69,6 +69,7 @@ if (is_string($baseOverride) && $baseOverride !== '') {
 require_once __DIR__ . '/database.php';
 require_once __DIR__ . '/migrations.php';
 require_once __DIR__ . '/functions.php';
+require_once __DIR__ . '/store.php';
 require_once __DIR__ . '/consent.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/mailer.php';

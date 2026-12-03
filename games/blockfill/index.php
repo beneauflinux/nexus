@@ -6,6 +6,7 @@ $dailyCfg = daily_config($gameKey);
 $dailyLevels = (int)($dailyCfg['levels'] ?? 3);
 $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
 if (!$game) { http_response_code(404); die('Spiel nicht gefunden.'); }
+store_require_game_access($game);
 
 page_header([
     'title' => 'Blockfill – Nexus Arcade',

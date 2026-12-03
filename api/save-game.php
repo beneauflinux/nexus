@@ -13,9 +13,12 @@ $input = json_decode(file_get_contents('php://input'), true) ?? [];
 $action = (string)($input['action'] ?? 'save');
 $gameKey = trim((string)($input['game_key'] ?? ''));
 
-$game = db_row('SELECT id FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
+$game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
 if (!$game) json_error('Unbekanntes Spiel.');
 $user = current_user();
+if (!store_game_unlocked((int)$user['id'], $game)) {
+    json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
+}
 
 if ($action === 'delete') {
     dbq('DELETE FROM game_saves WHERE user_id = ? AND game_id = ? AND slot = "auto"', [$user['id'], $game['id']]);

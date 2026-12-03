@@ -51,3 +51,6 @@ storage/devdb/
 
 # Messreihen für Hoster-Nachweise (scripts/bench-watch.php)
 storage/bench/
+
+# Lokale Datenbank-Backups (können Nutzerdaten enthalten)
+storage/backups/
