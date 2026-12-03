@@ -18,7 +18,7 @@ header('Referrer-Policy: no-referrer');
 header('X-Robots-Tag: noindex, nofollow');
 header('Cache-Control: no-store');
 
-$welcomeSent = null;
+$welcomeQueued = null;
 $newsletterFrom = newsletter_from_address();
 $newsletterBenefits = [
     ['🎮', 'Neue Spiele, Features und Updates'],
@@ -62,7 +62,7 @@ if ($action === 'confirm') {
             $csrfError = true;
             $result = 'invalid';
         } else {
-            $result = newsletter_confirm($token, $welcomeSent);
+            $result = newsletter_confirm($token, $welcomeQueued);
         }
     } else {
         // Nur den Status lesen – noch nichts aktivieren.
@@ -92,15 +92,9 @@ if ($action === 'confirm') {
             $message = 'Bitte bestätige deine Anmeldung mit einem Klick auf den Button. Erst danach bist du angemeldet.';
             break;
         case 'confirmed':
-            if ($welcomeSent === false) {
-                $icon = '✅';
-                $heading = 'Abo aktiv';
-                $message = 'Dein Abo ist aktiv und gespeichert. Die Willkommensmail konnte nicht verschickt werden.';
-            } else {
-                $icon = '🎉';
-                $heading = 'Willkommen im Newsletter';
-                $message = 'Dein Abo ist aktiv. Schön, dass du dabei bist.';
-            }
+            $icon = '🎉';
+            $heading = 'Willkommen im Newsletter';
+            $message = 'Dein Abo ist aktiv. Die Willkommensmail ist in der Warteschlange und wird in Kürze verschickt.';
             break;
         case 'active':
         case 'already':
@@ -185,13 +179,6 @@ page_header(['title' => $title . ' – ' . APP_NAME]);
                     in deinen Kontakten, damit die Bestätigungsmail nicht im Spam-Ordner landet.
                 </p>
             <?php elseif ($action === 'confirm' && $result === 'confirmed'): ?>
-                <?php if ($welcomeSent === false): ?>
-                <div class="alert alert-error" style="text-align:left;">
-                    <strong>Die Willkommensmail konnte gerade nicht verschickt werden.</strong>
-                    Dein Abo ist trotzdem aktiv und gespeichert. Bitte wende dich an den Administrator,
-                    wenn du keine Willkommensmail erhältst.
-                </div>
-                <?php endif; ?>
                 <ul class="newsletter-benefits">
                     <?php foreach ($newsletterBenefits as [$benefitIcon, $benefitText]): ?>
                     <li><span class="nl-ico" aria-hidden="true"><?= $benefitIcon ?></span><span><?= e($benefitText) ?></span></li>

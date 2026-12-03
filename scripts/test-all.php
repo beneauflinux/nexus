@@ -9,7 +9,7 @@
  *   2. scripts/reversi-vs-test.php  – Reversi-1v1 bis zum Partieende
  *   3. scripts/admin-login-test.php – Login/Sichtbarkeit ohne user_stats
  *   4. scripts/password-reset-test.php – Token, Ablauf, Drosselung, Einlösen
- *   5. scripts/newsletter-test.php – Double-Opt-in, Abmeldung, Versand
+ *   5. scripts/newsletter-test.php – Double-Opt-in, Warteschlange, Retry, Versand
  *
  * Danach wird der Server wieder beendet. Exit-Code 0 nur, wenn alle Tests
  * bestanden sind. Der Lauf setzt NEXUS_MAIL_DRY_RUN=1, damit der HTTP-Server

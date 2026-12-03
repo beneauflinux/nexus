@@ -16,7 +16,10 @@ const NEWSLETTER_MAX_SUBJECT_LENGTH = 190;
 const NEWSLETTER_CONFIRM_TTL_DAYS = 30;
 const NEWSLETTER_RESEND_COOLDOWN_SECONDS = 60;
 const NEWSLETTER_SEND_STALE_MINUTES = 10;
-const NEWSLETTER_SEND_LOCK = 'nexus_newsletter_send';
+const NEWSLETTER_WORKER_LOCK = 'nexus_newsletter_worker';
+const NEWSLETTER_WORKER_BATCH_SIZE = 25;
+const NEWSLETTER_WELCOME_MAX_ATTEMPTS = 3;
+const NEWSLETTER_WELCOME_RETRY_MINUTES = 5;
 
 /** Sind Tabellen und Härtungsspalten vorhanden? */
 function newsletter_schema_ready(): bool
@@ -25,13 +28,21 @@ function newsletter_schema_ready(): bool
     if ($ready !== null) {
         return $ready;
     }
-    if (!db_table_exists('newsletter_subscribers') || !db_table_exists('newsletter_campaigns')) {
+    if (!db_table_exists('newsletter_subscribers')
+        || !db_table_exists('newsletter_campaigns')
+        || !db_table_exists('newsletter_campaign_recipients')) {
         return $ready = false;
     }
 
     $required = [
-        'newsletter_subscribers' => ['last_mail_at'],
-        'newsletter_campaigns'   => ['send_token', 'status'],
+        'newsletter_subscribers' => [
+            'last_mail_at', 'welcome_status', 'welcome_attempts',
+            'welcome_last_error', 'welcome_next_attempt_at', 'welcome_sent_at',
+        ],
+        'newsletter_campaigns'   => [
+            'send_token', 'status', 'started_at', 'finished_at',
+            'heartbeat_at', 'worker_token', 'recipients_skipped',
+        ],
     ];
     try {
         foreach ($required as $table => $columns) {
@@ -54,6 +65,14 @@ function newsletter_schema_ready(): bool
         if ($uniqueTokenIndex < 1) {
             return $ready = false;
         }
+        $uniqueRecipientIndex = (int)db_val(
+            'SELECT COUNT(*) FROM information_schema.STATISTICS
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = "newsletter_campaign_recipients"
+                AND INDEX_NAME = "uq_nl_recipient" AND NON_UNIQUE = 0'
+        );
+        if ($uniqueRecipientIndex < 1) {
+            return $ready = false;
+        }
     } catch (Throwable $e) {
         error_log('[GamingPlatform] Newsletter-Schema prüfen: ' . $e->getMessage());
         return $ready = false;
@@ -69,7 +88,10 @@ function newsletter_subscriber(int $userId): ?array
     }
     try {
         return db_row(
-            'SELECT user_id, email, status, token, consent_at, consent_ip, last_mail_at, confirmed_at, unsubscribed_at, created_at, updated_at
+            'SELECT user_id, email, status, token, consent_at, consent_ip, last_mail_at,
+                 confirmed_at, unsubscribed_at, welcome_status, welcome_attempts,
+                 welcome_last_error, welcome_last_attempt_at, welcome_next_attempt_at,
+                 welcome_sent_at, created_at, updated_at
                FROM newsletter_subscribers
               WHERE user_id = ?',
             [$userId]
@@ -105,11 +127,14 @@ function newsletter_cleanup_pending(int $days = NEWSLETTER_CONFIRM_TTL_DAYS): in
 /**
  * Zähler für Admin/Profil.
  *
- * @return array{total:int,active:int,pending:int,unsubscribed:int}
+ * @return array{total:int,active:int,pending:int,unsubscribed:int,welcome_pending:int,welcome_failed:int}
  */
 function newsletter_stats(): array
 {
-    $out = ['total' => 0, 'active' => 0, 'pending' => 0, 'unsubscribed' => 0];
+    $out = [
+        'total' => 0, 'active' => 0, 'pending' => 0, 'unsubscribed' => 0,
+        'welcome_pending' => 0, 'welcome_failed' => 0,
+    ];
     if (!newsletter_schema_ready()) {
         return $out;
     }
@@ -133,8 +158,59 @@ function newsletter_stats(): array
                JOIN users u ON u.id = ns.user_id
               WHERE ns.status = "active" AND u.is_active = 1'
         );
+        $welcome = db_row(
+            'SELECT
+                COALESCE(SUM(ns.welcome_status IN ("pending", "sending")), 0) AS pending_count,
+                COALESCE(SUM(ns.welcome_status = "failed"), 0) AS failed_count
+               FROM newsletter_subscribers ns
+               JOIN users u ON u.id = ns.user_id
+              WHERE ns.status = "active" AND u.is_active = 1
+                AND ns.welcome_status IN ("pending", "sending", "failed")'
+        );
+        $out['welcome_pending'] = (int)($welcome['pending_count'] ?? 0);
+        $out['welcome_failed'] = (int)($welcome['failed_count'] ?? 0);
     } catch (Throwable $e) {
         error_log('[GamingPlatform] Newsletter-Statistik: ' . $e->getMessage());
+    }
+    return $out;
+}
+
+/**
+ * Zähler für die asynchrone Warteschlange.
+ *
+ * @return array{queued_campaigns:int,running_campaigns:int,pending_emails:int,failed_emails:int,last_heartbeat:?string}
+ */
+function newsletter_queue_stats(): array
+{
+    $out = [
+        'queued_campaigns' => 0, 'running_campaigns' => 0,
+        'pending_emails' => 0, 'failed_emails' => 0, 'last_heartbeat' => null,
+    ];
+    if (!newsletter_schema_ready()) {
+        return $out;
+    }
+    try {
+        $campaigns = db_row(
+            'SELECT
+                COALESCE(SUM(status = "queued"), 0) AS queued_count,
+                COALESCE(SUM(status = "sending"), 0) AS running_count,
+                MAX(heartbeat_at) AS last_heartbeat
+               FROM newsletter_campaigns'
+        );
+        $out['queued_campaigns'] = (int)($campaigns['queued_count'] ?? 0);
+        $out['running_campaigns'] = (int)($campaigns['running_count'] ?? 0);
+        $out['last_heartbeat'] = $campaigns['last_heartbeat'] ?? null;
+
+        $recipients = db_row(
+            'SELECT
+                COALESCE(SUM(status IN ("pending", "sending")), 0) AS pending_count,
+                COALESCE(SUM(status IN ("failed", "uncertain")), 0) AS failed_count
+               FROM newsletter_campaign_recipients'
+        );
+        $out['pending_emails'] = (int)($recipients['pending_count'] ?? 0);
+        $out['failed_emails'] = (int)($recipients['failed_count'] ?? 0);
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Newsletter-Warteschlange: ' . $e->getMessage());
     }
     return $out;
 }
@@ -510,14 +586,14 @@ function newsletter_confirm_status(string $token): string
  * Bestätigung ausführen. Wird nur von einem POST auf der Bestätigungsseite
  * aufgerufen – ein reiner GET-Link darf das Abo nicht aktivieren.
  *
- * @param bool|null $welcomeSent Wird nur beim Übergang pending → active
- *                               gesetzt: true, wenn die Willkommensmail
- *                               angenommen wurde, sonst false.
+ * @param bool|null $welcomeQueued Wird nur beim Übergang pending → active
+ *                                 gesetzt: true, wenn die Willkommensmail
+ *                                 dauerhaft in die Warteschlange gestellt wurde.
  * @return string confirmed|already|unsubscribed|expired|invalid
  */
-function newsletter_confirm(string $token, ?bool &$welcomeSent = null): string
+function newsletter_confirm(string $token, ?bool &$welcomeQueued = null): string
 {
-    $welcomeSent = null;
+    $welcomeQueued = null;
     $status = newsletter_confirm_status($token);
     if ($status === 'invalid') {
         return 'invalid';
@@ -537,14 +613,18 @@ function newsletter_confirm(string $token, ?bool &$welcomeSent = null): string
         // Abmeldung kann so nicht überschrieben werden.
         $stmt = dbq(
             'UPDATE newsletter_subscribers
-                SET status = "active", confirmed_at = NOW(), unsubscribed_at = NULL
+                SET status = "active", confirmed_at = NOW(), unsubscribed_at = NULL,
+                    welcome_status = "pending", welcome_attempts = 0,
+                    welcome_last_error = NULL, welcome_last_attempt_at = NULL,
+                    welcome_next_attempt_at = NOW(), welcome_sent_at = NULL
               WHERE token = ? AND status = "pending"',
             [$token]
         );
         if ($stmt->rowCount() === 1) {
-            // Das Abo bleibt auch dann aktiv, wenn die Willkommensmail
-            // scheitert; der Fehler wird im Mail-Log festgehalten.
-            $welcomeSent = newsletter_send_welcome($token);
+            // Der eigentliche Versand läuft im Worker. Damit bleibt die
+            // Bestätigungsseite schnell und die Mail überlebt einen
+            // fehlgeschlagenen SMTP-Versuch als dauerhaften Retry-Job.
+            $welcomeQueued = true;
             return 'confirmed';
         }
 
@@ -607,7 +687,9 @@ function newsletter_unsubscribe(string $token): string
         $stmt = dbq(
             'UPDATE newsletter_subscribers
                 SET status = "unsubscribed", unsubscribed_at = NOW(), email = "",
-                    consent_ip = NULL, last_mail_at = NULL
+                    consent_ip = NULL, last_mail_at = NULL,
+                    welcome_status = NULL, welcome_last_error = NULL,
+                    welcome_next_attempt_at = NULL
               WHERE token = ? AND status IN ("pending", "active")',
             [$token]
         );
@@ -631,7 +713,9 @@ function newsletter_unsubscribe_user(int $userId): bool
         $stmt = dbq(
             'UPDATE newsletter_subscribers
                 SET status = "unsubscribed", unsubscribed_at = NOW(), email = "",
-                    consent_ip = NULL, last_mail_at = NULL
+                    consent_ip = NULL, last_mail_at = NULL,
+                    welcome_status = NULL, welcome_last_error = NULL,
+                    welcome_next_attempt_at = NULL
               WHERE user_id = ?',
             [$userId]
         );
@@ -725,6 +809,173 @@ function newsletter_send_welcome(string $token): bool
     );
 }
 
+/**
+ * Offene Willkommensjobs für die Admin-Sicht.
+ *
+ * @return list<array<string,mixed>>
+ */
+function newsletter_welcome_jobs(int $limit = 20): array
+{
+    if (!newsletter_schema_ready()) {
+        return [];
+    }
+    $limit = max(1, min(100, $limit));
+    try {
+        return dbq(
+            'SELECT ns.user_id, u.username, u.email, ns.welcome_status,
+                    ns.welcome_attempts, ns.welcome_last_error,
+                    ns.welcome_last_attempt_at, ns.welcome_next_attempt_at,
+                    ns.welcome_sent_at
+               FROM newsletter_subscribers ns
+               JOIN users u ON u.id = ns.user_id
+              WHERE ns.status = "active" AND u.is_active = 1
+                AND ns.welcome_status IN ("pending", "failed", "sending")
+              ORDER BY ns.welcome_status = "failed" DESC,
+                       COALESCE(ns.welcome_next_attempt_at, "1970-01-01") ASC,
+                       ns.user_id ASC
+              LIMIT ' . $limit
+        )->fetchAll();
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Newsletter-Willkommensjobs: ' . $e->getMessage());
+        return [];
+    }
+}
+
+/** Einen fehlgeschlagenen Willkommensjob für einen manuellen Retry einreihen. */
+function newsletter_retry_welcome(int $userId): bool
+{
+    if (!newsletter_schema_ready() || $userId < 1) {
+        return false;
+    }
+    try {
+        $job = db_row(
+            'SELECT user_id FROM newsletter_subscribers
+              WHERE user_id = ? AND status = "active"
+                AND welcome_status IN ("pending", "failed")',
+            [$userId]
+        );
+        if ($job === null) {
+            return false;
+        }
+        dbq(
+            'UPDATE newsletter_subscribers
+                SET welcome_status = "pending", welcome_attempts = 0,
+                    welcome_last_error = NULL, welcome_next_attempt_at = NOW(),
+                    welcome_sent_at = NULL
+              WHERE user_id = ? AND status = "active"
+                AND welcome_status IN ("pending", "failed")',
+            [$userId]
+        );
+        return true;
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Newsletter-Willkommensretry: ' . $e->getMessage());
+        return false;
+    }
+}
+
+/**
+ * Fällige Willkommensmails senden. Der Aufruf erfolgt aus dem Worker; die
+ * Jobzeile wird vor dem SMTP-Versuch auf "sending" gesetzt. Ein abgebrochener
+ * Lauf wird nach zehn Minuten als fehlgeschlagen erneut eingereiht und nie
+ * blind als versendet markiert.
+ *
+ * @return array{ok:bool,message:string,sent:int,failed:int,processed:int}
+ */
+function newsletter_process_welcome_queue(int $limit = 10): array
+{
+    $out = ['ok' => true, 'message' => '', 'sent' => 0, 'failed' => 0, 'processed' => 0];
+    if (!newsletter_schema_ready()) {
+        $out['ok'] = false;
+        $out['message'] = 'Newsletter-Schema unvollständig.';
+        return $out;
+    }
+    if (!newsletter_mail_ready()) {
+        $out['ok'] = false;
+        $out['message'] = 'Newsletter-Mailkanal nicht eingerichtet.';
+        return $out;
+    }
+
+    $limit = max(1, min(50, $limit));
+    try {
+        dbq(
+            'UPDATE newsletter_subscribers
+                SET welcome_status = "failed",
+                    welcome_last_error = "Versandstatus unklar (Worker abgebrochen)",
+                    welcome_next_attempt_at = DATE_ADD(NOW(), INTERVAL ' . NEWSLETTER_WELCOME_RETRY_MINUTES . ' MINUTE)
+              WHERE welcome_status = "sending"
+                AND welcome_last_attempt_at < DATE_SUB(NOW(), INTERVAL ' . NEWSLETTER_SEND_STALE_MINUTES . ' MINUTE)'
+        );
+
+        $rows = dbq(
+            'SELECT ns.user_id, ns.token, ns.welcome_attempts
+               FROM newsletter_subscribers ns
+               JOIN users u ON u.id = ns.user_id
+              WHERE ns.status = "active" AND u.is_active = 1
+                AND ns.welcome_status IN ("pending", "failed")
+                AND ns.welcome_next_attempt_at IS NOT NULL
+                AND ns.welcome_next_attempt_at <= NOW()
+              ORDER BY ns.welcome_next_attempt_at ASC, ns.user_id ASC
+              LIMIT ' . $limit
+        )->fetchAll();
+
+        foreach ($rows as $row) {
+            $userId = (int)$row['user_id'];
+            $claim = dbq(
+                'UPDATE newsletter_subscribers
+                    SET welcome_status = "sending", welcome_last_attempt_at = NOW()
+                  WHERE user_id = ? AND status = "active"
+                    AND welcome_status IN ("pending", "failed")
+                    AND welcome_next_attempt_at IS NOT NULL
+                    AND welcome_next_attempt_at <= NOW()',
+                [$userId]
+            );
+            if ($claim->rowCount() !== 1) {
+                continue;
+            }
+            $out['processed']++;
+
+            if (newsletter_send_welcome((string)$row['token'])) {
+                dbq(
+                    'UPDATE newsletter_subscribers
+                        SET welcome_status = "sent", welcome_sent_at = NOW(),
+                            welcome_last_error = NULL, welcome_next_attempt_at = NULL
+                      WHERE user_id = ? AND welcome_status = "sending"',
+                    [$userId]
+                );
+                $out['sent']++;
+                continue;
+            }
+
+            $attempts = (int)$row['welcome_attempts'] + 1;
+            $exhausted = $attempts >= NEWSLETTER_WELCOME_MAX_ATTEMPTS;
+            $nextAttempt = $exhausted
+                ? null
+                : date('Y-m-d H:i:s', time() + NEWSLETTER_WELCOME_RETRY_MINUTES * 60);
+            dbq(
+                'UPDATE newsletter_subscribers
+                    SET welcome_status = "failed", welcome_attempts = ?,
+                        welcome_last_error = ?, welcome_next_attempt_at = ?
+                  WHERE user_id = ? AND welcome_status = "sending"',
+                [
+                    $attempts,
+                    'Zustellung fehlgeschlagen; Details im Mail-Log.',
+                    $nextAttempt,
+                    $userId,
+                ]
+            );
+            $out['failed']++;
+        }
+
+        $out['message'] = "Willkommensmails: {$out['sent']} versendet, {$out['failed']} fehlgeschlagen.";
+        return $out;
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Newsletter-Willkommensqueue: ' . $e->getMessage());
+        $out['ok'] = false;
+        $out['message'] = 'Willkommensqueue konnte nicht verarbeitet werden. Bitte das PHP-Log prüfen.';
+        return $out;
+    }
+}
+
 /** Bestätigungsmail mit Double-Opt-in-Link verschicken. */
 function newsletter_send_confirmation(array $user, string $token): bool
 {
@@ -801,49 +1052,15 @@ function newsletter_campaign_content(string $body, string $unsubscribeUrl): arra
 }
 
 /**
- * Newsletter an alle aktiven Abonnenten verschicken.
+ * Kampagne in die asynchrone Warteschlange stellen.
  *
- * @return array{ok:bool,message:string,campaign_id?:int,total?:int,sent?:int,failed?:int}
+ * Der Admin-Request verschickt keine Mail mehr. Er legt die Kampagne und
+ * einen Empfänger-Snapshot an; der CLI-Worker arbeitet die Zeilen in Batches
+ * ab. Der Formular-Token wird erst nach erfolgreichem Commit verbraucht.
+ *
+ * @return array{ok:bool,message:string,campaign_id?:int,total?:int,sent?:int,failed?:int,queued?:bool}
  */
-/**
- * Exklusiver, datenbankweiter Versand-Lock. Er verhindert, dass zwei
- * Admin-Sitzungen gleichzeitig dieselbe Empfängerliste versenden. Der Lock
- * hängt an der DB-Verbindung und wird bei einem Prozessabbruch automatisch
- * freigegeben.
- */
-function newsletter_send_lock_acquire(): bool
-{
-    try {
-        return (int)db_val('SELECT GET_LOCK(?, 0)', [NEWSLETTER_SEND_LOCK]) === 1;
-    } catch (Throwable $e) {
-        error_log('[GamingPlatform] Newsletter-Versand-Lock: ' . $e->getMessage());
-        return false;
-    }
-}
-
-function newsletter_send_lock_release(): void
-{
-    try {
-        dbq('SELECT RELEASE_LOCK(?)', [NEWSLETTER_SEND_LOCK])->fetchColumn();
-    } catch (Throwable $e) {
-        error_log('[GamingPlatform] Newsletter-Versand-Lock freigeben: ' . $e->getMessage());
-    }
-}
-
 function newsletter_send_campaign(int $adminId, string $subject, string $body, string $sendToken): array
-{
-    if (!newsletter_send_lock_acquire()) {
-        return ['ok' => false, 'message' => 'Ein anderer Newsletter-Versand läuft noch. Bitte warte, bis er abgeschlossen ist, und prüfe dann die Kampagnenliste.'];
-    }
-    try {
-        return newsletter_send_campaign_unlocked($adminId, $subject, $body, $sendToken);
-    } finally {
-        newsletter_send_lock_release();
-    }
-}
-
-/** Interne Versandlogik; der öffentliche Einstieg hält den Versand-Lock. */
-function newsletter_send_campaign_unlocked(int $adminId, string $subject, string $body, string $sendToken): array
 {
     if (!newsletter_schema_ready()) {
         return ['ok' => false, 'message' => 'Die Newsletter-Tabellen fehlen. Bitte die Migration einspielen.'];
@@ -866,115 +1083,415 @@ function newsletter_send_campaign_unlocked(int $adminId, string $subject, string
     if ($body === '') {
         return ['ok' => false, 'message' => 'Bitte einen Nachrichtentext eingeben.'];
     }
-
-    // Ein abgebrochener Lauf darf nicht dauerhaft alle weiteren blockieren;
-    // nach zehn Minuten gilt er als fehlgeschlagen. Ein frischer "sending"-
-    // Lauf blockiert dagegen einen zweiten Start (z. B. nach einem Timeout).
-    dbq(
-        'UPDATE newsletter_campaigns
-            SET status = "failed", sent_at = NOW(), send_token = NULL
-          WHERE status = "sending"
-            AND created_at < DATE_SUB(NOW(), INTERVAL ' . NEWSLETTER_SEND_STALE_MINUTES . ' MINUTE)'
-    );
-    $running = db_val(
-        'SELECT id FROM newsletter_campaigns
-          WHERE status = "sending"
-          ORDER BY id DESC LIMIT 1'
-    );
-    if ($running !== null) {
-        return ['ok' => false, 'message' => 'Ein anderer Newsletter-Versand läuft noch. Bitte warte, bis er abgeschlossen ist, und prüfe dann die Kampagnenliste.'];
-    }
-
-    $subscribers = newsletter_active_subscribers();
-    if ($subscribers === []) {
+    if (newsletter_active_subscribers() === []) {
         return ['ok' => false, 'message' => 'Es gibt noch keine aktiven Newsletter-Abonnenten.'];
     }
 
-    $total = count($subscribers);
+    $pdo = db();
+    $campaignId = 0;
     try {
+        $pdo->beginTransaction();
         dbq(
             'INSERT INTO newsletter_campaigns
                 (subject, body_text, send_token, status, created_by, created_at, recipients_total)
-             VALUES (?, ?, ?, "sending", ?, NOW(), ?)',
-            [$subject, $body, $sendToken, $adminId, $total]
+             VALUES (?, ?, ?, "queued", ?, NOW(), 0)',
+            [$subject, $body, $sendToken, $adminId]
         );
-    } catch (PDOException $e) {
-        if ((string)$e->getCode() === '23000') {
-            return ['ok' => false, 'message' => 'Diese Kampagne wurde bereits gestartet. Es wurde keine weitere Mail versendet.'];
+        $campaignId = (int)$pdo->lastInsertId();
+
+        // Snapshot der jetzt aktiven Empfänger. Spätere Abmeldungen werden
+        // beim Worker zusätzlich gegen den aktuellen Status geprüft.
+        $snapshot = dbq(
+            'INSERT INTO newsletter_campaign_recipients (campaign_id, user_id, email)
+             SELECT ?, ns.user_id, u.email
+               FROM newsletter_subscribers ns
+               JOIN users u ON u.id = ns.user_id
+              WHERE ns.status = "active" AND u.is_active = 1
+              ORDER BY ns.user_id',
+            [$campaignId]
+        );
+        $total = $snapshot->rowCount();
+        if ($total < 1) {
+            $pdo->rollBack();
+            return ['ok' => false, 'message' => 'Es gibt noch keine aktiven Newsletter-Abonnenten.'];
         }
-        error_log('[GamingPlatform] Newsletter-Kampagne anlegen: ' . $e->getMessage());
-        return ['ok' => false, 'message' => 'Die Kampagne konnte nicht angelegt werden. Bitte das PHP-Log prüfen.'];
+        dbq('UPDATE newsletter_campaigns SET recipients_total = ? WHERE id = ?', [$total, $campaignId]);
+        $pdo->commit();
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        if ((string)$e->getCode() === '23000') {
+            return ['ok' => false, 'message' => 'Diese Kampagne wurde bereits in die Warteschlange gestellt. Es wurde nichts doppelt angelegt.'];
+        }
+        error_log('[GamingPlatform] Newsletter-Kampagne einreihen: ' . $e->getMessage());
+        return ['ok' => false, 'message' => 'Die Kampagne konnte nicht eingereiht werden. Bitte das PHP-Log prüfen.'];
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('[GamingPlatform] Newsletter-Kampagne einreihen: ' . $e->getMessage());
+        return ['ok' => false, 'message' => 'Die Kampagne konnte nicht eingereiht werden. Bitte das PHP-Log prüfen.'];
     }
 
-    $campaignId = (int)db()->lastInsertId();
-    // Ab dem angelegten Kampagnendatensatz ist der Formular-Token verbraucht.
     newsletter_consume_send_token($sendToken);
-    $sent = 0;
-    $failed = 0;
 
+    return [
+        'ok'          => true,
+        'queued'      => true,
+        'campaign_id' => $campaignId,
+        'total'       => $total,
+        'sent'        => 0,
+        'failed'      => 0,
+        'message'     => "Newsletter für {$total} Empfänger in die Warteschlange gestellt. Der Worker versendet ihn in Batches.",
+    ];
+}
+
+/**
+ * Exklusiver Worker-Lock. Der Lock hängt an der DB-Verbindung und wird bei
+ * einem Prozessabbruch automatisch freigegeben.
+ */
+function newsletter_worker_lock_acquire(): bool
+{
     try {
-        foreach ($subscribers as $subscriber) {
-            $unsubscribeUrl = newsletter_unsubscribe_url((string)$subscriber['token']);
-            $content = newsletter_campaign_content($body, $unsubscribeUrl);
+        return (int)db_val('SELECT GET_LOCK(?, 0)', [NEWSLETTER_WORKER_LOCK]) === 1;
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Newsletter-Worker-Lock: ' . $e->getMessage());
+        return false;
+    }
+}
 
-            $ok = nexus_send_mail(
-                (string)$subscriber['email'],
-                $subject,
-                $content['text'],
-                $content['html'],
-                'newsletter',
-                newsletter_unsubscribe_headers($unsubscribeUrl, true)
-            );
-            if ($ok) {
-                $sent++;
-                dbq('UPDATE newsletter_campaigns SET recipients_sent = recipients_sent + 1 WHERE id = ?', [$campaignId]);
-            } else {
-                $failed++;
-                dbq('UPDATE newsletter_campaigns SET recipients_failed = recipients_failed + 1 WHERE id = ?', [$campaignId]);
-            }
-        }
+function newsletter_worker_lock_release(): void
+{
+    try {
+        dbq('SELECT RELEASE_LOCK(?)', [NEWSLETTER_WORKER_LOCK])->fetchColumn();
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Newsletter-Worker-Lock freigeben: ' . $e->getMessage());
+    }
+}
 
-        $status = $failed === 0 ? 'sent' : ($sent > 0 ? 'partial' : 'failed');
+/** Abgebrochene Kampagnen wieder aufnehmen, ohne unklare Mails erneut zu senden. */
+function newsletter_worker_recover_stale(): void
+{
+    $staleMinutes = NEWSLETTER_SEND_STALE_MINUTES;
+    try {
+        dbq(
+            'UPDATE newsletter_campaign_recipients r
+               JOIN newsletter_campaigns c ON c.id = r.campaign_id
+                SET r.status = "uncertain",
+                    r.last_error = "Worker abgebrochen; Zustellung unklar",
+                    r.locked_at = NULL
+              WHERE c.status = "sending"
+                AND COALESCE(c.heartbeat_at, c.started_at, c.created_at) < DATE_SUB(NOW(), INTERVAL ' . $staleMinutes . ' MINUTE)
+                AND r.status = "sending"'
+        );
         dbq(
             'UPDATE newsletter_campaigns
-                SET status = ?, sent_at = NOW(), recipients_sent = ?, recipients_failed = ?
-              WHERE id = ?',
-            [$status, $sent, $failed, $campaignId]
+                SET status = "queued", worker_token = NULL, heartbeat_at = NOW()
+              WHERE status = "sending"
+                AND COALESCE(heartbeat_at, started_at, created_at) < DATE_SUB(NOW(), INTERVAL ' . $staleMinutes . ' MINUTE)'
+        );
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Newsletter-Worker-Recovery: ' . $e->getMessage());
+    }
+}
+
+/**
+ * Eine Kampagne beanspruchen und einen Batch abarbeiten.
+ *
+ * @return array{ok:bool,message:string,campaign_id?:int,status?:string,sent?:int,failed?:int,skipped?:int,pending?:int}
+ */
+function newsletter_worker_process_campaign(int $campaignId, int $batchSize = NEWSLETTER_WORKER_BATCH_SIZE): array
+{
+    $batchSize = max(1, min(100, $batchSize));
+    $workerToken = bin2hex(random_bytes(16));
+
+    $claim = dbq(
+        'UPDATE newsletter_campaigns
+            SET status = "sending", worker_token = ?, heartbeat_at = NOW(),
+                started_at = COALESCE(started_at, NOW())
+          WHERE id = ? AND status = "queued"',
+        [$workerToken, $campaignId]
+    );
+    if ($claim->rowCount() !== 1) {
+        return ['ok' => false, 'message' => 'Kampagne ist nicht (mehr) in der Warteschlange.'];
+    }
+
+    $sent = 0;
+    $failed = 0;
+    $skipped = 0;
+
+    try {
+        $pdo = db();
+        $pdo->beginTransaction();
+        $batch = dbq(
+            'SELECT id FROM newsletter_campaign_recipients
+              WHERE campaign_id = ? AND status = "pending"
+              ORDER BY id ASC
+              LIMIT ' . $batchSize . '
+              FOR UPDATE',
+            [$campaignId]
+        )->fetchAll();
+        if ($batch !== []) {
+            $ids = array_map(static fn(array $row): int => (int)$row['id'], $batch);
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            dbq(
+                'UPDATE newsletter_campaign_recipients
+                    SET status = "sending", locked_at = NOW()
+                  WHERE id IN (' . $placeholders . ') AND status = "pending"',
+                $ids
+            );
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if (db()->inTransaction()) {
+            db()->rollBack();
+        }
+        error_log('[GamingPlatform] Newsletter-Batch beanspruchen: ' . $e->getMessage());
+        dbq(
+            'UPDATE newsletter_campaigns
+                SET status = "queued", worker_token = NULL, heartbeat_at = NOW()
+              WHERE id = ? AND status = "sending"',
+            [$campaignId]
+        );
+        return ['ok' => false, 'message' => 'Batch konnte nicht beansprucht werden.'];
+    }
+
+    $batch = dbq(
+        'SELECT r.id, r.user_id, r.email AS snapshot_email,
+                ns.token, ns.status AS subscriber_status,
+                u.email AS current_email, u.is_active
+           FROM newsletter_campaign_recipients r
+           LEFT JOIN newsletter_subscribers ns ON ns.user_id = r.user_id
+           LEFT JOIN users u ON u.id = r.user_id
+          WHERE r.campaign_id = ? AND r.status = "sending"
+          ORDER BY r.id ASC',
+        [$campaignId]
+    )->fetchAll();
+
+    $campaign = db_row('SELECT subject, body_text FROM newsletter_campaigns WHERE id = ?', [$campaignId]);
+    if ($campaign === null) {
+        return ['ok' => false, 'message' => 'Kampagne nicht gefunden.'];
+    }
+
+    foreach ($batch as $recipient) {
+        $recipientId = (int)$recipient['id'];
+        $email = trim((string)($recipient['current_email'] ?? ''));
+        $token = (string)($recipient['token'] ?? '');
+        $skipReason = '';
+
+        if (empty($recipient['user_id']) || (int)($recipient['is_active'] ?? 0) !== 1) {
+            $skipReason = 'Konto nicht mehr aktiv';
+        } elseif (($recipient['subscriber_status'] ?? '') !== 'active') {
+            $skipReason = 'Newsletter-Abo nicht mehr aktiv';
+        } elseif (preg_match('/^[a-f0-9]{64}$/', $token) !== 1
+            || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            $skipReason = 'Empfängeradresse oder Token ungültig';
+        }
+
+        if ($skipReason !== '') {
+            dbq(
+                'UPDATE newsletter_campaign_recipients
+                    SET status = "skipped", attempts = attempts + 1,
+                        last_error = ?, locked_at = NULL
+                  WHERE id = ? AND status = "sending"',
+                [$skipReason, $recipientId]
+            );
+            $skipped++;
+            continue;
+        }
+
+        $unsubscribeUrl = newsletter_unsubscribe_url($token);
+        $content = newsletter_campaign_content((string)$campaign['body_text'], $unsubscribeUrl);
+        $ok = nexus_send_mail(
+            $email,
+            (string)$campaign['subject'],
+            $content['text'],
+            $content['html'],
+            'newsletter',
+            newsletter_unsubscribe_headers($unsubscribeUrl, true)
         );
 
+        if ($ok) {
+            dbq(
+                'UPDATE newsletter_campaign_recipients
+                    SET status = "sent", attempts = attempts + 1,
+                        sent_at = NOW(), last_error = NULL, locked_at = NULL
+                  WHERE id = ? AND status = "sending"',
+                [$recipientId]
+            );
+            $sent++;
+        } else {
+            dbq(
+                'UPDATE newsletter_campaign_recipients
+                    SET status = "failed", attempts = attempts + 1,
+                        last_error = "SMTP-Zustellung fehlgeschlagen", locked_at = NULL
+                  WHERE id = ? AND status = "sending"',
+                [$recipientId]
+            );
+            $failed++;
+        }
+    }
+
+    dbq('UPDATE newsletter_campaigns SET heartbeat_at = NOW() WHERE id = ?', [$campaignId]);
+
+    $counts = db_row(
+        'SELECT
+            COALESCE(SUM(status = "sent"), 0) AS sent_count,
+            COALESCE(SUM(status = "failed"), 0) AS failed_count,
+            COALESCE(SUM(status = "skipped"), 0) AS skipped_count,
+            COALESCE(SUM(status = "uncertain"), 0) AS uncertain_count,
+            COALESCE(SUM(status IN ("pending", "sending")), 0) AS pending_count
+           FROM newsletter_campaign_recipients
+          WHERE campaign_id = ?',
+        [$campaignId]
+    );
+    $totalSent = (int)($counts['sent_count'] ?? 0);
+    $totalFailed = (int)($counts['failed_count'] ?? 0) + (int)($counts['uncertain_count'] ?? 0);
+    $totalSkipped = (int)($counts['skipped_count'] ?? 0);
+    $totalPending = (int)($counts['pending_count'] ?? 0);
+
+    if ($totalPending > 0) {
+        dbq(
+            'UPDATE newsletter_campaigns
+                SET status = "queued", worker_token = NULL, heartbeat_at = NOW(),
+                    recipients_sent = ?, recipients_failed = ?, recipients_skipped = ?
+              WHERE id = ?',
+            [$totalSent, $totalFailed, $totalSkipped, $campaignId]
+        );
+        $status = 'queued';
+    } else {
+        $status = $totalFailed > 0
+            ? ($totalSent > 0 ? 'partial' : 'failed')
+            : ($totalSkipped > 0 && $totalSent > 0 ? 'partial' : ($totalSent > 0 ? 'sent' : 'failed'));
+        dbq(
+            'UPDATE newsletter_campaigns
+                SET status = ?, worker_token = NULL,
+                    sent_at = NOW(), finished_at = NOW(), heartbeat_at = NOW(),
+                    recipients_sent = ?, recipients_failed = ?, recipients_skipped = ?
+              WHERE id = ?',
+            [$status, $totalSent, $totalFailed, $totalSkipped, $campaignId]
+        );
+    }
+
+    return [
+        'ok'          => true,
+        'campaign_id' => $campaignId,
+        'status'      => $status,
+        'sent'        => $sent,
+        'failed'      => $failed,
+        'skipped'     => $skipped,
+        'pending'     => $totalPending,
+        'message'     => "Batch: {$sent} versendet, {$failed} fehlgeschlagen, {$skipped} übersprungen.",
+    ];
+}
+
+/**
+ * Worker-Lauf: Willkommensjobs und genau eine Kampagne (ein Batch) abarbeiten.
+ * Der Plesk-Cron ruft dieses Skript jede Minute auf.
+ *
+ * @return array{ok:bool,message:string,campaign_id?:int,status?:string,sent?:int,failed?:int,skipped?:int,pending?:int,welcome?:array}
+ */
+function newsletter_worker_run(int $batchSize = NEWSLETTER_WORKER_BATCH_SIZE, ?int $campaignId = null): array
+{
+    if (!newsletter_schema_ready()) {
+        return ['ok' => false, 'message' => 'Newsletter-Schema unvollständig.'];
+    }
+    if (!newsletter_mail_ready()) {
+        return ['ok' => false, 'message' => 'Newsletter-Mailkanal nicht eingerichtet.'];
+    }
+    if (!newsletter_worker_lock_acquire()) {
+        return ['ok' => false, 'message' => 'Ein anderer Worker-Lauf ist aktiv.'];
+    }
+
+    try {
+        $welcome = newsletter_process_welcome_queue(10);
+        newsletter_worker_recover_stale();
+
+        if ($campaignId !== null) {
+            $campaign = db_row(
+                'SELECT id FROM newsletter_campaigns WHERE id = ? AND status = "queued"',
+                [$campaignId]
+            );
+        } else {
+            $campaign = db_row(
+                'SELECT id FROM newsletter_campaigns WHERE status = "queued" ORDER BY id ASC LIMIT 1'
+            );
+        }
+
+        if ($campaign === null) {
+            return [
+                'ok'      => true,
+                'welcome' => $welcome,
+                'message' => 'Keine Kampagne in der Warteschlange.',
+            ];
+        }
+
+        $result = newsletter_worker_process_campaign((int)$campaign['id'], $batchSize);
+        $result['welcome'] = $welcome;
+        return $result;
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Newsletter-Worker: ' . $e->getMessage());
+        return ['ok' => false, 'message' => 'Worker-Lauf fehlgeschlagen. Bitte das PHP-Log prüfen.'];
+    } finally {
+        newsletter_worker_lock_release();
+    }
+}
+
+/**
+ * Nur fehlgeschlagene Empfänger einer abgeschlossenen Kampagne erneut
+ * einreihen. Bereits versendete Zeilen bleiben unangetastet; unklare
+ * Zustellungen werden bewusst nicht automatisch wiederholt.
+ *
+ * @return array{ok:bool,message:string,retried?:int}
+ */
+function newsletter_retry_campaign(int $campaignId): array
+{
+    if (!newsletter_schema_ready() || $campaignId < 1) {
+        return ['ok' => false, 'message' => 'Kampagne nicht gefunden.'];
+    }
+    $campaign = db_row('SELECT id, status FROM newsletter_campaigns WHERE id = ?', [$campaignId]);
+    if ($campaign === null) {
+        return ['ok' => false, 'message' => 'Kampagne nicht gefunden.'];
+    }
+    if (!in_array((string)$campaign['status'], ['partial', 'failed'], true)) {
+        return ['ok' => false, 'message' => 'Nur teilweise oder vollständig fehlgeschlagene Kampagnen können wiederholt werden.'];
+    }
+
+    $pdo = db();
+    try {
+        $pdo->beginTransaction();
+        $retry = dbq(
+            'UPDATE newsletter_campaign_recipients
+                SET status = "pending", last_error = NULL, locked_at = NULL
+              WHERE campaign_id = ? AND status = "failed"',
+            [$campaignId]
+        );
+        $count = $retry->rowCount();
+        if ($count < 1) {
+            $pdo->rollBack();
+            return ['ok' => false, 'message' => 'Es gibt keine eindeutig fehlgeschlagenen Empfänger zum Wiederholen.'];
+        }
+        dbq(
+            'UPDATE newsletter_campaigns
+                SET status = "queued", worker_token = NULL, heartbeat_at = NOW(),
+                    sent_at = NULL, finished_at = NULL,
+                    recipients_failed = GREATEST(0, recipients_failed - ?)
+              WHERE id = ?',
+            [$count, $campaignId]
+        );
+        $pdo->commit();
         return [
-            'ok'          => $failed === 0,
-            'campaign_id' => $campaignId,
-            'total'       => $total,
-            'sent'        => $sent,
-            'failed'      => $failed,
-            'message'     => $failed === 0
-                ? "Newsletter an {$sent} Abonnenten verschickt."
-                : "{$sent} von {$total} Mails verschickt, {$failed} fehlgeschlagen. Details stehen in storage/logs/mail.log.",
+            'ok'      => true,
+            'retried' => $count,
+            'message' => "{$count} fehlgeschlagene Empfänger erneut in die Warteschlange gestellt.",
         ];
     } catch (Throwable $e) {
-        // Ein Abbruch bleibt sichtbar und wird nicht als erfolgreicher
-        // Versand ausgegeben. Bereits versendete Mails werden gezählt.
-        $status = $sent > 0 ? 'partial' : 'failed';
-        try {
-            dbq(
-                'UPDATE newsletter_campaigns
-                    SET status = ?, sent_at = NOW(), recipients_sent = ?, recipients_failed = ?
-                  WHERE id = ?',
-                [$status, $sent, $failed, $campaignId]
-            );
-        } catch (Throwable $finalizeError) {
-            error_log('[GamingPlatform] Newsletter-Abbruch speichern: ' . $finalizeError->getMessage());
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
         }
-        error_log('[GamingPlatform] Newsletter-Versand: ' . $e->getMessage());
-        return [
-            'ok'          => false,
-            'campaign_id' => $campaignId,
-            'total'       => $total,
-            'sent'        => $sent,
-            'failed'      => $failed,
-            'message'     => "Der Versand wurde unterbrochen ({$sent} von {$total} Mails verschickt). Bitte die Kampagnenzahlen und storage/logs/mail.log prüfen.",
-        ];
+        error_log('[GamingPlatform] Newsletter-Kampagnenretry: ' . $e->getMessage());
+        return ['ok' => false, 'message' => 'Kampagne konnte nicht erneut eingereiht werden.'];
     }
 }
 
@@ -1036,7 +1553,8 @@ function newsletter_campaigns(int $limit = 10): array
     $limit = max(1, min(50, $limit));
     try {
         return dbq(
-            'SELECT id, subject, created_at, sent_at, status, recipients_total, recipients_sent, recipients_failed
+            'SELECT id, subject, created_at, started_at, finished_at, sent_at, heartbeat_at,
+                    status, recipients_total, recipients_sent, recipients_failed, recipients_skipped
                FROM newsletter_campaigns
               ORDER BY id DESC
               LIMIT ' . $limit

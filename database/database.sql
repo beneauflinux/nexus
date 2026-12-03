@@ -12,7 +12,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- Alte Tabellen entfernen (in FK-Abhängigkeits-Reihenfolge)
 -- --------------------------------------------------------------------------
 DROP TABLE IF EXISTS multiplayer_matches, game_participants, game_invitations,
-  newsletter_campaigns, newsletter_subscribers, game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts, password_resets,
+  newsletter_campaign_recipients, newsletter_campaigns, newsletter_subscribers, game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts, password_resets,
   remember_tokens, friendships, xp_transactions, point_transactions, game_sessions,
   chess_rating_history, chess_ratings, game_saves, game_scores, games, user_stats, users,
   analytics_pageviews, analytics_daily, user_quest_claims, schema_migrations;
@@ -605,11 +605,18 @@ CREATE TABLE IF NOT EXISTS newsletter_subscribers (
   last_mail_at    DATETIME     NULL DEFAULT NULL,
   confirmed_at    DATETIME     NULL DEFAULT NULL,
   unsubscribed_at DATETIME     NULL DEFAULT NULL,
+  welcome_status  ENUM('pending','sending','sent','failed') NULL DEFAULT NULL,
+  welcome_attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  welcome_last_error VARCHAR(255) NULL DEFAULT NULL,
+  welcome_last_attempt_at DATETIME NULL DEFAULT NULL,
+  welcome_next_attempt_at DATETIME NULL DEFAULT NULL,
+  welcome_sent_at DATETIME     NULL DEFAULT NULL,
   created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id),
   UNIQUE KEY uq_nl_token (token),
   KEY idx_nl_status (status),
+  KEY idx_nl_welcome_due (welcome_status, welcome_next_attempt_at),
   CONSTRAINT fk_nl_subscriber_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -621,12 +628,37 @@ CREATE TABLE IF NOT EXISTS newsletter_campaigns (
   created_by        INT UNSIGNED NULL DEFAULT NULL,
   created_at        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   sent_at           DATETIME     NULL DEFAULT NULL,
-  status            ENUM('sending','sent','partial','failed') NOT NULL DEFAULT 'sending',
+  started_at        DATETIME     NULL DEFAULT NULL,
+  finished_at       DATETIME     NULL DEFAULT NULL,
+  heartbeat_at      DATETIME     NULL DEFAULT NULL,
+  worker_token      CHAR(32)     NULL DEFAULT NULL,
+  status            ENUM('queued','sending','sent','partial','failed','cancelled') NOT NULL DEFAULT 'queued',
   recipients_total  INT UNSIGNED NOT NULL DEFAULT 0,
   recipients_sent   INT UNSIGNED NOT NULL DEFAULT 0,
   recipients_failed INT UNSIGNED NOT NULL DEFAULT 0,
+  recipients_skipped INT UNSIGNED NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
   UNIQUE KEY uq_nl_campaign_token (send_token),
   KEY idx_nl_campaign_sent (sent_at),
   CONSTRAINT fk_nl_campaign_user FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS newsletter_campaign_recipients (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  campaign_id INT UNSIGNED NOT NULL,
+  user_id     INT UNSIGNED NULL DEFAULT NULL,
+  email       VARCHAR(190) NOT NULL,
+  status      ENUM('pending','sending','sent','failed','skipped','uncertain') NOT NULL DEFAULT 'pending',
+  attempts    TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  last_error  VARCHAR(255) NULL DEFAULT NULL,
+  locked_at   DATETIME NULL DEFAULT NULL,
+  sent_at     DATETIME NULL DEFAULT NULL,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_nl_recipient (campaign_id, user_id),
+  KEY idx_nl_recipient_queue (campaign_id, status, id),
+  KEY idx_nl_recipient_status (status),
+  CONSTRAINT fk_nl_recipient_campaign FOREIGN KEY (campaign_id) REFERENCES newsletter_campaigns (id) ON DELETE CASCADE,
+  CONSTRAINT fk_nl_recipient_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

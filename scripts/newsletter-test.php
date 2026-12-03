@@ -6,12 +6,13 @@
  *
  *   - Anmeldung startet mit Status "pending" und verschickt eine Bestätigungsmail
  *   - erst der Bestätigungslink aktiviert das Abo (Double-Opt-in)
- *   - die Bestätigung verschickt genau eine Willkommensmail
+ *   - die Bestätigung reiht genau eine Willkommensmail dauerhaft ein
  *   - jede Mail enthält Abbestelllink und List-Unsubscribe-Header
  *   - erneutes Anfordern behält den Token und verschickt erneut
  *   - Versand geht nur an aktive Abonnenten aktiver Konten
  *   - Abmeldung per Token, per Profil und per One-Click-POST
- *   - Kampagnenprotokoll zählt Empfänger, Versand und Fehler
+ *   - der Worker versendet Willkommensmails und Kampagnen in Batches
+ *   - fehlgeschlagene Willkommensmails können über den Admin-Retry erneut laufen
  *
  * Der Mailer wird durch einen Sammel-Transport ersetzt. Der HTTP-Testserver
  * läuft zusätzlich mit NEXUS_MAIL_DRY_RUN=1, damit auch dort keine echte Mail
@@ -126,6 +127,19 @@ function nl_cookie_from_headers(array $headers): string
 function nl_csrf_from_body(string $body): string
 {
     return preg_match('~name="csrf_token"\s+value="([^"]+)"~', $body, $m) === 1 ? $m[1] : '';
+}
+
+/** Eine Kampagne über mehrere Worker-Batches leerlaufen lassen. */
+function nl_drain_campaign(int $campaignId, int $batchSize = 100): array
+{
+    $last = [];
+    for ($i = 0; $i < 20; $i++) {
+        $last = newsletter_worker_run($batchSize, $campaignId);
+        if (($last['status'] ?? '') !== 'queued') {
+            break;
+        }
+    }
+    return $last;
 }
 
 /** Testkonto anlegen (inkl. user_stats). */
@@ -253,13 +267,23 @@ try {
     echo "\nBestätigen\n";
     check('Ungültiges Format wird abgelehnt', newsletter_confirm('nicht-hex') === 'invalid');
     check('Unbekannter Token wird abgelehnt', newsletter_confirm(str_repeat('a', 64)) === 'invalid');
-    $welcomeSent = null;
-    check('Bestätigung erfolgreich', newsletter_confirm($token, $welcomeSent) === 'confirmed');
-    check('Willkommensmail angenommen', $welcomeSent === true);
+    $welcomeQueued = null;
+    check('Bestätigung erfolgreich', newsletter_confirm($token, $welcomeQueued) === 'confirmed');
+    check('Willkommensmail eingereiht', $welcomeQueued === true);
+    check('Noch keine Willkommensmail im Request', count($mails) === 2, 'mails=' . count($mails));
     $row = newsletter_subscriber($userId);
     check('Status ist active', ($row['status'] ?? '') === 'active');
+    check('Willkommensstatus pending', ($row['welcome_status'] ?? '') === 'pending');
+    check('Willkommensversuche starten bei 0', (int)($row['welcome_attempts'] ?? -1) === 0);
     check('Bestätigungszeit gesetzt', !empty($row['confirmed_at']));
     check('Abmeldezeit ist leer', empty($row['unsubscribed_at']));
+
+    $welcomeRun = newsletter_process_welcome_queue(10);
+    check('Willkommensqueue läuft', $welcomeRun['ok'] === true, $welcomeRun['message']);
+    check('Mindestens eine Willkommensmail versendet', $welcomeRun['sent'] >= 1, $welcomeRun['message']);
+    $row = newsletter_subscriber($userId);
+    check('Willkommensstatus sent', ($row['welcome_status'] ?? '') === 'sent');
+    check('Willkommenszeit gesetzt', !empty($row['welcome_sent_at']));
     $unsubUrl = newsletter_unsubscribe_url($token);
     $welcomeMail = nl_last_mail_to($mails, $email) ?? [];
     check('Willkommensmail verschickt', str_contains((string)($welcomeMail['subject'] ?? ''), 'Willkommen'),
@@ -276,7 +300,8 @@ try {
 
     $mailCount = count($mails);
     check('Bestätigung ist idempotent', newsletter_confirm($token) === 'already');
-    check('Keine zweite Willkommensmail', count($mails) === $mailCount);
+    $row = newsletter_subscriber($userId);
+    check('Keine zweite Willkommensmail eingereiht', ($row['welcome_status'] ?? '') === 'sent');
 
     $stats = newsletter_stats();
     check('Statistik zählt aktiv', ($stats['active'] ?? 0) === $baseActive + 1,
@@ -322,11 +347,31 @@ try {
     $mailCount = count($mails);
     $campaignToken = $newSendToken();
     $result = newsletter_send_campaign($userId, 'Neuigkeiten', "Hallo zusammen\nNeue Spiele sind da.", $campaignToken);
-    check('Kampagne verschickt', $result['ok'] === true, $result['message']);
-    check('Empfängerzahl passt', ($result['total'] ?? 0) === $expectedRecipients,
+    check('Kampagne eingereiht', $result['ok'] === true, $result['message']);
+    check('Kampagne ist noch nicht versendet', ($result['queued'] ?? false) === true);
+    check('Empfängerzahl im Snapshot', ($result['total'] ?? 0) === $expectedRecipients,
         'total=' . ($result['total'] ?? 0) . ', erwartet=' . $expectedRecipients);
-    check('Alle Mails versendet', ($result['sent'] ?? 0) === $expectedRecipients);
-    check('Keine Fehler', ($result['failed'] ?? 0) === 0);
+    check('Einreihen sendet keine Mail', count($mails) === $mailCount);
+    $campaignId = (int)($result['campaign_id'] ?? 0);
+    $campaign = db_row(
+        'SELECT status, sent_at, started_at, finished_at, recipients_total, recipients_sent, recipients_failed, recipients_skipped
+           FROM newsletter_campaigns WHERE id = ?',
+        [$campaignId]
+    );
+    check('Kampagne steht auf queued', ($campaign['status'] ?? '') === 'queued');
+    check('Kampagne hat noch keinen Versandzeitpunkt', empty($campaign['sent_at']));
+    check('Empfänger-Snapshot angelegt',
+        (int)db_val('SELECT COUNT(*) FROM newsletter_campaign_recipients WHERE campaign_id = ?', [$campaignId]) === $expectedRecipients);
+
+    $queueStats = newsletter_queue_stats();
+    check('Queue-Statistik zählt wartende Kampagne', $queueStats['queued_campaigns'] >= 1);
+    check('Queue-Statistik zählt wartende Mails', $queueStats['pending_emails'] >= $expectedRecipients);
+
+    $worker = nl_drain_campaign($campaignId);
+    check('Worker verarbeitet die Kampagne', $worker['ok'] === true, $worker['message']);
+    check('Worker meldet gesendet', ($worker['status'] ?? '') === 'sent', (string)($worker['status'] ?? ''));
+    check('Worker zählt alle Empfänger', ($worker['sent'] ?? 0) === $expectedRecipients,
+        'sent=' . ($worker['sent'] ?? 0));
     check('Mails an alle Empfänger', count($mails) === $mailCount + $expectedRecipients);
     $campaignMail = nl_last_mail_to($mails, $email) ?? [];
     check('Kampagnenmail an Abonnent', ($campaignMail['to'] ?? '') === $email);
@@ -340,58 +385,29 @@ try {
         ($campaignMail['headers']['Precedence'] ?? '') === 'bulk');
 
     $campaign = db_row(
-        'SELECT subject, sent_at, status, recipients_total, recipients_sent, recipients_failed
-           FROM newsletter_campaigns ORDER BY id DESC LIMIT 1'
+        'SELECT subject, sent_at, finished_at, status, recipients_total, recipients_sent, recipients_failed, recipients_skipped
+           FROM newsletter_campaigns WHERE id = ?',
+        [$campaignId]
     );
     check('Kampagne gespeichert', ($campaign['subject'] ?? '') === 'Neuigkeiten');
-    check('Kampagne als versendet markiert', !empty($campaign['sent_at']) && ($campaign['status'] ?? '') === 'sent');
+    check('Kampagne als versendet markiert',
+        !empty($campaign['sent_at']) && !empty($campaign['finished_at']) && ($campaign['status'] ?? '') === 'sent');
     check('Kampagnenzähler stimmen', (int)($campaign['recipients_total'] ?? 0) === $expectedRecipients
         && (int)($campaign['recipients_sent'] ?? 0) === $expectedRecipients
-        && (int)($campaign['recipients_failed'] ?? 0) === 0);
+        && (int)($campaign['recipients_failed'] ?? 0) === 0
+        && (int)($campaign['recipients_skipped'] ?? 0) === 0);
+    check('Alle Empfängerzeilen sind sent',
+        (int)db_val('SELECT COUNT(*) FROM newsletter_campaign_recipients WHERE campaign_id = ? AND status = "sent"', [$campaignId]) === $expectedRecipients);
     check('Genau ein neuer Kampagneneintrag',
         (int)db_val('SELECT COUNT(*) FROM newsletter_campaigns') === $baseCampaigns + 1);
-
-    $runningToken = $newSendToken();
-    dbq(
-        'INSERT INTO newsletter_campaigns
-            (subject, body_text, send_token, status, created_by, created_at, recipients_total)
-         VALUES ("Laufend", "Test", ?, "sending", ?, NOW(), 1)',
-        [$runningToken, $userId]
-    );
-    $mailCount = count($mails);
-    $runningBlocked = newsletter_send_campaign($userId, 'Währenddessen', 'Test', $newSendToken());
-    check('Ein laufender Versand blockiert eine zweite Kampagne',
-        $runningBlocked['ok'] === false && str_contains($runningBlocked['message'], 'läuft noch'));
-    check('Blockierter Parallelversand sendet keine Mail', count($mails) === $mailCount);
-    dbq('DELETE FROM newsletter_campaigns WHERE send_token = ?', [$runningToken]);
 
     $mailCount = count($mails);
     $duplicate = newsletter_send_campaign($userId, 'Neuigkeiten', "Hallo zusammen\nNeue Spiele sind da.", $campaignToken);
     check('Doppelter Versand mit gleichem Token wird abgelehnt',
-        $duplicate['ok'] === false && str_contains($duplicate['message'], 'bereits gestartet'));
+        $duplicate['ok'] === false && str_contains($duplicate['message'], 'bereits in die Warteschlange'));
     check('Doppelter Versand sendet keine Mail', count($mails) === $mailCount);
     check('Doppelter Versand legt keine Kampagne an',
         (int)db_val('SELECT COUNT(*) FROM newsletter_campaigns') === $baseCampaigns + 1);
-
-    echo "\nTimeout und Retry\n";
-    $staleToken = $newSendToken();
-    dbq(
-        'INSERT INTO newsletter_campaigns
-            (subject, body_text, send_token, status, created_by, created_at, recipients_total)
-         VALUES ("Timeout alt", "Test", ?, "sending", ?, DATE_SUB(NOW(), INTERVAL 11 MINUTE), 1)',
-        [$staleToken, $userId]
-    );
-    $_SESSION['newsletter_send_token'] = $staleToken;
-    $mailCount = count($mails);
-    $retry = newsletter_send_campaign($userId, 'Nach Timeout', 'Test', $staleToken);
-    check('Stale-Versand erlaubt Retry mit demselben Token', $retry['ok'] === true, $retry['message']);
-    check('Retry sendet genau einmal', count($mails) === $mailCount + 1);
-    check('Retry verbraucht den Sitzungstoken', empty($_SESSION['newsletter_send_token']));
-    $staleCampaign = db_row(
-        'SELECT status, send_token FROM newsletter_campaigns WHERE subject = "Timeout alt" ORDER BY id DESC LIMIT 1'
-    );
-    check('Stale-Kampagne ist fehlgeschlagen', ($staleCampaign['status'] ?? '') === 'failed');
-    check('Stale-Kampagne gibt den Token frei', empty($staleCampaign['send_token']));
 
     echo "\nZweites Konto und Sperre\n";
     $username2 = 'nl2_' . $suffix;
@@ -404,21 +420,73 @@ try {
     check('Zweites Abo bestätigt', newsletter_confirm($token2) === 'confirmed');
     check('Zwei aktive Abonnenten', (newsletter_stats()['active'] ?? 0) === $baseActive + 2);
 
+    $welcomeRun2 = newsletter_process_welcome_queue(10);
+    check('Willkommensmail des zweiten Kontos versendet', $welcomeRun2['ok'] === true && ($welcomeRun2['sent'] ?? 0) >= 1);
+
     dbq('UPDATE users SET is_active = 0 WHERE id = ?', [$userId2]);
     $expectedRecipients = $baseActive + 1;
     $mailCount = count($mails);
-    $result = newsletter_send_campaign($userId, 'Nur aktive Konten', 'Test', $newSendToken());
-    check('Gesperrtes Konto wird übersprungen',
-        ($result['total'] ?? 0) === $expectedRecipients && ($result['sent'] ?? 0) === $expectedRecipients);
-    check('Mails nur an empfangsbereite Konten', count($mails) === $mailCount + $expectedRecipients);
+    $queued = newsletter_send_campaign($userId, 'Nur aktive Konten', 'Test', $newSendToken());
+    check('Gesperrtes Konto wird beim Einreihen übersprungen',
+        ($queued['total'] ?? 0) === $expectedRecipients);
+    $disabledWorker = nl_drain_campaign((int)($queued['campaign_id'] ?? 0));
+    check('Gesperrtes Konto erhält keine Mail',
+        ($disabledWorker['sent'] ?? 0) === $expectedRecipients && count($mails) === $mailCount + $expectedRecipients);
     dbq('UPDATE users SET is_active = 1 WHERE id = ?', [$userId2]);
 
     $expectedRecipients = $baseActive + 2;
     $mailCount = count($mails);
-    $result = newsletter_send_campaign($userId, 'An alle', 'Test', $newSendToken());
+    $queued = newsletter_send_campaign($userId, 'An alle', 'Test', $newSendToken());
+    check('Beide Konten werden eingereiht', ($queued['total'] ?? 0) === $expectedRecipients);
+    $allWorker = nl_drain_campaign((int)($queued['campaign_id'] ?? 0));
     check('Beide Konten erhalten die Mail',
-        ($result['total'] ?? 0) === $expectedRecipients && ($result['sent'] ?? 0) === $expectedRecipients);
+        ($allWorker['sent'] ?? 0) === $expectedRecipients && ($allWorker['status'] ?? '') === 'sent');
     check('Mails an alle aktiven Konten', count($mails) === $mailCount + $expectedRecipients);
+
+    echo "\nBatch-Fortsetzung\n";
+    $batchQueued = newsletter_send_campaign($userId, 'Batch-Test', 'Test', $newSendToken());
+    $batchId = (int)($batchQueued['campaign_id'] ?? 0);
+    check('Batch-Kampagne eingereiht', ($batchQueued['ok'] ?? false) === true && $batchId > 0);
+    $mailCount = count($mails);
+    $firstBatch = newsletter_worker_run(1, $batchId);
+    check('Erster Batch verarbeitet genau eine Mail', ($firstBatch['sent'] ?? 0) === 1,
+        'sent=' . ($firstBatch['sent'] ?? 0));
+    check('Batch lässt die Kampagne in der Warteschlange', ($firstBatch['status'] ?? '') === 'queued');
+    $secondBatch = newsletter_worker_run(1, $batchId);
+    check('Zweiter Batch setzt fort', ($secondBatch['ok'] ?? false) === true);
+    check('Batch-Kampagne abgeschlossen', ($secondBatch['status'] ?? '') === 'sent',
+        (string)($secondBatch['status'] ?? ''));
+    check('Keine Mail im Batch doppelt', count($mails) === $mailCount + $expectedRecipients,
+        'mails=' . count($mails) . ', erwartet=' . ($mailCount + $expectedRecipients));
+    $batchCampaign = db_row(
+        'SELECT status, recipients_total, recipients_sent FROM newsletter_campaigns WHERE id = ?',
+        [$batchId]
+    );
+    check('Batch-Zähler stimmen', ($batchCampaign['status'] ?? '') === 'sent'
+        && (int)($batchCampaign['recipients_sent'] ?? 0) === $expectedRecipients);
+
+    echo "\nAbgebrochener Worker\n";
+    $staleToken = $newSendToken();
+    dbq(
+        'INSERT INTO newsletter_campaigns
+            (subject, body_text, send_token, status, created_by, created_at, started_at, heartbeat_at, recipients_total)
+         VALUES ("Abgebrochen", "Test", ?, "sending", ?, NOW(), NOW(), DATE_SUB(NOW(), INTERVAL 11 MINUTE), 1)',
+        [$staleToken, $userId]
+    );
+    $staleId = (int)db()->lastInsertId();
+    dbq(
+        'INSERT INTO newsletter_campaign_recipients (campaign_id, user_id, email, status)
+         VALUES (?, ?, ?, "sending")',
+        [$staleId, $userId, $email]
+    );
+    $mailCount = count($mails);
+    $staleWorker = newsletter_worker_run(25, $staleId);
+    check('Abgebrochener Lauf wird erkannt', ($staleWorker['ok'] ?? false) === true, $staleWorker['message']);
+    check('Unklare Mail wird nicht erneut gesendet', count($mails) === $mailCount);
+    check('Unklare Mail bleibt sichtbar',
+        (int)db_val('SELECT COUNT(*) FROM newsletter_campaign_recipients WHERE campaign_id = ? AND status = "uncertain"', [$staleId]) === 1);
+    check('Abgebrochene Kampagne wird nicht als Erfolg markiert',
+        in_array((string)db_val('SELECT status FROM newsletter_campaigns WHERE id = ?', [$staleId]), ['failed', 'partial'], true));
 
     echo "\nAbmeldung\n";
     check('Unbekannter Abmeldetoken ist ungültig', newsletter_unsubscribe(str_repeat('b', 64)) === 'invalid');
@@ -550,13 +618,29 @@ try {
     $welcomeFailToken = nl_extract_token((string)($mails[count($mails) - 1]['text'] ?? ''), 'confirm');
     check('Viertes Abo für Willkommensfehler angefordert', $welcomeFail['ok'] === true && $welcomeFailToken !== '');
     $failRecipients = [$email4];
-    $welcomeFailureSent = null;
-    check('Bestätigung bleibt bei Willkommensfehler aktiv',
-        newsletter_confirm($welcomeFailToken, $welcomeFailureSent) === 'confirmed');
-    check('Willkommensfehler wird gemeldet', $welcomeFailureSent === false);
+    $welcomeFailureQueued = null;
+    check('Bestätigung reiht Willkommensmail auch bei SMTP-Fehler ein',
+        newsletter_confirm($welcomeFailToken, $welcomeFailureQueued) === 'confirmed');
+    check('Willkommensmail ist dauerhaft vorgemerkt', $welcomeFailureQueued === true);
     check('Abo bleibt nach Willkommensfehler aktiv',
         (newsletter_subscriber($userId4)['status'] ?? '') === 'active');
+    $welcomeFailRun = newsletter_process_welcome_queue(10);
+    check('Willkommensfehler wird gezählt', $welcomeFailRun['ok'] === true && ($welcomeFailRun['failed'] ?? 0) >= 1);
+    $failedWelcome = newsletter_subscriber($userId4);
+    check('Willkommensjob bleibt fehlgeschlagen sichtbar', ($failedWelcome['welcome_status'] ?? '') === 'failed');
+    check('Willkommensversuch wurde gezählt', (int)($failedWelcome['welcome_attempts'] ?? 0) === 1);
+    check('Fehlermeldung ist für den Admin sichtbar', !empty($failedWelcome['welcome_last_error']));
+    $jobIds = array_map(static fn(array $job): int => (int)$job['user_id'], newsletter_welcome_jobs(100));
+    check('Fehlgeschlagener Job erscheint in der Admin-Sicht', in_array($userId4, $jobIds, true));
     $failRecipients = [];
+    check('Admin kann den Willkommensjob erneut einreihen', newsletter_retry_welcome($userId4) === true);
+    $retryJob = newsletter_subscriber($userId4);
+    check('Retry setzt den Job auf pending', ($retryJob['welcome_status'] ?? '') === 'pending');
+    check('Retry setzt die Versuche zurück', (int)($retryJob['welcome_attempts'] ?? -1) === 0);
+    $welcomeRetryRun = newsletter_process_welcome_queue(10);
+    check('Willkommensretry wird versendet', ($welcomeRetryRun['sent'] ?? 0) >= 1);
+    check('Willkommensjob ist danach sent',
+        (newsletter_subscriber($userId4)['welcome_status'] ?? '') === 'sent');
 
     echo "\nAufräumen\n";
     $username3 = 'nl3_' . $suffix;
@@ -584,20 +668,45 @@ try {
     $partialToken = nl_extract_token((string)($mails[count($mails) - 1]['text'] ?? ''), 'confirm');
     check('Zweites Abo für Teilfehler angefordert', $partialOptIn['ok'] === true && $partialToken !== '');
     check('Zweites Abo für Teilfehler bestätigt', newsletter_confirm($partialToken) === 'confirmed');
+    newsletter_process_welcome_queue(10);
 
     $failRecipients = [$email];
     $result = newsletter_send_campaign($userId, 'Teilfehler-Test', 'Test', $newSendToken());
-    check('Teilfehler wird gemeldet', $result['ok'] === false);
+    $partialId = (int)($result['campaign_id'] ?? 0);
+    $partialWorker = nl_drain_campaign($partialId);
+    check('Teilfehler wird gemeldet', ($partialWorker['status'] ?? '') === 'partial',
+        (string)($partialWorker['status'] ?? ''));
     check('Teilfehler werden gezählt',
-        ($result['sent'] ?? 0) + ($result['failed'] ?? 0) === ($result['total'] ?? -1)
-        && ($result['failed'] ?? 0) >= 1);
+        ($partialWorker['failed'] ?? 0) >= 1);
     $failedCampaign = db_row(
         'SELECT status, recipients_total, recipients_sent, recipients_failed
-           FROM newsletter_campaigns ORDER BY id DESC LIMIT 1'
+           FROM newsletter_campaigns WHERE id = ?',
+        [$partialId]
     );
     check('Teilfehler haben den Status partial', ($failedCampaign['status'] ?? '') === 'partial');
     check('Fehler stehen im Kampagnenprotokoll',
         (int)($failedCampaign['recipients_failed'] ?? 0) >= 1);
+
+    $failRecipients = [];
+    $mailCount = count($mails);
+    $retryCampaign = newsletter_retry_campaign($partialId);
+    check('Kampagnenretry reiht nur Fehlgeschlagene ein', ($retryCampaign['ok'] ?? false) === true,
+        (string)($retryCampaign['message'] ?? ''));
+    check('Kampagnenretry zählt die Fehlgeschlagenen', ($retryCampaign['retried'] ?? 0) >= 1);
+    check('Kampagne steht nach Retry wieder auf queued',
+        (string)db_val('SELECT status FROM newsletter_campaigns WHERE id = ?', [$partialId]) === 'queued');
+    $retryWorker = nl_drain_campaign($partialId);
+    check('Kampagnenretry versendet nur die offene Mail', count($mails) === $mailCount + 1,
+        'mails=' . count($mails) . ', erwartet=' . ($mailCount + 1));
+    check('Kampagnenretry endet erfolgreich', ($retryWorker['status'] ?? '') === 'sent',
+        (string)($retryWorker['status'] ?? ''));
+    $retryCampaignRow = db_row(
+        'SELECT recipients_sent, recipients_failed FROM newsletter_campaigns WHERE id = ?',
+        [$partialId]
+    );
+    check('Kampagnenretry korrigiert die Zähler',
+        (int)($retryCampaignRow['recipients_failed'] ?? -1) === 0
+        && (int)($retryCampaignRow['recipients_sent'] ?? 0) === (int)($failedCampaign['recipients_total'] ?? 0));
     $failRecipients = [];
 } catch (Throwable $e) {
     check('Test ohne Ausnahme', false, $e->getMessage());
