@@ -496,7 +496,7 @@ header('Content-Type: text/html; charset=utf-8');
 (function () {
   var out = document.getElementById('out');
   var f = document.getElementById('f');
-  var done = false, phase = 0, ticks = 0, expected = null, pending = null;
+  var done = false, phase = 0, ticks = 0, mismatchTicks = 0, expected = null, pending = null;
 
   function finish(obj) { out.textContent = JSON.stringify(obj); done = true; }
   function save() {
@@ -530,6 +530,16 @@ header('Content-Type: text/html; charset=utf-8');
         }
 
         var n = parseInt(state.n, 10), walls = state.walls, start = parseInt(state.start, 10);
+        var beforeDoc = f.contentWindow.document;
+        var beforeTiles = beforeDoc.querySelectorAll('.maze-tile');
+        var beforeWalls = '';
+        for (var i = 0; i < beforeTiles.length; i++) {
+          beforeWalls += beforeTiles[i].classList.contains('is-wall') ? '1' : '0';
+        }
+        if (beforeWalls !== walls) {
+          finish({ error: 'Brett vor dem Reload weicht vom Spielstand ab', expected: walls, actual: beforeWalls });
+          return;
+        }
         var painted = '';
         for (var i = 0; i < n * n; i++) painted += i === start ? '1' : '0';
         var dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]], neighbor = -1;
@@ -553,9 +563,11 @@ header('Content-Type: text/html; charset=utf-8');
         state.finished = false;
         expected = {
           painted: neighbor >= 0 ? 2 : 1,
-          floorCount: n * n - (walls.split('1').length - 1),
           moves: 7,
-          levels: 15
+          levels: 15,
+          n: n,
+          start: start,
+          walls: beforeWalls
         };
         pending = state;
 
@@ -594,6 +606,7 @@ header('Content-Type: text/html; charset=utf-8');
         resume.click();
         phase = 3;
         ticks = 0;
+        mismatchTicks = 0;
         setTimeout(tick, 250);
         return;
       }
@@ -603,7 +616,36 @@ header('Content-Type: text/html; charset=utf-8');
         var progress = doc2.getElementById('mz-progress-label');
         var saved = save();
         var paintedTiles = doc2.querySelectorAll('.maze-tile.is-painted').length;
-        if (!progress || !saved || saved.moves !== 7 || paintedTiles !== expected.painted) {
+        var tiles = doc2.querySelectorAll('.maze-tile');
+        var actualWalls = '';
+        for (var t = 0; t < tiles.length; t++) {
+          actualWalls += tiles[t].classList.contains('is-wall') ? '1' : '0';
+        }
+        var levelIndex = saved ? (parseInt(saved.solved, 10) || 0) : 0;
+        var savedLevel = saved && Array.isArray(saved.levels) ? saved.levels[levelIndex] : null;
+        var savedWalls = saved && typeof saved.walls === 'string' ? saved.walls : '';
+        var savedLevelWalls = savedLevel && typeof savedLevel.walls === 'string' ? savedLevel.walls : '';
+        var matches = progress && saved && saved.moves === 7 && paintedTiles === expected.painted
+            && actualWalls === expected.walls && savedWalls === expected.walls
+            && savedLevelWalls === expected.walls
+            && parseInt(saved.n, 10) === expected.n && parseInt(saved.start, 10) === expected.start;
+        if (!matches) {
+          if (++mismatchTicks > 20) {
+            finish({
+              error: 'Fortsetzen lieferte nicht den erwarteten Stand',
+              expected: expected,
+              actual: {
+                painted: paintedTiles,
+                walls: actualWalls,
+                savedWalls: savedWalls,
+                savedLevelWalls: savedLevelWalls,
+                moves: saved ? saved.moves : null,
+                n: saved ? parseInt(saved.n, 10) : null,
+                start: saved ? parseInt(saved.start, 10) : null
+              }
+            });
+            return;
+          }
           setTimeout(tick, 250);
           return;
         }
@@ -615,7 +657,12 @@ header('Content-Type: text/html; charset=utf-8');
             moves: parseInt(doc2.getElementById('mz-moves').textContent, 10),
             progress: progress.textContent,
             levels: Array.isArray(saved.levels) ? saved.levels.length : null,
-            savePainted: paintCount(saved)
+            savePainted: paintCount(saved),
+            n: parseInt(saved.n, 10),
+            start: parseInt(saved.start, 10),
+            walls: actualWalls,
+            savedWalls: savedWalls,
+            savedLevelWalls: savedLevelWalls
           }
         });
         return;
@@ -1406,6 +1453,17 @@ try {
         check('Züge und 15 Gastlevel bleiben erhalten',
             (int)($mazeActual['moves'] ?? 0) === 7 && (int)($mazeActual['levels'] ?? 0) === 15,
             json_encode($mazeActual));
+        $mazeWalls = (string)($mazeExpected['walls'] ?? '');
+        check('Levelwände, Startfeld und Brett überleben den Reload',
+            $mazeWalls !== ''
+            && (string)($mazeActual['walls'] ?? '') === $mazeWalls
+            && (string)($mazeActual['savedWalls'] ?? '') === $mazeWalls
+            && (string)($mazeActual['savedLevelWalls'] ?? '') === $mazeWalls
+            && (int)($mazeActual['n'] ?? 0) === (int)($mazeExpected['n'] ?? -1)
+            && (int)($mazeActual['start'] ?? -1) === (int)($mazeExpected['start'] ?? -2),
+            'erwartet=' . $mazeWalls . ' · Brett=' . ($mazeActual['walls'] ?? '?')
+                . ' · gespeichert=' . ($mazeActual['savedWalls'] ?? '?')
+                . ' · Level=' . ($mazeActual['savedLevelWalls'] ?? '?'));
     }
 
     echo "\nMindestpunkt bei ausgeschöpftem Tageslimit\n";
