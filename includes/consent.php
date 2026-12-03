@@ -52,13 +52,7 @@ function consent_take_error(): string
 /** Nur projektinterne Weiterleitungsziele zulassen. */
 function consent_safe_redirect(string $raw): string
 {
-    $raw = trim($raw);
-    if ($raw === '' || strlen($raw) > 500) return 'dashboard.php';
-    if (str_contains($raw, '..') || str_contains($raw, '://') || str_starts_with($raw, '//')) {
-        return 'dashboard.php';
-    }
-    if (!preg_match('#^/?[A-Za-z0-9_\-./?=&%]+$#', $raw)) return 'dashboard.php';
-    return ltrim($raw, '/');
+    return safe_redirect_path($raw) ?? 'dashboard.php';
 }
 
 /** Aktuellen Pfad (relativ zur Plattform) für das Redirect-Feld. */

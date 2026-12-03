@@ -150,6 +150,17 @@ function require_admin(): void
     }
 }
 
+/**
+ * Rücksprungziel aus dem aktuellen Request (POST vor GET), nur intern.
+ * Arrays und fremde Ziele ergeben null.
+ */
+function request_redirect_path(): ?string
+{
+    $raw = $_POST['redirect'] ?? null;
+    if (!is_string($raw)) $raw = $_GET['redirect'] ?? '';
+    return is_string($raw) ? safe_redirect_path($raw) : null;
+}
+
 /** Login erzwingen (für Dashboard, Freunde, API-Endpunkte) */
 function require_login(): void
 {

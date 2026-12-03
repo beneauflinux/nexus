@@ -1,11 +1,11 @@
 <?php
 require_once __DIR__ . '/includes/init.php';
 
+if (is_logged_in()) redirect('dashboard.php');
+
 // Ziel nach erfolgreicher Registrierung (z. B. die Premium-Paywall eines
 // Spiels) einmal prüfen und über Fehler und das Formular hinweg erhalten.
-$redirectPath = safe_redirect_path((string)($_POST['redirect'] ?? ($_GET['redirect'] ?? '')));
-
-if (is_logged_in()) redirect($redirectPath ?? 'dashboard.php');
+$redirectPath = request_redirect_path();
 
 $errors = [];
 $username = $email = $birthdate = '';
@@ -115,7 +115,7 @@ page_header(['title' => 'Registrieren – ' . APP_NAME, 'nav' => 'register']);
             </div>
             <?php endif; ?>
 
-            <form method="post" action="<?= e(url('register.php' . ($redirectPath !== null ? '?redirect=' . rawurlencode($redirectPath) : ''))) ?>" autocomplete="on">
+            <form method="post" action="<?= e(url_with_redirect('register.php', $redirectPath)) ?>" autocomplete="on">
                 <?= csrf_field() ?>
                 <input type="hidden" name="redirect" value="<?= e($redirectPath ?? '') ?>">
                 <div class="field">
@@ -166,7 +166,7 @@ page_header(['title' => 'Registrieren – ' . APP_NAME, 'nav' => 'register']);
             </form>
 
             <p class="center mt-2 text-muted">
-                Bereits registriert? <a href="<?= url('login.php' . ($redirectPath !== null ? '?redirect=' . rawurlencode($redirectPath) : '')) ?>">Jetzt anmelden</a>
+                Bereits registriert? <a href="<?= url_with_redirect('login.php', $redirectPath) ?>">Jetzt anmelden</a>
             </p>
         </div>
     </div>

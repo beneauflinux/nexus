@@ -713,8 +713,8 @@ function store_require_game_access(array $game): void
             </form>
             <?php endif; ?>
           <?php else: ?>
-            <a class="btn btn-primary" href="<?= url('login.php?redirect=' . urlencode(game_path((string)$game['game_key']))) ?>">Anmelden &amp; freischalten</a>
-            <a class="btn btn-ghost" href="<?= url('register.php?redirect=' . urlencode(game_path((string)$game['game_key']))) ?>">Registrieren &amp; freischalten</a>
+            <a class="btn btn-primary" href="<?= url_with_redirect('login.php', game_path((string)$game['game_key'])) ?>">Anmelden &amp; freischalten</a>
+            <a class="btn btn-ghost" href="<?= url_with_redirect('register.php', game_path((string)$game['game_key'])) ?>">Registrieren &amp; freischalten</a>
           <?php endif; ?>
           <a class="btn btn-ghost" href="<?= url('shop.php?tab=games') ?>">Zum Punkte-Shop</a>
         </div>

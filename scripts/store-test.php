@@ -498,6 +498,21 @@ try {
     st_check('Save/Load ohne Kauf ist gesperrt', empty($saveBlocked['ok']) && empty($loadBlocked['ok'])
         && (int)($saveBlocked['__status'] ?? 0) === 403 && (int)($loadBlocked['__status'] ?? 0) === 403);
 
+    // Rücksprungziele: nur projektinterne Pfade, keine fremden Hosts oder Ausbrüche.
+    st_check('Rücksprungprüfung erlaubt interne Pfade',
+        safe_redirect_path('games/2048/') === 'games/2048/'
+        && safe_redirect_path('/profile.php?id=3') === 'profile.php?id=3');
+    st_check('Rücksprungprüfung blockt fremde Ziele und Ausbrüche',
+        safe_redirect_path('https://evil.example/') === null
+        && safe_redirect_path('//evil.example/') === null
+        && safe_redirect_path('games/../../login.php') === null
+        && safe_redirect_path("games\\flappy") === null
+        && safe_redirect_path("games/\x00flappy") === null);
+    $_POST['redirect'] = ['games/2048/'];
+    $arrayTarget = request_redirect_path();
+    unset($_POST['redirect']);
+    st_check('Rücksprungprüfung ignoriert Arrays', $arrayTarget === null);
+
     // Gast-Paywall: Der Anmelden-Button muss das Spiel als Rücksprungziel
     // mitnehmen – und der Login muss nach Erfolg (wie nach einem Fehlversuch)
     // wieder bei der Premium-Paywall des Spiels landen, nicht im Katalog.

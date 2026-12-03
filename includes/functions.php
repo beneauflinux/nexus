@@ -56,6 +56,12 @@ function url(string $path = ''): string
     return BASE_URL . '/' . ltrim($path, '/');
 }
 
+/** Interne URL mit optionalem Rücksprungziel (?redirect=…). */
+function url_with_redirect(string $path, ?string $redirectPath): string
+{
+    return url($path . ($redirectPath !== null ? '?redirect=' . rawurlencode($redirectPath) : ''));
+}
+
 /**
  * Änderungszeit einer Datei im Projektordner (0, wenn sie fehlt).
  */
@@ -143,20 +149,18 @@ function game_url(string $gameKey): string
 /**
  * Projektinternes Rücksprungziel prüfen (z. B. "games/flappy/").
  *
- * Erlaubt nur relative Pfade ohne Protokoll, Host, ".." oder Steuerzeichen.
- * Gibt null zurück, wenn das Ziel unbrauchbar ist.
+ * Erlaubt nur relative Pfade aus Buchstaben, Zahlen und . _ - / ? = & %.
+ * Schema, Host, Backslash, Steuerzeichen und ".."-Segmente sind damit
+ * ausgeschlossen. Gibt null zurück, wenn das Ziel unbrauchbar ist.
  */
 function safe_redirect_path(string $raw): ?string
 {
     $path = trim($raw);
-    if ($path === '' || strlen($path) > 500) return null;
-    if (preg_match('#[\x00-\x1F\x7F\\\\]#', $path) === 1) return null;
-    if (str_contains($path, '://') || str_starts_with($path, '//')) return null;
+    if ($path === '' || strlen($path) > 500 || str_starts_with($path, '//')) return null;
 
     $path = ltrim($path, '/');
     if ($path === '' || str_contains($path, '..')) return null;
-    if (preg_match('#^[A-Za-z0-9_\-./?=&%]+$#', $path) !== 1) return null;
-    return $path;
+    return preg_match('#^[A-Za-z0-9_\-./?=&%]+$#', $path) === 1 ? $path : null;
 }
 
 /** Weiterleitung (relativ zum Projekt-Root) */
