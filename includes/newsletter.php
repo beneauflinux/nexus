@@ -16,6 +16,7 @@ const NEWSLETTER_MAX_SUBJECT_LENGTH = 190;
 const NEWSLETTER_CONFIRM_TTL_DAYS = 30;
 const NEWSLETTER_RESEND_COOLDOWN_SECONDS = 60;
 const NEWSLETTER_SEND_STALE_MINUTES = 10;
+const NEWSLETTER_SEND_LOCK = 'nexus_newsletter_send';
 
 /** Sind Tabellen und Härtungsspalten vorhanden? */
 function newsletter_schema_ready(): bool
@@ -44,6 +45,14 @@ function newsletter_schema_ready(): bool
                     return $ready = false;
                 }
             }
+        }
+        $uniqueTokenIndex = (int)db_val(
+            'SELECT COUNT(*) FROM information_schema.STATISTICS
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = "newsletter_campaigns"
+                AND INDEX_NAME = "uq_nl_campaign_token" AND NON_UNIQUE = 0'
+        );
+        if ($uniqueTokenIndex < 1) {
+            return $ready = false;
         }
     } catch (Throwable $e) {
         error_log('[GamingPlatform] Newsletter-Schema prüfen: ' . $e->getMessage());
@@ -688,7 +697,45 @@ function newsletter_campaign_content(string $body, string $unsubscribeUrl): arra
  *
  * @return array{ok:bool,message:string,campaign_id?:int,total?:int,sent?:int,failed?:int}
  */
+/**
+ * Exklusiver, datenbankweiter Versand-Lock. Er verhindert, dass zwei
+ * Admin-Sitzungen gleichzeitig dieselbe Empfängerliste versenden. Der Lock
+ * hängt an der DB-Verbindung und wird bei einem Prozessabbruch automatisch
+ * freigegeben.
+ */
+function newsletter_send_lock_acquire(): bool
+{
+    try {
+        return (int)db_val('SELECT GET_LOCK(?, 0)', [NEWSLETTER_SEND_LOCK]) === 1;
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Newsletter-Versand-Lock: ' . $e->getMessage());
+        return false;
+    }
+}
+
+function newsletter_send_lock_release(): void
+{
+    try {
+        dbq('SELECT RELEASE_LOCK(?)', [NEWSLETTER_SEND_LOCK])->fetchColumn();
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Newsletter-Versand-Lock freigeben: ' . $e->getMessage());
+    }
+}
+
 function newsletter_send_campaign(int $adminId, string $subject, string $body, string $sendToken): array
+{
+    if (!newsletter_send_lock_acquire()) {
+        return ['ok' => false, 'message' => 'Ein anderer Newsletter-Versand läuft noch. Bitte warte, bis er abgeschlossen ist, und prüfe dann die Kampagnenliste.'];
+    }
+    try {
+        return newsletter_send_campaign_unlocked($adminId, $subject, $body, $sendToken);
+    } finally {
+        newsletter_send_lock_release();
+    }
+}
+
+/** Interne Versandlogik; der öffentliche Einstieg hält den Versand-Lock. */
+function newsletter_send_campaign_unlocked(int $adminId, string $subject, string $body, string $sendToken): array
 {
     if (!newsletter_schema_ready()) {
         return ['ok' => false, 'message' => 'Die Newsletter-Tabellen fehlen. Bitte die Migration einspielen.'];
@@ -717,7 +764,7 @@ function newsletter_send_campaign(int $adminId, string $subject, string $body, s
     // Lauf blockiert dagegen einen zweiten Start (z. B. nach einem Timeout).
     dbq(
         'UPDATE newsletter_campaigns
-            SET status = "failed", sent_at = NOW()
+            SET status = "failed", sent_at = NOW(), send_token = NULL
           WHERE status = "sending"
             AND created_at < DATE_SUB(NOW(), INTERVAL ' . NEWSLETTER_SEND_STALE_MINUTES . ' MINUTE)'
     );
@@ -752,6 +799,8 @@ function newsletter_send_campaign(int $adminId, string $subject, string $body, s
     }
 
     $campaignId = (int)db()->lastInsertId();
+    // Ab dem angelegten Kampagnendatensatz ist der Formular-Token verbraucht.
+    newsletter_consume_send_token($sendToken);
     $sent = 0;
     $failed = 0;
 

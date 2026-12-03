@@ -35,11 +35,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $result = ['ok' => false, 'message' => 'Bitte das Häkchen „Ich habe den Text geprüft“ setzen, bevor du an alle verschickst.'];
         } else {
             $result = newsletter_send_campaign((int)$me['id'], $subject, $body, (string)($_POST['send_token'] ?? ''));
-            if (($result['ok'] ?? false) === true || !empty($result['campaign_id'])) {
-                // Erst ein gestarteter Versand verbraucht den Sitzungstoken;
-                // bei Validierungsfehlern bleibt derselbe Token gültig.
-                newsletter_consume_send_token((string)($_POST['send_token'] ?? ''));
-            }
         }
     } else {
         $result = ['ok' => false, 'message' => 'Unbekannte Aktion.'];

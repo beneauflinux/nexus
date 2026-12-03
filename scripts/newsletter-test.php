@@ -347,6 +347,26 @@ try {
     check('Doppelter Versand legt keine Kampagne an',
         (int)db_val('SELECT COUNT(*) FROM newsletter_campaigns') === $baseCampaigns + 1);
 
+    echo "\nTimeout und Retry\n";
+    $staleToken = $newSendToken();
+    dbq(
+        'INSERT INTO newsletter_campaigns
+            (subject, body_text, send_token, status, created_by, created_at, recipients_total)
+         VALUES ("Timeout alt", "Test", ?, "sending", ?, DATE_SUB(NOW(), INTERVAL 11 MINUTE), 1)',
+        [$staleToken, $userId]
+    );
+    $_SESSION['newsletter_send_token'] = $staleToken;
+    $mailCount = count($mails);
+    $retry = newsletter_send_campaign($userId, 'Nach Timeout', 'Test', $staleToken);
+    check('Stale-Versand erlaubt Retry mit demselben Token', $retry['ok'] === true, $retry['message']);
+    check('Retry sendet genau einmal', count($mails) === $mailCount + 1);
+    check('Retry verbraucht den Sitzungstoken', empty($_SESSION['newsletter_send_token']));
+    $staleCampaign = db_row(
+        'SELECT status, send_token FROM newsletter_campaigns WHERE subject = "Timeout alt" ORDER BY id DESC LIMIT 1'
+    );
+    check('Stale-Kampagne ist fehlgeschlagen', ($staleCampaign['status'] ?? '') === 'failed');
+    check('Stale-Kampagne gibt den Token frei', empty($staleCampaign['send_token']));
+
     echo "\nZweites Konto und Sperre\n";
     $username2 = 'nl2_' . $suffix;
     $email2    = $username2 . '@example.invalid';
