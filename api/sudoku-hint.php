@@ -151,7 +151,7 @@ try {
         $quantity = (int)($stmt->fetchColumn() ?: 0);
         if ($quantity < 1) {
             $pdo->rollBack();
-            json_error('Keine Tipp-Marken vorhanden. Kaufe Tipps im Style-Shop.', 409);
+            json_error('Keine Tipp-Marken vorhanden. Kaufe Tipps im Punkte-Shop.', 409);
         }
 
         $pdo->prepare(

@@ -111,12 +111,18 @@ $recentAch = dbq(
 
 // ---- Offene Spielstände ----
 $saves = dbq(
-    'SELECT g.game_key, g.name, sav.updated_at
+    'SELECT g.id, g.game_key, g.name, g.is_premium, sav.updated_at
        FROM game_saves sav JOIN games g ON g.id = sav.game_id
       WHERE sav.user_id = ?
       ORDER BY sav.updated_at DESC',
     [$user['id']]
 )->fetchAll();
+// Gespeicherte Premium-Spielstände erst nach der Freischaltung anbieten:
+// Sonst führt "Fortsetzen" nur zur Paywall.
+$saves = array_values(array_filter(
+    $saves,
+    fn(array $s): bool => store_game_unlocked((int)$user['id'], $s)
+));
 
 // ---- Tägliche Challenge ----
 $dailyStreak = daily_streak((int)$user['id']);

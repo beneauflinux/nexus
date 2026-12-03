@@ -1,6 +1,6 @@
 <?php
 /**
- * Style-Shop und Punkte-Währung.
+ * Punkte-Shop und Punkte-Währung.
  * ============================================================================
  * total_points bleibt die Lebenszeit-Punktzahl. Ausgegeben wird ausschließlich
  * über points_spent; damit bleiben Rangliste, Level und Erfolge unverändert.
@@ -259,10 +259,10 @@ function store_game_item(array $game, bool $boss = false): ?array
         'game_id'    => (int)$game['id'],
         'game_key'   => (string)$game['game_key'],
         'name'       => (string)$game['name'],
-        'description'=> (string)($game['description'] ?? 'Premium-Spiel') . ' Einmalig freischalten und dauerhaft spielen.',
+        'description'=> (string)($game['description'] ?? 'Premium-Spiel'),
         'price'      => (int)$game['unlock_price'],
         'min_level'  => (int)$game['unlock_min_level'],
-        'icon'       => '🔓',
+        'icon'       => game_icon((string)($game['cover_key'] ?? 'default')),
     ];
 }
 
@@ -658,6 +658,13 @@ function store_require_game_access(array $game): void
     if ($user && store_game_unlocked((int)$user['id'], $game)) return;
 
     $item = store_game_item($game, false);
+    $level = $user ? store_user_level_by_id((int)$user['id']) : 0;
+    $requiredLevel = (int)($item['min_level'] ?? 1);
+    $levelMissing = $item !== null && $level < $requiredLevel;
+    $balance = $user ? user_points_balance((int)$user['id']) : 0;
+    $missingPoints = $item !== null ? max(0, (int)$item['price'] - $balance) : 0;
+    $blocked = $levelMissing || $missingPoints > 0;
+
     page_header(['title' => (string)$game['name'] . ' – Premium | ' . APP_NAME, 'nav' => 'games']);
     ?>
     <main>
@@ -670,13 +677,27 @@ function store_require_game_access(array $game): void
           <?php if ($item): ?>
             <div class="paywall-price">
               <strong><?= nf((int)$item['price']) ?> 💠</strong>
-              <span>ab Level <?= (int)$item['min_level'] ?></span>
+              <span>ab Level <?= $requiredLevel ?></span>
             </div>
           <?php endif; ?>
           <?php if ($user): ?>
-            <p class="text-muted" style="font-size:.9rem;">Dein Guthaben: <strong><?= nf(user_points_balance((int)$user['id'])) ?> 💠</strong></p>
+            <p class="text-muted" style="font-size:.9rem;">
+              Dein Guthaben: <strong><?= nf($balance) ?> 💠</strong>
+              · Dein Level: <strong><?= $level ?></strong>
+            </p>
             <?php if (!$item): ?>
               <p class="text-muted">Dieses Premium-Spiel ist derzeit nicht im Shop verfügbar. Bitte versuche es später erneut.</p>
+            <?php elseif ($levelMissing): ?>
+              <p class="alert alert-warning game-paywall-note">
+                🔒 Du brauchst <strong>Level <?= $requiredLevel ?></strong>.
+                Dir <?= ($requiredLevel - $level) === 1 ? 'fehlt' : 'fehlen' ?> noch <strong><?= $requiredLevel - $level ?> Level</strong> –
+                XP sammelst du in jeder gewerteten Runde, zum Beispiel in den
+                <a href="<?= url('games.php') ?>">freien Spielen</a>.
+              </p>
+            <?php elseif ($missingPoints > 0): ?>
+              <p class="alert alert-info game-paywall-note">
+                💠 Dir <?= $missingPoints === 1 ? 'fehlt' : 'fehlen' ?> noch <strong><?= nf($missingPoints) ?> <?= $missingPoints === 1 ? 'Punkt' : 'Punkte' ?></strong> für die Freischaltung.
+              </p>
             <?php endif; ?>
             <?php if ($item): ?>
             <form method="post" action="<?= url('shop.php') ?>">
@@ -684,13 +705,17 @@ function store_require_game_access(array $game): void
               <input type="hidden" name="action" value="buy">
               <input type="hidden" name="item" value="<?= e((string)$item['key']) ?>">
               <input type="hidden" name="next" value="game">
-              <button class="btn btn-primary" type="submit">Für <?= nf((int)$item['price']) ?> 💠 freischalten</button>
+              <button class="btn btn-primary" type="submit" <?= $blocked ? 'disabled' : '' ?>>
+                <?= $levelMissing
+                    ? 'Ab Level ' . $requiredLevel . ' freischalten'
+                    : ($missingPoints > 0 ? 'Zu wenig Punkte' : 'Für ' . nf((int)$item['price']) . ' 💠 freischalten') ?>
+              </button>
             </form>
             <?php endif; ?>
           <?php else: ?>
             <a class="btn btn-primary" href="<?= url('login.php?redirect=' . urlencode('games.php')) ?>">Anmelden &amp; freischalten</a>
           <?php endif; ?>
-          <a class="btn btn-ghost" href="<?= url('shop.php?tab=games') ?>">Zum Style-Shop</a>
+          <a class="btn btn-ghost" href="<?= url('shop.php?tab=games') ?>">Zum Punkte-Shop</a>
         </div>
       </div>
     </main>

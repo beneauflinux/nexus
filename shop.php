@@ -1,5 +1,5 @@
 <?php
-/** Style-Shop: Kosmetik, Tipp-Pakete, Premium-Spiele und Boss-Modi. */
+/** Punkte-Shop: Kosmetik, Tipp-Pakete, Premium-Spiele und Boss-Modi. */
 require_once __DIR__ . '/includes/init.php';
 require_login();
 
@@ -113,7 +113,7 @@ function shop_is_equipped(array $item, array $equipped): bool
     return $slot !== '' && (($equipped[$slot] ?? '') === ($item['key'] ?? ''));
 }
 
-page_header(['title' => 'Style-Shop – ' . APP_NAME, 'nav' => 'shop']);
+page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
 ?>
 
 <main>
@@ -123,9 +123,9 @@ page_header(['title' => 'Style-Shop – ' . APP_NAME, 'nav' => 'shop']);
 
     <div class="shop-hero">
       <div>
-        <span class="badge badge-ach">🛍️ Style-Shop</span>
-        <h1>Deine Punkte. Dein Look.</h1>
-        <p class="sub">Kaufe dauerhafte Customizations, Tipp-Pakete und künftige Premium-Inhalte. Rang und Level bleiben unberührt.</p>
+        <span class="badge badge-ach">🛍️ Punkte-Shop</span>
+        <h1>Deine Punkte. Mehr Style. Mehr Spiel.</h1>
+        <p class="sub">Kaufe dauerhafte Customizations, Tipp-Pakete und Premium-Spiele. Rang und Level bleiben unberührt.</p>
       </div>
       <div class="shop-wallet">
         <span class="shop-wallet-label">Verfügbar</span>
@@ -155,6 +155,10 @@ page_header(['title' => 'Style-Shop – ' . APP_NAME, 'nav' => 'shop']);
     <?php if ($tab === 'hints'): ?>
     <section class="shop-note">
       <strong>So funktionieren Tipps:</strong> Jedes Sudoku hat 3 kostenlose Hinweise. Danach verbrauchst du eine Tipp-Marke; sie wird erst beim Abruf eines Tipps serverseitig abgezogen.
+    </section>
+    <?php elseif ($tab === 'games'): ?>
+    <section class="shop-note">
+      <strong>Premium-Spiele:</strong> Einmal freischalten, dauerhaft spielen. Der Mindestlevel gilt beim Kauf – danach bleibt der Zugang bestehen.
     </section>
     <?php endif; ?>
 

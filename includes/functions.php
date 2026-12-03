@@ -400,6 +400,7 @@ function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?b
                 <span class="badge badge-cat"><?= e($game['category']) ?></span>
                 <?php if ($premium && !$unlocked): ?>
                 <span class="badge badge-ach">🔒 Premium · <?= nf((int)($game['unlock_price'] ?? 0)) ?> 💠</span>
+                <span class="badge badge-level">ab Level <?= (int)($game['unlock_min_level'] ?? 1) ?></span>
                 <?php endif; ?>
                 <?php
                 $achGroup = game_achievement_progress((string)$game['game_key'], $achUser ? (int)$achUser['id'] : null);

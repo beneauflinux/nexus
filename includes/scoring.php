@@ -963,10 +963,7 @@ function score_maze(array $session, array $result, int $serverDuration): array
  */
 function score_flappy(array $session, array $result, int $serverDuration): array
 {
-    // Bei der Tages-Challenge spielen alle dieselben Röhren: nur der Tagesseed zählt.
-    $seed = 0;
-    $cfg = flappy_config();
-
+    // Seed-Replay: Der Client sendet nur Flügelschläge, der Server spielt nach.
     $state = null;
     if (!empty($session['state_json'])) {
         $decoded = json_decode((string)$session['state_json'], true);
@@ -980,10 +977,9 @@ function score_flappy(array $session, array $result, int $serverDuration): array
     $cfg = flappy_config($difficulty);
 
     if (daily_session_date($session) !== null) {
-        $challenge = daily_challenge('flappy');
-        if (!$challenge || (int)$challenge['seed'] !== $seed) {
-            json_error('Der Seed gehört nicht zur Tages-Challenge.', 422);
-        }
+        // Flattervogel ist Premium und nimmt nicht mehr an der Tages-Challenge
+        // teil. Offene Altversuche werden von der Migration geschlossen.
+        json_error('Flattervogel nimmt nicht mehr an der Tages-Challenge teil.', 409);
     }
 
     $flaps = $result['flaps'] ?? null;

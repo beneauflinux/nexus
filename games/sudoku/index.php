@@ -92,7 +92,7 @@ page_header([
         <p class="gp-help text-muted center">
           Tastatur: <strong>1–9</strong> setzen · <strong>0/Backspace</strong> löschen · <strong>Pfeile</strong> navigieren ·
           richtig gesetzte Zahlen sind gesperrt. Dein Spielstand wird automatisch gespeichert.
-          Nach den 3 kostenlosen Hinweisen kannst du <a href="<?= url('shop.php?tab=hints') ?>">Tipp-Pakete im Style-Shop</a> kaufen.
+          Nach den 3 kostenlosen Hinweisen kannst du <a href="<?= url('shop.php?tab=hints') ?>">Tipp-Pakete im Punkte-Shop</a> kaufen.
         </p>
       </div>
     </section>

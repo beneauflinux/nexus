@@ -10,7 +10,9 @@
  *
  * Es werden ausschließlich Wegwerfkonten angelegt und am Ende gelöscht.
  * Die Premium-/Boss-Flags von 2048 und Sudoku werden für die Dauer des Tests
- * gesetzt und im finally-Block wiederhergestellt.
+ * gesetzt und im finally-Block wiederhergestellt. Flattervogel ist dagegen
+ * dauerhaft Premium (Level 5, 1.000 Punkte); diese Produktkonfiguration wird
+ * geprüft und absichtlich nicht zurückgesetzt.
  */
 
 declare(strict_types=1);
@@ -204,13 +206,44 @@ $createdIds = [];
 $g2048 = db_row('SELECT * FROM games WHERE game_key = "g2048"');
 $sudoku = db_row('SELECT * FROM games WHERE game_key = "sudoku"');
 $connectFour = db_row('SELECT * FROM games WHERE game_key = "connect-four"');
-if (!$g2048 || !$sudoku || !$connectFour) {
-    fwrite(STDERR, "g2048 oder Sudoku fehlt in der Datenbank.\n");
+$flappy = db_row('SELECT * FROM games WHERE game_key = "flappy"');
+if (!$g2048 || !$sudoku || !$connectFour || !$flappy) {
+    fwrite(STDERR, "g2048, Sudoku, Vier gewinnt oder Flattervogel fehlt in der Datenbank.\n");
     exit(2);
 }
 
+$migrationFiles = migration_files();
+$storeMigrationPos = array_search('migrate-store.sql', $migrationFiles, true);
+$flappyMigrationPos = array_search('migrate-store_1-flappy-premium.sql', $migrationFiles, true);
+$closeDailyPos = array_search('migrate-store_2-close-premium-dailies.sql', $migrationFiles, true);
+$level5Pos = array_search('migrate-store_3-flappy-level5.sql', $migrationFiles, true);
+
+/** Einfache SQL-Migration aus database/ zeilenweise ausführen (nur für Tests). */
+$runMigrationFile = static function (string $filename): void {
+    $sql = (string)file_get_contents(APP_ROOT . '/database/' . $filename);
+    $sql = (string)preg_replace('/^\s*--.*$/m', '', $sql);
+    foreach (array_filter(array_map('trim', explode(';', $sql))) as $statement) {
+        db()->exec($statement);
+    }
+};
+
 try {
     // -------------------------------------------------------------- 1. Katalog & Migration
+    // Die Flattervogel-Migration setzt Spalten aus migrate-store.sql voraus.
+    // Der Dateiname muss deshalb alphabetisch danach einsortieren.
+    st_check('Flattervogel-Migration läuft nach der Shop-Migration',
+        $storeMigrationPos !== false && $flappyMigrationPos !== false
+        && $storeMigrationPos < $flappyMigrationPos);
+    st_check('Premium-Daily-Aufräumung läuft nach der Premium-Migration',
+        $flappyMigrationPos !== false && $closeDailyPos !== false
+        && $flappyMigrationPos < $closeDailyPos);
+    st_check('Level-5-Migration läuft nach der Aufräum-Migration',
+        $closeDailyPos !== false && $level5Pos !== false
+        && $closeDailyPos < $level5Pos);
+    st_check('Keine offenen Tagesversuche für Premium-Spiele', (int)db_val(
+        'SELECT COUNT(*) FROM daily_attempts da JOIN games g ON g.game_key = da.game_key
+          WHERE g.is_premium = 1 AND da.finished_at IS NULL'
+    ) === 0);
     $static = store_static_catalog();
     $keys = array_keys($static);
     st_check('Katalogschlüssel sind eindeutig', count($keys) === count(array_unique($keys)));
@@ -495,6 +528,221 @@ try {
     dbq('UPDATE games SET is_premium = ?, unlock_price = ?, unlock_min_level = ? WHERE id = ?', [
         (int)$sudoku['is_premium'], (int)$sudoku['unlock_price'], (int)$sudoku['unlock_min_level'], $sudoku['id'],
     ]);
+
+    // -------------------------------------------------------------- 8b. Flattervogel
+    // Produktentscheidung: Flattervogel ist Premium, kostet 1.000 Punkte und
+    // verlangt Level 5. Die Werte kommen aus der Migration, nicht aus dem Test.
+    st_check('Flattervogel ist als Premium-Spiel konfiguriert', (int)$flappy['is_premium'] === 1);
+    st_check('Flattervogel kostet 1.000 Punkte', (int)$flappy['unlock_price'] === 1000);
+    st_check('Flattervogel verlangt Level 5', (int)$flappy['unlock_min_level'] === 5);
+    // Bestehende Installationen hatten Level 10: Die neue Migration muss den
+    // vorhandenen Wert tatsächlich auf 5 senken.
+    dbq('UPDATE games SET unlock_min_level = 10 WHERE id = ?', [$flappy['id']]);
+    $runMigrationFile('migrate-store_3-flappy-level5.sql');
+    st_check('Level-5-Migration senkt bestehendes Level 10 auf 5', (int)db_val(
+        'SELECT unlock_min_level FROM games WHERE id = ?', [$flappy['id']]
+    ) === 5);
+    // Der Dump ist der Weg für frische Installationen (dev-db.php baselined
+    // die Migrationen). Er muss dieselbe Produktkonfiguration enthalten.
+    $dump = (string)file_get_contents(APP_ROOT . '/database/database.sql');
+    st_check('database.sql setzt Flattervogel ebenfalls auf Premium', preg_match(
+        "~UPDATE\\s+games\\s+SET\\s+is_premium\\s*=\\s*1,\\s*unlock_price\\s*=\\s*1000,\\s*unlock_min_level\\s*=\\s*5\\s+WHERE\\s+game_key\\s*=\\s*'flappy'~s",
+        $dump
+    ) === 1);
+
+    $flappyKey = 'game:' . $flappy['id'];
+    $flappyItem = store_item($flappyKey);
+    st_check('Flattervogel steht mit Preis und Level im Shop', $flappyItem !== null
+        && ($flappyItem['kind'] ?? '') === 'game'
+        && (int)$flappyItem['price'] === 1000
+        && (int)$flappyItem['min_level'] === 5);
+    $flappyShop = $clientB->request('GET', '/shop.php?tab=games')['body'];
+    st_check('Shop-Spiele-Tab zeigt Flattervogel mit Level-Sperre',
+        str_contains($flappyShop, 'Flattervogel')
+        && str_contains($flappyShop, '1.000')
+        && str_contains($flappyShop, 'ab Level 5'));
+    st_check('Flattervogel fehlt in der Tages-Challenge', !isset(daily_games()['flappy']));
+
+    $legacyDailyLink = $clientB->request('GET', '/daily.php?game=flappy', null, false, false);
+    st_check('Alter Daily-Link führt zum Premium-Spiel',
+        (int)$legacyDailyLink['code'] === 302
+        && str_contains((string)$legacyDailyLink['location'], '/games/flappy/'));
+
+    // Ein alter Spielstand darf ohne Freischaltung nicht als "Weiterspielen"
+    // angeboten werden – sonst führt der Link nur zur Paywall.
+    dbq('INSERT INTO game_saves (user_id, game_id, slot, state, updated_at) VALUES (?, ?, "auto", "{}", NOW())', [$b['id'], $flappy['id']]);
+    $gamesPageB = $clientB->request('GET', '/games.php');
+    st_check('Gesperrter Premium-Spielstand fehlt in "Weiterspielen"',
+        (int)$gamesPageB['code'] === 200
+        && str_contains($gamesPageB['body'], 'Spiele-Bibliothek')
+        && !str_contains($gamesPageB['body'], 'Weiterspielen'));
+    $dashPageB = $clientB->request('GET', '/dashboard.php');
+    st_check('Gesperrter Premium-Spielstand fehlt im Dashboard',
+        (int)$dashPageB['code'] === 200
+        && str_contains($dashPageB['body'], 'Dein Fortschritt')
+        && !str_contains($dashPageB['body'], '💾 Spielstände'));
+
+    // Aufräum-Migration mit einem echten offenen Altversuch prüfen: Die
+    // Migration wird als Datei ausgeführt, nicht als nachgebaute SQL-Kopie.
+    $legacyToken = bin2hex(random_bytes(32));
+    dbq(
+        'INSERT INTO game_sessions (user_id, game_id, difficulty, state_json, token, status, started_at)
+         VALUES (?, ?, "medium", ?, ?, "active", NOW() - INTERVAL 10 SECOND)',
+        [$b['id'], $flappy['id'], json_encode(['seed' => 123456, 'daily' => daily_today()]), $legacyToken]
+    );
+    $legacySessionId = (int)db()->lastInsertId();
+    dbq(
+        'INSERT INTO daily_attempts (challenge_date, game_key, user_id, session_id, started_at)
+         VALUES (?, "flappy", ?, ?, NOW() - INTERVAL 10 SECOND)',
+        [daily_today(), $b['id'], $legacySessionId]
+    );
+
+    // Zweiter Altversuch mit bereits vorhandener Wertung: Die Migration darf
+    // diese Werte nicht auf 0 zurücksetzen, sondern nur den Versuch schließen.
+    $legacyLowToken = bin2hex(random_bytes(32));
+    dbq(
+        'INSERT INTO game_sessions (user_id, game_id, difficulty, state_json, token, status, started_at)
+         VALUES (?, ?, "medium", ?, ?, "active", NOW() - INTERVAL 10 SECOND)',
+        [$low['id'], $flappy['id'], json_encode(['seed' => 654321, 'daily' => daily_today()]), $legacyLowToken]
+    );
+    $legacyLowSessionId = (int)db()->lastInsertId();
+    dbq(
+        'INSERT INTO daily_attempts (challenge_date, game_key, user_id, session_id, started_at, score_value, points, detail_json)
+         VALUES (?, "flappy", ?, ?, NOW() - INTERVAL 10 SECOND, 42, 7, ?)',
+        [daily_today(), $low['id'], $legacyLowSessionId, json_encode(['legacy' => true])]
+    );
+
+    $runMigrationFile('migrate-store_2-close-premium-dailies.sql');
+
+    $legacyAttempt = db_row(
+        'SELECT finished_at, score_value, points, detail_json
+           FROM daily_attempts
+          WHERE challenge_date = ? AND game_key = "flappy" AND user_id = ?',
+        [daily_today(), $b['id']]
+    );
+    $legacySession = db_row('SELECT status, finished_at FROM game_sessions WHERE id = ?', [$legacySessionId]);
+    $legacyDetail = json_decode((string)($legacyAttempt['detail_json'] ?? ''), true);
+    st_check('Aufräum-Migration schließt offenen Premium-Tagesversuch',
+        !empty($legacyAttempt['finished_at'])
+        && (int)($legacyAttempt['score_value'] ?? -1) === 0
+        && (int)($legacyAttempt['points'] ?? -1) === 0
+        && ($legacyDetail['closed'] ?? null) === 'premium');
+    st_check('Aufräum-Migration beendet die zugehörige Session',
+        ($legacySession['status'] ?? '') === 'finished' && !empty($legacySession['finished_at']));
+
+    $legacyLowAttempt = db_row(
+        'SELECT finished_at, score_value, points, detail_json
+           FROM daily_attempts
+          WHERE challenge_date = ? AND game_key = "flappy" AND user_id = ?',
+        [daily_today(), $low['id']]
+    );
+    $legacyLowSession = db_row('SELECT status, finished_at FROM game_sessions WHERE id = ?', [$legacyLowSessionId]);
+    $legacyLowDetail = json_decode((string)($legacyLowAttempt['detail_json'] ?? ''), true);
+    st_check('Aufräum-Migration erhält vorhandene Wertung',
+        !empty($legacyLowAttempt['finished_at'])
+        && (int)($legacyLowAttempt['score_value'] ?? -1) === 42
+        && (int)($legacyLowAttempt['points'] ?? -1) === 7
+        && ($legacyLowDetail['legacy'] ?? null) === true);
+    st_check('Aufräum-Migration beendet auch die zweite Session',
+        ($legacyLowSession['status'] ?? '') === 'finished' && !empty($legacyLowSession['finished_at']));
+
+    $firstFinishedAt = (string)$legacyAttempt['finished_at'];
+    $runMigrationFile('migrate-store_2-close-premium-dailies.sql');
+    st_check('Aufräum-Migration ist wiederholbar', (string)db_val(
+        'SELECT finished_at FROM daily_attempts WHERE challenge_date = ? AND game_key = "flappy" AND user_id = ?',
+        [daily_today(), $b['id']]
+    ) === $firstFinishedAt);
+
+    $c = st_user('flappy_low', 5000, 4);
+    $createdIds[] = $c['id'];
+    $clientC = new StoreClient($baseUrl);
+    st_check('Login Testkonto Flattervogel (Level 4)', $clientC->login($c['username'], $c['password']), $clientC->error());
+
+    $lowStart = $clientC->api('POST', '/api/flappy-start.php', ['difficulty' => 'medium']);
+    st_check('Flattervogel-Start unter Level 5 gesperrt', empty($lowStart['ok'])
+        && (int)($lowStart['__status'] ?? 0) === 403);
+    $lowDaily = $clientC->api('POST', '/api/flappy-start.php', ['daily' => true]);
+    st_check('Flattervogel-Tagesflug ist gesperrt', empty($lowDaily['ok'])
+        && (int)($lowDaily['__status'] ?? 0) === 403);
+
+    $lowPage = $clientC->request('GET', '/games/flappy/index.php')['body'];
+    st_check('Flattervogel-Paywall nennt Preis und Mindestlevel',
+        str_contains($lowPage, 'Premium-Spiel')
+        && str_contains($lowPage, '1.000')
+        && str_contains($lowPage, 'ab Level 5')
+        && str_contains($lowPage, 'Dein Level:')
+        && !str_contains($lowPage, 'games/flappy/game.js'));
+    st_check('Flattervogel-Paywall sperrt den Kauf unter Level 5',
+        str_contains($lowPage, 'Du brauchst <strong>Level 5</strong>')
+        && str_contains($lowPage, 'Dir fehlt noch <strong>1 Level</strong>')
+        && str_contains($lowPage, 'Ab Level 5 freischalten')
+        && preg_match('~<button[^>]*disabled[^>]*>\s*Ab Level 5~s', $lowPage) === 1);
+
+    $lowBuy = store_buy_entitlement(st_fetch($c['id']), $flappyKey);
+    st_check('Kauf unter Level 5 wird abgelehnt', empty($lowBuy['ok'])
+        && str_contains((string)($lowBuy['error'] ?? ''), 'Level 5'));
+    st_check('Kauf unter Level 5 bucht keine Punkte ab', st_spent($c['id']) === 0
+        && !user_owns($c['id'], $flappyKey));
+
+    // Level 5, aber zu wenig Guthaben: Der Level-Check darf den Preis-Check nicht ersetzen.
+    dbq('UPDATE user_stats SET total_xp = ?, level = 5, total_points = 500 WHERE user_id = ?', [xp_for_level(5), $c['id']]);
+    $poorPage = $clientC->request('GET', '/games/flappy/index.php')['body'];
+    st_check('Paywall zeigt fehlende Punkte ab Level 5',
+        str_contains($poorPage, 'Dir fehlen noch <strong>500 Punkte</strong>')
+        && str_contains($poorPage, 'Zu wenig Punkte'));
+    $poorBuy = store_buy_entitlement(st_fetch($c['id']), $flappyKey);
+    st_check('Kauf mit zu wenig Punkten wird abgelehnt', empty($poorBuy['ok'])
+        && str_contains((string)($poorBuy['error'] ?? ''), 'Nicht genug Punkte'));
+    st_check('Fehlgeschlagener Kauf bucht keine Punkte ab', st_spent($c['id']) === 0
+        && !user_owns($c['id'], $flappyKey));
+
+    // Exakte Grenze: 999 Punkte reichen nicht, 1.000 schon.
+    dbq('UPDATE user_stats SET total_points = 999 WHERE user_id = ?', [$c['id']]);
+    $almostPage = $clientC->request('GET', '/games/flappy/index.php')['body'];
+    st_check('Paywall nennt den letzten fehlenden Punkt im Singular',
+        str_contains($almostPage, 'Dir fehlt noch <strong>1 Punkt</strong>'));
+    $almostBuy = store_buy_entitlement(st_fetch($c['id']), $flappyKey);
+    st_check('999 Punkte reichen für Flattervogel nicht', empty($almostBuy['ok'])
+        && str_contains((string)($almostBuy['error'] ?? ''), 'Nicht genug Punkte'));
+    st_check('Kauf mit 999 Punkten bucht nichts ab', st_spent($c['id']) === 0
+        && !user_owns($c['id'], $flappyKey));
+
+    dbq('UPDATE user_stats SET total_points = 1000 WHERE user_id = ?', [$c['id']]);
+    $goodBuy = store_buy_entitlement(st_fetch($c['id']), $flappyKey);
+    st_check('Kauf mit exakt 1.000 Punkten erfolgreich', !empty($goodBuy['ok'])
+        && user_owns($c['id'], $flappyKey));
+    st_check('Kauf bucht genau 1.000 Punkte ab', st_spent($c['id']) === 1000
+        && st_balance($c['id']) === 0);
+
+    $openFlappy = $clientC->request('GET', '/games/flappy/index.php')['body'];
+    st_check('Flattervogel nach Kauf ohne Paywall', !str_contains($openFlappy, 'Premium-Spiel')
+        && str_contains($openFlappy, 'games/flappy/game.js'));
+
+    // Nach dem Kauf darf der vorhandene Spielstand wieder auftauchen.
+    dbq('INSERT INTO game_saves (user_id, game_id, slot, state, updated_at) VALUES (?, ?, "auto", "{}", NOW())', [$c['id'], $flappy['id']]);
+    $gamesPageC = $clientC->request('GET', '/games.php');
+    st_check('Freigeschalteter Premium-Spielstand erscheint in "Weiterspielen"',
+        (int)$gamesPageC['code'] === 200
+        && str_contains($gamesPageC['body'], 'Weiterspielen')
+        && str_contains($gamesPageC['body'], 'Flattervogel'));
+    $flappyStartedAt = microtime(true);
+    $flappyStart = $clientC->api('POST', '/api/flappy-start.php', ['difficulty' => 'medium']);
+    $flappyToken = (string)($flappyStart['token'] ?? '');
+    st_check('Flattervogel-Start nach Kauf erlaubt', !empty($flappyStart['ok'])
+        && strlen($flappyToken) === 64);
+
+    // Auch die Wertung muss für das bezahlte Premium-Spiel funktionieren.
+    $flappyWait = 3.2 - (microtime(true) - $flappyStartedAt);
+    if ($flappyWait > 0) usleep((int)ceil($flappyWait * 1000000));
+    $flappySubmit = $clientC->api('POST', '/api/submit-score.php', [
+        'token' => $flappyToken,
+        'result' => ['flaps' => []],
+    ]);
+    st_check('Bezahlte Flattervogel-Runde wird gewertet', !empty($flappySubmit['ok'])
+        && (int)($flappySubmit['points'] ?? 0) >= 1, (string)($flappySubmit['error'] ?? ''));
+    st_check('Flattervogel-Session ist abgeschlossen', (string)db_val(
+        'SELECT status FROM game_sessions WHERE token = ?', [$flappyToken]
+    ) === 'finished');
 
     // Premium-Gates gelten auch für 1v1-Einladungen: Sender und Empfänger
     // müssen das Spiel besitzen, bevor eine Herausforderung entsteht.

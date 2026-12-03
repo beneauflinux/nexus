@@ -332,7 +332,7 @@
         if (P.isGuest) {
             const freeHints = Math.max(0, 3 - S.hintsUsed);
             if (freeHints <= 0) {
-                P.toast('Keine Tipp-Marken – kaufe Tipps im Style-Shop.', 'error');
+                P.toast('Keine Tipp-Marken – kaufe Tipps im Punkte-Shop.', 'error');
                 return;
             }
             idx = S.sel;

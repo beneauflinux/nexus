@@ -423,7 +423,7 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                 <div class="card mb-3">
                     <div class="flex items-center gap-1" style="justify-content:space-between; flex-wrap:wrap; margin-bottom:14px;">
                         <h3 style="margin:0;">🎨 Profilbild wählen</h3>
-                        <a class="btn btn-secondary btn-sm" href="<?= url('shop.php') ?>">Style-Shop</a>
+                        <a class="btn btn-secondary btn-sm" href="<?= url('shop.php') ?>">Punkte-Shop</a>
                     </div>
                     <form method="post" action="<?= url('profile.php') ?>">
                         <?= csrf_field() ?>

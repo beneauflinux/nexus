@@ -508,6 +508,9 @@ INSERT INTO games (game_key, name, description, category, cover_key, score_label
 ('stack', 'Stack Tower', 'Ein Block schwebt über dem Turm, du tippst im richtigen Moment. Was übersteht, wird abgeschnitten – jeder perfekte Treffer hält die Breite. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'stack', 'Höchste Blockzahl', 'best', 'desc', 12),
 ('reversi', 'Reversi', 'Umdrehe gegnerische Steine, indem du sie zwischen deinen einschließt. Am Ende gewinnt, wer die meisten Steine auf dem Brett hat – drei KI-Stufen, jede Runde wird serverseitig nachgespielt.', 'Strategie', 'reversi', 'Punkte', 'sum', 'desc', 13);
 
+-- Flattervogel ist das erste Premium-Spiel: ab Level 5 für 1.000 Punkte.
+UPDATE games SET is_premium = 1, unlock_price = 1000, unlock_min_level = 5 WHERE game_key = 'flappy';
+
 -- Achievements
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
 ('first_game',   'Erste Runde',        'Schließe dein erstes Spiel ab.',                       '🎮', 'stat:games_played', 1,     20,  20,  1),

@@ -9,34 +9,13 @@ store_require_game_access($game);
 page_header([
     'title' => $game['name'] . ' – Nexus Arcade',
     'css'   => ['games/flappy/style.css'],
-    'js'    => ['assets/js/daily.js', 'games/flappy/game.js'],
+    'js'    => ['games/flappy/game.js'],
     'nav'   => 'games',
 ]);
 ?>
 <main>
   <div class="container game-shell gp-flappy" id="flappy-root"
        data-game-key="<?= e($gameKey) ?>">
-
-    <?php if (!current_user()): ?>
-    <div class="guest-banner">🕵️ <strong>Gastmodus:</strong>
-      <span class="gb-long">Punkte und Bestwerte werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</span>
-      <span class="gb-short"><a href="<?= url('register.php') ?>">Registrieren</a> für Punkte.</span>
-    </div>
-    <?php endif; ?>
-
-    <div class="daily-banner" id="flappy-daily-banner" hidden>
-      <div class="daily-banner-main">
-        <span class="daily-banner-icon">📅</span>
-        <div>
-          <strong>Tagesflug</strong>
-          <span class="daily-banner-sub">Heute für alle dieselben Röhren · ein Versuch pro Tag</span>
-        </div>
-      </div>
-      <div class="daily-banner-meta">
-        <span>🔥 <strong id="flappy-daily-streak">0</strong> Tage Serie</span>
-        <span>Neuer Tag in <strong id="flappy-daily-countdown" data-countdown data-ends-in="0">–</strong></span>
-      </div>
-    </div>
 
     <div class="game-topbar">
       <div>

@@ -4,8 +4,19 @@ require_login();
 
 $user = current_user();
 $gameKeys = array_keys(daily_games());
-$gameKey = (string)($_GET['game'] ?? ($gameKeys[0] ?? ''));
-if (!daily_config($gameKey)) $gameKey = $gameKeys[0] ?? '';
+$requestedKey = trim((string)($_GET['game'] ?? ''));
+$gameKey = $requestedKey !== '' ? $requestedKey : ($gameKeys[0] ?? '');
+if ($requestedKey !== '' && !daily_config($requestedKey)) {
+    // Ein alter Lesezeichen-Link auf Flattervogel: Das Spiel ist jetzt Premium
+    // und nimmt nicht mehr an der Tages-Challenge teil. Statt stillschweigend
+    // Blockfill zu zeigen, führt der Link zur Premium-Seite.
+    $requestedGame = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$requestedKey]);
+    if ($requestedGame && !empty($requestedGame['is_premium'])) {
+        header('Location: ' . game_url($requestedKey));
+        exit;
+    }
+    $gameKey = $gameKeys[0] ?? '';
+}
 
 $cfg       = daily_config($gameKey);
 $date      = daily_today();

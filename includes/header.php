@@ -73,7 +73,7 @@ function page_header(array $opts = []): void
             <li><a href="<?= url('daily.php') ?>" class="<?= $nav === 'daily' ? 'active' : '' ?>">Daily</a></li>
             <li><a href="<?= url('friends.php') ?>" class="<?= $nav === 'friends' ? 'active' : '' ?>">Freunde</a></li>
             <li><a href="<?= url('dashboard.php') ?>" class="<?= $nav === 'dashboard' ? 'active' : '' ?>">Dashboard</a></li>
-            <li><a href="<?= url('shop.php') ?>" class="<?= $nav === 'shop' ? 'active' : '' ?>">Style</a></li>
+            <li><a href="<?= url('shop.php') ?>" class="<?= $nav === 'shop' ? 'active' : '' ?>">Shop</a></li>
             <?php if (($user['role'] ?? 'user') === 'admin'): ?>
             <li><a href="<?= url('admin/index.php') ?>" class="<?= $nav === 'admin' ? 'active' : '' ?>">Admin</a></li>
             <?php endif; ?>

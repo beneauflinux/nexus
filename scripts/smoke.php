@@ -145,6 +145,7 @@ final class SmokeClient
             $this->lastError = 'Ungültige Antwort (HTTP ' . $res['code'] . ')';
             return ['ok' => false, 'error' => $this->lastError, 'raw' => substr($res['body'], 0, 300)];
         }
+        $json['__status'] = $res['code'];
         return $json;
     }
 
@@ -957,16 +958,30 @@ try {
     $afterPage = $clientB->request('GET', '/daily.php?game=connect-four')['body'];
     check('Versuch nicht mehr offen', strpos($afterPage, 'Versuch läuft') === false);
 
-    echo "\nDaily-Fortsetzen (Flattervogel)\n";
-    $flappyA = $clientA->api('POST', '/api/flappy-start.php', ['daily' => true]);
-    $flappyB = $clientA->api('POST', '/api/flappy-start.php', ['daily' => true]);
-    check(
-        'Flattervogel: Fortsetzen liefert dieselbe Session und denselben Seed',
-        ($flappyA['token'] ?? '') !== ''
-            && ($flappyA['token'] ?? '') === ($flappyB['token'] ?? '')
-            && ($flappyA['seed'] ?? -1) === ($flappyB['seed'] ?? -2),
-        (string)($flappyB['error'] ?? '')
-    );
+    echo "\nTages-Challenge (Flattervogel)\n";
+    $flappyGame = db_row('SELECT is_premium FROM games WHERE game_key = "flappy"');
+    if ($flappyGame && (int)$flappyGame['is_premium'] === 1) {
+        // Flattervogel ist Premium: Die Tages-Challenge ist bewusst gesperrt.
+        // Der Test prüft die Sperre, statt einen freien Daily vorauszusetzen.
+        $flappyPremium = $clientA->api('POST', '/api/flappy-start.php', ['daily' => true]);
+        check(
+            'Flattervogel: Premium-Spiel nimmt nicht an der Tages-Challenge teil',
+            empty($flappyPremium['ok'])
+                && (int)($flappyPremium['__status'] ?? 0) === 403
+                && str_contains((string)($flappyPremium['error'] ?? ''), 'Premium'),
+            'status=' . ($flappyPremium['__status'] ?? '?') . ', ' . ($flappyPremium['error'] ?? '')
+        );
+    } else {
+        $flappyA = $clientA->api('POST', '/api/flappy-start.php', ['daily' => true]);
+        $flappyB = $clientA->api('POST', '/api/flappy-start.php', ['daily' => true]);
+        check(
+            'Flattervogel: Fortsetzen liefert dieselbe Session und denselben Seed',
+            ($flappyA['token'] ?? '') !== ''
+                && ($flappyA['token'] ?? '') === ($flappyB['token'] ?? '')
+                && ($flappyA['seed'] ?? -1) === ($flappyB['seed'] ?? -2),
+            (string)($flappyB['error'] ?? '')
+        );
+    }
 
     echo "\nBlockfill: Wiedereinstieg ohne gespeicherten Spielstand\n";
     $bfStart = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'blockfill', 'daily' => true]);

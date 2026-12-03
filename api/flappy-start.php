@@ -4,7 +4,7 @@
  *
  * POST {}                 → normale Runde mit Zufalls-Seed
  * POST { difficulty }     → Leicht/Mittel/Schwer
- * POST { daily: true }    → Tages-Challenge (ein Versuch pro Tag, Seed vom Server)
+ * POST { daily: true }    → gesperrt (Flattervogel ist Premium)
  *
  * → { ok, token, seed, config, difficulty, daily }
  *

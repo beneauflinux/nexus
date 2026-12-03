@@ -34,8 +34,19 @@ if ($user) {
         }
     }
 
-    $saves = dbq('SELECT DISTINCT game_id FROM game_saves WHERE user_id = ?', [$user['id']])->fetchAll(PDO::FETCH_COLUMN);
-    foreach ($saves as $gid) $mySaves[(int)$gid] = true;
+    $saves = dbq(
+        'SELECT DISTINCT g.id, g.is_premium
+           FROM game_saves sav JOIN games g ON g.id = sav.game_id
+          WHERE sav.user_id = ?',
+        [$user['id']]
+    )->fetchAll();
+    foreach ($saves as $s) {
+        // Premium-Spielstände erst nach der Freischaltung als "Weiterspielen"
+        // anbieten – sonst führt der Link nur zur Paywall.
+        if (store_game_unlocked((int)$user['id'], ['id' => (int)$s['id'], 'is_premium' => (int)$s['is_premium']])) {
+            $mySaves[(int)$s['id']] = true;
+        }
+    }
 }
 
 // Kategorien für die Filterleiste

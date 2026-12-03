@@ -46,8 +46,6 @@
 
   const S = {
     difficulty: 'medium',
-    daily: false,        // Tagesflug (?daily=1) – ein Versuch pro Tag, Seed vom Server
-    dailyMeta: null,
     cfg: FALLBACK,
     seed: 0,
     rng: null,
@@ -232,7 +230,7 @@
   }
 
   function showResult(awarded, note) {
-    $('flappy-ov-title').textContent = S.daily ? 'Tagesflug beendet' : 'Runde beendet';
+    $('flappy-ov-title').textContent = 'Runde beendet';
 
     const facts = $('flappy-ov-facts');
     facts.innerHTML = '';
@@ -264,20 +262,12 @@
     const actions = $('flappy-ov-actions');
     actions.innerHTML = '';
 
-    if (S.daily) {
-      const board = document.createElement('a');
-      board.className = 'btn btn-primary';
-      board.href = P.url('daily.php');
-      board.textContent = '🏆 Tagesrangliste';
-      actions.appendChild(board);
-    } else {
-      const again = document.createElement('button');
-      again.type = 'button';
-      again.className = 'btn btn-primary';
-      again.textContent = '🔄 Neue Runde';
-      again.addEventListener('click', toIdle);
-      actions.appendChild(again);
-    }
+    const again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'btn btn-primary';
+    again.textContent = '🔄 Neue Runde';
+    again.addEventListener('click', toIdle);
+    actions.appendChild(again);
 
     const back = document.createElement('a');
     back.className = 'btn btn-ghost';
@@ -288,81 +278,19 @@
     $('flappy-overlay').hidden = false;
   }
 
-  // ---------------------------------------------------------------- Tagesflug & Stufe
+  // ---------------------------------------------------------------- Stufe
 
   function syncDiffButtons() {
     const group = $('flappy-diff');
     if (!group) return;
-    // Beim Tagesflug ist die Stufe vorgegeben, im Flug gesperrt.
-    const locked = S.daily || S.phase === 'running' || S.phase === 'starting';
+    // Während eines laufenden Spiels ist die Stufe gesperrt.
+    const locked = S.phase === 'running' || S.phase === 'starting';
     group.querySelectorAll('.diff-btn').forEach(function (b) {
       const on = b.getAttribute('data-diff') === S.difficulty;
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.disabled = locked;
     });
-  }
-
-  /** Serie und Restzeit für das Tages-Banner holen. */
-  async function loadDailyMeta() {
-    if (P.isGuest || !P.get) return null;
-    let res = null;
-    try {
-      res = await P.get('/daily.php?game_key=flappy');
-    } catch (e) {
-      return null;
-    }
-    if (!res || !res.ok) return null;
-    S.dailyMeta = res;
-
-    const banner = $('flappy-daily-banner');
-    if (banner) banner.hidden = !S.daily;
-
-    const streak = $('flappy-daily-streak');
-    if (streak) streak.textContent = String((res.streak && res.streak.current) || 0);
-
-    const cd = $('flappy-daily-countdown');
-    if (cd && Number.isFinite(Number(res.ends_in))) {
-      cd.setAttribute('data-ends-in', String(res.ends_in));
-    }
-    return res.games && res.games[0] ? res.games[0] : null;
-  }
-
-  /** Heute schon gespielt bzw. Versuch verbraucht. */
-  function showDailyNotice(message) {
-    $('flappy-ov-title').textContent = 'Tagesflug';
-    const facts = $('flappy-ov-facts');
-    facts.innerHTML = '';
-    [['Heute', 'ein Versuch']].forEach(function (pair) {
-      const wrap = document.createElement('div');
-      const strong = document.createElement('strong');
-      strong.textContent = pair[1];
-      wrap.appendChild(strong);
-      wrap.appendChild(document.createTextNode(pair[0]));
-      facts.appendChild(wrap);
-    });
-
-    const box = $('flappy-ov-reward');
-    box.textContent = message || 'Dein heutiger Versuch ist bereits gewertet.';
-    box.hidden = false;
-
-    const actions = $('flappy-ov-actions');
-    actions.innerHTML = '';
-
-    const board = document.createElement('a');
-    board.className = 'btn btn-primary';
-    board.href = P.url('daily.php');
-    board.textContent = '🏆 Tagesrangliste';
-    actions.appendChild(board);
-
-    const free = document.createElement('button');
-    free.type = 'button';
-    free.className = 'btn btn-ghost';
-    free.textContent = '🔄 Normale Runde';
-    free.addEventListener('click', function () { S.daily = false; toIdle(); });
-    actions.appendChild(free);
-
-    $('flappy-overlay').hidden = false;
   }
 
   // ---------------------------------------------------------------- Start
@@ -380,20 +308,17 @@
 
     if (!P.isGuest) {
       try {
-        const res = await P.post('/flappy-start.php', { difficulty: S.difficulty, daily: S.daily });
+        const res = await P.post('/flappy-start.php', { difficulty: S.difficulty });
         if (res && res.ok && res.token) {
           token = res.token;
           seed = res.seed >>> 0;
           if (res.config) cfg = res.config;
           if (res.difficulty) S.difficulty = res.difficulty;
-          S.daily = !!res.daily;
-          if (S.daily) { loadDailyMeta(); syncDiffButtons(); }
         } else if (res && res.error) {
-          // Tagesflug: bereits verbrauchter Versuch → eigener Hinweis statt Toast.
           S.phase = 'idle';
           $('flappy-start').disabled = false;
           syncDiffButtons();
-          if (S.daily) showDailyNotice(res.error); else P.toast(res.error, 'error');
+          P.toast(res.error, 'error');
           return;
         }
       } catch (e) { /* ohne Session weiterspielen */ }
@@ -668,7 +593,7 @@
 
   // ---------------------------------------------------------------- Init
 
-  // Schwierigkeitswahl (im Flug gesperrt, beim Tagesflug vorgegeben).
+  // Schwierigkeitswahl (im Flug gesperrt).
   const diffGroup = $('flappy-diff');
   if (diffGroup) {
     diffGroup.addEventListener('click', function (ev) {
@@ -681,10 +606,7 @@
     });
   }
 
-  // Tagesflug: ?daily=1 – Gäste spielen ohne Tageswertung.
-  S.daily = !P.isGuest && new URLSearchParams(location.search).get('daily') === '1';
   syncDiffButtons();
-  if (S.daily) loadDailyMeta();
 
   resetRun();   // setzt Punktestand + Bestwert im HUD
   fitCanvas();  // Größe setzen und Startbild zeichnen

@@ -2051,6 +2051,7 @@ body.consent-open { overflow: hidden; }
 .paywall-price { display: flex; align-items: baseline; gap: 10px; padding: 8px 16px; border-radius: 999px; background: var(--accent-soft); }
 .paywall-price strong { color: #ddd6fe; font-size: 1.25rem; }
 .paywall-price span { color: var(--text-dim); font-size: .82rem; }
+.game-paywall-note { width: 100%; max-width: 480px; margin: 4px 0 0; text-align: left; }
 @media (max-width: 760px) {
   .shop-hero { align-items: stretch; }
   .shop-wallet { width: 100%; }
