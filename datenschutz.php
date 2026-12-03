@@ -131,7 +131,7 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
         <ul>
             <li><b>Account- und Spieldaten:</b> solange dein Account besteht. Bei Löschung des Accounts werden die zugehörigen Daten entfernt.</li>
             <li><b>Geburtsdatum und Einwilligungszeitpunkte:</b> solange der Account besteht, um die Altersfreigabe und die Einwilligung nachweisen zu können.</li>
-            <li><b>Newsletter:</b> E-Mail-Adresse und Einwilligungs-IP werden bis zur Abmeldung gespeichert. Bei einer Abmeldung werden beide gelöscht; Status und Abmeldezeitpunkt bleiben bis zur Löschung des Kontos, damit kein weiterer Versand erfolgt. Nicht bestätigte Anmeldungen werden nach 30 Tagen spätestens bei der nächsten Newsletter-Anmeldung oder beim nächsten Aufruf der Newsletter-Verwaltung gelöscht. Mit der Löschung des Kontos wird auch der Newsletter-Datensatz entfernt.</li>
+            <li><b>Newsletter:</b> E-Mail-Adresse und Einwilligungs-IP werden bis zur Abmeldung gespeichert. Bei einer Abmeldung werden beide gelöscht; Status und Abmeldezeitpunkt bleiben bis zur Löschung des Kontos, damit kein weiterer Versand erfolgt. Nicht bestätigte Anmeldungen werden nach 30 Tagen spätestens bei der nächsten Newsletter-Anmeldung oder beim nächsten Admin-Versand gelöscht. Mit der Löschung des Kontos wird auch der Newsletter-Datensatz entfernt.</li>
             <li><b>Statistik-Rohdaten:</b> maximal 90 Tage; danach anonyme Tages-Aggregate ohne Personenbezug.</li>
             <li><b>Login-Sperrversuche:</b> maximal 24 Stunden.</li>
             <li><b>Session-Cookie:</b> bis zum Schließen des Browsers. <b>Remember-Me-Cookie:</b> 30 Tage.</li>

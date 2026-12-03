@@ -15,16 +15,41 @@ declare(strict_types=1);
 const NEWSLETTER_MAX_SUBJECT_LENGTH = 190;
 const NEWSLETTER_CONFIRM_TTL_DAYS = 30;
 const NEWSLETTER_RESEND_COOLDOWN_SECONDS = 60;
+const NEWSLETTER_SEND_STALE_MINUTES = 10;
 
-/** Sind die Newsletter-Tabellen vorhanden? */
+/** Sind Tabellen und Härtungsspalten vorhanden? */
 function newsletter_schema_ready(): bool
 {
     static $ready = null;
     if ($ready !== null) {
         return $ready;
     }
-    return $ready = db_table_exists('newsletter_subscribers')
-        && db_table_exists('newsletter_campaigns');
+    if (!db_table_exists('newsletter_subscribers') || !db_table_exists('newsletter_campaigns')) {
+        return $ready = false;
+    }
+
+    $required = [
+        'newsletter_subscribers' => ['last_mail_at'],
+        'newsletter_campaigns'   => ['send_token', 'status'],
+    ];
+    try {
+        foreach ($required as $table => $columns) {
+            foreach ($columns as $column) {
+                $exists = (int)db_val(
+                    'SELECT COUNT(*) FROM information_schema.COLUMNS
+                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+                    [$table, $column]
+                );
+                if ($exists < 1) {
+                    return $ready = false;
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Newsletter-Schema prüfen: ' . $e->getMessage());
+        return $ready = false;
+    }
+    return $ready = true;
 }
 
 /** Datensatz eines Nutzers (null, wenn er noch nie zugestimmt hat). */
@@ -132,6 +157,30 @@ function newsletter_active_subscribers(): array
 function newsletter_token(): string
 {
     return bin2hex(random_bytes(32));
+}
+
+/**
+ * Ein Versandtoken pro Admin-Sitzung. Zwei Tabs und ein Reload nach einem
+ * Timeout sehen denselben Token; erst nach einem gestarteten Versand wird er
+ * verbraucht. So kann derselbe Versand nicht versehentlich zweimal laufen.
+ */
+function newsletter_send_token(): string
+{
+    $token = $_SESSION['newsletter_send_token'] ?? '';
+    if (!is_string($token) || preg_match('/^[a-f0-9]{64}$/', $token) !== 1) {
+        $token = newsletter_token();
+        $_SESSION['newsletter_send_token'] = $token;
+    }
+    return $token;
+}
+
+/** Versandtoken nach einem tatsächlich gestarteten Versand verbrauchen. */
+function newsletter_consume_send_token(string $token): void
+{
+    $current = $_SESSION['newsletter_send_token'] ?? '';
+    if (is_string($current) && hash_equals($current, $token)) {
+        unset($_SESSION['newsletter_send_token']);
+    }
 }
 
 /** IP als VARBINARY(16) für den Einwilligungsnachweis. */
@@ -661,6 +710,24 @@ function newsletter_send_campaign(int $adminId, string $subject, string $body, s
     }
     if ($body === '') {
         return ['ok' => false, 'message' => 'Bitte einen Nachrichtentext eingeben.'];
+    }
+
+    // Ein abgebrochener Lauf darf nicht dauerhaft alle weiteren blockieren;
+    // nach zehn Minuten gilt er als fehlgeschlagen. Ein frischer "sending"-
+    // Lauf blockiert dagegen einen zweiten Start (z. B. nach einem Timeout).
+    dbq(
+        'UPDATE newsletter_campaigns
+            SET status = "failed", sent_at = NOW()
+          WHERE status = "sending"
+            AND created_at < DATE_SUB(NOW(), INTERVAL ' . NEWSLETTER_SEND_STALE_MINUTES . ' MINUTE)'
+    );
+    $running = db_val(
+        'SELECT id FROM newsletter_campaigns
+          WHERE status = "sending"
+          ORDER BY id DESC LIMIT 1'
+    );
+    if ($running !== null) {
+        return ['ok' => false, 'message' => 'Ein anderer Newsletter-Versand läuft noch. Bitte warte, bis er abgeschlossen ist, und prüfe dann die Kampagnenliste.'];
     }
 
     $subscribers = newsletter_active_subscribers();

@@ -169,7 +169,18 @@ nexus_mail_override_transport($collector);
 echo "Newsletter\n";
 
 try {
-    check('Newsletter-Tabellen vorhanden', newsletter_schema_ready());
+    check('Newsletter-Tabellen und Härtungsspalten vorhanden', newsletter_schema_ready());
+
+    $_SESSION['newsletter_send_token'] = '';
+    $sessionToken1 = newsletter_send_token();
+    $sessionToken2 = newsletter_send_token();
+    check('Versandtoken bleibt in der Sitzung stabil',
+        $sessionToken1 === $sessionToken2 && preg_match('/^[a-f0-9]{64}$/', $sessionToken1) === 1);
+    newsletter_consume_send_token($sessionToken1);
+    check('Versandtoken wird nach dem Start verbraucht', empty($_SESSION['newsletter_send_token']));
+    $sessionToken3 = newsletter_send_token();
+    check('Nach dem Verbrauch entsteht ein neuer Token', $sessionToken3 !== $sessionToken1);
+    unset($_SESSION['newsletter_send_token']);
 
     // Die Testdatenbank kann bereits echte Abonnenten enthalten. Deshalb
     // werden alle Zähler relativ zu diesem Ausgangsstand geprüft.
@@ -313,6 +324,20 @@ try {
         && (int)($campaign['recipients_failed'] ?? 0) === 0);
     check('Genau ein neuer Kampagneneintrag',
         (int)db_val('SELECT COUNT(*) FROM newsletter_campaigns') === $baseCampaigns + 1);
+
+    $runningToken = $newSendToken();
+    dbq(
+        'INSERT INTO newsletter_campaigns
+            (subject, body_text, send_token, status, created_by, created_at, recipients_total)
+         VALUES ("Laufend", "Test", ?, "sending", ?, NOW(), 1)',
+        [$runningToken, $userId]
+    );
+    $mailCount = count($mails);
+    $runningBlocked = newsletter_send_campaign($userId, 'Währenddessen', 'Test', $newSendToken());
+    check('Ein laufender Versand blockiert eine zweite Kampagne',
+        $runningBlocked['ok'] === false && str_contains($runningBlocked['message'], 'läuft noch'));
+    check('Blockierter Parallelversand sendet keine Mail', count($mails) === $mailCount);
+    dbq('DELETE FROM newsletter_campaigns WHERE send_token = ?', [$runningToken]);
 
     $mailCount = count($mails);
     $duplicate = newsletter_send_campaign($userId, 'Neuigkeiten', "Hallo zusammen\nNeue Spiele sind da.", $campaignToken);

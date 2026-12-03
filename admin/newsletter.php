@@ -19,6 +19,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_valid()) {
         redirect('admin/newsletter.php?err=' . urlencode('Ungültiges Sicherheitstoken – bitte erneut versuchen.'));
     }
+    if (newsletter_schema_ready()) {
+        // Aufräumen nur bei einer echten Aktion, nicht beim bloßen Ansehen.
+        newsletter_cleanup_pending();
+    }
 
     $action  = (string)($_POST['action'] ?? '');
     $subject = trim((string)($_POST['subject'] ?? ''));
@@ -31,6 +35,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $result = ['ok' => false, 'message' => 'Bitte das Häkchen „Ich habe den Text geprüft“ setzen, bevor du an alle verschickst.'];
         } else {
             $result = newsletter_send_campaign((int)$me['id'], $subject, $body, (string)($_POST['send_token'] ?? ''));
+            if (($result['ok'] ?? false) === true || !empty($result['campaign_id'])) {
+                // Erst ein gestarteter Versand verbraucht den Sitzungstoken;
+                // bei Validierungsfehlern bleibt derselbe Token gültig.
+                newsletter_consume_send_token((string)($_POST['send_token'] ?? ''));
+            }
         }
     } else {
         $result = ['ok' => false, 'message' => 'Unbekannte Aktion.'];
@@ -41,13 +50,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $ready     = newsletter_schema_ready();
 $mailReady = newsletter_mail_ready();
-if ($ready) {
-    // Aufräumen ist eine bewusste Admin-Aktion; die reine Statistik liest nur.
-    newsletter_cleanup_pending();
-}
 $stats     = newsletter_stats();
 $campaigns = newsletter_campaigns(10);
-$sendToken = newsletter_token();
+$sendToken = newsletter_send_token();
 
 page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
 ?>
@@ -73,10 +78,10 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
 
     <?php if (!$ready): ?>
     <div class="alert alert-error">
-        <strong>Die Newsletter-Tabellen fehlen.</strong>
+        <strong>Das Newsletter-Schema ist unvollständig.</strong>
         Bei Plesk <strong>Deploy now</strong> mit der Aktion <code>post-deploy.php</code> ausführen;
         ohne SSH die Dateien <code>database/migrate-newsletter.sql</code> und
-        <code>database/migrate-newsletter0-hardening.sql</code> in phpMyAdmin einspielen.
+        <code>database/migrate-newsletter_hardening.sql</code> in phpMyAdmin einspielen.
         Mit SSH: <code>php scripts/migrate.php</code>.
     </div>
     <?php else: ?>
