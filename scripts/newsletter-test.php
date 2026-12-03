@@ -656,6 +656,66 @@ try {
     check('Willkommensjob ist danach sent',
         (newsletter_subscriber($userId4)['welcome_status'] ?? '') === 'sent');
 
+    echo "\nE-Mail-Adresse ändern\n";
+    $newEmail4 = 'nl4neu_' . $suffix . '@example.invalid';
+    $wrongPasswordChange = account_change_email($userId4, $newEmail4, 'FalschesPasswort123!');
+    check('E-Mail-Änderung mit falschem Passwort abgelehnt', $wrongPasswordChange['ok'] === false);
+    check('Alte E-Mail bleibt bei falschem Passwort',
+        (string)db_val('SELECT email FROM users WHERE id = ?', [$userId4]) === $email4);
+    check('Newsletter bleibt bei falschem Passwort aktiv',
+        (newsletter_subscriber($userId4)['status'] ?? '') === 'active');
+
+    $sameEmailChange = account_change_email($userId4, $email4, 'NewsletterTest123!');
+    check('Gleiche E-Mail-Adresse wird abgelehnt', $sameEmailChange['ok'] === false);
+    $duplicateEmailChange = account_change_email($userId4, $email, 'NewsletterTest123!');
+    check('Bereits vergebene E-Mail-Adresse wird abgelehnt', $duplicateEmailChange['ok'] === false);
+
+    // Alte Empfänger-Snapshots aus Kampagnen müssen mit verschwinden.
+    dbq(
+        'INSERT INTO newsletter_campaign_recipients (campaign_id, user_id, email, status)
+         VALUES (?, ?, ?, "sent")',
+        [$campaignId, $userId4, $email4]
+    );
+    // Auch verwaiste Snapshots (z. B. nach einer früheren Kontolöschung)
+    // dürfen die alte Adresse nicht behalten.
+    dbq(
+        'INSERT INTO newsletter_campaign_recipients (campaign_id, user_id, email, status)
+         VALUES (?, NULL, ?, "skipped")',
+        [$campaignId, $email4]
+    );
+    $resetHash4 = hash('sha256', 'email-change-' . $suffix);
+    dbq(
+        'INSERT INTO password_resets (user_id, token_hash, created_at, expires_at)
+         VALUES (?, ?, NOW(), DATE_ADD(NOW(), INTERVAL 60 MINUTE))',
+        [$userId4, $resetHash4]
+    );
+    $oldToken4 = (string)(newsletter_subscriber($userId4)['token'] ?? '');
+    $emailChange = account_change_email($userId4, $newEmail4, 'NewsletterTest123!');
+    check('E-Mail-Änderung mit korrektem Passwort', $emailChange['ok'] === true, $emailChange['message']);
+    check('Neue E-Mail-Adresse gespeichert',
+        (string)db_val('SELECT email FROM users WHERE id = ?', [$userId4]) === $newEmail4);
+    $removedSubscriber = newsletter_subscriber($userId4);
+    check('Newsletter-Abo nach E-Mail-Änderung beendet',
+        ($removedSubscriber['status'] ?? '') === 'unsubscribed');
+    check('Alte Adresse aus Newsletter entfernt', ($removedSubscriber['email'] ?? null) === '');
+    check('Newsletter-Token nach E-Mail-Änderung rotiert',
+        $oldToken4 !== '' && ($removedSubscriber['token'] ?? '') !== $oldToken4);
+    check('Alter Bestätigungslink ist ungültig', newsletter_confirm_status($oldToken4) === 'invalid');
+    check('Offener Passwort-Reset wird ungültig',
+        db_val('SELECT used_at FROM password_resets WHERE token_hash = ?', [$resetHash4]) !== null);
+    check('Keine aktive Newsletter-Zeile mit alter Adresse',
+        (int)db_val('SELECT COUNT(*) FROM newsletter_subscribers WHERE user_id = ? AND status = "active"', [$userId4]) === 0);
+    check('Alte Adresse aus Kampagnen-Snapshots entfernt',
+        (string)db_val('SELECT email FROM newsletter_campaign_recipients WHERE campaign_id = ? AND user_id = ?', [$campaignId, $userId4]) === '');
+    $oldEmailRows = (int)db_val('SELECT COUNT(*) FROM newsletter_subscribers WHERE LOWER(email) = ?', [$email4])
+        + (int)db_val('SELECT COUNT(*) FROM newsletter_campaign_recipients WHERE LOWER(email) = ?', [$email4]);
+    check('Alte Adresse in keinen Newsletter-Zeilen mehr', $oldEmailRows === 0, 'Treffer=' . $oldEmailRows);
+    $resubscribe = newsletter_subscribe($userId4, $ip);
+    check('Neuanmeldung mit neuer Adresse möglich',
+        $resubscribe['ok'] === true && ($resubscribe['status'] ?? '') === 'pending', $resubscribe['message']);
+    check('Neue Adresse steht im Newsletter',
+        (newsletter_subscriber($userId4)['email'] ?? '') === $newEmail4);
+
     echo "\nAufräumen\n";
     $username3 = 'nl3_' . $suffix;
     $email3    = $username3 . '@example.invalid';

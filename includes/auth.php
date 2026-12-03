@@ -222,6 +222,107 @@ function logout_user(): void
     session_destroy();
 }
 
+/**
+ * E-Mail-Adresse eines Kontos nach Passwortprüfung ändern.
+ *
+ * Ein bestehendes Newsletter-Abo wird beendet und die alte Adresse aus der
+ * Abonnenten-Tabelle und aus den Kampagnen-Snapshots entfernt. Offene
+ * Passwort-Reset-Links werden ungültig.
+ *
+ * @return array{ok:bool,message:string,email?:string,newsletter_removed:bool}
+ */
+function account_change_email(int $userId, string $newEmail, string $currentPassword): array
+{
+    $newEmail = mb_strtolower(trim($newEmail));
+    $user = db_row('SELECT email, password_hash FROM users WHERE id = ?', [$userId]);
+
+    if ($user === null || !password_verify($currentPassword, (string)$user['password_hash'])) {
+        return ['ok' => false, 'message' => 'Das aktuelle Passwort ist falsch.', 'newsletter_removed' => false];
+    }
+    if (!filter_var($newEmail, FILTER_VALIDATE_EMAIL) || strlen($newEmail) > 190) {
+        return ['ok' => false, 'message' => 'Bitte gib eine gültige E-Mail-Adresse ein.', 'newsletter_removed' => false];
+    }
+    $oldEmail = mb_strtolower(trim((string)$user['email']));
+    if ($newEmail === $oldEmail) {
+        return ['ok' => false, 'message' => 'Das ist bereits deine E-Mail-Adresse.', 'newsletter_removed' => false];
+    }
+    if (db_val('SELECT id FROM users WHERE LOWER(email) = ? AND id <> ?', [$newEmail, $userId]) !== null) {
+        return ['ok' => false, 'message' => 'Diese E-Mail-Adresse wird bereits verwendet.', 'newsletter_removed' => false];
+    }
+
+    $pdo = db();
+    $newsletterRemoved = false;
+    try {
+        $pdo->beginTransaction();
+        dbq('UPDATE users SET email = ? WHERE id = ?', [$newEmail, $userId]);
+
+        if (newsletter_schema_ready()) {
+            $subscriber = newsletter_subscriber($userId);
+            if ($subscriber !== null) {
+                $newToken = newsletter_token();
+                $stmt = dbq(
+                    'UPDATE newsletter_subscribers
+                        SET status = "unsubscribed", unsubscribed_at = NOW(), email = "", token = ?,
+                            consent_ip = NULL, last_mail_at = NULL,
+                            welcome_status = NULL, welcome_last_error = NULL,
+                            welcome_next_attempt_at = NULL
+                      WHERE user_id = ? OR LOWER(email) = ?',
+                    [$newToken, $userId, $oldEmail]
+                );
+                $newsletterRemoved = $stmt->rowCount() > 0;
+            }
+
+            // Die Kampagnen speichern die Empfängeradresse als Snapshot. Auch
+            // dort darf die alte Adresse nach der Änderung nicht stehen bleiben.
+            if ($oldEmail !== '') {
+                dbq(
+                    'UPDATE newsletter_campaign_recipients
+                        SET email = ""
+                      WHERE email <> "" AND (user_id = ? OR LOWER(email) = ?)',
+                    [$userId, $oldEmail]
+                );
+            }
+        }
+
+        // Ein alter Reset-Link darf nach der Adressänderung nicht mehr gelten.
+        if (db_table_exists('password_resets')) {
+            dbq(
+                'UPDATE password_resets SET used_at = NOW()
+                  WHERE user_id = ? AND used_at IS NULL',
+                [$userId]
+            );
+        }
+
+        $pdo->commit();
+        return [
+            'ok' => true,
+            'email' => $newEmail,
+            'newsletter_removed' => $newsletterRemoved,
+            'message' => $newsletterRemoved
+                ? 'E-Mail-Adresse geändert. Dein Newsletter-Abo wurde beendet und die alte Adresse entfernt. Bitte melde dich mit der neuen Adresse neu für den Newsletter an.'
+                : 'E-Mail-Adresse geändert.',
+        ];
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('[GamingPlatform] E-Mail-Adresse ändern: ' . $e->getMessage());
+        return [
+            'ok' => false,
+            'message' => (string)$e->getCode() === '23000'
+                ? 'Diese E-Mail-Adresse wird bereits verwendet.'
+                : 'Die E-Mail-Adresse konnte nicht geändert werden. Bitte versuche es später erneut.',
+            'newsletter_removed' => false,
+        ];
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('[GamingPlatform] E-Mail-Adresse ändern: ' . $e->getMessage());
+        return ['ok' => false, 'message' => 'Die E-Mail-Adresse konnte nicht geändert werden. Bitte versuche es später erneut.', 'newsletter_removed' => false];
+    }
+}
+
 // ---------------------------------------------------------------- Rate-Limiting
 
 /**

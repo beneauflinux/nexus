@@ -497,6 +497,7 @@ select.input option { background: var(--surface); color: var(--text); }
 .alert-error { background: var(--danger-soft); border-color: rgba(248, 113, 113, .35); color: #fca5a5; }
 .alert-success { background: var(--success-soft); border-color: rgba(52, 211, 153, .35); color: #6ee7b7; }
 .alert-info { background: var(--accent-2-soft); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
+.alert-warning { background: var(--warning-soft); border-color: rgba(251, 191, 36, .35); color: #fcd34d; }
 
 .form-hint { font-size: .8rem; color: var(--muted); margin-top: 5px; }
 

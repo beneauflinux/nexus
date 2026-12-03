@@ -69,6 +69,19 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
             dbq('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($new, PASSWORD_DEFAULT), $me['id']]);
             $notice = 'Passwort erfolgreich geändert.';
         }
+    } elseif ($action === 'email') {
+        $result = account_change_email(
+            (int)$me['id'],
+            (string)($_POST['new_email'] ?? ''),
+            (string)($_POST['current_password'] ?? '')
+        );
+        if ($result['ok']) {
+            $me['email'] = (string)($result['email'] ?? '');
+            $profile['email'] = $me['email'];
+            $notice = $result['message'];
+        } else {
+            $error = $result['message'];
+        }
     } elseif ($action === 'delete_account') {
         // Löschung auf eigenen Wunsch: sofort und endgültig, ohne Frist.
         $current = $_POST['current_password'] ?? '';
@@ -407,6 +420,33 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                     </form>
                 </div>
                 <?php endif; ?>
+
+                <div class="card mb-3" id="email">
+                    <h3 style="margin-bottom:14px;">📧 E-Mail-Adresse</h3>
+                    <p class="text-muted" style="font-size:.85rem; margin-top:0;">
+                        Aktuell: <strong><?= e($me['email']) ?></strong>
+                    </p>
+                    <div class="alert alert-warning" style="margin-bottom:14px;">
+                        <strong>⚠ Wichtig beim Ändern:</strong>
+                        Ein bestehendes Newsletter-Abo wird beendet und die alte Adresse aus dem Newsletter entfernt.
+                        Du musst dich danach mit der neuen Adresse neu für den Newsletter anmelden.
+                    </div>
+                    <form method="post" action="<?= url('profile.php') ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="email">
+                        <div class="field">
+                            <label for="email-new">Neue E-Mail-Adresse</label>
+                            <input class="input" type="email" id="email-new" name="new_email"
+                                   maxlength="190" required autocomplete="email">
+                        </div>
+                        <div class="field">
+                            <label for="email-current-password">Aktuelles Passwort</label>
+                            <input class="input" type="password" id="email-current-password"
+                                   name="current_password" required autocomplete="current-password">
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-sm">E-Mail-Adresse ändern</button>
+                    </form>
+                </div>
 
                 <?php if (newsletter_schema_ready()): ?>
                 <div class="card mb-3" id="newsletter">
