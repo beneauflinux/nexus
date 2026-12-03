@@ -294,7 +294,38 @@ In `includes/config.php` sollte `APP_URL` die vollständige HTTPS-Adresse sein (
 
 ### Zustellbarkeit
 
-Für `duopen.de` sind SPF, DKIM (`default._domainkey`) und DMARC (`p=none`) bereits in den DNS-Einträgen vorhanden. Ein frisch angelegtes Postfach wie `newsletter@duopen.de` hat trotzdem noch keine Reputation; die ersten Mails können deshalb im Spam landen, obwohl `noreply@…` bereits normal zugestellt wird. Die Newsletter-Mails tragen `Reply-To`, `List-Id` und bei Kampagnen `Precedence: bulk`, damit Mailprogramme sie als Newsletter einordnen können. Vor dem ersten echten Versand eine Testmail an Gmail, Outlook, GMX und web.de senden, den Absender in den Kontakten speichern und – falls vorhanden – „Kein Spam“ markieren. DMARC erst nach einigen erfolgreichen Aussendungen von `p=none` auf Quarantäne stellen.
+Für `duopen.de` sind DKIM (`default._domainkey`) und DMARC (`p=none`) vorhanden. Beim ersten echten Newsletter-Versand bestanden DKIM und DMARC, Google meldete aber `spf=softfail`: Der SPF-Eintrag autorisierte den Zap-Mailout nicht, über den Plesk die Mail verschickt. Deshalb muss der SPF-TXT-Eintrag **genau einmal** und mit diesem Wert existieren:
+
+```text
+v=spf1 a mx include:_spf.mailout.zap.cloud ~all
+```
+
+- `a` und `mx` decken den Plesk-Server ab.
+- `include:_spf.mailout.zap.cloud` autorisiert die Zap-Mailout-IPs, über die Plesk versendet.
+- Keine zweite SPF-TXT-Zeile anlegen, sondern eine vorhandene ersetzen. Mehrere SPF-Records führen zu einem Permerror.
+- `~all` zunächst beibehalten. Erst nach stabiler Zustellung und wenn alle legitimen Sender bekannt sind, auf `-all` wechseln.
+
+Die Änderung liegt in der DNS-Zone bei den Nameservern `dns1.registrar-servers.com` / `dns2.registrar-servers.com`, nicht zwingend in Plesk. Authoritativ und ohne DNS-Cache prüfen:
+
+```bash
+nslookup -type=TXT duopen.de dns1.registrar-servers.com
+```
+
+Dort darf **genau eine** Zeile mit `v=spf1` erscheinen, und zwar mit dem oben genannten Wert. Zusätzlich öffentlich prüfen:
+
+```bash
+nslookup -type=TXT duopen.de
+```
+
+Nach der DNS-Korrektur eine neue Testmail senden und in Gmail unter „Original anzeigen“ prüfen. Erwartet:
+
+```text
+spf=pass ... 185.150.25.112 ... permitted sender
+dkim=pass ...
+dmarc=pass ...
+```
+
+Ein frisch angelegtes Postfach wie `newsletter@duopen.de` hat trotzdem noch keine Reputation; die ersten Mails können deshalb weiterhin im Spam landen, obwohl `noreply@…` bereits normal zugestellt wird. Die Newsletter-Mails tragen `Reply-To`, `List-Id` und bei Kampagnen `Precedence: bulk`, damit Mailprogramme sie als Newsletter einordnen können. Vor dem ersten echten Versand eine Testmail an Gmail, Outlook, GMX und web.de senden, den Absender in den Kontakten speichern und – falls vorhanden – „Kein Spam“ markieren. DMARC erst nach einigen erfolgreichen Aussendungen von `p=none` auf Quarantäne stellen.
 
 ## Zeitzone
 
