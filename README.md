@@ -54,6 +54,14 @@ Danach `includes/config.php` bearbeiten:
 
 `includes/config.php` wird von Git ignoriert und darf niemals eingecheckt werden.
 
+Für den Passwort-Reset zusätzlich die Mailvorlage kopieren und den SMTP-Zugang eintragen:
+
+```bash
+cp includes/mail-config.example.php includes/mail-config.php
+```
+
+Auch `includes/mail-config.php` ist in `.gitignore` und wird beim Deploy nicht angefasst.
+
 ### 3. Datenbank importieren
 
 ```bash
@@ -183,7 +191,7 @@ Statt Dateien per SFTP hochzuladen, kann Plesk den Stand direkt aus dem GitHub-R
 git add -A && git commit -m "…" && git push
 ```
 
-Danach in Plesk *Update* → *Deploy now*. `includes/config.php` ist nicht im Repo und wird beim Deploy nicht angefasst; `storage/logs/` und `storage/uploads/` bleiben ebenfalls liegen.
+Danach in Plesk *Update* → *Deploy now*. `includes/config.php` und `includes/mail-config.php` sind nicht im Repo und werden beim Deploy nicht angefasst; `storage/logs/` und `storage/uploads/` bleiben ebenfalls liegen.
 
 Wichtig: Auf dem Server ist `APP_URL` oft leer (Live-Betrieb direkt auf der Maschine), deshalb in der Deploy-Aktion **immer die Domain mitgeben**. Ohne URL bricht `post-deploy.php` mit Exit 2 ab und der Deploy gilt als fehlgeschlagen – genau so soll es sein.
 
@@ -283,7 +291,7 @@ Alle Zeitstempel, die **vor** dieser Umstellung geschrieben wurden, stehen desha
 - Aktuelle Version: 1.20.4
 - Die Tägliche Challenge läuft für sechs Spiele: Blockfill (drei Level, Wertung nach serverseitiger Zeit), Sudoku (gleiches Rätsel, schnellste Zeit), Wörtle (wenigste Versuche), Flattervogel und Stack Tower (meiste Punkte) sowie Vier gewinnt (gleiche KI-Stufe, meiste Spielpunkte).
 - Geprüft wird zweistufig: `check.php` prüft die Installation, und `NEXUS_TEST_DB=1 php scripts/smoke.php [URL]` spielt gegen einen laufenden Server die Kernabläufe durch (zwei Logins, Wörtle-Wertung, Daily-Runde, 1v1 in Tic-Tac-Toe, Vier gewinnt und Schach bis zum Sieg, Login-Aufräumen samt aktiver Sperre, Abbruch- und Mindestpunkt-Regel) und löscht seine Testkonten selbst wieder. Alles darüber hinaus wird manuell im Browser getestet.
-- Alle Ablauftests in einem Lauf: `NEXUS_TEST_DB=1 php scripts/test-all.php` startet einen Dev-Server auf einem freien Port, führt Smoke-, Reversi- und Admin-Login-Test nacheinander aus, beendet den Server wieder und liefert nur bei komplett grünem Lauf Exit-Code 0. Ohne die Freigabe `NEXUS_TEST_DB=1` brechen alle Testskripte ab (Exit-Code 3) – auch dann, wenn `DB_HOST` auf localhost und `APP_URL` leer sind, wie es live direkt auf dem Server üblich ist. GitHub Actions (`.github/workflows/ci.yml`) setzt die Freigabe, lässt vorher `scripts/data-quality.php` lesend über das frische Schema laufen und fährt denselben Lauf gegen MariaDB.
+- Alle Ablauftests in einem Lauf: `NEXUS_TEST_DB=1 php scripts/test-all.php` startet einen Dev-Server auf einem freien Port, führt Smoke-, Reversi-, Admin-Login- und Passwort-Reset-Test nacheinander aus, beendet den Server wieder und liefert nur bei komplett grünem Lauf Exit-Code 0. Ohne die Freigabe `NEXUS_TEST_DB=1` brechen alle Testskripte ab (Exit-Code 3) – auch dann, wenn `DB_HOST` auf localhost und `APP_URL` leer sind, wie es live direkt auf dem Server üblich ist. GitHub Actions (`.github/workflows/ci.yml`) setzt die Freigabe, lässt vorher `scripts/data-quality.php` lesend über das frische Schema laufen und fährt denselben Lauf gegen MariaDB.
 - Konten ohne `user_stats`-Zeile prüft `NEXUS_TEST_DB=1 php scripts/admin-login-test.php [URL]` gegen einen laufenden Server: Es legt einen Admin ohne Statistik-Zeile an (so entstehen von Hand eingetragene Konten), meldet sich per HTTP an und prüft Dashboard, Admin-Panel und die nachgezogene Statistik-Zeile – ein normaler Nutzer muss am Panel scheitern. Ein zweites Konto, das sich nie anmeldet, muss trotzdem in Profil, Freundesliste, Spielersuche und Spiel-Rangliste mit Startwerten erscheinen, und eine normale Registrierung muss die Statistik-Zeile sofort mit anlegen. Danach räumt der Test alle Konten ab. Damit kommen weder die Login-Schleife `login.php?redirect=%2Fdashboard.php` noch unsichtbare Konten zurück.
 - Die Datenqualität zählt `php scripts/data-quality.php` durch (nur lesend, daher auch auf der Live-Installation aufrufbar): Konten ohne Statistik-Zeile, auffällige Ranglisten-Werte, Level/XP-Abweichungen, alte Login-Einträge und der PHP-Fehlerlog mit Tagesverteilung.
 - Reversi hat einen eigenen Ablauftest: `NEXUS_TEST_DB=1 php scripts/reversi-vs-test.php http://127.0.0.1:8080` spielt mit zwei Wegwerfkonten eine komplette 1v1-Partie inklusive Aussetzen, prüft Sieger, Punkte und Datenbankstand, danach eine Aufgabe – und räumt alles wieder ab. Die Regel-Engine prüft `php scripts/reversi-selftest.php` ohne Server und Datenbank.

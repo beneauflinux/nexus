@@ -8,6 +8,7 @@
  *   1. scripts/smoke.php            – Kernabläufe (Login, Wertung, Daily, 1v1)
  *   2. scripts/reversi-vs-test.php  – Reversi-1v1 bis zum Partieende
  *   3. scripts/admin-login-test.php – Login/Sichtbarkeit ohne user_stats
+ *   4. scripts/password-reset-test.php – Token, Ablauf, Drosselung, Einlösen
  *
  * Danach wird der Server wieder beendet. Exit-Code 0 nur, wenn alle Tests
  * bestanden sind.
@@ -119,6 +120,9 @@ $url = $externalUrl;
 if ($url === '') {
     $port = free_port();
     $url = 'http://127.0.0.1:' . $port;
+    // Absolute Links/Weiterleitungen der App auf den Testserver zeigen lassen.
+    // Gilt nur für diesen Prozessbaum, die Live-Konfiguration bleibt unberührt.
+    putenv('NEXUS_BASE_URL=' . $url);
     @unlink($serverLog);
 
     // Als Array starten: Dann ist der Prozess direkt PHP (ohne cmd.exe dazwischen),
@@ -154,6 +158,7 @@ if ($url === '') {
     }
     echo "Server läuft: {$url}\n";
 } else {
+    putenv('NEXUS_BASE_URL=' . $url);
     echo "Nutze bestehenden Server: {$url}\n";
 }
 
@@ -161,6 +166,7 @@ $tests = [
     ['Smoke (Kernabläufe)', 'scripts/smoke.php'],
     ['Reversi 1v1',         'scripts/reversi-vs-test.php'],
     ['Admin-Login',         'scripts/admin-login-test.php'],
+    ['Passwort-Reset',      'scripts/password-reset-test.php'],
 ];
 
 $results = [];

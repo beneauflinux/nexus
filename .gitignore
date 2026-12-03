@@ -2,6 +2,7 @@
 # Lokale Konfiguration und Geheimnisse
 # ---------------------------------------------------------------------------
 includes/config.php
+includes/mail-config.php
 .env
 .env.*
 !.env.example

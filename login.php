@@ -17,6 +17,9 @@ $notice = '';
 if (($_GET['deleted'] ?? '') === '1') {
     $notice = 'Dein Konto und alle zugehörigen Daten wurden sofort und endgültig gelöscht.';
 }
+if (($_GET['reset'] ?? '') === '1') {
+    $notice = 'Dein Passwort wurde geändert. Bitte melde dich mit dem neuen Passwort an.';
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Abgelaufenes Token nicht als rohe JSON-Antwort ausliefern, sondern zum
@@ -92,6 +95,7 @@ page_header(['title' => 'Login – ' . APP_NAME, 'nav' => 'login']);
                 <div class="field">
                     <label for="password">Passwort</label>
                     <input class="input" type="password" id="password" name="password" required>
+                    <div class="form-hint"><a href="<?= url('password-reset.php') ?>">Passwort vergessen?</a></div>
                 </div>
                 <div class="field">
                     <label class="checkbox-row">

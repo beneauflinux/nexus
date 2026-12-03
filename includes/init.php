@@ -47,7 +47,13 @@ set_exception_handler(function (Throwable $e): void {
 require_once __DIR__ . '/config.php';
 
 // ---------- Basis-URL automatisch erkennen ----------
-if (APP_URL !== '') {
+// Tests gegen einen Dev-Server setzen NEXUS_BASE_URL, damit absolute Links
+// und Weiterleitungen auf den Testserver zeigen – auch wenn config.php eine
+// Live-APP_URL enthält. Im normalen Betrieb ist die Variable nicht gesetzt.
+$baseOverride = getenv('NEXUS_BASE_URL');
+if (is_string($baseOverride) && $baseOverride !== '') {
+    define('BASE_URL', rtrim($baseOverride, '/'));
+} elseif (APP_URL !== '') {
     define('BASE_URL', rtrim(APP_URL, '/'));
 } else {
     $fsRoot = str_replace('\\', '/', APP_ROOT);
@@ -65,6 +71,8 @@ require_once __DIR__ . '/migrations.php';
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/consent.php';
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/mailer.php';
+require_once __DIR__ . '/password-reset.php';
 require_once __DIR__ . '/analytics.php';
 require_once __DIR__ . '/chess_rating.php';
 require_once __DIR__ . '/scoring.php';

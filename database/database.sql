@@ -12,7 +12,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- Alte Tabellen entfernen (in FK-Abhängigkeits-Reihenfolge)
 -- --------------------------------------------------------------------------
 DROP TABLE IF EXISTS multiplayer_matches, game_participants, game_invitations,
-  game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts,
+  game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts, password_resets,
   remember_tokens, friendships, xp_transactions, point_transactions, game_sessions,
   chess_rating_history, chess_ratings, game_saves, game_scores, games, user_stats, users,
   analytics_pageviews, analytics_daily, user_quest_claims, schema_migrations;
@@ -572,4 +572,22 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   applied_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   source     ENUM('run','baseline') NOT NULL DEFAULT 'run',
   PRIMARY KEY (migration)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Passwort-Reset: nur der SHA-256-Hash des Tokens, 60 Minuten gültig
+-- --------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS password_resets (
+  id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id    INT UNSIGNED NOT NULL,
+  token_hash CHAR(64)     NOT NULL,
+  created_at DATETIME     NOT NULL,
+  expires_at DATETIME     NOT NULL,
+  used_at    DATETIME     NULL DEFAULT NULL,
+  request_ip VARBINARY(16) NULL DEFAULT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_pr_token (token_hash),
+  KEY idx_pr_user (user_id),
+  KEY idx_pr_expires (expires_at),
+  CONSTRAINT fk_pr_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
