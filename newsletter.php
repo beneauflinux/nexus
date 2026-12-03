@@ -21,8 +21,10 @@ header('Cache-Control: no-store');
 $action = (string)($_GET['action'] ?? ($_POST['action'] ?? ''));
 $token  = trim((string)($_GET['token'] ?? ($_POST['token'] ?? '')));
 
-// RFC 8058: Mailprogramme schicken List-Unsubscribe=One-Click per POST.
-$oneClick = $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['List-Unsubscribe']);
+// RFC 8058: Mailprogramme schicken im Formular-Body das Feld
+// List-Unsubscribe mit dem Wert One-Click; PHP zerlegt das in genau diesen Wert.
+$oneClick = $_SERVER['REQUEST_METHOD'] === 'POST'
+    && ($_POST['List-Unsubscribe'] ?? '') === 'One-Click';
 if ($oneClick) {
     $action = 'unsubscribe';
 }

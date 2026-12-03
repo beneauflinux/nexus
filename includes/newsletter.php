@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 const NEWSLETTER_MAX_SUBJECT_LENGTH = 190;
 const NEWSLETTER_CONFIRM_TTL_DAYS = 30;
+const NEWSLETTER_RESEND_COOLDOWN_SECONDS = 60;
 
 /** Sind die Newsletter-Tabellen vorhanden? */
 function newsletter_schema_ready(): bool
@@ -34,7 +35,7 @@ function newsletter_subscriber(int $userId): ?array
     }
     try {
         return db_row(
-            'SELECT user_id, email, status, token, consent_at, consent_ip, confirmed_at, unsubscribed_at, created_at, updated_at
+            'SELECT user_id, email, status, token, consent_at, consent_ip, last_mail_at, confirmed_at, unsubscribed_at, created_at, updated_at
                FROM newsletter_subscribers
               WHERE user_id = ?',
             [$userId]
@@ -78,7 +79,6 @@ function newsletter_stats(): array
     if (!newsletter_schema_ready()) {
         return $out;
     }
-    newsletter_cleanup_pending();
     try {
         $rows = dbq(
             'SELECT status, COUNT(*) AS anzahl FROM newsletter_subscribers GROUP BY status'
@@ -190,6 +190,12 @@ function newsletter_absolute_url(string $path = ''): string
  */
 function newsletter_mail_ready(): bool
 {
+    // Die Testläufe ersetzen den Transport durch einen Sammler. Dann gilt
+    // der Kanal als simuliert; im normalen Betrieb zählt ausschließlich die
+    // echte Konfiguration.
+    if (is_callable($GLOBALS['nexus_mail_transport'] ?? null)) {
+        return true;
+    }
     if (!nexus_mail_configured('newsletter')) {
         return false;
     }
@@ -201,13 +207,21 @@ function newsletter_mail_ready(): bool
         && $password !== 'HIER_DAS_NEWSLETTER_PASSWORT';
 }
 
+/** Header für sichtbare und One-Click-Abmeldung nach RFC 8058. */
+function newsletter_unsubscribe_headers(string $url): array
+{
+    return [
+        'List-Unsubscribe'      => '<' . $url . '>',
+        'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
+    ];
+}
+
 /**
  * Nach einem fehlgeschlagenen Mailversand den vorherigen Zustand erhalten.
  * Eine neu angelegte pending-Zeile wird entfernt, damit im Profil nach einem
  * Reload kein falsches „Mail ist unterwegs“ stehen bleibt. War der Nutzer
- * vorher bereits abgemeldet, wird dieser Status wiederhergestellt. Eine
- * bereits vorhandene pending-Zeile bleibt bestehen – dort kann die frühere
- * Mail noch gültig sein.
+ * vorher bereits abgemeldet oder wartete schon auf eine ältere Mail, werden
+ * dessen Felder wiederhergestellt.
  */
 function newsletter_restore_failed_subscription(int $userId, ?array $previous): void
 {
@@ -216,15 +230,23 @@ function newsletter_restore_failed_subscription(int $userId, ?array $previous): 
             dbq('DELETE FROM newsletter_subscribers WHERE user_id = ? AND status = "pending"', [$userId]);
             return;
         }
-        if ($previous['status'] === 'unsubscribed') {
-            dbq(
-                'UPDATE newsletter_subscribers
-                    SET status = "unsubscribed", email = "", consent_ip = NULL,
-                        confirmed_at = ?, unsubscribed_at = ?
-                  WHERE user_id = ?',
-                [$previous['confirmed_at'] ?: null, $previous['unsubscribed_at'] ?: null, $userId]
-            );
-        }
+        dbq(
+            'UPDATE newsletter_subscribers
+                SET status = ?, email = ?, token = ?, consent_at = ?, consent_ip = ?,
+                    last_mail_at = ?, confirmed_at = ?, unsubscribed_at = ?
+              WHERE user_id = ? AND status = "pending"',
+            [
+                (string)$previous['status'],
+                (string)$previous['email'],
+                (string)$previous['token'],
+                (string)$previous['consent_at'],
+                $previous['consent_ip'],
+                $previous['last_mail_at'] ?? null,
+                $previous['confirmed_at'] ?: null,
+                $previous['unsubscribed_at'] ?: null,
+                $userId,
+            ]
+        );
     } catch (Throwable $e) {
         error_log('[GamingPlatform] Newsletter-Zustand nach Mailfehler: ' . $e->getMessage());
     }
@@ -242,6 +264,13 @@ function newsletter_subscribe(int $userId, string $ip): array
             'ok'      => false,
             'status'  => 'error',
             'message' => 'Der Newsletter ist noch nicht eingerichtet (Datenbank-Migration fehlt).',
+        ];
+    }
+    if (!newsletter_mail_ready()) {
+        return [
+            'ok'      => false,
+            'status'  => 'error',
+            'message' => 'Der Newsletter-Versand ist noch nicht eingerichtet. Bitte den Administrator informieren.',
         ];
     }
 
@@ -270,20 +299,58 @@ function newsletter_subscribe(int $userId, string $ip): array
             $token = newsletter_token();
         }
 
-        dbq(
-            'INSERT INTO newsletter_subscribers
-                (user_id, email, status, token, consent_at, consent_ip, confirmed_at, unsubscribed_at)
-             VALUES (?, ?, "pending", ?, NOW(), ?, NULL, NULL)
-             ON DUPLICATE KEY UPDATE
-                email = VALUES(email),
-                status = "pending",
-                token = VALUES(token),
-                consent_at = NOW(),
-                consent_ip = VALUES(consent_ip),
-                confirmed_at = NULL,
-                unsubscribed_at = NULL',
-            [$userId, (string)$user['email'], $token, newsletter_ip_binary($ip)]
-        );
+        $email = (string)$user['email'];
+        $ipBinary = newsletter_ip_binary($ip);
+
+        if ($existing !== null) {
+            // Anspruch atomar setzen: Nur eine Anfrage innerhalb des
+            // Cooldowns darf eine neue Bestätigungsmail auslösen. Eine
+            // abgemeldete Zeile ist bewusst sofort wieder anmeldbar.
+            $claim = dbq(
+                'UPDATE newsletter_subscribers
+                    SET email = ?, status = "pending", token = ?, consent_at = NOW(),
+                        consent_ip = ?, last_mail_at = NOW(), confirmed_at = NULL, unsubscribed_at = NULL
+                  WHERE user_id = ?
+                    AND (status = "unsubscribed" OR last_mail_at IS NULL
+                         OR last_mail_at < DATE_SUB(NOW(), INTERVAL ' . NEWSLETTER_RESEND_COOLDOWN_SECONDS . ' SECOND))',
+                [$email, $token, $ipBinary, $userId]
+            );
+            if ($claim->rowCount() !== 1) {
+                $current = newsletter_subscriber($userId);
+                if (($current['status'] ?? '') === 'active') {
+                    return [
+                        'ok'      => true,
+                        'status'  => 'active',
+                        'message' => 'Du bist bereits für den Newsletter angemeldet.',
+                    ];
+                }
+                return [
+                    'ok'      => true,
+                    'status'  => 'pending',
+                    'message' => 'Die Bestätigungsmail wurde gerade verschickt. Bitte prüfe dein Postfach und warte einen Moment, bevor du sie erneut anforderst.',
+                ];
+            }
+        } else {
+            try {
+                dbq(
+                    'INSERT INTO newsletter_subscribers
+                        (user_id, email, status, token, consent_at, consent_ip, last_mail_at, confirmed_at, unsubscribed_at)
+                     VALUES (?, ?, "pending", ?, NOW(), ?, NOW(), NULL, NULL)',
+                    [$userId, $email, $token, $ipBinary]
+                );
+            } catch (PDOException $e) {
+                // Zwei parallele Klicks: Die zweite Anfrage darf keine zweite
+                // Mail auslösen; die erste hat die Zeile bereits angelegt.
+                if ((string)$e->getCode() === '23000') {
+                    return [
+                        'ok'      => true,
+                        'status'  => 'pending',
+                        'message' => 'Die Bestätigungsmail wurde gerade verschickt. Bitte prüfe dein Postfach und warte einen Moment, bevor du sie erneut anforderst.',
+                    ];
+                }
+                throw $e;
+            }
+        }
 
         if (!newsletter_send_confirmation($user, $token)) {
             newsletter_restore_failed_subscription($userId, $previous);
@@ -373,21 +440,29 @@ function newsletter_confirm(string $token): string
     }
 
     try {
-        $row = db_row(
-            'SELECT user_id FROM newsletter_subscribers WHERE token = ? AND status = "pending"',
-            [$token]
-        );
-        if ($row === null) {
-            return 'invalid';
-        }
-
-        dbq(
+        // Status und Update hängen am selben Token. Eine parallel erfolgte
+        // Abmeldung kann so nicht überschrieben werden.
+        $stmt = dbq(
             'UPDATE newsletter_subscribers
                 SET status = "active", confirmed_at = NOW(), unsubscribed_at = NULL
-              WHERE user_id = ? AND status = "pending"',
-            [(int)$row['user_id']]
+              WHERE token = ? AND status = "pending"',
+            [$token]
         );
-        return 'confirmed';
+        if ($stmt->rowCount() === 1) {
+            return 'confirmed';
+        }
+
+        $after = newsletter_confirm_status($token);
+        if ($after === 'active') {
+            return 'already';
+        }
+        if ($after === 'unsubscribed') {
+            return 'unsubscribed';
+        }
+        if ($after === 'expired') {
+            return 'expired';
+        }
+        return 'invalid';
     } catch (Throwable $e) {
         error_log('[GamingPlatform] Newsletter bestätigen: ' . $e->getMessage());
         return 'invalid';
@@ -433,13 +508,17 @@ function newsletter_unsubscribe(string $token): string
     }
 
     try {
-        dbq(
+        $stmt = dbq(
             'UPDATE newsletter_subscribers
-                SET status = "unsubscribed", unsubscribed_at = NOW(), email = "", consent_ip = NULL
-              WHERE token = ?',
+                SET status = "unsubscribed", unsubscribed_at = NOW(), email = "",
+                    consent_ip = NULL, last_mail_at = NULL
+              WHERE token = ? AND status IN ("pending", "active")',
             [$token]
         );
-        return 'unsubscribed';
+        if ($stmt->rowCount() === 1) {
+            return 'unsubscribed';
+        }
+        return newsletter_unsubscribe_status($token) === 'unsubscribed' ? 'already' : 'invalid';
     } catch (Throwable $e) {
         error_log('[GamingPlatform] Newsletter abmelden: ' . $e->getMessage());
         return 'invalid';
@@ -453,13 +532,16 @@ function newsletter_unsubscribe_user(int $userId): bool
         return false;
     }
     try {
-        dbq(
+        $stmt = dbq(
             'UPDATE newsletter_subscribers
-                SET status = "unsubscribed", unsubscribed_at = NOW(), email = "", consent_ip = NULL
+                SET status = "unsubscribed", unsubscribed_at = NOW(), email = "",
+                    consent_ip = NULL, last_mail_at = NULL
               WHERE user_id = ?',
             [$userId]
         );
-        return true;
+        // Kein Datensatz bedeutet: Es gab nie ein Abo. Das Profil darf dann
+        // keinen erfolgreichen Abmeldungszustand vortäuschen.
+        return $stmt->rowCount() > 0;
     } catch (Throwable $e) {
         error_log('[GamingPlatform] Newsletter im Profil abmelden: ' . $e->getMessage());
         return false;
@@ -517,10 +599,7 @@ function newsletter_send_confirmation(array $user, string $token): bool
         $text,
         $html,
         'newsletter',
-        [
-            'List-Unsubscribe'      => '<' . $unsubscribeUrl . '>',
-            'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
-        ]
+        newsletter_unsubscribe_headers($unsubscribeUrl)
     );
 }
 
@@ -560,10 +639,18 @@ function newsletter_campaign_content(string $body, string $unsubscribeUrl): arra
  *
  * @return array{ok:bool,message:string,campaign_id?:int,total?:int,sent?:int,failed?:int}
  */
-function newsletter_send_campaign(int $adminId, string $subject, string $body): array
+function newsletter_send_campaign(int $adminId, string $subject, string $body, string $sendToken): array
 {
     if (!newsletter_schema_ready()) {
         return ['ok' => false, 'message' => 'Die Newsletter-Tabellen fehlen. Bitte die Migration einspielen.'];
+    }
+    if (!newsletter_mail_ready()) {
+        return ['ok' => false, 'message' => 'Der Newsletter-Mailkanal ist nicht vollständig eingerichtet. Es wurde nichts versendet.'];
+    }
+
+    $sendToken = trim($sendToken);
+    if (preg_match('/^[a-f0-9]{64}$/', $sendToken) !== 1) {
+        return ['ok' => false, 'message' => 'Der Versandtoken fehlt oder ist ungültig. Bitte die Seite neu laden und erneut senden.'];
     }
 
     $subject = trim((string)preg_replace('/[\r\n]+/', ' ', $subject));
@@ -581,17 +668,27 @@ function newsletter_send_campaign(int $adminId, string $subject, string $body): 
         return ['ok' => false, 'message' => 'Es gibt noch keine aktiven Newsletter-Abonnenten.'];
     }
 
+    $total = count($subscribers);
     try {
         dbq(
             'INSERT INTO newsletter_campaigns
-                (subject, body_text, created_by, created_at, recipients_total)
-             VALUES (?, ?, ?, NOW(), ?)',
-            [$subject, $body, $adminId, count($subscribers)]
+                (subject, body_text, send_token, status, created_by, created_at, recipients_total)
+             VALUES (?, ?, ?, "sending", ?, NOW(), ?)',
+            [$subject, $body, $sendToken, $adminId, $total]
         );
-        $campaignId = (int)db()->lastInsertId();
+    } catch (PDOException $e) {
+        if ((string)$e->getCode() === '23000') {
+            return ['ok' => false, 'message' => 'Diese Kampagne wurde bereits gestartet. Es wurde keine weitere Mail versendet.'];
+        }
+        error_log('[GamingPlatform] Newsletter-Kampagne anlegen: ' . $e->getMessage());
+        return ['ok' => false, 'message' => 'Die Kampagne konnte nicht angelegt werden. Bitte das PHP-Log prüfen.'];
+    }
 
-        $sent = 0;
-        $failed = 0;
+    $campaignId = (int)db()->lastInsertId();
+    $sent = 0;
+    $failed = 0;
+
+    try {
         foreach ($subscribers as $subscriber) {
             $unsubscribeUrl = newsletter_unsubscribe_url((string)$subscriber['token']);
             $content = newsletter_campaign_content($body, $unsubscribeUrl);
@@ -602,10 +699,7 @@ function newsletter_send_campaign(int $adminId, string $subject, string $body): 
                 $content['text'],
                 $content['html'],
                 'newsletter',
-                [
-                    'List-Unsubscribe'      => '<' . $unsubscribeUrl . '>',
-                    'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
-                ]
+                newsletter_unsubscribe_headers($unsubscribeUrl)
             );
             if ($ok) {
                 $sent++;
@@ -616,32 +710,57 @@ function newsletter_send_campaign(int $adminId, string $subject, string $body): 
             }
         }
 
+        $status = $failed === 0 ? 'sent' : ($sent > 0 ? 'partial' : 'failed');
         dbq(
             'UPDATE newsletter_campaigns
-                SET sent_at = NOW(), recipients_sent = ?, recipients_failed = ?
+                SET status = ?, sent_at = NOW(), recipients_sent = ?, recipients_failed = ?
               WHERE id = ?',
-            [$sent, $failed, $campaignId]
+            [$status, $sent, $failed, $campaignId]
         );
 
         return [
             'ok'          => $failed === 0,
             'campaign_id' => $campaignId,
-            'total'       => count($subscribers),
+            'total'       => $total,
             'sent'        => $sent,
             'failed'      => $failed,
             'message'     => $failed === 0
                 ? "Newsletter an {$sent} Abonnenten verschickt."
-                : "{$sent} von " . count($subscribers) . " Mails verschickt, {$failed} fehlgeschlagen. Details stehen in storage/logs/mail.log.",
+                : "{$sent} von {$total} Mails verschickt, {$failed} fehlgeschlagen. Details stehen in storage/logs/mail.log.",
         ];
     } catch (Throwable $e) {
+        // Ein Abbruch bleibt sichtbar und wird nicht als erfolgreicher
+        // Versand ausgegeben. Bereits versendete Mails werden gezählt.
+        $status = $sent > 0 ? 'partial' : 'failed';
+        try {
+            dbq(
+                'UPDATE newsletter_campaigns
+                    SET status = ?, sent_at = NOW(), recipients_sent = ?, recipients_failed = ?
+                  WHERE id = ?',
+                [$status, $sent, $failed, $campaignId]
+            );
+        } catch (Throwable $finalizeError) {
+            error_log('[GamingPlatform] Newsletter-Abbruch speichern: ' . $finalizeError->getMessage());
+        }
         error_log('[GamingPlatform] Newsletter-Versand: ' . $e->getMessage());
-        return ['ok' => false, 'message' => 'Der Newsletter konnte nicht verschickt werden. Bitte das PHP-Log prüfen.'];
+        return [
+            'ok'          => false,
+            'campaign_id' => $campaignId,
+            'total'       => $total,
+            'sent'        => $sent,
+            'failed'      => $failed,
+            'message'     => "Der Versand wurde unterbrochen ({$sent} von {$total} Mails verschickt). Bitte die Kampagnenzahlen und storage/logs/mail.log prüfen.",
+        ];
     }
 }
 
 /** Testmail an den angemeldeten Admin (ohne Abonnentenliste zu verändern). */
 function newsletter_send_test(int $adminId, string $subject, string $body): array
 {
+    if (!newsletter_mail_ready()) {
+        return ['ok' => false, 'message' => 'Der Newsletter-Mailkanal ist nicht vollständig eingerichtet. Es wurde nichts versendet.'];
+    }
+
     $subject = trim((string)preg_replace('/[\r\n]+/', ' ', $subject));
     $body = trim($body);
     if ($subject === '' || $body === '') {
@@ -656,19 +775,21 @@ function newsletter_send_test(int $adminId, string $subject, string $body): arra
     $subscriber = newsletter_subscriber($adminId);
     $unsubscribeUrl = $subscriber !== null && !empty($subscriber['token'])
         ? newsletter_unsubscribe_url((string)$subscriber['token'])
-        : url('profile.php');
+        : newsletter_absolute_url('profile.php');
 
     $content = newsletter_campaign_content($body, $unsubscribeUrl);
+    // Ohne Abo gibt es keinen Ein-Klick-Token; dann nur den sichtbaren
+    // Abmeldelink anbieten, statt einen falschen One-Click-Header zu setzen.
+    $headers = $subscriber !== null && !empty($subscriber['token'])
+        ? newsletter_unsubscribe_headers($unsubscribeUrl)
+        : ['List-Unsubscribe' => '<' . $unsubscribeUrl . '>'];
     $ok = nexus_send_mail(
         (string)$user['email'],
         mb_substr('[Test] ' . $subject, 0, NEWSLETTER_MAX_SUBJECT_LENGTH),
         $content['text'],
         $content['html'],
         'newsletter',
-        [
-            'List-Unsubscribe'      => '<' . $unsubscribeUrl . '>',
-            'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
-        ]
+        $headers
     );
 
     return [
@@ -688,7 +809,7 @@ function newsletter_campaigns(int $limit = 10): array
     $limit = max(1, min(50, $limit));
     try {
         return dbq(
-            'SELECT id, subject, created_at, sent_at, recipients_total, recipients_sent, recipients_failed
+            'SELECT id, subject, created_at, sent_at, status, recipients_total, recipients_sent, recipients_failed
                FROM newsletter_campaigns
               ORDER BY id DESC
               LIMIT ' . $limit

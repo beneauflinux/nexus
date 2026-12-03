@@ -137,6 +137,7 @@ function nl_create_user(string $username, string $email): int
 
 $baseUrl = rtrim((string)($argv[1] ?? ''), '/');
 $suffix  = substr(bin2hex(random_bytes(4)), 0, 6);
+$newSendToken = static fn(): string => bin2hex(random_bytes(32));
 $userId  = 0;
 $userId2 = 0;
 $ip      = '203.0.113.42';
@@ -217,7 +218,17 @@ try {
 
     echo "\nErneut anfordern\n";
     $result = newsletter_subscribe($userId, $ip);
-    check('Erneut angenommen', $result['ok'] === true);
+    check('Erneut angenommen, aber gedrosselt', $result['ok'] === true && $result['status'] === 'pending',
+        $result['message']);
+    check('Keine zweite Mail im Cooldown', count($mails) === 1, 'mails=' . count($mails));
+    check('Drosselmeldung ist verständlich', str_contains($result['message'], 'gerade verschickt'));
+
+    dbq(
+        'UPDATE newsletter_subscribers SET last_mail_at = DATE_SUB(NOW(), INTERVAL ' . (NEWSLETTER_RESEND_COOLDOWN_SECONDS + 1) . ' SECOND) WHERE user_id = ?',
+        [$userId]
+    );
+    $result = newsletter_subscribe($userId, $ip);
+    check('Nach Cooldown erneut angenommen', $result['ok'] === true && $result['status'] === 'pending');
     check('Zweite Mail', count($mails) === 2, 'mails=' . count($mails));
     $tokenAgain = nl_extract_token((string)($mails[1]['text'] ?? ''), 'confirm');
     check('Token bleibt stabil', $tokenAgain === $token);
@@ -264,14 +275,18 @@ try {
     check('Testmail ist markiert', str_starts_with($testMail['subject'], '[Test] '));
     check('Testmail enthält Abbestelllink', str_contains($testMail['text'], $unsubUrl));
 
-    check('Leerer Betreff wird abgelehnt', newsletter_send_campaign($userId, '', 'Text')['ok'] === false);
-    check('Leerer Text wird abgelehnt', newsletter_send_campaign($userId, 'Betreff', '')['ok'] === false);
+    $testToken = $newSendToken();
+    check('Fehlender Versandtoken wird abgelehnt',
+        newsletter_send_campaign($userId, 'Betreff', 'Text', '')['ok'] === false);
+    check('Leerer Betreff wird abgelehnt', newsletter_send_campaign($userId, '', 'Text', $testToken)['ok'] === false);
+    check('Leerer Text wird abgelehnt', newsletter_send_campaign($userId, 'Betreff', '', $testToken)['ok'] === false);
     check('Zu langer Betreff wird abgelehnt',
-        newsletter_send_campaign($userId, str_repeat('x', 191), 'Text')['ok'] === false);
+        newsletter_send_campaign($userId, str_repeat('x', 191), 'Text', $testToken)['ok'] === false);
 
     $expectedRecipients = $baseActive + 1;
     $mailCount = count($mails);
-    $result = newsletter_send_campaign($userId, 'Neuigkeiten', "Hallo zusammen\nNeue Spiele sind da.");
+    $campaignToken = $newSendToken();
+    $result = newsletter_send_campaign($userId, 'Neuigkeiten', "Hallo zusammen\nNeue Spiele sind da.", $campaignToken);
     check('Kampagne verschickt', $result['ok'] === true, $result['message']);
     check('Empfängerzahl passt', ($result['total'] ?? 0) === $expectedRecipients,
         'total=' . ($result['total'] ?? 0) . ', erwartet=' . $expectedRecipients);
@@ -288,15 +303,23 @@ try {
         ($campaignMail['headers']['List-Unsubscribe-Post'] ?? '') === 'List-Unsubscribe=One-Click');
 
     $campaign = db_row(
-        'SELECT subject, sent_at, recipients_total, recipients_sent, recipients_failed
+        'SELECT subject, sent_at, status, recipients_total, recipients_sent, recipients_failed
            FROM newsletter_campaigns ORDER BY id DESC LIMIT 1'
     );
     check('Kampagne gespeichert', ($campaign['subject'] ?? '') === 'Neuigkeiten');
-    check('Kampagne als versendet markiert', !empty($campaign['sent_at']));
+    check('Kampagne als versendet markiert', !empty($campaign['sent_at']) && ($campaign['status'] ?? '') === 'sent');
     check('Kampagnenzähler stimmen', (int)($campaign['recipients_total'] ?? 0) === $expectedRecipients
         && (int)($campaign['recipients_sent'] ?? 0) === $expectedRecipients
         && (int)($campaign['recipients_failed'] ?? 0) === 0);
     check('Genau ein neuer Kampagneneintrag',
+        (int)db_val('SELECT COUNT(*) FROM newsletter_campaigns') === $baseCampaigns + 1);
+
+    $mailCount = count($mails);
+    $duplicate = newsletter_send_campaign($userId, 'Neuigkeiten', "Hallo zusammen\nNeue Spiele sind da.", $campaignToken);
+    check('Doppelter Versand mit gleichem Token wird abgelehnt',
+        $duplicate['ok'] === false && str_contains($duplicate['message'], 'bereits gestartet'));
+    check('Doppelter Versand sendet keine Mail', count($mails) === $mailCount);
+    check('Doppelter Versand legt keine Kampagne an',
         (int)db_val('SELECT COUNT(*) FROM newsletter_campaigns') === $baseCampaigns + 1);
 
     echo "\nZweites Konto und Sperre\n";
@@ -313,7 +336,7 @@ try {
     dbq('UPDATE users SET is_active = 0 WHERE id = ?', [$userId2]);
     $expectedRecipients = $baseActive + 1;
     $mailCount = count($mails);
-    $result = newsletter_send_campaign($userId, 'Nur aktive Konten', 'Test');
+    $result = newsletter_send_campaign($userId, 'Nur aktive Konten', 'Test', $newSendToken());
     check('Gesperrtes Konto wird übersprungen',
         ($result['total'] ?? 0) === $expectedRecipients && ($result['sent'] ?? 0) === $expectedRecipients);
     check('Mails nur an empfangsbereite Konten', count($mails) === $mailCount + $expectedRecipients);
@@ -321,7 +344,7 @@ try {
 
     $expectedRecipients = $baseActive + 2;
     $mailCount = count($mails);
-    $result = newsletter_send_campaign($userId, 'An alle', 'Test');
+    $result = newsletter_send_campaign($userId, 'An alle', 'Test', $newSendToken());
     check('Beide Konten erhalten die Mail',
         ($result['total'] ?? 0) === $expectedRecipients && ($result['sent'] ?? 0) === $expectedRecipients);
     check('Mails an alle aktiven Konten', count($mails) === $mailCount + $expectedRecipients);
@@ -461,16 +484,22 @@ try {
     check('Abgelaufenes pending-Abo ist weg', newsletter_subscriber($userId3) === null);
 
     echo "\nTeilfehler beim Versand\n";
+    $partialOptIn = newsletter_subscribe($userId2, $ip);
+    $partialToken = nl_extract_token((string)($mails[count($mails) - 1]['text'] ?? ''), 'confirm');
+    check('Zweites Abo für Teilfehler angefordert', $partialOptIn['ok'] === true && $partialToken !== '');
+    check('Zweites Abo für Teilfehler bestätigt', newsletter_confirm($partialToken) === 'confirmed');
+
     $failRecipients = [$email];
-    $result = newsletter_send_campaign($userId, 'Teilfehler-Test', 'Test');
+    $result = newsletter_send_campaign($userId, 'Teilfehler-Test', 'Test', $newSendToken());
     check('Teilfehler wird gemeldet', $result['ok'] === false);
     check('Teilfehler werden gezählt',
         ($result['sent'] ?? 0) + ($result['failed'] ?? 0) === ($result['total'] ?? -1)
         && ($result['failed'] ?? 0) >= 1);
     $failedCampaign = db_row(
-        'SELECT recipients_total, recipients_sent, recipients_failed
+        'SELECT status, recipients_total, recipients_sent, recipients_failed
            FROM newsletter_campaigns ORDER BY id DESC LIMIT 1'
     );
+    check('Teilfehler haben den Status partial', ($failedCampaign['status'] ?? '') === 'partial');
     check('Fehler stehen im Kampagnenprotokoll',
         (int)($failedCampaign['recipients_failed'] ?? 0) >= 1);
     $failRecipients = [];

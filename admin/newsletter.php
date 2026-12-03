@@ -16,8 +16,7 @@ $error  = trim((string)($_GET['err'] ?? ''));
 
 // ------------------------------------------------------------------ Aktionen (POST)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $sent = $_POST['csrf_token'] ?? '';
-    if (empty($_SESSION['csrf_token']) || !hash_equals($_SESSION['csrf_token'], (string)$sent)) {
+    if (!csrf_valid()) {
         redirect('admin/newsletter.php?err=' . urlencode('Ungültiges Sicherheitstoken – bitte erneut versuchen.'));
     }
 
@@ -31,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (empty($_POST['confirm_send'])) {
             $result = ['ok' => false, 'message' => 'Bitte das Häkchen „Ich habe den Text geprüft“ setzen, bevor du an alle verschickst.'];
         } else {
-            $result = newsletter_send_campaign((int)$me['id'], $subject, $body);
+            $result = newsletter_send_campaign((int)$me['id'], $subject, $body, (string)($_POST['send_token'] ?? ''));
         }
     } else {
         $result = ['ok' => false, 'message' => 'Unbekannte Aktion.'];
@@ -41,9 +40,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $ready     = newsletter_schema_ready();
+$mailReady = newsletter_mail_ready();
+if ($ready) {
+    // Aufräumen ist eine bewusste Admin-Aktion; die reine Statistik liest nur.
+    newsletter_cleanup_pending();
+}
 $stats     = newsletter_stats();
 $campaigns = newsletter_campaigns(10);
-$mailReady = newsletter_mail_ready();
+$sendToken = newsletter_token();
 
 page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
 ?>
@@ -70,8 +74,10 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
     <?php if (!$ready): ?>
     <div class="alert alert-error">
         <strong>Die Newsletter-Tabellen fehlen.</strong>
-        Bitte auf dem Server im Projektordner <code>php scripts/migrate.php</code> ausführen
-        (oder <code>database/migrate-newsletter.sql</code> in phpMyAdmin einspielen).
+        Bei Plesk <strong>Deploy now</strong> mit der Aktion <code>post-deploy.php</code> ausführen;
+        ohne SSH die Dateien <code>database/migrate-newsletter.sql</code> und
+        <code>database/migrate-newsletter0-hardening.sql</code> in phpMyAdmin einspielen.
+        Mit SSH: <code>php scripts/migrate.php</code>.
     </div>
     <?php else: ?>
         <?php if (!$mailReady): ?>
@@ -107,6 +113,7 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
 
             <form method="post" action="<?= url('admin/newsletter.php') ?>">
                 <?= csrf_field() ?>
+                <input type="hidden" name="send_token" value="<?= e($sendToken) ?>">
                 <div class="field">
                     <label for="nl-subject">Betreff</label>
                     <input class="input" type="text" id="nl-subject" name="subject" maxlength="190" required
@@ -120,7 +127,7 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
                 </div>
 
                 <div class="flex gap-1 flex-wrap" style="align-items:center;">
-                    <button type="submit" name="action" value="send_test" class="btn btn-secondary btn-sm">
+                    <button type="submit" name="action" value="send_test" class="btn btn-secondary btn-sm"<?= $mailReady ? '' : ' disabled' ?>>
                         ✉️ Testmail an mich senden
                     </button>
                 </div>
@@ -128,14 +135,19 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
                 <hr style="border:0; border-top:1px solid var(--border); margin:18px 0;">
 
                 <label class="checkbox-row" style="margin-bottom:12px;">
-                    <input type="checkbox" name="confirm_send" value="1">
+                    <input type="checkbox" name="confirm_send" value="1"<?= $mailReady ? '' : ' disabled' ?>>
                     <span>Ich habe den Text geprüft und möchte den Newsletter jetzt an
                         <strong><?= nf($stats['active']) ?> aktive Abonnenten</strong> verschicken.</span>
                 </label>
 
-                <button type="submit" name="action" value="send" class="btn btn-primary">
+                <button type="submit" name="action" value="send" class="btn btn-primary"<?= $mailReady ? '' : ' disabled' ?>>
                     📤 Newsletter an alle aktiven Abonnenten senden
                 </button>
+                <?php if (!$mailReady): ?>
+                <p class="form-hint" style="margin-top:10px;">
+                    Der Versand ist gesperrt, bis der Newsletter-Mailkanal vollständig eingerichtet ist.
+                </p>
+                <?php endif; ?>
             </form>
         </div>
 
@@ -153,6 +165,7 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
                             <th>Datum</th>
                             <th>Betreff</th>
                             <th>Empfänger</th>
+                            <th>Status</th>
                             <th>Versendet</th>
                             <th>Fehlgeschlagen</th>
                         </tr>
@@ -163,6 +176,15 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
                             <td><?= e(date('d.m.Y H:i', strtotime((string)($campaign['sent_at'] ?? $campaign['created_at'])))) ?></td>
                             <td><?= e((string)$campaign['subject']) ?></td>
                             <td><?= nf((int)$campaign['recipients_total']) ?></td>
+                            <td><?php
+                                $campaignStatus = (string)($campaign['status'] ?? 'sending');
+                                echo e(match ($campaignStatus) {
+                                    'sent'    => 'Gesendet',
+                                    'partial' => 'Teilweise / abgebrochen',
+                                    'failed'  => 'Fehlgeschlagen',
+                                    default   => 'Läuft / abgebrochen',
+                                });
+                            ?></td>
                             <td><?= nf((int)$campaign['recipients_sent']) ?></td>
                             <td<?= (int)$campaign['recipients_failed'] > 0 ? ' style="color:#f87171;"' : '' ?>><?= nf((int)$campaign['recipients_failed']) ?></td>
                         </tr>
