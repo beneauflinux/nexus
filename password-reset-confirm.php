@@ -24,9 +24,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($password !== $password2) {
             $error = 'Die Passwörter stimmen nicht überein.';
         } else {
-            $userId = password_reset_consume($token, $password);
+            $reason = null;
+            $userId = password_reset_consume($token, $password, $reason);
             if ($userId === null) {
-                $invalid = true;
+                if ($reason === 'same_password') {
+                    $error = 'Das neue Passwort muss sich vom bisherigen unterscheiden. Bitte wähle ein anderes Passwort.';
+                } elseif ($reason === 'too_short') {
+                    $error = 'Das Passwort muss mindestens 8 Zeichen lang sein.';
+                } elseif ($reason === 'error') {
+                    $error = 'Das Passwort konnte nicht gespeichert werden. Bitte versuche es erneut.';
+                } else {
+                    $invalid = true;
+                }
             } else {
                 // Falls im selben Browser noch das alte Konto angemeldet war.
                 if (($_SESSION['user_id'] ?? null) === $userId) {

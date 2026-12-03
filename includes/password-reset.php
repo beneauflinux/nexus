@@ -151,12 +151,17 @@ function password_reset_find(string $token): ?array
 /**
  * Neues Passwort setzen und Token verbrauchen.
  *
- * Gibt die Benutzer-ID zurück oder null, wenn der Token nicht (mehr) gilt.
+ * Gibt die Benutzer-ID zurück oder null, wenn der Token nicht (mehr) gilt
+ * oder das Passwort abgelehnt wird. $reason nennt den Grund:
+ * "same_password", "too_short" oder "error".
  * Beendet alle "Angemeldet bleiben"-Sitzungen und räumt Login-Sperren auf.
  */
-function password_reset_consume(string $token, string $newPassword): ?int
+function password_reset_consume(string $token, string $newPassword, ?string &$reason = null): ?int
 {
+    $reason = null;
+
     if (strlen($newPassword) < 8) {
+        $reason = 'too_short';
         return null;
     }
 
@@ -181,6 +186,14 @@ function password_reset_consume(string $token, string $newPassword): ?int
         }
 
         $userId = (int)$row['user_id'];
+
+        // Das vergessene Passwort darf nicht einfach wieder gesetzt werden.
+        $currentHash = db_val('SELECT password_hash FROM users WHERE id = ?', [$userId]);
+        if (is_string($currentHash) && password_verify($newPassword, $currentHash)) {
+            $reason = 'same_password';
+            $pdo->rollBack();
+            return null;
+        }
 
         dbq(
             'UPDATE users SET password_hash = ? WHERE id = ?',
@@ -208,6 +221,7 @@ function password_reset_consume(string $token, string $newPassword): ?int
             $pdo->rollBack();
         }
         error_log('[GamingPlatform] Passwort-Reset einlösen: ' . $e->getMessage());
+        $reason = 'error';
         return null;
     }
 }

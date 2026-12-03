@@ -175,6 +175,14 @@ try {
         [$ip, mb_strtolower($username)]
     );
 
+    $sameReason = null;
+    check('Altes Passwort wird als neues abgelehnt',
+        password_reset_consume($token3, $oldPass, $sameReason) === null);
+    check('Ablehnung nennt den Grund', $sameReason === 'same_password', (string)$sameReason);
+    check('Token bleibt nach der Ablehnung gültig', is_array(password_reset_find($token3)));
+    check('Passwort bleibt unverändert',
+        password_verify($oldPass, (string)db_val('SELECT password_hash FROM users WHERE id = ?', [$userId])));
+
     check('Passwort geändert', password_reset_consume($token3, $newPass) === $userId);
     $hash = (string)db_val('SELECT password_hash FROM users WHERE id = ?', [$userId]);
     check('Neues Passwort gilt', password_verify($newPass, $hash));

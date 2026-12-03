@@ -10,6 +10,7 @@ NEXUS Arcade ist eine Browsergaming-Plattform mit dreizehn Spielen, täglicher C
 - **Quests:** drei Tages- und drei Wochenziele quer durch die Spiele, Fortschritt aus den gespielten Runden, Punkte- und XP-Belohnung zum Abholen im Dashboard.
 - **Fortschritt:** Punkte, XP, Level, globale, spielbezogene und Freundes-Ranglisten sowie persönliche Bestwerte.
 - **Community:** Spielersuche, Freundschaftsanfragen, Profile und Einladungen zu 1v1-Partien.
+- **Passwort-Reset:** Link per E-Mail, 60 Minuten gültig, einmal verwendbar; in der Datenbank steht nur der Token-Hash.
 - **Administration:** Nutzerverwaltung, Nutzungsanalyse und System-Check (`check.php`).
 - **PWA:** Manifest und Service Worker für die Installation auf Android und iOS.
 - **Datenschutz:** optionale, widerrufbare Nutzungsanalyse nur mit Einwilligung.
@@ -243,6 +244,16 @@ Ohne Shell (z. B. Plesk) geht es genauso über **Datenbanken → Exportieren** b
 Danach genügt nach jedem Update `php scripts/migrate.php`. Ausstehende Migrationen erscheinen zusätzlich in `check.php` und im Adminbereich. Eine frische Installation braucht keine Migrationen – `database.sql` enthält den aktuellen Stand. Vor jedem Update ein Backup anlegen.
 
 4. Cache-Leerung ist nicht nötig. Assets werden mit ihrer Änderungszeit ausgeliefert (`asset_url()` hängt `?v=<filemtime>` an), und der Service Worker registriert sich mit der jüngsten Asset-Änderung (`asset_version()`). Nach dem Upload holt der Browser geänderte Dateien neu und wirft den alten Offline-Cache weg – `APP_VERSION` muss nicht mehr hochgezählt werden.
+
+## Passwort-Reset per E-Mail
+
+Im Login führt „Passwort vergessen?“ zu `password-reset.php`. Die Mail enthält einen Link auf `password-reset-confirm.php`; er ist **60 Minuten** gültig und lässt sich **einmal** verwenden. In `password_resets` steht nur der SHA-256-Hash des Tokens, nie der Link selbst. Das neue Passwort muss sich vom bisherigen unterscheiden.
+
+- **Drosselung:** max. 3 Anfragen pro E-Mail-Adresse und 10 pro IP je Stunde; danach wird keine weitere Mail verschickt. Die Seite antwortet bewusst immer gleich, um keine Konten zu verraten.
+- **Einrichten:** `includes/mail-config.example.php` nach `includes/mail-config.php` kopieren und den SMTP-Zugang eintragen. Für Plesk: Host `mail.<domain>`, Port `465`, Verschlüsselung `ssl`, Benutzer und Absender `noreply@<domain>`. Die Datei ist gitignored und wird beim Deploy nicht angefasst.
+- **APP_URL:** In `includes/config.php` muss die vollständige HTTPS-Adresse stehen, sonst enthält die Mail einen relativen Link.
+- **Migration:** `php scripts/migrate.php` legt `password_resets` an. Bei Plesk erledigt das `post-deploy.php` automatisch.
+- **Diagnose:** Bei Problemen steht der Grund in `storage/logs/mail.log` (ohne Token und ohne Passwort). Der Testlauf `NEXUS_TEST_DB=1 php scripts/test-all.php` prüft Token, Ablauf, Drosselung und Einmaligkeit, ersetzt aber den Mailtransport – es geht keine echte Mail raus.
 
 ## Zeitzone
 
