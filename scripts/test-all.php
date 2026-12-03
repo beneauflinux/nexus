@@ -12,7 +12,9 @@
  *   5. scripts/newsletter-test.php – Double-Opt-in, Abmeldung, Versand
  *
  * Danach wird der Server wieder beendet. Exit-Code 0 nur, wenn alle Tests
- * bestanden sind.
+ * bestanden sind. Der Lauf setzt NEXUS_MAIL_DRY_RUN=1, damit der HTTP-Server
+ * keine echten Mails auslöst; die CLI-Tests ersetzen den Transport weiterhin
+ * durch ihren Sammler.
  *
  * Aufruf:
  *   php -d extension=pdo_mysql scripts/test-all.php [URL]
@@ -40,6 +42,12 @@ require_once __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/lib/test-guard.php';
 
 test_guard('scripts/test-all.php');
+
+// Der HTTP-Testserver läuft in einem eigenen Prozess und kann den
+// Mail-Sammler der CLI-Tests nicht sehen. Der Dry-Run verhindert, dass
+// Bestätigungs- oder Willkommensmails über die lokale SMTP-Konfiguration
+// tatsächlich rausgehen.
+putenv('NEXUS_MAIL_DRY_RUN=1');
 
 $externalUrl = rtrim((string)($argv[1] ?? ''), '/');
 $php = PHP_BINARY;

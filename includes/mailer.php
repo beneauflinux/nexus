@@ -137,6 +137,15 @@ function nexus_send_mail(
         }
     }
 
+    // Nur für Testserver: Mailaufbau und Erfolgsmeldung bleiben echt, der
+    // SMTP-Versand wird übersprungen. Die Variable wird nie im Livebetrieb
+    // gesetzt und schützt davor, dass HTTP-Tests echte Mails auslösen.
+    $dryRun = getenv('NEXUS_MAIL_DRY_RUN');
+    if ($dryRun === '1' || $dryRun === 'true') {
+        nexus_mail_log('Dry-Run: Versand an ' . nexus_mail_mask_address($to) . ' übersprungen');
+        return true;
+    }
+
     if (!nexus_mail_configured($channel)) {
         nexus_mail_log('Mailversand für Kanal "' . $channel . '" nicht konfiguriert (includes/mail-config.php fehlt oder ist unvollständig)');
         return false;

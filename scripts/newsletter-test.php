@@ -6,17 +6,23 @@
  *
  *   - Anmeldung startet mit Status "pending" und verschickt eine Bestätigungsmail
  *   - erst der Bestätigungslink aktiviert das Abo (Double-Opt-in)
+ *   - die Bestätigung verschickt genau eine Willkommensmail
  *   - jede Mail enthält Abbestelllink und List-Unsubscribe-Header
  *   - erneutes Anfordern behält den Token und verschickt erneut
  *   - Versand geht nur an aktive Abonnenten aktiver Konten
  *   - Abmeldung per Token, per Profil und per One-Click-POST
  *   - Kampagnenprotokoll zählt Empfänger, Versand und Fehler
  *
- * Der Mailer wird durch einen Sammel-Transport ersetzt; es geht keine echte
- * Mail raus. Testkonten und Kampagnen werden am Ende wieder gelöscht.
+ * Der Mailer wird durch einen Sammel-Transport ersetzt. Der HTTP-Testserver
+ * läuft zusätzlich mit NEXUS_MAIL_DRY_RUN=1, damit auch dort keine echte Mail
+ * rausgeht. Testkonten und Kampagnen werden am Ende wieder gelöscht.
  *
  * Aufruf:
  *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/newsletter-test.php [URL]
+ *
+ * Für den HTTP-Teil muss der Server mit NEXUS_MAIL_DRY_RUN=1 laufen; sonst
+ * werden die Seitenprüfungen bewusst übersprungen, damit keine echte Mail
+ * ausgelöst wird.
  */
 
 declare(strict_types=1);
@@ -247,12 +253,30 @@ try {
     echo "\nBestätigen\n";
     check('Ungültiges Format wird abgelehnt', newsletter_confirm('nicht-hex') === 'invalid');
     check('Unbekannter Token wird abgelehnt', newsletter_confirm(str_repeat('a', 64)) === 'invalid');
-    check('Bestätigung erfolgreich', newsletter_confirm($token) === 'confirmed');
+    $welcomeSent = null;
+    check('Bestätigung erfolgreich', newsletter_confirm($token, $welcomeSent) === 'confirmed');
+    check('Willkommensmail angenommen', $welcomeSent === true);
     $row = newsletter_subscriber($userId);
     check('Status ist active', ($row['status'] ?? '') === 'active');
     check('Bestätigungszeit gesetzt', !empty($row['confirmed_at']));
     check('Abmeldezeit ist leer', empty($row['unsubscribed_at']));
+    $unsubUrl = newsletter_unsubscribe_url($token);
+    $welcomeMail = nl_last_mail_to($mails, $email) ?? [];
+    check('Willkommensmail verschickt', str_contains((string)($welcomeMail['subject'] ?? ''), 'Willkommen'),
+        (string)($welcomeMail['subject'] ?? ''));
+    check('Willkommensmail geht an das Konto', ($welcomeMail['to'] ?? '') === $email);
+    check('Willkommensmail nutzt den Newsletter-Kanal', ($welcomeMail['channel'] ?? '') === 'newsletter');
+    check('Willkommensmail nennt die Spiele', str_contains((string)($welcomeMail['text'] ?? ''), 'games.php'));
+    check('Willkommensmail nennt das Profil', str_contains((string)($welcomeMail['text'] ?? ''), 'profile.php#newsletter'));
+    check('Willkommensmail hat Abbestelllink', str_contains((string)($welcomeMail['text'] ?? ''), $unsubUrl));
+    check('Willkommensmail hat Datenschutz-Link', str_contains((string)($welcomeMail['text'] ?? ''), 'Datenschutz:'));
+    check('Willkommensmail HTML enthält Spiele-Link', str_contains((string)($welcomeMail['html'] ?? ''), 'games.php'));
+    check('Willkommensmail hat One-Click-Header',
+        ($welcomeMail['headers']['List-Unsubscribe-Post'] ?? '') === 'List-Unsubscribe=One-Click');
+
+    $mailCount = count($mails);
     check('Bestätigung ist idempotent', newsletter_confirm($token) === 'already');
+    check('Keine zweite Willkommensmail', count($mails) === $mailCount);
 
     $stats = newsletter_stats();
     check('Statistik zählt aktiv', ($stats['active'] ?? 0) === $baseActive + 1,
@@ -312,6 +336,8 @@ try {
     check('Kampagnenmail enthält Datenschutz-Link', str_contains((string)($campaignMail['text'] ?? ''), 'Datenschutz:'));
     check('Kampagnenmail hat One-Click-Header',
         ($campaignMail['headers']['List-Unsubscribe-Post'] ?? '') === 'List-Unsubscribe=One-Click');
+    check('Kampagnenmail ist als Massenmail markiert',
+        ($campaignMail['headers']['Precedence'] ?? '') === 'bulk');
 
     $campaign = db_row(
         'SELECT subject, sent_at, status, recipients_total, recipients_sent, recipients_failed
@@ -420,7 +446,7 @@ try {
     check('Erneut bestätigt', newsletter_confirm($token3) === 'confirmed');
     check('Wieder ein aktives Abo', (newsletter_stats()['active'] ?? 0) === $baseActive + 1);
 
-    if ($baseUrl !== '') {
+    if ($baseUrl !== '' && getenv('NEXUS_MAIL_DRY_RUN') === '1') {
         echo "\nSeiten\n";
         $pending = newsletter_subscribe($userId2, $ip);
         $token4 = nl_extract_token((string)($mails[count($mails) - 1]['text'] ?? ''), 'confirm');
@@ -442,6 +468,8 @@ try {
         $page = nl_http($baseUrl . '/newsletter.php?action=confirm&token=' . $token4);
         check('Bestätigungsseite erreichbar', $page['status'] === 200
             && str_contains($page['body'], 'Newsletter-Abo jetzt bestätigen'), 'HTTP ' . $page['status']);
+        check('Bestätigungsseite zeigt den Nutzen', str_contains($page['body'], 'Neue Spiele, Features und Updates')
+            && str_contains($page['body'], 'Aktionen, Events und Community-News'));
         check('Seite setzt Referrer-Policy', in_array('Referrer-Policy: no-referrer', $page['headers'], true));
         check('GET allein aktiviert nicht', (newsletter_subscriber($userId2)['status'] ?? '') === 'pending');
 
@@ -456,13 +484,14 @@ try {
             'token'      => $token4,
             'csrf_token' => $csrf,
         ]), $cookie);
-        check('POST bestätigt das Abo', $page['status'] === 200 && str_contains($page['body'], 'Newsletter aktiviert'),
+        check('POST bestätigt das Abo', $page['status'] === 200 && str_contains($page['body'], 'Willkommen im Newsletter'),
             'HTTP ' . $page['status']);
+        check('Erfolgsseite bietet den Einstieg ins Spiel', str_contains($page['body'], 'Jetzt spielen'));
         check('Bestätigung nach POST aktiv', (newsletter_subscriber($userId2)['status'] ?? '') === 'active');
 
         $page = nl_http($baseUrl . '/newsletter.php?action=confirm&token=' . $token4);
         check('Aktiver Link meldet „bereits angemeldet“', $page['status'] === 200
-            && str_contains($page['body'], 'Bereits angemeldet'), 'HTTP ' . $page['status']);
+            && str_contains($page['body'], 'Dein Abo ist aktiv'), 'HTTP ' . $page['status']);
 
         $page = nl_http($baseUrl . '/newsletter.php?action=unsubscribe&token=' . $token4);
         check('Abmeldeseite erreichbar', $page['status'] === 200
@@ -504,8 +533,30 @@ try {
         check('Ungültiger One-Click-POST wird abgelehnt', $page['status'] === 400,
             'HTTP ' . $page['status']);
     } else {
-        echo "\nSeiten\n  · HTTP-Prüfungen übersprungen (keine URL übergeben).\n";
+        echo "\nSeiten\n";
+        if ($baseUrl === '') {
+            echo "  · HTTP-Prüfungen übersprungen (keine URL übergeben).\n";
+        } else {
+            echo "  · HTTP-Prüfungen übersprungen (Server ohne NEXUS_MAIL_DRY_RUN=1).\n";
+        }
     }
+
+    echo "\nWillkommensmail-Fehler\n";
+    $username4 = 'nl4_' . $suffix;
+    $email4    = $username4 . '@example.invalid';
+    $userId4   = nl_create_user($username4, $email4);
+    $created[] = $userId4;
+    $welcomeFail = newsletter_subscribe($userId4, $ip);
+    $welcomeFailToken = nl_extract_token((string)($mails[count($mails) - 1]['text'] ?? ''), 'confirm');
+    check('Viertes Abo für Willkommensfehler angefordert', $welcomeFail['ok'] === true && $welcomeFailToken !== '');
+    $failRecipients = [$email4];
+    $welcomeFailureSent = null;
+    check('Bestätigung bleibt bei Willkommensfehler aktiv',
+        newsletter_confirm($welcomeFailToken, $welcomeFailureSent) === 'confirmed');
+    check('Willkommensfehler wird gemeldet', $welcomeFailureSent === false);
+    check('Abo bleibt nach Willkommensfehler aktiv',
+        (newsletter_subscriber($userId4)['status'] ?? '') === 'active');
+    $failRecipients = [];
 
     echo "\nAufräumen\n";
     $username3 = 'nl3_' . $suffix;

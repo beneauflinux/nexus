@@ -265,13 +265,44 @@ function newsletter_mail_ready(): bool
         && $password !== 'HIER_DAS_NEWSLETTER_PASSWORT';
 }
 
-/** Header für sichtbare und One-Click-Abmeldung nach RFC 8058. */
-function newsletter_unsubscribe_headers(string $url): array
+/** Absenderadresse des Newsletter-Kanals (für Reply-To). */
+function newsletter_from_address(): string
 {
-    return [
-        'List-Unsubscribe'      => '<' . $url . '>',
-        'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
-    ];
+    $cfg = nexus_mail_config('newsletter');
+    $from = trim((string)($cfg['from'] ?? ''));
+    return filter_var($from, FILTER_VALIDATE_EMAIL) !== false ? $from : '';
+}
+
+/**
+ * Gemeinsame Newsletter-Header. Reply-To und List-Id helfen Mailprogrammen,
+ * die Mail als Newsletter einzuordnen; Precedence: bulk kennzeichnet
+ * Massenmails. Die One-Click-Header kommen nur dort dazu, wo ein Token
+ * tatsächlich existiert.
+ */
+function newsletter_common_headers(bool $bulk = false): array
+{
+    $headers = [];
+    $from = newsletter_from_address();
+    if ($from !== '') {
+        $headers['Reply-To'] = $from;
+    }
+    $host = parse_url(newsletter_base_url(), PHP_URL_HOST);
+    if (is_string($host) && preg_match('/^[A-Za-z0-9.\-]+$/', $host) === 1) {
+        $headers['List-Id'] = APP_NAME . ' Newsletter <newsletter.' . $host . '>';
+    }
+    if ($bulk) {
+        $headers['Precedence'] = 'bulk';
+    }
+    return $headers;
+}
+
+/** Header für sichtbare und One-Click-Abmeldung nach RFC 8058. */
+function newsletter_unsubscribe_headers(string $url, bool $bulk = false): array
+{
+    $headers = newsletter_common_headers($bulk);
+    $headers['List-Unsubscribe'] = '<' . $url . '>';
+    $headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
+    return $headers;
 }
 
 /**
@@ -479,10 +510,14 @@ function newsletter_confirm_status(string $token): string
  * Bestätigung ausführen. Wird nur von einem POST auf der Bestätigungsseite
  * aufgerufen – ein reiner GET-Link darf das Abo nicht aktivieren.
  *
+ * @param bool|null $welcomeSent Wird nur beim Übergang pending → active
+ *                               gesetzt: true, wenn die Willkommensmail
+ *                               angenommen wurde, sonst false.
  * @return string confirmed|already|unsubscribed|expired|invalid
  */
-function newsletter_confirm(string $token): string
+function newsletter_confirm(string $token, ?bool &$welcomeSent = null): string
 {
+    $welcomeSent = null;
     $status = newsletter_confirm_status($token);
     if ($status === 'invalid') {
         return 'invalid';
@@ -507,6 +542,9 @@ function newsletter_confirm(string $token): string
             [$token]
         );
         if ($stmt->rowCount() === 1) {
+            // Das Abo bleibt auch dann aktiv, wenn die Willkommensmail
+            // scheitert; der Fehler wird im Mail-Log festgehalten.
+            $welcomeSent = newsletter_send_welcome($token);
             return 'confirmed';
         }
 
@@ -615,6 +653,76 @@ function newsletter_render_template(string $name, array $replace, string $fallba
         $template = $fallback;
     }
     return strtr($template, $replace);
+}
+
+/**
+ * Willkommensmail nach der erfolgreichen Bestätigung.
+ * Die Mail nennt die wichtigsten Inhalte und alle Wege zur Abmeldung.
+ * Sie wird nur beim einmaligen Übergang pending → active gesendet.
+ */
+function newsletter_send_welcome(string $token): bool
+{
+    if (!newsletter_schema_ready() || preg_match('/^[a-f0-9]{64}$/', $token) !== 1) {
+        return false;
+    }
+    try {
+        $user = db_row(
+            'SELECT u.id, u.username, u.email
+               FROM newsletter_subscribers ns
+               JOIN users u ON u.id = ns.user_id
+              WHERE ns.token = ? AND ns.status = "active" AND u.is_active = 1',
+            [$token]
+        );
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Newsletter-Willkommensmail laden: ' . $e->getMessage());
+        return false;
+    }
+    if ($user === null) {
+        return false;
+    }
+
+    $unsubscribeUrl = newsletter_unsubscribe_url($token);
+    $replace = [
+        '{{USERNAME}}'        => (string)$user['username'],
+        '{{GAMES_URL}}'       => newsletter_absolute_url('games.php'),
+        '{{PROFILE_URL}}'     => newsletter_absolute_url('profile.php#newsletter'),
+        '{{UNSUBSCRIBE_URL}}' => $unsubscribeUrl,
+        '{{PRIVACY_URL}}'     => newsletter_absolute_url('datenschutz.php'),
+        '{{IMPRESSUM_URL}}'   => newsletter_absolute_url('impressum.php'),
+        '{{APP_NAME}}'        => APP_NAME,
+        '{{APP_URL}}'         => newsletter_base_url(),
+    ];
+
+    $textFallback = "Hallo {{USERNAME}},\n\n"
+        . "willkommen beim Newsletter von {{APP_NAME}} – schön, dass du dabei bist.\n\n"
+        . "Was dich erwartet:\n"
+        . "- Neue Spiele, Features und Updates\n"
+        . "- Aktionen, Events und Community-News\n"
+        . "- Wichtige Hinweise, zum Beispiel zu Wartungsarbeiten\n\n"
+        . "Jetzt spielen: {{GAMES_URL}}\n"
+        . "Profil und Newsletter verwalten: {{PROFILE_URL}}\n\n"
+        . "Tipp: Speichere die Absenderadresse dieser Mail in deinen Kontakten, "
+        . "damit die Newsletter nicht im Spam-Ordner landen.\n\n"
+        . "Du kannst den Newsletter jederzeit abbestellen:\n{{UNSUBSCRIBE_URL}}\n\n"
+        . "Viele Grüße\n{{APP_NAME}}\n{{APP_URL}}\n\n"
+        . "Datenschutz: {{PRIVACY_URL}}\nImpressum: {{IMPRESSUM_URL}}\n";
+
+    $text = newsletter_render_template('newsletter-welcome.txt', $replace, $textFallback);
+
+    $htmlReplace = [];
+    foreach ($replace as $key => $value) {
+        $htmlReplace[$key] = e($value);
+    }
+    $html = newsletter_render_template('newsletter-welcome.html', $htmlReplace, '');
+
+    return nexus_send_mail(
+        (string)$user['email'],
+        'Willkommen beim Newsletter von ' . APP_NAME,
+        $text,
+        $html,
+        'newsletter',
+        newsletter_unsubscribe_headers($unsubscribeUrl)
+    );
 }
 
 /** Bestätigungsmail mit Double-Opt-in-Link verschicken. */
@@ -815,7 +923,7 @@ function newsletter_send_campaign_unlocked(int $adminId, string $subject, string
                 $content['text'],
                 $content['html'],
                 'newsletter',
-                newsletter_unsubscribe_headers($unsubscribeUrl)
+                newsletter_unsubscribe_headers($unsubscribeUrl, true)
             );
             if ($ok) {
                 $sent++;
@@ -894,11 +1002,14 @@ function newsletter_send_test(int $adminId, string $subject, string $body): arra
         : newsletter_absolute_url('profile.php');
 
     $content = newsletter_campaign_content($body, $unsubscribeUrl);
-    // Ohne Abo gibt es keinen Ein-Klick-Token; dann nur den sichtbaren
-    // Abmeldelink anbieten, statt einen falschen One-Click-Header zu setzen.
-    $headers = $subscriber !== null && !empty($subscriber['token'])
-        ? newsletter_unsubscribe_headers($unsubscribeUrl)
-        : ['List-Unsubscribe' => '<' . $unsubscribeUrl . '>'];
+    // Die Testmail trägt dieselben Listen-Header wie eine Kampagne. Ohne Abo
+    // gibt es keinen Ein-Klick-Token; dann nur den sichtbaren Abmeldelink
+    // anbieten, statt einen falschen One-Click-Header zu setzen.
+    $headers = newsletter_common_headers(true);
+    $headers['List-Unsubscribe'] = '<' . $unsubscribeUrl . '>';
+    if ($subscriber !== null && !empty($subscriber['token'])) {
+        $headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
+    }
     $ok = nexus_send_mail(
         (string)$user['email'],
         mb_substr('[Test] ' . $subject, 0, NEWSLETTER_MAX_SUBJECT_LENGTH),

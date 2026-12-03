@@ -1,0 +1,24 @@
+Hallo {{USERNAME}},
+
+willkommen beim Newsletter von {{APP_NAME}} – schön, dass du dabei bist.
+
+Was dich erwartet:
+- Neue Spiele, Features und Updates
+- Aktionen, Events und Community-News
+- Wichtige Hinweise, zum Beispiel zu Wartungsarbeiten
+
+Jetzt spielen: {{GAMES_URL}}
+Profil und Newsletter verwalten: {{PROFILE_URL}}
+
+Tipp: Speichere die Absenderadresse dieser Mail in deinen Kontakten,
+damit die Newsletter nicht im Spam-Ordner landen.
+
+Du kannst den Newsletter jederzeit abbestellen:
+{{UNSUBSCRIBE_URL}}
+
+Viele Grüße
+{{APP_NAME}}
+{{APP_URL}}
+
+Datenschutz: {{PRIVACY_URL}}
+Impressum: {{IMPRESSUM_URL}}
