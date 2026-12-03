@@ -32,6 +32,7 @@ if (!extension_loaded('pdo_mysql')) {
 
 require __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/lib/test-guard.php';
+require_once __DIR__ . '/lib/maze-solver.php';
 
 // Keine Wegwerf-Konten in einer produktiven Datenbank anlegen – nur mit
 // ausdrücklicher Freigabe (NEXUS_TEST_DB=1) laufen lassen.
@@ -448,6 +449,201 @@ HTML;
 
         if (!preg_match('~<pre id="out">(\{.*?\})</pre>~s', $dom, $m)) {
             return ['error' => 'Messseite lieferte kein Ergebnis'];
+        }
+        $data = json_decode($m[1], true);
+        return is_array($data) ? $data : ['error' => 'Ergebnis nicht lesbar'];
+    } finally {
+        @unlink($harness);
+        if (is_dir($profile)) {
+            $items = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($profile, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::CHILD_FIRST
+            );
+            foreach ($items as $item) {
+                $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+            }
+            @rmdir($profile);
+        }
+    }
+}
+
+/**
+ * Gast-Fortsetzen im echten Browser prüfen.
+ *
+ * Die Testseite lädt das Spiel in einem iframe, wartet auf den automatisch
+ * gespeicherten v3-Spielstand, verändert ihn kontrolliert (zwei bemalte
+ * Felder, sieben Züge), entfernt den alten Frame und lädt einen neuen. Danach
+ * klickt sie „Fortsetzen“ und liest Brett, Zähler und localStorage aus.
+ *
+ * @return array{ok?:bool,expected?:array,actual?:array,error?:string}|null
+ *         null = kein Browser gefunden
+ */
+function smoke_maze_guest_resume(string $baseUrl, string $root): ?array
+{
+    $chrome = smoke_chrome();
+    if ($chrome === null) return null;
+
+    $harness = $root . '/_smoke-maze-resume.php';
+    $html = <<<'HTML'
+<?php
+// Temporäre Browserseite des Smoke-Tests (wird nach dem Lauf gelöscht).
+header('Content-Type: text/html; charset=utf-8');
+?>
+<!doctype html><html lang="de"><body>
+<iframe id="f" src="/games/labyrinth/" style="width:420px;height:700px;border:0"></iframe>
+<pre id="out">{}</pre>
+<script>
+(function () {
+  var out = document.getElementById('out');
+  var f = document.getElementById('f');
+  var done = false, phase = 0, ticks = 0, expected = null, pending = null;
+
+  function finish(obj) { out.textContent = JSON.stringify(obj); done = true; }
+  function save() {
+    try { return JSON.parse(localStorage.getItem('nxs_save_maze') || 'null'); }
+    catch (e) { return null; }
+  }
+  function paintCount(state) {
+    var n = parseInt(state.n, 10) || 0;
+    var walls = typeof state.walls === 'string' ? state.walls : '';
+    var painted = typeof state.painted === 'string' ? state.painted : '';
+    var count = 0;
+    for (var i = 0; i < n * n; i++) {
+      if (walls[i] === '0' && painted[i] === '1') count++;
+    }
+    return count;
+  }
+  function tick() {
+    if (done) return;
+    if (++ticks > 240) { finish({ error: 'Timeout in Phase ' + phase }); return; }
+    try {
+      if (phase === 0) {
+        var state = save();
+        if (!state || state.v !== 3 || !Array.isArray(state.levels) || state.levels.length !== 15) {
+          setTimeout(tick, 250);
+          return;
+        }
+        if (parseInt(state.solved, 10) !== 0 || !state.levels[0]
+            || state.levels[0].walls !== state.walls) {
+          finish({ error: 'Unerwarteter Ausgangsspielstand' });
+          return;
+        }
+
+        var n = parseInt(state.n, 10), walls = state.walls, start = parseInt(state.start, 10);
+        var painted = '';
+        for (var i = 0; i < n * n; i++) painted += i === start ? '1' : '0';
+        var dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]], neighbor = -1;
+        for (var d = 0; d < dirs.length; d++) {
+          var r = Math.floor(start / n) + dirs[d][0];
+          var c = (start % n) + dirs[d][1];
+          if (r >= 0 && c >= 0 && r < n && c < n && walls[r * n + c] === '0') {
+            neighbor = r * n + c;
+            break;
+          }
+        }
+        if (neighbor >= 0) painted = painted.slice(0, neighbor) + '1' + painted.slice(neighbor + 1);
+
+        state.painted = painted;
+        state.player = start;
+        state.moves = 7;
+        state.levelMoves = 7;
+        state.levelRoute = [];
+        state.routes = [];
+        state.completed = false;
+        state.finished = false;
+        expected = {
+          painted: neighbor >= 0 ? 2 : 1,
+          floorCount: n * n - (walls.split('1').length - 1),
+          moves: 7,
+          levels: 15
+        };
+        pending = state;
+
+        // Alten Frame entfernen; sein Unload-Speichern darf den präparierten
+        // Stand nicht mehr überschreiben.
+        f.remove();
+        phase = 1;
+        ticks = 0;
+        setTimeout(tick, 250);
+        return;
+      }
+
+      if (phase === 1) {
+        if (ticks < 4) { setTimeout(tick, 250); return; }
+        localStorage.setItem('nxs_save_maze', JSON.stringify(pending));
+        var frame = document.createElement('iframe');
+        frame.id = 'f';
+        frame.src = '/games/labyrinth/?maze-resume-test=' + Date.now();
+        frame.style.cssText = 'width:420px;height:700px;border:0';
+        document.body.appendChild(frame);
+        f = frame;
+        phase = 2;
+        ticks = 0;
+        setTimeout(tick, 250);
+        return;
+      }
+
+      if (phase === 2) {
+        var doc = f.contentWindow.document;
+        var buttons = doc.querySelectorAll('button');
+        var resume = null;
+        for (var b = 0; b < buttons.length; b++) {
+          if ((buttons[b].textContent || '').indexOf('Fortsetzen') >= 0) { resume = buttons[b]; break; }
+        }
+        if (!resume) { setTimeout(tick, 250); return; }
+        resume.click();
+        phase = 3;
+        ticks = 0;
+        setTimeout(tick, 250);
+        return;
+      }
+
+      if (phase === 3) {
+        var doc2 = f.contentWindow.document;
+        var progress = doc2.getElementById('mz-progress-label');
+        var saved = save();
+        var paintedTiles = doc2.querySelectorAll('.maze-tile.is-painted').length;
+        if (!progress || !saved || saved.moves !== 7 || paintedTiles !== expected.painted) {
+          setTimeout(tick, 250);
+          return;
+        }
+        finish({
+          ok: true,
+          expected: expected,
+          actual: {
+            painted: paintedTiles,
+            moves: parseInt(doc2.getElementById('mz-moves').textContent, 10),
+            progress: progress.textContent,
+            levels: Array.isArray(saved.levels) ? saved.levels.length : null,
+            savePainted: paintCount(saved)
+          }
+        });
+        return;
+      }
+    } catch (e) {
+      // Frame kann während des Reloads kurz nicht lesbar sein.
+    }
+    setTimeout(tick, 250);
+  }
+
+  setTimeout(tick, 250);
+})();
+</script></body></html>
+HTML;
+
+    file_put_contents($harness, $html);
+    $profile = sys_get_temp_dir() . '/nx_smoke_maze_' . bin2hex(random_bytes(4));
+
+    try {
+        $cmd = escapeshellarg($chrome)
+            . ' --headless=new --disable-gpu --no-first-run --no-default-browser-check'
+            . ' --user-data-dir=' . escapeshellarg($profile)
+            . ' --window-size=480,820 --virtual-time-budget=45000 --dump-dom '
+            . escapeshellarg($baseUrl . '/_smoke-maze-resume.php');
+        $dom = (string)@shell_exec($cmd . ' 2>&1');
+
+        if (!preg_match('~<pre id="out">(\{.*?\})</pre>~s', $dom, $m)) {
+            return ['error' => 'Browserseite lieferte kein Ergebnis'];
         }
         $data = json_decode($m[1], true);
         return is_array($data) ? $data : ['error' => 'Ergebnis nicht lesbar'];
@@ -1134,6 +1330,83 @@ try {
         is_array($mazeLevels[0] ?? null)
         && strlen((string)($mazeLevels[0]['walls'] ?? '')) === 49
         && (($mazeLevels[0]['walls'][(int)($mazeLevels[0]['start'] ?? -1)] ?? '1') === '0'));
+
+    // Ende-zu-Ende: dieselben Zugfolgen, die der Client aufzeichnet,
+    // einreichen. Zwei Level prüfen auch die Mehrfach-Level-Wertung.
+    $mazeToken = (string)($mazeStart['token'] ?? '');
+    $mazeSeed = (int)($mazeStart['maze']['seed'] ?? 0);
+    $mazeRoute = maze_solve_route($mazeLevels[0] ?? []);
+    $mazeRoute2 = maze_solve_route($mazeLevels[1] ?? []);
+    check('Testlöser findet Zugfolgen für zwei Level',
+        is_array($mazeRoute) && count($mazeRoute) > 0
+        && is_array($mazeRoute2) && count($mazeRoute2) > 0,
+        'route1=' . (is_array($mazeRoute) ? count($mazeRoute) : 'null')
+        . ', route2=' . (is_array($mazeRoute2) ? count($mazeRoute2) : 'null'));
+
+    if ($mazeToken !== '' && $mazeSeed > 0 && is_array($mazeRoute) && is_array($mazeRoute2)) {
+        // Der Client startet beim Fortsetzen mit demselben Seed neu, behält
+        // aber das alte Session-Token. Genau diesen Pfad hier nachbilden.
+        $mazeResume = $clientA->api('POST', '/api/start-game.php', [
+            'game_key'  => 'maze',
+            'difficulty' => 'easy',
+            'seed'      => $mazeSeed,
+        ]);
+        check('Fortsetzen liefert dieselben Level',
+            ($mazeResume['ok'] ?? false) === true
+            && (($mazeResume['maze']['levels'][0]['walls'] ?? '') === ($mazeLevels[0]['walls'] ?? '')),
+            (string)($mazeResume['error'] ?? ''));
+
+        // Serverdauer erfüllen, ohne den Test künstlich zu verlangsamen.
+        dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 30 SECOND WHERE token = ?', [$mazeToken]);
+        $mazeSubmit = $clientA->api('POST', '/api/submit-score.php', [
+            'token'  => $mazeToken,
+            'result' => [
+                'routes' => [$mazeRoute, $mazeRoute2],
+                // Absichtlich gefälschte Aggregate: Der Server muss sie ignorieren.
+                'levels' => 15,
+                'stars'  => 45,
+                'perfect_levels' => 15,
+            ],
+        ]);
+        check('Eingeloggte Labyrinth-Runde gewertet', ($mazeSubmit['ok'] ?? false) === true,
+            (string)($mazeSubmit['error'] ?? ''));
+        check('Gültige Zugfolge bringt Punkte', (int)($mazeSubmit['points'] ?? 0) > 0,
+            'points=' . ($mazeSubmit['points'] ?? 'fehlt'));
+
+        $mazeScore = db_row(
+            'SELECT score_value, detail FROM game_scores
+              WHERE user_id = ? AND game_id = (SELECT id FROM games WHERE game_key = "maze")
+              ORDER BY id DESC LIMIT 1',
+            [$userA]
+        );
+        $mazeDetail = json_decode((string)($mazeScore['detail'] ?? ''), true) ?: [];
+        check('Score zählt nur die zwei geprüften Level', (int)($mazeScore['score_value'] ?? 0) === 2,
+            'score_value=' . ($mazeScore['score_value'] ?? 'fehlt'));
+        check('Score ist serverseitig verifiziert', ($mazeDetail['verified'] ?? '') === 'server',
+            'verified=' . ($mazeDetail['verified'] ?? 'fehlt'));
+        check('Session ist abgeschlossen',
+            db_val('SELECT status FROM game_sessions WHERE token = ?', [$mazeToken]) === 'finished');
+    }
+
+    echo "\nLabyrinth: Gast-Fortsetzen im Browser\n";
+    $mazeBrowser = smoke_maze_guest_resume($baseUrl, APP_ROOT);
+    if ($mazeBrowser === null) {
+        skip('Gast-Fortsetzen im Browser', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+    } elseif (isset($mazeBrowser['error'])) {
+        check('Gast-Fortsetzen im Browser', false, (string)$mazeBrowser['error']);
+    } else {
+        $mazeExpected = $mazeBrowser['expected'] ?? [];
+        $mazeActual = $mazeBrowser['actual'] ?? [];
+        check('Gast-Fortsetzen lädt den Spielstand', ($mazeBrowser['ok'] ?? false) === true,
+            json_encode($mazeBrowser));
+        check('Bemaltes Brett bleibt nach Reload erhalten',
+            (int)($mazeActual['painted'] ?? -1) === (int)($mazeExpected['painted'] ?? -2)
+            && (int)($mazeActual['savePainted'] ?? -1) === (int)($mazeExpected['painted'] ?? -2),
+            'ist=' . ($mazeActual['painted'] ?? '?') . ', gespeichert=' . ($mazeActual['savePainted'] ?? '?'));
+        check('Züge und 15 Gastlevel bleiben erhalten',
+            (int)($mazeActual['moves'] ?? 0) === 7 && (int)($mazeActual['levels'] ?? 0) === 15,
+            json_encode($mazeActual));
+    }
 
     echo "\nMindestpunkt bei ausgeschöpftem Tageslimit\n";
     dbq('INSERT INTO point_transactions (user_id, delta, reason, created_at)

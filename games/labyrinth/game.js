@@ -279,6 +279,35 @@
     };
   }
 
+  /** Prüft, ob ein gespeichertes Level die nötigen Felder hat. */
+  function isLevelLike(level) {
+    if (!level || typeof level !== 'object') return false;
+    const n = parseInt(level.n, 10);
+    const walls = typeof level.walls === 'string' ? level.walls : '';
+    const start = parseInt(level.start, 10);
+    return n >= 4 && n <= 12 && walls.length === n * n
+      && Number.isInteger(start) && start >= 0 && start < n * n
+      && walls[start] === '0';
+  }
+
+  /** Aktuelles Level aus einem alten Gast-Spielstand rekonstruieren. */
+  function savedLevelFromState(state) {
+    const n = parseInt(state.n, 10);
+    const walls = typeof state.walls === 'string' ? state.walls : '';
+    const start = parseInt(state.start, 10);
+    if (!isLevelLike({ n: n, walls: walls, start: start })) return null;
+
+    let floorCount = 0;
+    for (let i = 0; i < n * n; i++) if (walls[i] === '0') floorCount++;
+    return {
+      n: n,
+      walls: walls,
+      start: start,
+      floor_count: floorCount,
+      par: Math.max(1, parseInt(state.par, 10) || 1),
+    };
+  }
+
   /** Serverlevel in den Spielzustand übernehmen. */
   function levelToMaze(level) {
     const n = parseInt(level.n, 10);
@@ -510,9 +539,25 @@
     S.start = maze.start;
     S.player = maze.player;
     S.painted = new Uint8Array(S.n * S.n);
-    S.painted[S.start] = 1;
     S.floorCount = maze.floorCount;
-    S.paintedCount = 1;
+
+    // Beim Fortsetzen wird der gespeicherte Bemalungsstand mitgegeben. Ohne
+    // diese Übernahme würde zwar die Zählung stimmen, das Brett aber nur das
+    // Startfeld zeigen – der alte Fortschritt wäre sichtbar verloren.
+    if (maze.painted && maze.painted.length === S.n * S.n) {
+      S.painted.set(maze.painted);
+    } else {
+      S.painted[S.start] = 1;
+    }
+    S.painted[S.start] = 1;
+    S.paintedCount = 0;
+    for (let i = 0; i < S.n * S.n; i++) {
+      if (!S.wall[i] && S.painted[i]) S.paintedCount++;
+    }
+    if (S.paintedCount === 0) {
+      S.painted[S.start] = 1;
+      S.paintedCount = 1;
+    }
     S.par = Math.max(1, maze.par);
     S.completed = false;
     S.levelTime = 0;
@@ -751,7 +796,7 @@
     let walls = '';
     for (let i = 0; i < S.n * S.n; i++) walls += S.wall[i] ? '1' : '0';
 
-    return {
+    const state = {
       v: 3,
       started: true,
       finished: false,
@@ -777,6 +822,11 @@
       routes: S.routes,
       levelRoute: S.levelRoute,
     };
+    // Gäste haben keinen Server-Seed. Ohne die Level wäre ein Fortsetzen nur
+    // mit neu erzeugten Labyrinthen möglich und würde den alten Stand
+    // verwerfen. Eingeloggte Nutzer holen die Level weiterhin vom Server.
+    if (P.isGuest) state.levels = S.levels;
+    return state;
   }
 
   function saveNow() {
@@ -796,13 +846,17 @@
    * Serverrunde starten und die Level abholen. Gäste und fehlgeschlagene
    * Starts fallen auf lokal erzeugte Level zurück (ohne Wertung).
    */
-  async function beginSession(seed) {
+  async function beginSession(seed, guestLevelsOverride) {
     S.token = null;
     S.tokenPromise = null;
     S.levels = [];
     S.seed = 0;
     if (P.isGuest) {
-      S.levels = guestLevels();
+      // Beim Fortsetzen sind die Level bereits im Spielstand; dann nicht
+      // noch einmal 15 Labyrinthe erzeugen.
+      S.levels = Array.isArray(guestLevelsOverride) && guestLevelsOverride.length
+        ? guestLevelsOverride
+        : guestLevels();
       return;
     }
 
@@ -867,10 +921,15 @@
     S.routes = Array.isArray(state.routes) ? state.routes : [];
     S.levelRoute = Array.isArray(state.levelRoute) ? state.levelRoute : [];
     S.maxLevels = ROUND_LEVELS;
+    const savedLevels = (Array.isArray(state.levels) ? state.levels : []).filter(isLevelLike);
+    const savedCurrentLevel = savedLevelFromState(state);
     const savedToken = typeof state.token === 'string' && /^[a-f0-9]{64}$/.test(state.token)
       ? state.token : null;
 
-    await beginSession(parseInt(state.seed, 10) || 0);
+    await beginSession(
+      parseInt(state.seed, 10) || 0,
+      P.isGuest && savedLevels.length === ROUND_LEVELS ? savedLevels : null
+    );
     // Die alte Session weiterverwenden: Sonst würde die Serverdauer beim
     // Fortsetzen neu starten und eine echte, lange Runde als "zu schnell"
     // abgelehnt. Der Server prüft das Token ohnehin gegen Nutzer und Spiel.
@@ -878,6 +937,26 @@
       S.token = savedToken;
       S.tokenPromise = Promise.resolve(savedToken);
     }
+
+    // Im Gastmodus gibt es keinen Server-Seed, aus dem die Level erneut
+    // erzeugt werden könnten. Gespeicherte Level übernehmen; bei alten
+    // Spielständen ohne Level-Liste wenigstens das aktuelle Level erhalten
+    // und nur die noch nicht gespielten Level neu erzeugen.
+    if (P.isGuest) {
+      if (savedLevels.length === ROUND_LEVELS) {
+        S.levels = savedLevels;
+      } else {
+        S.levels = [];
+        for (let i = 0; i < ROUND_LEVELS; i++) {
+          if (i === S.solved && savedCurrentLevel && !state.completed) {
+            S.levels.push(savedCurrentLevel);
+          } else {
+            S.levels.push(mazeToLevel(generateMaze(S.difficulty)));
+          }
+        }
+      }
+    }
+
     S.maxLevels = Math.max(1, Math.min(ROUND_LEVELS, S.levels.length || ROUND_LEVELS));
     if (S.solved >= S.maxLevels) {
       finishRound('complete');
@@ -909,23 +988,20 @@
     } else {
       const wall = new Uint8Array(n * n);
       const paint = new Uint8Array(n * n);
-      let floorCount = 0, paintedCount = 0;
+      let floorCount = 0;
       for (let i = 0; i < n * n; i++) {
         wall[i] = walls[i] === '1' ? 1 : 0;
         if (!wall[i]) floorCount++;
-        if (painted[i] === '1' && !wall[i]) {
-          paint[i] = 1;
-          paintedCount++;
-        }
+        if (painted[i] === '1' && !wall[i]) paint[i] = 1;
       }
-      if (!paint[start]) { paint[start] = 1; paintedCount++; }
-      if (!paint[player]) { paint[player] = 1; paintedCount++; }
+      if (!paint[start]) paint[start] = 1;
+      if (!paint[player]) paint[player] = 1;
 
       loadMaze({
         n: n, wall: wall, painted: paint, start: start, player: player,
         floorCount: floorCount, par: Math.max(1, parseInt(state.par, 10) || 1),
       }, S.levelRoute);
-      S.paintedCount = Math.max(1, paintedCount);
+      // loadMaze zählt die bemalten Felder bereits selbst.
       S.levelMoves = Math.max(0, parseInt(state.levelMoves, 10) || 0);
       S.levelResets = Math.max(0, parseInt(state.levelResets, 10) || 0);
       S.levelTime = Math.max(0, parseInt(state.levelTime, 10) || 0);
@@ -1063,7 +1139,11 @@
     let resumed = false;
     try {
       const state = await P.loadGame(GAME_KEY);
-      if (state && state.v === 3 && state.started && !state.finished
+      // v3 speichert die Server-/Gastlevel mit. Ältere Gast-Spielstände (v2)
+      // bleiben fortsetzbar; das aktuelle Level wird aus den Brettdaten
+      // rekonstruiert.
+      const canResume = state && (state.v === 3 || (P.isGuest && state.v === 2));
+      if (canResume && state.started && !state.finished
           && (parseInt(state.solved, 10) || 0) < ROUND_LEVELS) {
         const lvl = (parseInt(state.solved, 10) || 0) + 1;
         const go = await P.confirm(
