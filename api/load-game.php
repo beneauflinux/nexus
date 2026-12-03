@@ -10,7 +10,7 @@ $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gam
 if (!$game) json_error('Unbekanntes Spiel.');
 
 $user = current_user();
-if (!store_game_unlocked((int)$user['id'], $game)) {
+if (!store_game_access_allowed((int)$user['id'], $game)) {
     json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
 }
 $row = db_row(

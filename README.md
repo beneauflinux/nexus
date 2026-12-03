@@ -14,7 +14,7 @@ NEXUS Arcade ist eine Browsergaming-Plattform mit dreizehn Spielen, täglicher C
 - **Konto & Profil:** E-Mail-Adresse nur mit aktuellem Passwort änderbar; ein bestehendes Newsletter-Abo wird dabei beendet und die alte Adresse aus Abo- und Kampagnendaten entfernt.
 - **Passwort-Reset:** Link per E-Mail, 60 Minuten gültig, einmal verwendbar; in der Datenbank steht nur der Token-Hash.
 - **Newsletter:** Double-Opt-in im Profil, dauerhaft eingereihte Willkommensmail mit Retry, Abbestelllink in jeder Mail, asynchroner Batch-Versand über einen Plesk-Cron-Worker.
-- **Administration:** Nutzerverwaltung, Newsletter, Nutzungsanalyse und System-Check (`check.php`, im Admin unter `/admin/check.php`).
+- **Administration:** Nutzerverwaltung, Newsletter, Nutzungsanalyse, Shop-Einstellungen und System-Check (`check.php`, im Admin unter `/admin/check.php`).
 - **PWA:** Manifest und Service Worker für die Installation auf Android und iOS.
 - **Datenschutz:** optionale, widerrufbare Nutzungsanalyse nur mit Einwilligung.
 
@@ -341,6 +341,18 @@ dmarc=pass ...
 ```
 
 Ein frisch angelegtes Postfach wie `newsletter@duopen.de` hat trotzdem noch keine Reputation; die ersten Mails können deshalb weiterhin im Spam landen, obwohl `noreply@…` bereits normal zugestellt wird. Die Newsletter-Mails tragen `Reply-To`, `List-Id` und bei Kampagnen `Precedence: bulk`, damit Mailprogramme sie als Newsletter einordnen können. Vor dem ersten echten Versand eine Testmail an Gmail, Outlook, GMX und web.de senden, den Absender in den Kontakten speichern und – falls vorhanden – „Kein Spam“ markieren. DMARC erst nach einigen erfolgreichen Aussendungen von `p=none` auf Quarantäne stellen.
+
+## Shop-Einstellungen
+
+Unter **Admin → 🎛 Shop** lassen sich die Shop-Produkte ohne Codeänderung pflegen:
+
+- **Spiele:** „Gesperrt“ (Premium-Kaufschranke), Preis und Mindestlevel.
+- **Bosse:** Boss-Modus, Preis und Mindestlevel – nur für Spiele mit echtem Boss-Modus (aktuell Sudoku).
+- **Kosmetik und Tipp-Pakete:** Preis, Mindestlevel und „Im Verkauf“ jeweils pro Artikel.
+
+Die Spiele- und Boss-Werte stehen in der `games`-Tabelle. Für den statischen Katalog speichert `store_catalog_overrides` nur Abweichungen; eine fehlende Zeile oder `NULL` bei Preis/Level bedeutet Code-Standard, „Standard“ löscht die Anpassung. Dafür `database/migrate-store_4-catalog-settings.sql` einspielen oder `php scripts/migrate.php` ausführen.
+
+Änderungen gelten für neue Käufe; bestehende Freischaltungen und ausgerüstete Kosmetik bleiben erhalten. Ein deaktivierter Artikel verschwindet für Nicht-Besitzer aus dem Shop, bleibt aber für Besitzer sichtbar und nutzbar. Preissenkungen erstatten keine Punkte.
 
 ## Zeitzone
 

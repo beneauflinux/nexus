@@ -76,7 +76,8 @@ $requiredTables = ['users', 'user_stats', 'games', 'game_scores', 'game_saves', 
                    'game_rooms', 'game_invitations', 'game_participants', 'multiplayer_matches',
                    'chess_ratings', 'chess_rating_history', 'analytics_pageviews', 'analytics_daily',
                    'daily_challenges', 'daily_attempts', 'user_daily_streaks', 'user_quest_claims',
-                   'user_entitlements', 'user_cosmetic_equipment', 'user_consumables'];
+                   'user_entitlements', 'user_cosmetic_equipment', 'user_consumables',
+                   'store_catalog_overrides'];
 if ($dbOk) {
     $existing = db()->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
     foreach ($requiredTables as $t) {
@@ -168,6 +169,7 @@ page_header(['title' => ($adminCheck ? 'System-Check – Admin – ' : 'System-C
             <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>">👥 Nutzer</a>
             <a class="btn btn-ghost btn-sm" href="<?= url('admin/newsletter.php') ?>">📧 Newsletter</a>
             <a class="btn btn-ghost btn-sm" href="<?= url('admin/analytics.php') ?>">📈 Analyse</a>
+            <a class="btn btn-ghost btn-sm" href="<?= url('admin/store.php') ?>">🎛 Shop</a>
             <span class="admin-subnav-active">🩺 System-Check</span>
         </div>
         <?php endif; ?>

@@ -67,8 +67,14 @@ if (!empty($_SESSION['store_flash'])) {
     else $error = (string)($flash['message'] ?? '');
 }
 
-$catalog = store_all_catalog();
 $owned = store_owned($userId);
+$catalog = store_all_catalog();
+// Admin-deaktivierte Artikel verschwinden aus dem Verkauf, bleiben aber für
+// Besitzer sichtbar und nutzbar.
+$catalog = array_filter($catalog, static function (array $item) use ($owned): bool {
+    if (($item['is_active'] ?? true)) return true;
+    return isset($owned[(string)($item['key'] ?? '')]);
+});
 $equipped = store_equipped($userId);
 $balance = user_points_balance($userId);
 $lifetime = (int)$user['total_points'];
@@ -187,6 +193,9 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
               <span class="badge badge-level">Aktiv</span>
             <?php elseif ($isOwned): ?>
               <span class="badge badge-cat">Gekauft</span>
+            <?php endif; ?>
+            <?php if (!($item['is_active'] ?? true)): ?>
+              <span class="badge badge-cat">Nicht im Verkauf</span>
             <?php endif; ?>
           </div>
           <p class="text-muted shop-card-desc"><?= e((string)$item['description']) ?></p>

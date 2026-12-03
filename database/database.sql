@@ -14,7 +14,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS multiplayer_matches, game_participants, game_invitations,
   newsletter_campaign_recipients, newsletter_campaigns, newsletter_subscribers, game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts, password_resets,
   remember_tokens, friendships, xp_transactions, point_transactions, game_sessions,
-  user_consumables, user_cosmetic_equipment, user_entitlements,
+  user_consumables, user_cosmetic_equipment, user_entitlements, store_catalog_overrides,
   chess_rating_history, chess_ratings, game_saves, game_scores, games, user_stats, users,
   analytics_pageviews, analytics_daily, user_quest_claims, schema_migrations;
 
@@ -95,6 +95,19 @@ CREATE TABLE user_consumables (
   quantity INT UNSIGNED NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, item_key),
   CONSTRAINT fk_consumable_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Admin-Einstellungen für den statischen Shop-Katalog. Fehlende Zeile oder
+-- NULL bei price/min_level bedeutet: Standardwert aus includes/store.php.
+CREATE TABLE store_catalog_overrides (
+  item_key   VARCHAR(64)  NOT NULL,
+  price      INT UNSIGNED NULL DEFAULT NULL,
+  min_level  INT UNSIGNED NULL DEFAULT NULL,
+  is_active  TINYINT(1)   NOT NULL DEFAULT 1,
+  updated_by INT UNSIGNED NULL DEFAULT NULL,
+  updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (item_key),
+  CONSTRAINT fk_store_override_user FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------------------------

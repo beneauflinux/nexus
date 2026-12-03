@@ -50,7 +50,11 @@ try {
         $pdo->rollBack();
         json_error('Diese Spielsitzung gehört nicht zu Sudoku.', 400);
     }
-    if (!store_game_unlocked((int)$user['id'], ['id' => (int)$session['game_id'], 'is_premium' => (int)$session['is_premium']])) {
+    if (!store_game_access_allowed(
+        (int)$user['id'],
+        ['id' => (int)$session['game_id'], 'game_key' => (string)$session['game_key'], 'is_premium' => (int)$session['is_premium']],
+        (string)$session['difficulty']
+    )) {
         $pdo->rollBack();
         json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
     }

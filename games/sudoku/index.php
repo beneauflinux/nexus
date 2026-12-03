@@ -44,7 +44,7 @@ page_header([
             <button type="button" class="diff-btn active" data-diff="easy">🟢 Leicht</button>
             <button type="button" class="diff-btn" data-diff="medium">🟡 Mittel</button>
             <button type="button" class="diff-btn" data-diff="hard">🔴 Schwer</button>
-            <?php if (!empty($game['boss_enabled'])): ?>
+            <?php if (!empty($game['boss_enabled']) || $bossOwned): ?>
               <?php if ($bossOwned): ?>
               <button type="button" class="diff-btn" data-diff="boss">👹 Boss</button>
               <?php else: ?>

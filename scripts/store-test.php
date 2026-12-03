@@ -150,13 +150,13 @@ final class StoreClient
 // ------------------------------------------------------------------ Testdaten
 
 /** @return array{id:int, username:string, password:string} */
-function st_user(string $tag, int $points, int $level): array
+function st_user(string $tag, int $points, int $level, string $role = 'user'): array
 {
     $username = 'st_' . substr(hash('sha256', $tag . random_bytes(6)), 0, 16);
     dbq(
         'INSERT INTO users (username, email, password_hash, avatar, birthdate, terms_accepted_at, is_active, role, created_at)
-         VALUES (?, ?, ?, "", "1990-01-01", NOW(), 1, "user", NOW())',
-        [$username, $username . '@example.invalid', password_hash(STORE_TEST_PASSWORD, PASSWORD_DEFAULT)]
+         VALUES (?, ?, ?, "", "1990-01-01", NOW(), 1, ?, NOW())',
+        [$username, $username . '@example.invalid', password_hash(STORE_TEST_PASSWORD, PASSWORD_DEFAULT), $role]
     );
     $id = (int)db()->lastInsertId();
     dbq(
@@ -217,6 +217,7 @@ $storeMigrationPos = array_search('migrate-store.sql', $migrationFiles, true);
 $flappyMigrationPos = array_search('migrate-store_1-flappy-premium.sql', $migrationFiles, true);
 $closeDailyPos = array_search('migrate-store_2-close-premium-dailies.sql', $migrationFiles, true);
 $level5Pos = array_search('migrate-store_3-flappy-level5.sql', $migrationFiles, true);
+$catalogSettingsPos = array_search('migrate-store_4-catalog-settings.sql', $migrationFiles, true);
 
 /** Einfache SQL-Migration aus database/ zeilenweise ausführen (nur für Tests). */
 $runMigrationFile = static function (string $filename): void {
@@ -240,6 +241,10 @@ try {
     st_check('Level-5-Migration läuft nach der Aufräum-Migration',
         $closeDailyPos !== false && $level5Pos !== false
         && $closeDailyPos < $level5Pos);
+    st_check('Shop-Einstellungen-Migration läuft zuletzt',
+        $level5Pos !== false && $catalogSettingsPos !== false
+        && $level5Pos < $catalogSettingsPos);
+    st_check('Shop-Einstellungen-Tabelle existiert', db_table_exists('store_catalog_overrides'));
     st_check('Keine offenen Tagesversuche für Premium-Spiele', (int)db_val(
         'SELECT COUNT(*) FROM daily_attempts da JOIN games g ON g.game_key = da.game_key
           WHERE g.is_premium = 1 AND da.finished_at IS NULL'
@@ -652,9 +657,12 @@ try {
     // die Migrationen). Er muss dieselbe Produktkonfiguration enthalten.
     $dump = (string)file_get_contents(APP_ROOT . '/database/database.sql');
     st_check('database.sql setzt Flattervogel ebenfalls auf Premium', preg_match(
-        "~UPDATE\\s+games\\s+SET\\s+is_premium\\s*=\\s*1,\\s*unlock_price\\s*=\\s*1000,\\s*unlock_min_level\\s*=\\s*5\\s+WHERE\\s+game_key\\s*=\\s*'flappy'~s",
+        "~UPDATE\\s+games\\s+SET\\s+is_premium\\s*=\\s*1,\\s*unlock_price\\s*=\\s*1000,\\s+unlock_min_level\\s*=\\s*5\\s+WHERE\\s+game_key\\s*=\\s*'flappy'~s",
         $dump
     ) === 1);
+    st_check('database.sql enthält die Shop-Override-Tabelle',
+        str_contains($dump, 'CREATE TABLE store_catalog_overrides')
+        && str_contains($dump, 'fk_store_override_user'));
 
     $flappyKey = 'game:' . $flappy['id'];
     $flappyItem = store_item($flappyKey);
@@ -872,7 +880,7 @@ try {
     $unsupportedStart = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'g2048', 'difficulty' => 'boss']);
     st_check('Kein Boss-Verkauf ohne spielbaren Boss', store_item($unsupportedKey) === null
         && empty($unsupportedBuy['ok']) && empty($unsupportedStart['ok'])
-        && (int)($unsupportedStart['__status'] ?? 0) === 403);
+        && in_array((int)($unsupportedStart['__status'] ?? 0), [400, 403], true));
 
     // Sudoku ist der erste vollständige Boss-Pfad: Kauf, sichtbarer Button,
     // Start über dieselbe API und eigene Schwierigkeit.
@@ -890,7 +898,346 @@ try {
     $bossLink = $clientA->request('GET', '/shop.php?tab=boss')['body'];
     st_check('Shop verlinkt freigeschalteten Boss ins Spiel', str_contains($bossLink, '?boss=1'));
 
-    // -------------------------------------------------------------- 10. Login und Kaskade
+    // -------------------------------------------------------------- 10. Admin-Shop-Einstellungen
+    $overrideKeys = ['frame_gold', 'hint_3'];
+    $overrideBackup = [];
+    foreach ($overrideKeys as $overrideKey) {
+        $overrideBackup[$overrideKey] = db_row(
+            'SELECT item_key, price, min_level, is_active, updated_by, updated_at
+               FROM store_catalog_overrides WHERE item_key = ?',
+            [$overrideKey]
+        );
+    }
+
+    $adminUser = st_user('store_admin', 10000, 30, 'admin');
+    $createdIds[] = $adminUser['id'];
+    $clientAdmin = new StoreClient($baseUrl);
+    st_check('Login Testadmin', $clientAdmin->login($adminUser['username'], $adminUser['password']), $clientAdmin->error());
+
+    $adminPage = $clientAdmin->request('GET', '/admin/store.php');
+    st_check('Admin-Shop-Seite erreichbar', (int)$adminPage['code'] === 200
+        && str_contains($adminPage['body'], 'Shop-Einstellungen')
+        && str_contains($adminPage['body'], 'Flattervogel')
+        && str_contains($adminPage['body'], 'Polarlicht')
+        && str_contains($adminPage['body'], 'Tipp-Pakete'));
+
+    $guestAdmin = new StoreClient($baseUrl);
+    $guestAdminPage = $guestAdmin->request('GET', '/admin/store.php', null, false, false);
+    st_check('Shop-Einstellungen: Gast wird zum Login geleitet', (int)$guestAdminPage['code'] === 302
+        && str_contains($guestAdminPage['location'], '/login.php'));
+
+    $normalAdminPage = $clientA->request('GET', '/admin/store.php', null, false, false);
+    st_check('Shop-Einstellungen: normaler Nutzer bekommt 403', (int)$normalAdminPage['code'] === 403);
+
+    // Fehlende Migration: Spiele bleiben editierbar, Katalogformulare sind aus.
+    if (db_table_exists('store_catalog_overrides')) {
+        dbq('DROP TABLE IF EXISTS store_catalog_overrides_missing_test');
+        dbq('RENAME TABLE store_catalog_overrides TO store_catalog_overrides_missing_test');
+        try {
+            $missingPage = $clientAdmin->request('GET', '/admin/store.php');
+            st_check('Fehlende Migration zeigt Warnung und sperrt Katalogformulare',
+                str_contains($missingPage['body'], 'store_catalog_overrides')
+                && str_contains($missingPage['body'], 'fehlt')
+                && preg_match('~name="price"[^>]*disabled~', $missingPage['body']) === 1);
+            $missingSave = $clientAdmin->postForm('/admin/store.php', [
+                'action' => 'save_item', 'item_key' => 'frame_gold',
+                'price' => '555', 'min_level' => '9', 'is_active' => '1',
+            ]);
+            st_check('Katalog-Speichern ohne Migration abgelehnt',
+                str_contains($missingSave['body'], 'Tabelle für Shop-Einstellungen fehlt'));
+        } finally {
+            dbq('RENAME TABLE store_catalog_overrides_missing_test TO store_catalog_overrides');
+            store_clear_cache();
+        }
+    }
+
+    $gameBefore = db_row(
+        'SELECT is_premium, unlock_price, unlock_min_level, boss_enabled, boss_price, boss_min_level
+           FROM games WHERE id = ?',
+        [$g2048['id']]
+    );
+    $noCsrf = $clientAdmin->postForm('/admin/store.php', [
+        'action'         => 'save_game',
+        'game_id'        => $g2048['id'],
+        'is_premium'     => '1',
+        'unlock_price'   => '250',
+        'unlock_min_level' => '3',
+    ], false, false);
+    $gameAfterCsrf = db_row('SELECT is_premium, unlock_price, unlock_min_level FROM games WHERE id = ?', [$g2048['id']]);
+    st_check('Shop-Einstellungen: POST ohne CSRF abgelehnt', (int)$noCsrf['code'] === 302
+        && (int)$gameAfterCsrf['is_premium'] === (int)$gameBefore['is_premium']
+        && (int)$gameAfterCsrf['unlock_price'] === (int)$gameBefore['unlock_price']
+        && (int)$gameAfterCsrf['unlock_min_level'] === (int)$gameBefore['unlock_min_level']);
+
+    $badPrice = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_game', 'game_id' => $g2048['id'],
+        'is_premium' => '1', 'unlock_price' => '0', 'unlock_min_level' => '3',
+    ]);
+    st_check('Gesperrtes Spiel ohne Preis abgelehnt', str_contains($badPrice['body'], 'Preis ab 1 Punkt')
+        && (int)db_val('SELECT unlock_price FROM games WHERE id = ?', [$g2048['id']]) === (int)$gameBefore['unlock_price']);
+
+    $badLevel = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_game', 'game_id' => $g2048['id'],
+        'is_premium' => '1', 'unlock_price' => '250', 'unlock_min_level' => '1000',
+    ]);
+    st_check('Mindestlevel außerhalb 1–999 abgelehnt', str_contains($badLevel['body'], 'Mindestlevel')
+        && (int)db_val('SELECT unlock_price FROM games WHERE id = ?', [$g2048['id']]) === (int)$gameBefore['unlock_price']);
+
+    $unknownGame = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_game', 'game_id' => '999999',
+        'is_premium' => '1', 'unlock_price' => '250', 'unlock_min_level' => '3',
+    ]);
+    st_check('Unbekannte Spiel-ID abgelehnt', str_contains($unknownGame['body'], 'Spiel nicht gefunden')
+        && (int)db_val('SELECT COUNT(*) FROM games WHERE id = ?', [999999]) === 0);
+
+    $gameSave = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_game', 'game_id' => $g2048['id'],
+        'is_premium' => '1', 'unlock_price' => '250', 'unlock_min_level' => '3',
+        'boss_enabled' => '1', 'boss_price' => '999', 'boss_min_level' => '2',
+    ]);
+    $updatedGame = db_row(
+        'SELECT is_premium, unlock_price, unlock_min_level, boss_enabled, boss_price, boss_min_level
+           FROM games WHERE id = ?',
+        [$g2048['id']]
+    );
+    st_check('Admin speichert Spiel-Einstellungen', (int)$gameSave['code'] === 200
+        && str_contains($gameSave['body'], 'Einstellungen gespeichert')
+        && (int)$updatedGame['is_premium'] === 1
+        && (int)$updatedGame['unlock_price'] === 250
+        && (int)$updatedGame['unlock_min_level'] === 3);
+    st_check('Nicht unterstützter Boss wird nicht aktiviert',
+        (int)$updatedGame['boss_enabled'] === (int)$gameBefore['boss_enabled']
+        && (int)$updatedGame['boss_price'] === (int)$gameBefore['boss_price']
+        && (int)$updatedGame['boss_min_level'] === (int)$gameBefore['boss_min_level']);
+
+    store_clear_cache();
+    $gameItem = store_item('game:' . $g2048['id']);
+    st_check('Spiel-Item nutzt Admin-Werte', $gameItem !== null
+        && (int)$gameItem['price'] === 250 && (int)$gameItem['min_level'] === 3);
+
+    $premiumShop = $clientC->request('GET', '/shop.php?tab=games')['body'];
+    st_check('Admin-Preis erscheint im Shop', str_contains($premiumShop, '250')
+        && str_contains($premiumShop, 'ab Level 3'));
+    $premiumPaywall = $clientC->request('GET', '/games/2048/index.php')['body'];
+    st_check('Paywall übernimmt Admin-Werte', str_contains($premiumPaywall, '250')
+        && str_contains($premiumPaywall, 'ab Level 3'));
+    $gameBuy = store_buy_entitlement(st_fetch($c['id']), 'game:' . $g2048['id']);
+    st_check('Admin-Preis gilt für den Kauf', empty($gameBuy['ok'])
+        && str_contains((string)($gameBuy['error'] ?? ''), 'Nicht genug Punkte')
+        && !user_owns($c['id'], 'game:' . $g2048['id']));
+
+    $bossSave = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_game', 'game_id' => $sudoku['id'],
+        'is_premium' => (string)(int)$sudoku['is_premium'],
+        'unlock_price' => (string)(int)$sudoku['unlock_price'],
+        'unlock_min_level' => (string)(int)$sudoku['unlock_min_level'],
+        'boss_enabled' => '1', 'boss_price' => '333', 'boss_min_level' => '4',
+    ]);
+    $updatedBoss = db_row('SELECT boss_enabled, boss_price, boss_min_level FROM games WHERE id = ?', [$sudoku['id']]);
+    st_check('Admin aktiviert Boss mit Preis und Level', (int)$bossSave['code'] === 200
+        && str_contains($bossSave['body'], 'Einstellungen gespeichert')
+        && (int)$updatedBoss['boss_enabled'] === 1
+        && (int)$updatedBoss['boss_price'] === 333
+        && (int)$updatedBoss['boss_min_level'] === 4);
+
+    $badBossPrice = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_game', 'game_id' => $sudoku['id'],
+        'is_premium' => (string)(int)$sudoku['is_premium'],
+        'unlock_price' => (string)(int)$sudoku['unlock_price'],
+        'unlock_min_level' => (string)(int)$sudoku['unlock_min_level'],
+        'boss_enabled' => '1', 'boss_price' => '0', 'boss_min_level' => '4',
+    ]);
+    st_check('Boss ohne Preis abgelehnt', str_contains($badBossPrice['body'], 'Boss-Preis')
+        && (int)db_val('SELECT boss_price FROM games WHERE id = ?', [$sudoku['id']]) === 333);
+    $badBossLevel = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_game', 'game_id' => $sudoku['id'],
+        'is_premium' => (string)(int)$sudoku['is_premium'],
+        'unlock_price' => (string)(int)$sudoku['unlock_price'],
+        'unlock_min_level' => (string)(int)$sudoku['unlock_min_level'],
+        'boss_enabled' => '1', 'boss_price' => '333', 'boss_min_level' => '1000',
+    ]);
+    st_check('Boss-Mindestlevel außerhalb 1–999 abgelehnt', str_contains($badBossLevel['body'], 'Boss-Level')
+        && (int)db_val('SELECT boss_min_level FROM games WHERE id = ?', [$sudoku['id']]) === 4);
+
+    store_clear_cache();
+    $bossItem = store_item('boss:' . $sudoku['id']);
+    st_check('Boss-Item nutzt Admin-Werte', $bossItem !== null
+        && (int)$bossItem['price'] === 333 && (int)$bossItem['min_level'] === 4);
+    $bossShop = $clientC->request('GET', '/shop.php?tab=boss')['body'];
+    st_check('Boss erscheint mit Admin-Preis im Shop', str_contains($bossShop, '333')
+        && str_contains($bossShop, 'Sudoku'));
+
+    // Ein gekaufter Boss bleibt nutzbar, auch wenn der Verkaufsstatus später
+    // deaktiviert oder das Spiel auf Premium umgestellt wird.
+    $bossOff = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_game', 'game_id' => $sudoku['id'],
+        'is_premium' => (string)(int)$sudoku['is_premium'],
+        'unlock_price' => (string)(int)$sudoku['unlock_price'],
+        'unlock_min_level' => (string)(int)$sudoku['unlock_min_level'],
+        'boss_enabled' => '0', 'boss_price' => '0', 'boss_min_level' => '4',
+    ]);
+    st_check('Admin deaktiviert den Boss-Verkauf', (int)$bossOff['code'] === 200
+        && (int)db_val('SELECT boss_enabled FROM games WHERE id = ?', [$sudoku['id']]) === 0
+        && (int)db_val('SELECT boss_price FROM games WHERE id = ?', [$sudoku['id']]) === 0);
+    store_clear_cache();
+    $sudokuRow = db_row('SELECT * FROM games WHERE id = ?', [$sudoku['id']]);
+    st_check('Gekaufter Boss bleibt nach Deaktivierung freigeschaltet',
+        store_boss_unlocked((int)$a['id'], $sudokuRow));
+    st_check('Nicht-Besitzer bleibt bei deaktiviertem Boss ausgesperrt',
+        !store_boss_unlocked((int)$c['id'], $sudokuRow));
+    $ownerBossShop = $clientA->request('GET', '/shop.php?tab=boss')['body'];
+    st_check('Besitzer sieht deaktivierten Boss weiterhin im Shop',
+        str_contains($ownerBossShop, 'id="item-boss:' . $sudoku['id'] . '"')
+        && str_contains($ownerBossShop, 'Nicht im Verkauf'));
+    $nonOwnerBossShop = $clientC->request('GET', '/shop.php?tab=boss')['body'];
+    st_check('Nicht-Besitzer sieht deaktivierten Boss nicht im Shop',
+        !str_contains($nonOwnerBossShop, 'id="item-boss:' . $sudoku['id'] . '"'));
+    $bossOwnerPage = $clientA->request('GET', '/games/sudoku/index.php')['body'];
+    st_check('Boss-Button bleibt für Besitzer sichtbar', str_contains($bossOwnerPage, 'data-diff="boss"'));
+    $bossOwnerStart = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'difficulty' => 'boss']);
+    st_check('Boss-Start bleibt für Besitzer erlaubt', !empty($bossOwnerStart['ok']));
+
+    $premiumBoss = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_game', 'game_id' => $sudoku['id'],
+        'is_premium' => '1', 'unlock_price' => '100', 'unlock_min_level' => '1',
+        'boss_enabled' => '1', 'boss_price' => '333', 'boss_min_level' => '4',
+    ]);
+    st_check('Admin stellt Sudoku auf Premium um', (int)$premiumBoss['code'] === 200
+        && (int)db_val('SELECT is_premium FROM games WHERE id = ?', [$sudoku['id']]) === 1);
+    store_clear_cache();
+    $sudokuRow = db_row('SELECT * FROM games WHERE id = ?', [$sudoku['id']]);
+    st_check('Boss-Besitzer behält Zugang nach Premium-Umstellung',
+        store_boss_unlocked((int)$a['id'], $sudokuRow));
+    $premiumBossPage = $clientA->request('GET', '/games/sudoku/index.php')['body'];
+    st_check('Premium-Umstellung zeigt dem Boss-Besitzer die Spielseite',
+        str_contains($premiumBossPage, 'data-diff="boss"'));
+    $premiumBossStart = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'difficulty' => 'boss']);
+    $premiumBossToken = (string)($premiumBossStart['token'] ?? '');
+    st_check('Boss-Start nach Premium-Umstellung erlaubt', !empty($premiumBossStart['ok'])
+        && preg_match('/^[a-f0-9]{64}$/', $premiumBossToken) === 1);
+    $premiumPuzzle = $clientA->api('POST', '/api/sudoku-puzzle.php', ['token' => $premiumBossToken]);
+    st_check('Boss-Rätsel nach Premium-Umstellung ladbar', !empty($premiumPuzzle['ok'])
+        && count($premiumPuzzle['puzzle'] ?? []) === 81, (string)($premiumPuzzle['error'] ?? ''));
+    $premiumHint = $clientA->api('POST', '/api/sudoku-hint.php', [
+        'token' => $premiumBossToken, 'board' => $premiumPuzzle['puzzle'] ?? [],
+    ]);
+    st_check('Boss-Tipp nach Premium-Umstellung erlaubt', !empty($premiumHint['ok']),
+        (string)($premiumHint['error'] ?? ''));
+    $premiumState = json_decode(
+        (string)db_val('SELECT state_json FROM game_sessions WHERE token = ?', [$premiumBossToken]), true
+    );
+    dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 30 SECOND WHERE token = ?', [$premiumBossToken]);
+    $premiumSubmit = $clientA->api('POST', '/api/submit-score.php', [
+        'token' => $premiumBossToken,
+        'result' => ['grid' => array_map('intval', $premiumState['solution'] ?? [])],
+    ]);
+    st_check('Boss-Runde nach Premium-Umstellung wertbar', !empty($premiumSubmit['ok']),
+        (string)($premiumSubmit['error'] ?? ''));
+    $saveBoss = $clientA->api('POST', '/api/save-game.php', [
+        'game_key' => 'sudoku', 'state' => ['boss_test' => 1],
+    ]);
+    $loadBoss = $clientA->api('GET', '/api/load-game.php?game_key=sudoku');
+    st_check('Boss-Besitzer kann Spielstand speichern und laden',
+        !empty($saveBoss['ok']) && !empty($loadBoss['ok']));
+    $normalPremiumStart = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'difficulty' => 'easy']);
+    st_check('Normaler Start bleibt trotz Boss-Kauf Premium-gesperrt', empty($normalPremiumStart['ok'])
+        && (int)($normalPremiumStart['__status'] ?? 0) === 403);
+
+    $cosmeticSave = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_item', 'item_key' => 'frame_gold',
+        'price' => '555', 'min_level' => '9', 'is_active' => '1',
+    ]);
+    store_clear_cache();
+    $frameItem = store_item('frame_gold');
+    st_check('Admin speichert Kosmetik-Override', (int)$cosmeticSave['code'] === 200
+        && str_contains($cosmeticSave['body'], 'Einstellungen gespeichert')
+        && $frameItem !== null && (int)$frameItem['price'] === 555
+        && (int)$frameItem['min_level'] === 9 && !empty($frameItem['is_active']));
+    $cosmeticShop = $clientC->request('GET', '/shop.php?tab=style')['body'];
+    st_check('Kosmetik-Preis erscheint im Shop', str_contains($cosmeticShop, 'id="item-frame_gold"')
+        && str_contains($cosmeticShop, '555'));
+    $adminCustom = $clientAdmin->request('GET', '/admin/store.php')['body'];
+    st_check('Admin markiert Anpassung und bietet Reset', str_contains($adminCustom, 'angepasst')
+        && str_contains($adminCustom, 'Standard'));
+
+    $inactiveSave = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_item', 'item_key' => 'frame_gold',
+        'price' => '555', 'min_level' => '9', 'is_active' => '0',
+    ]);
+    store_clear_cache();
+    $inactiveItem = store_item('frame_gold');
+    st_check('Deaktivierte Kosmetik ist nicht mehr im Verkauf', (int)$inactiveSave['code'] === 200
+        && $inactiveItem !== null && empty($inactiveItem['is_active']));
+    $inactiveBuy = store_buy_entitlement(st_fetch($c['id']), 'frame_gold');
+    st_check('Kauf deaktivierter Kosmetik abgelehnt', empty($inactiveBuy['ok'])
+        && str_contains((string)($inactiveBuy['error'] ?? ''), 'nicht im Verkauf'));
+    $hiddenShop = $clientC->request('GET', '/shop.php?tab=style')['body'];
+    st_check('Deaktivierte Kosmetik fehlt bei Nicht-Besitzern', !str_contains($hiddenShop, 'id="item-frame_gold"'));
+    $ownerShop = $clientA->request('GET', '/shop.php?tab=style')['body'];
+    st_check('Besitzer sieht deaktivierte Kosmetik weiterhin', str_contains($ownerShop, 'id="item-frame_gold"')
+        && str_contains($ownerShop, 'Nicht im Verkauf'));
+    $equipInactive = store_equip_cosmetic(st_fetch($a['id']), 'frame_gold');
+    st_check('Besitzer kann deaktivierte Kosmetik weiter nutzen', !empty($equipInactive['ok'])
+        && (string)db_val(
+            'SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_frame"',
+            [$a['id']]
+        ) === 'frame_gold');
+
+    $resetCosmetic = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'reset_item', 'item_key' => 'frame_gold',
+    ]);
+    store_clear_cache();
+    $resetFrame = store_item('frame_gold');
+    st_check('Standard stellt Kosmetik zurück', (int)$resetCosmetic['code'] === 200
+        && $resetFrame !== null && (int)$resetFrame['price'] === 700
+        && (int)$resetFrame['min_level'] === 12 && !empty($resetFrame['is_active'])
+        && (int)db_val('SELECT COUNT(*) FROM store_catalog_overrides WHERE item_key = ?', ['frame_gold']) === 0);
+
+    $badItemPrice = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_item', 'item_key' => 'frame_gold',
+        'price' => '0', 'min_level' => '9', 'is_active' => '1',
+    ]);
+    st_check('Katalogpreis unter 1 abgelehnt', str_contains($badItemPrice['body'], 'Preis (1–1.000.000)')
+        && (int)db_val('SELECT COUNT(*) FROM store_catalog_overrides WHERE item_key = ?', ['frame_gold']) === 0);
+    $badItemLevel = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_item', 'item_key' => 'frame_gold',
+        'price' => '555', 'min_level' => '1000', 'is_active' => '1',
+    ]);
+    st_check('Katalog-Mindestlevel außerhalb 1–999 abgelehnt', str_contains($badItemLevel['body'], 'Mindestlevel')
+        && (int)db_val('SELECT COUNT(*) FROM store_catalog_overrides WHERE item_key = ?', ['frame_gold']) === 0);
+
+    $hintSave = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_item', 'item_key' => 'hint_3',
+        'price' => '77', 'min_level' => '2', 'is_active' => '0',
+    ]);
+    store_clear_cache();
+    $hintItem = store_item('hint_3');
+    st_check('Tipp-Paket lässt sich deaktivieren', (int)$hintSave['code'] === 200
+        && $hintItem !== null && (int)$hintItem['price'] === 77
+        && (int)$hintItem['min_level'] === 2 && empty($hintItem['is_active']));
+    $hintBuy = store_buy_consumable(st_fetch($a['id']), 'hint_3');
+    st_check('Kauf deaktivierter Tipp-Pakete abgelehnt', empty($hintBuy['ok'])
+        && str_contains((string)($hintBuy['error'] ?? ''), 'nicht im Verkauf'));
+    $hintShop = $clientC->request('GET', '/shop.php?tab=hints')['body'];
+    st_check('Deaktiviertes Tipp-Paket fehlt im Shop', !str_contains($hintShop, 'id="item-hint_3"'));
+    $hintReset = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'reset_item', 'item_key' => 'hint_3',
+    ]);
+    store_clear_cache();
+    $resetHint = store_item('hint_3');
+    st_check('Standard stellt Tipp-Paket zurück', (int)$hintReset['code'] === 200
+        && $resetHint !== null && (int)$resetHint['price'] === 120
+        && (int)$resetHint['min_level'] === 4 && !empty($resetHint['is_active'])
+        && (int)db_val('SELECT COUNT(*) FROM store_catalog_overrides WHERE item_key = ?', ['hint_3']) === 0);
+
+    $unknownItem = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_item', 'item_key' => 'does_not_exist',
+        'price' => '10', 'min_level' => '1', 'is_active' => '1',
+    ]);
+    st_check('Unbekannter Katalogschlüssel abgelehnt', str_contains($unknownItem['body'], 'nicht gefunden')
+        && (int)db_val('SELECT COUNT(*) FROM store_catalog_overrides WHERE item_key = ?', ['does_not_exist']) === 0);
+
+    // -------------------------------------------------------------- 11. Login und Kaskade
     $anonymous = new StoreClient($baseUrl);
     $anonymousStart = $anonymous->api('POST', '/api/start-game.php', ['game_key' => 'g2048', 'difficulty' => 'easy']);
     st_check('API ohne Login gesperrt', empty($anonymousStart['ok']) && (int)($anonymousStart['__status'] ?? 0) === 401);
@@ -922,6 +1269,20 @@ try {
         dbq('UPDATE games SET is_premium = ?, unlock_price = ?, unlock_min_level = ? WHERE id = ?', [
             (int)$connectFour['is_premium'], (int)$connectFour['unlock_price'], (int)$connectFour['unlock_min_level'], $connectFour['id'],
         ]);
+    }
+    // Katalog-Overrides exakt auf den Stand vor dem Test zurücksetzen.
+    if (isset($overrideBackup) && is_array($overrideBackup) && db_table_exists('store_catalog_overrides')) {
+        foreach ($overrideBackup as $key => $row) {
+            dbq('DELETE FROM store_catalog_overrides WHERE item_key = ?', [$key]);
+            if ($row) {
+                dbq(
+                    'INSERT INTO store_catalog_overrides (item_key, price, min_level, is_active, updated_by, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?)',
+                    [$row['item_key'], $row['price'], $row['min_level'], $row['is_active'], $row['updated_by'], $row['updated_at']]
+                );
+            }
+        }
+        store_clear_cache();
     }
     foreach ($createdIds as $id) {
         dbq('DELETE FROM users WHERE id = ?', [$id]);

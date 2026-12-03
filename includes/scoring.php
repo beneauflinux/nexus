@@ -44,16 +44,22 @@ function start_game_session(string $gameKey, string $difficulty, array $state = 
     $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
     if (!$game) json_error('Unbekanntes Spiel.');
 
-    if (!store_game_unlocked((int)$user['id'], $game)) {
-        json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
-    }
-
-    if ($difficulty === 'boss') {
-        if (empty($game['boss_enabled'])) json_error('Für dieses Spiel gibt es keinen Boss-Modus.');
-        if (!store_boss_unlocked((int)$user['id'], $game)) {
-            json_error('Der Boss-Modus ist noch nicht freigeschaltet.', 403);
+    $userId = (int)$user['id'];
+    $isBoss = $difficulty === 'boss';
+    if ($isBoss && !store_game_supports_boss($game)) {
+        if (!store_game_unlocked($userId, $game)) {
+            json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
         }
-    } elseif (!valid_difficulty($difficulty)) {
+        json_error('Für dieses Spiel gibt es keinen Boss-Modus.');
+    }
+    if (!store_game_access_allowed($userId, $game, $isBoss ? 'boss' : 'normal')) {
+        if (!store_game_unlocked($userId, $game)) {
+            json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
+        }
+        if ($isBoss) json_error('Der Boss-Modus ist noch nicht freigeschaltet.', 403);
+        json_error('Ungültiger Schwierigkeitsgrad.');
+    }
+    if (!$isBoss && !valid_difficulty($difficulty)) {
         json_error('Ungültiger Schwierigkeitsgrad.');
     }
 
@@ -99,7 +105,11 @@ function evaluate_and_award(string $token, array $result): array
             $pdo->rollBack();
             json_error('Diese Spielsitzung wurde bereits abgerechnet.', 409);
         }
-        if (!store_game_unlocked((int)$user['id'], ['id' => (int)$session['game_id'], 'is_premium' => (int)$session['is_premium']])) {
+        if (!store_game_access_allowed(
+            (int)$user['id'],
+            ['id' => (int)$session['game_id'], 'game_key' => (string)$session['game_key'], 'is_premium' => (int)$session['is_premium']],
+            (string)$session['difficulty']
+        )) {
             $pdo->rollBack();
             json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
         }

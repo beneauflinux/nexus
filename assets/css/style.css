@@ -1495,6 +1495,59 @@ select.input option { background: var(--surface); color: var(--text); }
   border: 1px solid rgba(139, 92, 246, .35);
 }
 
+/* Admin: Shop-Einstellungen */
+.admin-store-card { margin-top: 1.5rem; padding: 0; overflow: hidden; }
+.admin-store-caption { font-size: .78rem; font-weight: 500; }
+.admin-store-table td { vertical-align: middle; }
+.admin-store-table th { white-space: nowrap; }
+.admin-store-key {
+  display: block; margin-top: 2px; color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem;
+}
+.admin-store-number { width: 7.5rem; }
+.admin-store-number-sm { width: 5.5rem; }
+.admin-store-check { margin: 0; font-size: .82rem; white-space: nowrap; }
+.admin-store-boss-fields { display: flex; gap: .4rem; margin-top: .35rem; flex-wrap: wrap; }
+.admin-store-boss-fields label {
+  display: flex; align-items: center; gap: .3rem;
+  color: var(--muted); font-size: .72rem;
+}
+.admin-store-form { display: inline-block; margin: 0 .25rem .25rem 0; }
+.admin-store-hint { display: block; margin-top: 3px; color: var(--muted); font-size: .72rem; }
+.admin-store-group {
+  margin: 1.15rem 1.25rem .45rem; color: var(--muted);
+  font-size: .88rem; text-transform: uppercase; letter-spacing: .04em;
+}
+
+@media (max-width: 760px) {
+  /* Shop-Einstellungen: Zeilen als lesbare Blöcke statt breiter Tabelle. */
+  .admin-store-table { display: block; border-collapse: separate; }
+  .admin-store-table thead { display: none; }
+  .admin-store-table tbody, .admin-store-table tr, .admin-store-table td { display: block; width: 100%; }
+  .admin-store-table tr { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .admin-store-table tr:last-child { border-bottom: 0; }
+  .admin-store-table td {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+    padding: 7px 0; border: 0;
+  }
+  .admin-store-table td::before {
+    content: attr(data-label); flex: 0 0 72px;
+    color: var(--muted); font-size: .68rem; font-weight: 700;
+    letter-spacing: .06em; text-transform: uppercase;
+  }
+  .admin-store-table td[data-label="Spiel"],
+  .admin-store-table td[data-label="Artikel"] { display: block; padding: 0 0 6px; }
+  .admin-store-table td[data-label="Spiel"]::before,
+  .admin-store-table td[data-label="Artikel"]::before { display: none; }
+  .admin-store-table td:last-child { display: block; padding: 9px 0 0; }
+  .admin-store-table td:last-child::before { display: none; }
+  .admin-store-table .admin-store-number,
+  .admin-store-table .admin-store-number-sm { width: auto; flex: 1 1 120px; min-width: 0; }
+  .admin-store-boss-fields { width: 100%; }
+  .admin-store-form { margin-right: .35rem; }
+  .admin-store-hint { flex-basis: 100%; }
+}
+
 /* Admin: kompakte Analyse-Karte auf dem Dashboard */
 .admin-analytics-teaser { margin-top: 1.5rem; padding: 0; overflow: hidden; }
 .an-teaser-grid {

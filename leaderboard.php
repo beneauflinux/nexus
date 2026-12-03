@@ -168,7 +168,8 @@ if ($board === 'global') {
     $agg = $game['score_mode'] === 'sum'
         ? 'SUM(gs.points_earned)'
         : ($game['score_direction'] === 'asc' ? 'MIN(gs.score_value)' : 'MAX(gs.score_value)');
-    $allowBoss = !empty($game['boss_enabled']);
+    $allowBoss = !empty($game['boss_enabled'])
+        || ($user && store_boss_unlocked((int)$user['id'], $game));
     $diffFilter = valid_difficulty($difficulty, $allowBoss) ? ' AND gs.difficulty = ?' : '';
     // Gekaufte Sudoku-Tipps sind Hilfe: Sie erscheinen nicht in der
     // unassisted Bestenliste und werden auch nicht zum persönlichen Bestwert.
@@ -336,7 +337,7 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                 <option value="easy"   <?= $difficulty === 'easy'   ? 'selected' : '' ?>>Leicht</option>
                 <option value="medium" <?= $difficulty === 'medium' ? 'selected' : '' ?>>Mittel</option>
                 <option value="hard"   <?= $difficulty === 'hard'   ? 'selected' : '' ?>>Schwer</option>
-                <?php if (!empty($game['boss_enabled'])): ?>
+                <?php if ($allowBoss): ?>
                 <option value="boss"   <?= $difficulty === 'boss'   ? 'selected' : '' ?>>👹 Boss</option>
                 <?php endif; ?>
             </select>

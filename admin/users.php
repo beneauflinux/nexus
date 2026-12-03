@@ -93,6 +93,7 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
         <span class="admin-subnav-active">👥 Nutzer</span>
         <a class="btn btn-ghost btn-sm" href="<?= url('admin/newsletter.php') ?>">📧 Newsletter</a>
         <a class="btn btn-ghost btn-sm" href="<?= url('admin/analytics.php') ?>">📈 Analyse</a>
+        <a class="btn btn-ghost btn-sm" href="<?= url('admin/store.php') ?>">🎛 Shop</a>
         <a class="btn btn-ghost btn-sm" href="<?= url('admin/check.php') ?>">🩺 System-Check</a>
     </div>
 

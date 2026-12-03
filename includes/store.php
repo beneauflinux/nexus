@@ -203,10 +203,69 @@ function store_consumable_catalog(): array
     ];
 }
 
+/** Requestweiter Cache für die Admin-Overrides des statischen Katalogs. */
+function &store_catalog_override_cache(): ?array
+{
+    static $cache = null;
+    return $cache;
+}
+
+/** Requestweiter Cache für den effektiven statischen Katalog. */
+function &store_static_catalog_cache(): ?array
+{
+    static $catalog = null;
+    return $catalog;
+}
+
+/**
+ * Admin-Overrides des statischen Katalogs (item_key => Werte).
+ *
+ * Preise/Level sind null, wenn der Code-Standard gilt. Die Tabelle darf vor
+ * der Migration fehlen; dann bleibt der Katalog unverändert nutzbar.
+ */
+function store_catalog_overrides(): array
+{
+    $cache = &store_catalog_override_cache();
+    if ($cache !== null) return $cache;
+
+    if (!db_table_exists('store_catalog_overrides')) return $cache = [];
+
+    $rows = [];
+    foreach (dbq('SELECT item_key, price, min_level, is_active FROM store_catalog_overrides')->fetchAll() as $row) {
+        $rows[(string)$row['item_key']] = [
+            'price'     => $row['price'] !== null ? (int)$row['price'] : null,
+            'min_level' => $row['min_level'] !== null ? (int)$row['min_level'] : null,
+            'is_active' => (int)$row['is_active'] === 1,
+        ];
+    }
+    return $cache = $rows;
+}
+
+/** Overrides auf den statischen Katalog anwenden. */
+function store_apply_catalog_overrides(array $catalog): array
+{
+    $overrides = store_catalog_overrides();
+    foreach ($catalog as $key => $item) {
+        $override = $overrides[$key] ?? null;
+        $item['is_active'] = $override === null ? true : (bool)$override['is_active'];
+        if ($override !== null) {
+            if ($override['price'] !== null) $item['price'] = (int)$override['price'];
+            if ($override['min_level'] !== null) $item['min_level'] = (int)$override['min_level'];
+        }
+        $catalog[$key] = $item;
+    }
+    return $catalog;
+}
+
 /** Statischer Katalog (ohne Spiele/Bosse, die aus der games-Tabelle kommen). */
 function store_static_catalog(): array
 {
-    return store_cosmetic_catalog() + store_consumable_catalog();
+    $cache = &store_static_catalog_cache();
+    if ($cache !== null) return $cache;
+
+    $catalog = store_apply_catalog_overrides(store_cosmetic_catalog() + store_consumable_catalog());
+    $cache = $catalog;
+    return $catalog;
 }
 
 /** Ein Item aus dem statischen Katalog. */
@@ -237,8 +296,8 @@ function store_game_supports_boss(array $game): bool
 function store_game_item(array $game, bool $boss = false): ?array
 {
     if ($boss) {
-        if (!store_game_supports_boss($game)
-            || empty($game['boss_enabled']) || (int)($game['boss_price'] ?? 0) <= 0) return null;
+        if (!store_game_supports_boss($game)) return null;
+        $price = (int)($game['boss_price'] ?? 0);
         return [
             'key'        => store_game_item_key($game, true),
             'kind'       => 'boss',
@@ -246,9 +305,11 @@ function store_game_item(array $game, bool $boss = false): ?array
             'game_key'   => (string)$game['game_key'],
             'name'       => (string)$game['name'] . ' – Boss',
             'description'=> 'Einmalige Freischaltung des Boss-Modus für ' . $game['name'] . '.',
-            'price'      => (int)$game['boss_price'],
+            'price'      => $price,
             'min_level'  => (int)$game['boss_min_level'],
             'icon'       => '👹',
+            // Aus dem Verkauf genommene oder preislose Bosse bleiben für Besitzer sichtbar.
+            'is_active'  => !empty($game['boss_enabled']) && $price > 0,
         ];
     }
 
@@ -269,9 +330,7 @@ function store_game_item(array $game, bool $boss = false): ?array
 /** Alle Spiele-Items aus der Datenbank (optional gefiltert). */
 function store_game_items(bool $boss = false): array
 {
-    $where = $boss
-        ? 'boss_enabled = 1 AND boss_price > 0'
-        : 'is_premium = 1 AND unlock_price > 0';
+    $where = $boss ? '1 = 1' : 'is_premium = 1 AND unlock_price > 0';
     $games = dbq('SELECT * FROM games WHERE is_active = 1 AND ' . $where . ' ORDER BY sort_order, name')->fetchAll();
     $out = [];
     foreach ($games as $game) {
@@ -295,7 +354,7 @@ function store_item(string $key): ?array
     return null;
 }
 
-/** Alle kaufbaren Items für die Shopseite. */
+/** Alle Shop-Items; deaktivierte sind enthalten und werden erst in shop.php gefiltert. */
 function store_all_catalog(): array
 {
     return store_static_catalog() + store_game_items(false) + store_game_items(true);
@@ -414,11 +473,15 @@ function store_equipped(int $userId): array
     return $cache[$userId] = $out;
 }
 
-/** Cache nach Käufen/Ausrüsten leeren. */
+/** Cache nach Käufen, Ausrüsten oder Admin-Änderungen leeren. */
 function store_clear_cache(): void
 {
-    $cache = &store_equipped_cache();
-    $cache = [];
+    $equipped = &store_equipped_cache();
+    $equipped = [];
+    $catalog = &store_static_catalog_cache();
+    $catalog = null;
+    $overrides = &store_catalog_override_cache();
+    $overrides = null;
 }
 
 /** Ist eine Avatar-Farbe frei oder gekauft? */
@@ -486,6 +549,9 @@ function store_buy_entitlement(array $user, string $itemKey): array
     if (!$item || !in_array($item['kind'] ?? '', ['cosmetic', 'game', 'boss'], true)) {
         return ['ok' => false, 'error' => 'Dieser Artikel ist nicht verfügbar.'];
     }
+    if (array_key_exists('is_active', $item) && !$item['is_active']) {
+        return ['ok' => false, 'error' => 'Dieser Artikel ist derzeit nicht im Verkauf.'];
+    }
 
     $level = store_user_level_by_id((int)$user['id']);
     if ($level < (int)($item['min_level'] ?? 1)) {
@@ -550,6 +616,9 @@ function store_buy_consumable(array $user, string $itemKey): array
     $item = store_static_item($itemKey);
     if (!$item || ($item['kind'] ?? '') !== 'consumable') {
         return ['ok' => false, 'error' => 'Dieses Paket ist nicht verfügbar.'];
+    }
+    if (array_key_exists('is_active', $item) && !$item['is_active']) {
+        return ['ok' => false, 'error' => 'Dieses Paket ist derzeit nicht im Verkauf.'];
     }
     if (store_user_level_by_id((int)$user['id']) < (int)($item['min_level'] ?? 1)) {
         return ['ok' => false, 'error' => 'Dafür brauchst du Level ' . (int)$item['min_level'] . '.'];
@@ -641,9 +710,23 @@ function store_game_unlocked(int $userId, array $game): bool
 
 function store_boss_unlocked(int $userId, array $game): bool
 {
-    if (!store_game_supports_boss($game) || empty($game['boss_enabled'])) return false;
-    if ($userId <= 0) return false;
+    if (!store_game_supports_boss($game) || $userId <= 0) return false;
+    // Der Kauf bleibt gültig, auch wenn der Boss später aus dem Verkauf geht.
     return user_owns($userId, store_game_item_key($game, true));
+}
+
+/**
+ * Zugriff auf Spielseite oder Spielsession.
+ *
+ * Für Boss-Runden zählt nur die Boss-Berechtigung. Für normale Runden gilt die
+ * Spielfreischaltung; die Spielseite darf zusätzlich ein Boss-Besitzer öffnen,
+ * damit sein Kauf nach einer Premium-Umstellung nutzbar bleibt.
+ */
+function store_game_access_allowed(int $userId, array $game, ?string $difficulty = null): bool
+{
+    if ($difficulty === 'boss') return store_boss_unlocked($userId, $game);
+    if (store_game_unlocked($userId, $game)) return true;
+    return $difficulty === null && store_boss_unlocked($userId, $game);
 }
 
 /**
@@ -655,7 +738,7 @@ function store_require_game_access(array $game): void
     if (empty($game['is_premium'])) return;
 
     $user = current_user();
-    if ($user && store_game_unlocked((int)$user['id'], $game)) return;
+    if ($user && store_game_access_allowed((int)$user['id'], $game)) return;
 
     $item = store_game_item($game, false);
     $level = $user ? store_user_level_by_id((int)$user['id']) : 0;
