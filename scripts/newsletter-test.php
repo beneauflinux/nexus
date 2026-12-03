@@ -504,7 +504,14 @@ try {
 
     echo "\nAbmeldung\n";
     check('Unbekannter Abmeldetoken ist ungültig', newsletter_unsubscribe(str_repeat('b', 64)) === 'invalid');
+    $tokenSnapshotCount = (int)db_val(
+        'SELECT COUNT(*) FROM newsletter_campaign_recipients WHERE user_id = ? AND email <> ""',
+        [$userId]
+    );
+    check('Kampagnen-Snapshot vor Token-Abmeldung vorhanden', $tokenSnapshotCount > 0, 'Treffer=' . $tokenSnapshotCount);
     check('Abmeldung per Token', newsletter_unsubscribe($token) === 'unsubscribed');
+    check('Alte Adresse aus Kampagnen-Snapshots nach Token-Abmeldung entfernt',
+        (int)db_val('SELECT COUNT(*) FROM newsletter_campaign_recipients WHERE user_id = ? AND email <> ""', [$userId]) === 0);
     check('Abmeldung ist idempotent', newsletter_unsubscribe($token) === 'already');
     $row = newsletter_subscriber($userId);
     check('Status ist unsubscribed', ($row['status'] ?? '') === 'unsubscribed');
@@ -513,7 +520,14 @@ try {
     check('E-Mail bei Abmeldung minimiert', ($row['email'] ?? null) === '');
     check('Nur noch ein aktives Abo', (newsletter_stats()['active'] ?? 0) === $baseActive + 1);
 
+    $profileSnapshotCount = (int)db_val(
+        'SELECT COUNT(*) FROM newsletter_campaign_recipients WHERE user_id = ? AND email <> ""',
+        [$userId2]
+    );
+    check('Kampagnen-Snapshot vor Profil-Abmeldung vorhanden', $profileSnapshotCount > 0, 'Treffer=' . $profileSnapshotCount);
     check('Abmeldung im Profil', newsletter_unsubscribe_user($userId2) === true);
+    check('Alte Adresse aus Kampagnen-Snapshots nach Profil-Abmeldung entfernt',
+        (int)db_val('SELECT COUNT(*) FROM newsletter_campaign_recipients WHERE user_id = ? AND email <> ""', [$userId2]) === 0);
     $row2 = newsletter_subscriber($userId2);
     check('Zweites Abo abgemeldet', ($row2['status'] ?? '') === 'unsubscribed');
     check('IP auch im Profil gelöscht', empty($row2['consent_ip']));

@@ -257,31 +257,9 @@ function account_change_email(int $userId, string $newEmail, string $currentPass
         dbq('UPDATE users SET email = ? WHERE id = ?', [$newEmail, $userId]);
 
         if (newsletter_schema_ready()) {
-            $subscriber = newsletter_subscriber($userId);
-            if ($subscriber !== null) {
-                $newToken = newsletter_token();
-                $stmt = dbq(
-                    'UPDATE newsletter_subscribers
-                        SET status = "unsubscribed", unsubscribed_at = NOW(), email = "", token = ?,
-                            consent_ip = NULL, last_mail_at = NULL,
-                            welcome_status = NULL, welcome_last_error = NULL,
-                            welcome_next_attempt_at = NULL
-                      WHERE user_id = ? OR LOWER(email) = ?',
-                    [$newToken, $userId, $oldEmail]
-                );
-                $newsletterRemoved = $stmt->rowCount() > 0;
-            }
-
-            // Die Kampagnen speichern die Empfängeradresse als Snapshot. Auch
-            // dort darf die alte Adresse nach der Änderung nicht stehen bleiben.
-            if ($oldEmail !== '') {
-                dbq(
-                    'UPDATE newsletter_campaign_recipients
-                        SET email = ""
-                      WHERE email <> "" AND (user_id = ? OR LOWER(email) = ?)',
-                    [$userId, $oldEmail]
-                );
-            }
+            // Gemeinsame Bereinigung für Abmeldung und E-Mail-Änderung. Der
+            // Token wird hier rotiert, damit alte Links nicht weiter gelten.
+            $newsletterRemoved = newsletter_forget_email($userId, $oldEmail, true);
         }
 
         // Ein alter Reset-Link darf nach der Adressänderung nicht mehr gelten.

@@ -720,6 +720,60 @@ function newsletter_unsubscribe_status(string $token): string
 }
 
 /**
+ * Entfernt eine Adresse aus allen Newsletter-Daten.
+ *
+ * Der Abonnenten-Datensatz wird abgemeldet und E-Mail sowie IP werden
+ * geleert. Zusätzlich werden die Empfänger-Snapshots aller Kampagnen
+ * bereinigt. Mit $rotateToken werden alte Bestätigungs- und Abmeldelinks
+ * ungültig; die normale Abmeldung behält ihren Token für idempotente
+ * Wiederholungen.
+ */
+function newsletter_forget_email(int $userId, string $email, bool $rotateToken = false): bool
+{
+    if (!newsletter_schema_ready()) {
+        return false;
+    }
+
+    $email = mb_strtolower(trim($email));
+    $baseSet = 'status = "unsubscribed", unsubscribed_at = NOW(), email = "",
+                consent_ip = NULL, last_mail_at = NULL,
+                welcome_status = NULL, welcome_last_error = NULL,
+                welcome_next_attempt_at = NULL';
+
+    $set = $baseSet;
+    $params = [];
+    if ($rotateToken) {
+        $set .= ', token = ?';
+        $params[] = newsletter_token();
+    }
+    $params[] = $userId;
+    $removed = dbq(
+        'UPDATE newsletter_subscribers SET ' . $set . ' WHERE user_id = ?',
+        $params
+    )->rowCount() > 0;
+
+    if ($email !== '') {
+        // Auch Altbestand mit derselben Adresse bereinigen, ohne dessen Token
+        // zu verändern. Die Adresse darf danach in keiner Newsletter-Zeile
+        // mehr stehen.
+        $removed = dbq(
+            'UPDATE newsletter_subscribers SET ' . $baseSet . '
+              WHERE user_id <> ? AND LOWER(email) = ?',
+            [$userId, $email]
+        )->rowCount() > 0 || $removed;
+
+        dbq(
+            'UPDATE newsletter_campaign_recipients
+                SET email = ""
+              WHERE email <> "" AND (user_id = ? OR LOWER(email) = ?)',
+            [$userId, $email]
+        );
+    }
+
+    return $removed;
+}
+
+/**
  * Abmeldung ausführen. Wird von der Abmeldeseite per POST (CSRF) oder von
  * einem RFC-8058-One-Click-POST aufgerufen, nicht von einem reinen GET.
  * E-Mail und IP werden entfernt; Status und Abmeldezeitpunkt bleiben, damit
@@ -738,16 +792,14 @@ function newsletter_unsubscribe(string $token): string
     }
 
     try {
-        $stmt = dbq(
-            'UPDATE newsletter_subscribers
-                SET status = "unsubscribed", unsubscribed_at = NOW(), email = "",
-                    consent_ip = NULL, last_mail_at = NULL,
-                    welcome_status = NULL, welcome_last_error = NULL,
-                    welcome_next_attempt_at = NULL
-              WHERE token = ? AND status IN ("pending", "active")',
+        $subscriber = db_row(
+            'SELECT user_id, email FROM newsletter_subscribers WHERE token = ?',
             [$token]
         );
-        if ($stmt->rowCount() === 1) {
+        if ($subscriber === null) {
+            return 'invalid';
+        }
+        if (newsletter_forget_email((int)$subscriber['user_id'], (string)$subscriber['email'])) {
             return 'unsubscribed';
         }
         return newsletter_unsubscribe_status($token) === 'unsubscribed' ? 'already' : 'invalid';
@@ -764,18 +816,13 @@ function newsletter_unsubscribe_user(int $userId): bool
         return false;
     }
     try {
-        $stmt = dbq(
-            'UPDATE newsletter_subscribers
-                SET status = "unsubscribed", unsubscribed_at = NOW(), email = "",
-                    consent_ip = NULL, last_mail_at = NULL,
-                    welcome_status = NULL, welcome_last_error = NULL,
-                    welcome_next_attempt_at = NULL
-              WHERE user_id = ?',
-            [$userId]
-        );
+        $subscriber = newsletter_subscriber($userId);
+        if ($subscriber === null) {
+            return false;
+        }
         // Kein Datensatz bedeutet: Es gab nie ein Abo. Das Profil darf dann
         // keinen erfolgreichen Abmeldungszustand vortäuschen.
-        return $stmt->rowCount() > 0;
+        return newsletter_forget_email($userId, (string)$subscriber['email']);
     } catch (Throwable $e) {
         error_log('[GamingPlatform] Newsletter im Profil abmelden: ' . $e->getMessage());
         return false;
