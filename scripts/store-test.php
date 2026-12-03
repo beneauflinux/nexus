@@ -498,6 +498,51 @@ try {
     st_check('Save/Load ohne Kauf ist gesperrt', empty($saveBlocked['ok']) && empty($loadBlocked['ok'])
         && (int)($saveBlocked['__status'] ?? 0) === 403 && (int)($loadBlocked['__status'] ?? 0) === 403);
 
+    // Gast-Paywall: Der Anmelden-Button muss das Spiel als Rücksprungziel
+    // mitnehmen – und der Login muss nach Erfolg (wie nach einem Fehlversuch)
+    // wieder bei der Premium-Paywall des Spiels landen, nicht im Katalog.
+    $guest = new StoreClient($baseUrl);
+    $guestPaywall = $guest->request('GET', '/games/2048/index.php')['body'];
+    st_check('Paywall-Login verlinkt das Spiel als Rücksprungziel',
+        str_contains($guestPaywall, 'login.php?redirect=games%2F2048%2F')
+        && !str_contains($guestPaywall, 'login.php?redirect=games.php'));
+    $guestLogin = $guest->request('GET', '/login.php?redirect=games%2F2048%2F');
+    st_check('Loginformular behält das Spiel als Ziel',
+        preg_match('~name="redirect" value="games/2048/"~', $guestLogin['body']) === 1);
+    if (preg_match('/name="csrf_token" value="([^"]+)"/', $guestLogin['body'], $gm) === 1) {
+        $wrongLogin = $guest->postForm('/login.php?redirect=games%2F2048%2F', [
+            'csrf_token' => $gm[1],
+            'identity'   => $b['username'],
+            'password'   => 'FalschesPasswort1!',
+        ]);
+        st_check('Fehlversuch behält das Rücksprungziel',
+            preg_match('~name="redirect" value="games/2048/"~', $wrongLogin['body']) === 1);
+
+        $retryPage = $guest->request('GET', '/login.php?redirect=games%2F2048%2F');
+        preg_match('/name="csrf_token" value="([^"]+)"/', $retryPage['body'], $rm);
+        $loginBack = $guest->postForm('/login.php?redirect=games%2F2048%2F', [
+            'csrf_token' => $rm[1] ?? '',
+            'identity'   => $b['username'],
+            'password'   => $b['password'],
+            'redirect'   => 'games/2048/',
+        ], false);
+        st_check('Login leitet zum Spiel statt zum Katalog', (int)$loginBack['code'] === 302
+            && str_ends_with($loginBack['location'], '/games/2048/'));
+        $guestTarget = $guest->request('GET', '/games/2048/');
+        st_check('Nach dem Login erscheint die Premium-Paywall des Spiels',
+            (int)$guestTarget['code'] === 200
+            && str_contains($guestTarget['body'], 'Premium-Spiel')
+            && str_contains($guestTarget['body'], 'Dein Level:'));
+    } else {
+        st_check('Loginformular liefert CSRF-Token', false);
+    }
+
+    $evil = new StoreClient($baseUrl);
+    $evilPage = $evil->request('GET', '/login.php?redirect=%2F%2Fevil.example%2F');
+    st_check('Externes Rücksprungziel wird verworfen',
+        !str_contains($evilPage['body'], 'evil.example')
+        && preg_match('~name="redirect" value=""~', $evilPage['body']) === 1);
+
     $balanceBefore = st_balance($b['id']);
     $noCsrf = $clientB->postForm('/shop.php', [
         'action' => 'buy',

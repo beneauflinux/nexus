@@ -122,8 +122,8 @@ function asset_version(): string
     return $version;
 }
 
-/** URL zu einem Spiel. Der Ordnername kann vom game_key abweichen (z. B. "g2048" → Ordner "2048"). */
-function game_url(string $gameKey): string
+/** Pfad zu einem Spiel, relativ zum Projekt-Root (für Login-Rücksprünge). */
+function game_path(string $gameKey): string
 {
     static $folderMap = [
         'g2048'      => '2048',
@@ -131,7 +131,32 @@ function game_url(string $gameKey): string
         'blockblast' => 'block-blast',
     ];
     $folder = $folderMap[$gameKey] ?? $gameKey;
-    return url('games/' . $folder . '/');
+    return 'games/' . $folder . '/';
+}
+
+/** URL zu einem Spiel. Der Ordnername kann vom game_key abweichen (z. B. "g2048" → Ordner "2048"). */
+function game_url(string $gameKey): string
+{
+    return url(game_path($gameKey));
+}
+
+/**
+ * Projektinternes Rücksprungziel prüfen (z. B. "games/flappy/").
+ *
+ * Erlaubt nur relative Pfade ohne Protokoll, Host, ".." oder Steuerzeichen.
+ * Gibt null zurück, wenn das Ziel unbrauchbar ist.
+ */
+function safe_redirect_path(string $raw): ?string
+{
+    $path = trim($raw);
+    if ($path === '' || strlen($path) > 500) return null;
+    if (preg_match('#[\x00-\x1F\x7F\\\\]#', $path) === 1) return null;
+    if (str_contains($path, '://') || str_starts_with($path, '//')) return null;
+
+    $path = ltrim($path, '/');
+    if ($path === '' || str_contains($path, '..')) return null;
+    if (preg_match('#^[A-Za-z0-9_\-./?=&%]+$#', $path) !== 1) return null;
+    return $path;
 }
 
 /** Weiterleitung (relativ zum Projekt-Root) */

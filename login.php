@@ -6,6 +6,10 @@ if (is_logged_in()) redirect('dashboard.php');
 $error = '';
 $identity = '';
 
+// Rücksprungziel (z. B. die Premium-Paywall eines Spiels) einmal prüfen und
+// über Fehlversuche und das Formular hinweg erhalten.
+$redirectPath = safe_redirect_path((string)($_POST['redirect'] ?? ($_GET['redirect'] ?? '')));
+
 if (($_GET['age'] ?? '') === 'blocked') {
     $error = 'Dein Account wurde gesperrt und gelöscht, da die Nutzung erst ab 18 Jahren möglich ist.';
 }
@@ -26,9 +30,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Formular zurück (inkl. gewünschtem Ziel), damit eine lesbare Meldung erscheint.
     if (!csrf_valid()) {
         $back = 'login.php?err=csrf';
-        $red  = $_POST['redirect'] ?? ($_GET['redirect'] ?? '');
-        if (is_string($red) && preg_match('#^/?[A-Za-z0-9_\-./]+\.php#', $red) && !str_contains($red, '..')) {
-            $back .= '&redirect=' . urlencode(ltrim($red, '/'));
+        if ($redirectPath !== null) {
+            $back .= '&redirect=' . urlencode($redirectPath);
         }
         redirect($back);
     }
@@ -54,10 +57,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             clear_login_attempts($ip, mb_strtolower($identity));
             login_user((int)$user['id'], $remember);
 
-            // Sichere Weiterleitung (nur relative Pfade innerhalb der Plattform)
-            $red = $_POST['redirect'] ?? ($_GET['redirect'] ?? '');
-            if (is_string($red) && preg_match('#^/?[A-Za-z0-9_\-./]+\.php#', $red) && !str_contains($red, '..')) {
-                redirect(ltrim($red, '/'));
+            // Sichere Weiterleitung (nur relative Pfade innerhalb der Plattform),
+            // damit z. B. die Premium-Paywall nicht verloren geht.
+            if ($redirectPath !== null) {
+                redirect($redirectPath);
             }
             redirect('dashboard.php');
         } else {
@@ -84,9 +87,9 @@ page_header(['title' => 'Login – ' . APP_NAME, 'nav' => 'login']);
             <div class="alert alert-success">✔ <?= e($notice) ?></div>
             <?php endif; ?>
 
-            <form method="post" action="<?= url('login.php') ?>">
+            <form method="post" action="<?= e(url('login.php' . ($redirectPath !== null ? '?redirect=' . rawurlencode($redirectPath) : ''))) ?>">
                 <?= csrf_field() ?>
-                <input type="hidden" name="redirect" value="<?= e($_GET['redirect'] ?? '') ?>">
+                <input type="hidden" name="redirect" value="<?= e($redirectPath ?? '') ?>">
                 <div class="field">
                     <label for="identity">Benutzername oder E-Mail</label>
                     <input class="input" type="text" id="identity" name="identity" required
