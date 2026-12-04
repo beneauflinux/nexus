@@ -32,6 +32,7 @@
   // Bestwert je Schwierigkeitsgrad (Leicht/Mittel/Schwer getrennt).
   const LS_BEST_PREFIX = 'nexus_flappy_best_';
   const MIN_SCORED_SECONDS = 3;
+  const DIFF_LABELS = { easy: 'Leicht', medium: 'Normal', hard: 'Schwer' };
 
   // Serverseitige Bestwerte (gleicher Account auf allen Geräten). Bei
   // eingeloggten Nutzern ist ausschließlich der Server die Quelle; Gäste
@@ -155,6 +156,8 @@
     if (score) score.textContent = String(S.score);
     const best = $('flappy-best');
     if (best) best.textContent = String(S.best);
+    const bestLabel = $('flappy-best-label');
+    if (bestLabel) bestLabel.textContent = 'Bestwert · ' + (DIFF_LABELS[S.difficulty] || 'Normal');
   }
 
   // ---------------------------------------------------------------- Physik
@@ -270,7 +273,8 @@
 
     const facts = $('flappy-ov-facts');
     facts.innerHTML = '';
-    [['Röhren', String(S.score)], ['Bestwert', String(S.best)]].forEach(function (pair) {
+    const bestFact = 'Bestwert · ' + (DIFF_LABELS[S.difficulty] || 'Normal');
+    [['Röhren', String(S.score)], [bestFact, String(S.best)]].forEach(function (pair) {
       const wrap = document.createElement('div');
       const strong = document.createElement('strong');
       strong.textContent = pair[1];

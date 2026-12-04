@@ -37,7 +37,7 @@ page_header([
       </div>
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Röhren</span><span class="hud-value" id="flappy-score">0</span></div>
-        <div class="hud-item"><span class="hud-label">Bestwert</span><span class="hud-value" id="flappy-best"><?= (int)($flappyBests['medium'] ?? 0) ?></span></div>
+        <div class="hud-item"><span class="hud-label" id="flappy-best-label">Bestwert · Normal</span><span class="hud-value" id="flappy-best"><?= (int)($flappyBests['medium'] ?? 0) ?></span></div>
       </div>
     </div>
 

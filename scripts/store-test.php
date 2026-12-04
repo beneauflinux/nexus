@@ -863,6 +863,33 @@ try {
         !empty($directStart['ok']) && ($directStart['token'] ?? '') !== '',
         (string)($directStart['error'] ?? ''));
 
+    // Echter neuer Rekord: vorher 2 Röhren gespeichert, jetzt 3 Röhren aus
+    // einem deterministischen Seed-Replay. Der Server muss bests erhöhen und
+    // personal_best melden.
+    dbq(
+        'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, aux_value, won, assisted, points_earned, xp_earned, detail, created_at)
+         VALUES (?, ?, "medium", 2, 0, 0, 0, 0, 0, "{}", NOW())',
+        [$direct['id'], (int)$flappy['id']]
+    );
+    $recordStart = $clientDirect->api('POST', '/api/flappy-start.php', ['difficulty' => 'medium']);
+    $recordToken = (string)($recordStart['token'] ?? '');
+    $recordFlaps = [23, 49, 75, 101, 127, 153, 179, 205, 231, 257, 283, 309, 335, 361, 387];
+    if ($recordToken !== '') {
+        dbq(
+            'UPDATE game_sessions SET state_json = ?, started_at = started_at - INTERVAL 10 SECOND WHERE token = ?',
+            [json_encode(['seed' => 2]), $recordToken]
+        );
+    }
+    $recordSubmit = $clientDirect->api('POST', '/api/submit-score.php', [
+        'token'  => $recordToken,
+        'result' => ['flaps' => $recordFlaps],
+    ]);
+    st_check('Neuer Flattervogel-Rekord erhöht bests und meldet personal_best',
+        ($recordSubmit['ok'] ?? false) === true
+        && ($recordSubmit['personal_best'] ?? false) === true
+        && (int)($recordSubmit['bests']['medium'] ?? 0) === 3,
+        (string)($recordSubmit['error'] ?? ''));
+
     // Ein alter Spielstand darf ohne Freischaltung nicht als "Weiterspielen"
     // angeboten werden – sonst führt der Link nur zur Paywall.
     dbq('INSERT INTO game_saves (user_id, game_id, slot, state, updated_at) VALUES (?, ?, "auto", "{}", NOW())', [$b['id'], $flappy['id']]);
@@ -1075,6 +1102,8 @@ try {
     }
     st_check('Flattervogel-Bestwert wird serverseitig auf die Spielseite geliefert',
         (int)($flappyBestJson['medium'] ?? 0) === 12);
+    st_check('Flattervogel-Bestwert nennt die Schwierigkeitsstufe',
+        str_contains($flappyBestPage, 'Bestwert · Normal'));
 
     $flappyStartedAt = microtime(true);
     $flappyStart = $clientC->api('POST', '/api/flappy-start.php', ['difficulty' => 'medium']);
