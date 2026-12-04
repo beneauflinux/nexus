@@ -5,12 +5,16 @@ on:
   push:
     paths:
       - ".github/workflows/**"
+      - ".github/actionlint.env"
       - "scripts/check-workflows.php"
+      - "scripts/check-workflows-selftest.php"
       - ".githooks/**"
   pull_request:
     paths:
       - ".github/workflows/**"
+      - ".github/actionlint.env"
       - "scripts/check-workflows.php"
+      - "scripts/check-workflows-selftest.php"
       - ".githooks/**"
   workflow_dispatch:
 
@@ -25,15 +29,15 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Actionlint herunterladen
-        env:
-          ACTIONLINT_VERSION: "1.7.12"
-          ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
         run: |
           set -euo pipefail
+          set -a
+          . .github/actionlint.env
+          set +a
           archive="$RUNNER_TEMP/actionlint.tar.gz"
           curl -fsSL -o "$archive" \
             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum -c -
+          echo "${ACTIONLINT_SHA256_LINUX_AMD64}  ${archive}" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" --version
 
@@ -41,3 +45,10 @@ jobs:
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/actionlint" -color -shellcheck= -pyflakes=
+
+      - name: Prüfkette testen
+        env:
+          ACTIONLINT: ${{ runner.temp }}/actionlint
+        run: |
+          set -euo pipefail
+          php scripts/check-workflows-selftest.php

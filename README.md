@@ -185,13 +185,13 @@ Die GitHub-Workflows liegen in `.github/workflows/`. Ein eigener Workflow **Work
 git config core.hooksPath .githooks
 ```
 
-Der Hook liest die Pre-Push-Refs und prüft die Workflow-Dateien der tatsächlich gepushten Commits, nicht nur den Arbeitsbaum. Ist actionlint installiert, läuft die vollständige Prüfung; andernfalls eine konservative YAML-Vorprüfung, die unquotierte Doppelpunkte in `name`-Werten erkennt. Manuell prüft `php scripts/check-workflows.php` den Arbeitsbaum:
+Der Hook liest die Pre-Push-Refs und prüft die Workflow-Dateien der tatsächlich gepushten Commits, nicht nur den Arbeitsbaum. Fehlt actionlint lokal, lädt `scripts/check-workflows.php` einmalig die in `.github/actionlint.env` gepinnte Version samt SHA-256-Prüfung nach `.git/nexus-tools/` und prüft damit identisch zu CI. Ohne Netz oder mit `--no-download` wird nichts nachgeladen; ist dann kein actionlint vorhanden, läuft eine konservative YAML-Vorprüfung, die unquotierte Doppelpunkte in `name`-Werten erkennt. Manuell prüft `php scripts/check-workflows.php` den Arbeitsbaum:
 
 ```bash
 php scripts/check-workflows.php
 ```
 
-Actionlint gibt es als Binary unter <https://github.com/rhysd/actionlint/releases>. Der CI-Job pinnt Version 1.7.12 und prüft die SHA-256-Summe des Downloads.
+Actionlint gibt es als Binary unter <https://github.com/rhysd/actionlint/releases>. Version und Prüfsummen stehen zentral in `.github/actionlint.env`; CI und der lokale Checker lesen sie von dort. Die Prüfkette selbst testet `php scripts/check-workflows-selftest.php` mit Fixtures und einem simulierten Pre-Push-Lauf – derselbe Test läuft im Lint-Workflow.
 
 ## Deployment per Plesk Git (ohne SSH)
 
