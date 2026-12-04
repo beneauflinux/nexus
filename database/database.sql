@@ -519,7 +519,8 @@ INSERT INTO games (game_key, name, description, category, cover_key, score_label
 ('wordle', 'Wörtle', 'Sechs Versuche für ein Wort mit fünf Buchstaben. Grün heißt richtige Stelle, gelb heißt im Wort enthalten. Die Lösung bleibt auf dem Server – jede Runde wird dort geprüft.', 'Wortspiele', 'wordle', 'Beste Versuche', 'best', 'asc', 10),
 ('connect-four', 'Vier gewinnt', 'Wirf deine Steine in eine der sieben Spalten und verbinde vier in einer Reihe, Spalte oder Diagonale. Drei KI-Stufen – jede Runde wird serverseitig nachgespielt.', 'Strategie', 'connect-four', 'Punkte', 'sum', 'desc', 11),
 ('stack', 'Stack Tower', 'Ein Block schwebt über dem Turm, du tippst im richtigen Moment. Was übersteht, wird abgeschnitten – jeder perfekte Treffer hält die Breite. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'stack', 'Höchste Blockzahl', 'best', 'desc', 12),
-('reversi', 'Reversi', 'Umdrehe gegnerische Steine, indem du sie zwischen deinen einschließt. Am Ende gewinnt, wer die meisten Steine auf dem Brett hat – drei KI-Stufen, jede Runde wird serverseitig nachgespielt.', 'Strategie', 'reversi', 'Punkte', 'sum', 'desc', 13);
+('reversi', 'Reversi', 'Umdrehe gegnerische Steine, indem du sie zwischen deinen einschließt. Am Ende gewinnt, wer die meisten Steine auf dem Brett hat – drei KI-Stufen, jede Runde wird serverseitig nachgespielt.', 'Strategie', 'reversi', 'Punkte', 'sum', 'desc', 13),
+('meowdoku', 'Kronendoku', 'Setze genau eine Krone in jede Reihe, jede Spalte und jede Farbregion – ohne dass sich zwei Kronen berühren, auch nicht diagonal. Drei Herzen pro Rätsel, frische Rätsel und eine tägliche Challenge.', 'Logik & Denken', 'meowdoku', 'Gelöste Rätsel', 'best', 'desc', 14);
 
 -- Flattervogel ist das erste Premium-Spiel: ab Level 5 für 1.000 Punkte.
 UPDATE games SET is_premium = 1, unlock_price = 1000, unlock_min_level = 5 WHERE game_key = 'flappy';
@@ -605,7 +606,11 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('memory_10',    'Memory-Fan',        'Löse 10 Memory-Spiele.',                                '🎴', 'gamecount:memory', 10,          100, 100, 67),
 ('t2048_256',    '256-Kachel',        'Erreiche die 256-Kachel in 2048.',                      '🟩', 'auxmax:g2048', 256,              40,  40, 69),
 ('t2048_512',    '512-Kachel',        'Erreiche die 512-Kachel in 2048.',                      '🟦', 'auxmax:g2048', 512,              80,  80, 70),
-('t2048_1024',   '1024-Kachel',       'Erreiche die 1024-Kachel in 2048.',                     '🟪', 'auxmax:g2048', 1024,            120, 120, 71);
+('t2048_1024',   '1024-Kachel',       'Erreiche die 1024-Kachel in 2048.',                     '🟪', 'auxmax:g2048', 1024,            120, 120, 71),
+('meowdoku_first',   'Erste Krone',       'Spiele deine erste Runde Kronendoku.',                        '👑', 'gameplays:meowdoku',    1,  30,  30, 73),
+('meowdoku_10',      'Kronensammler',     'Löse in einer Runde 10 Kronendoku-Rätsel.',                   '💎', 'gamemaxscore:meowdoku', 10, 80,  80, 74),
+('meowdoku_25',      'Königliche Logik',  'Löse in einer Runde 25 Kronendoku-Rätsel.',                   '🏰', 'gamemaxscore:meowdoku', 25, 150, 150, 75),
+('meowdoku_perfect', 'Makellos',          'Löse ein Kronendoku-Rätsel ohne einen einzigen Herzverlust.', '✨', 'flagcount:meowdoku:1',  1,  100, 100, 76);
 
 -- ---------------------------------------------------------------------------
 -- Quests: abgeholte Belohnungen (Fortschritt wird berechnet, nicht gespeichert)

@@ -379,6 +379,7 @@ function game_icon(string $coverKey): string
         'g2048'       => '🧊',
         'chess'       => '♟️',
         'blockfill'   => '🧱',
+        'meowdoku'    => '👑',
         'maze'        => '🎨',
         'blockblast'  => '💥',
         'flappy'      => '🐤',
@@ -394,14 +395,15 @@ function game_icon(string $coverKey): string
 /**
  * SQL-Ausdruck für die Aktivität eines Spiels.
  *
- * Normale Spiele zählen eine Runde. Labyrinth und Blockfill bestehen aus
- * mehreren Leveln; dort zählt die Anzahl der geschafften Level, damit eine
- * lange Runde nicht wie eine einzelne Partie aussieht. Mindestens 1 pro
- * gewerteter Runde, falls score_value bei alten Einträgen 0 ist.
+ * Normale Spiele zählen eine Runde. Labyrinth, Blockfill und Kronendoku
+ * bestehen aus mehreren Leveln bzw. Rätseln; dort zählt die Anzahl der
+ * geschafften Einheiten, damit eine lange Runde nicht wie eine einzelne
+ * Partie aussieht. Mindestens 1 pro gewerteter Runde, falls score_value bei
+ * alten Einträgen 0 ist.
  */
 function game_activity_sql(string $gameAlias = 'g', string $scoreAlias = 'gs'): string
 {
-    return "COALESCE(SUM(CASE WHEN {$gameAlias}.game_key IN ('maze','blockfill')
+    return "COALESCE(SUM(CASE WHEN {$gameAlias}.game_key IN ('maze','blockfill','meowdoku')
         THEN GREATEST(1, COALESCE({$scoreAlias}.score_value, 1)) ELSE 1 END), 0)";
 }
 
@@ -414,11 +416,13 @@ function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?b
     $unlocked = !$premium || ($achUser && store_game_unlocked((int)$achUser['id'], $game));
     // Spiele mit mehreren Leveln pro Runde werden nach Leveln statt nur nach
     // Runden gezählt. Sonst wirkt eine 15-Level-Runde wie eine einzige Partie.
-    $multiLevel = in_array((string)$game['game_key'], ['maze', 'blockfill'], true) && (int)($stats['units'] ?? 0) > 0;
+    $multiLevel = in_array((string)$game['game_key'], ['maze', 'blockfill', 'meowdoku'], true) && (int)($stats['units'] ?? 0) > 0;
     $units = (int)($stats['units'] ?? $plays);
     $activity = $multiLevel ? $units : $plays;
-    $activityLabel = $multiLevel ? 'Level' : 'Partien';
-    $activityTitle = $multiLevel ? 'Level aus allen Runden' : 'Abgeschlossene Partien';
+    $isMeowdoku = (string)$game['game_key'] === 'meowdoku';
+    $activityLabel = $isMeowdoku ? 'Rätsel' : ($multiLevel ? 'Level' : 'Partien');
+    $activityTitle = $isMeowdoku ? 'Gelöste Rätsel aus allen Runden'
+        : ($multiLevel ? 'Level aus allen Runden' : 'Abgeschlossene Partien');
     ob_start(); ?>
     <article class="game-card card-hover">
         <div class="game-cover cover-<?= e($game['cover_key']) ?>">

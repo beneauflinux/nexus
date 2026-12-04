@@ -1,0 +1,244 @@
+<?php
+/**
+ * NEXUS Arcade – Selbsttest für Kronendoku
+ * ============================================================================
+ * Prüft ohne Browser und ohne Datenbank:
+ *   1. Generator: Regeln, Regionen-Zusammenhang, Eindeutigkeit, Determinismus
+ *   2. Zugprüfung: Herzen, Reset, Lösung
+ *   3. Serverseitige Wertung: Punkte, Sterne, Daily-Pflicht
+ *   4. Laufzeit der Generierung je Schwierigkeit
+ *
+ * Aufruf:
+ *   php scripts/meowdoku-selftest.php
+ * Exit-Code 0 = alle Prüfungen bestanden.
+ */
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../includes/init.php';
+
+$failures = 0;
+$checks   = 0;
+
+function check(bool $ok, string $label, string $detail = ''): void
+{
+    global $failures, $checks;
+    $checks++;
+    if ($ok) {
+        echo "  ✓ {$label}\n";
+        return;
+    }
+    $failures++;
+    echo "  ✗ {$label}" . ($detail !== '' ? " – {$detail}" : '') . "\n";
+}
+
+function section(string $title): void
+{
+    echo "\n{$title}\n";
+}
+
+/** Regionen auf Zusammenhang prüfen (BFS ab der ersten Zelle). */
+function regions_connected(int $n, array $regions): bool
+{
+    $total = $n * $n;
+    for ($id = 0; $id < $n; $id++) {
+        $cells = [];
+        foreach ($regions as $cell => $regionId) {
+            if ((int)$regionId === $id) $cells[] = $cell;
+        }
+        if (!$cells) return false;
+
+        $seen = [$cells[0] => true];
+        $queue = [$cells[0]];
+        while ($queue) {
+            $cell = array_pop($queue);
+            foreach (meowdoku_neighbors($cell, $n) as $nb) {
+                if (!isset($seen[$nb]) && (int)$regions[$nb] === $id) {
+                    $seen[$nb] = true;
+                    $queue[] = $nb;
+                }
+            }
+        }
+        if (count($seen) !== count($cells)) return false;
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------- Generator
+section('Generator und Eindeutigkeit');
+
+$sizes = ['easy' => 6, 'medium' => 7, 'hard' => 8];
+$timings = [];
+$generated = [];
+
+foreach ($sizes as $difficulty => $n) {
+    $puzzles = 24;
+    $seedBase = 0x51A7 + $n * 7919;
+    $times = [];
+    $allRules = true;
+    $allUnique = true;
+    $allConnected = true;
+    $allRegions = true;
+    $allBalanced = true;
+    $allNoSingleton = true;
+    $deterministic = true;
+
+    for ($i = 0; $i < $puzzles; $i++) {
+        $seed = ($seedBase + $i * 104729) & 0xFFFFFFFF;
+        $start = microtime(true);
+        $puzzle = meowdoku_generate($difficulty, $seed);
+        $times[] = (microtime(true) - $start) * 1000;
+
+        $regions = array_map('intval', $puzzle['regions']);
+        $solution = array_map('intval', $puzzle['solution']);
+
+        if ($puzzle['n'] !== $n) $allRules = false;
+        if (!meowdoku_solution_valid($n, $regions, $solution)) $allRules = false;
+        if (!regions_connected($n, $regions)) $allConnected = false;
+
+        $regionIds = array_values(array_unique($regions));
+        sort($regionIds);
+        if ($regionIds !== range(0, $n - 1)) $allRegions = false;
+
+        // Keine Region darf das Brett dominieren (Obergrenze 2,25 × N).
+        $regionSizes = array_count_values($regions);
+        if (max($regionSizes) > (int)ceil(2.25 * $n)) $allBalanced = false;
+        if (min($regionSizes) < 2) $allNoSingleton = false;
+
+        if (meowdoku_count_solutions($n, $regions, 2) !== 1) $allUnique = false;
+
+        // Zweiter Lauf mit demselben Seed muss exakt dasselbe Rätsel liefern.
+        $again = meowdoku_generate($difficulty, $seed);
+        if (json_encode($again) !== json_encode($puzzle)) $deterministic = false;
+
+        $generated[$difficulty][] = $puzzle;
+    }
+
+    $timings[$difficulty] = $times;
+    sort($times);
+    $avg = array_sum($times) / count($times);
+    $max = $times[count($times) - 1];
+
+    check($allRules, "{$difficulty}: Lösung hält alle Regeln ein");
+    check($allConnected, "{$difficulty}: alle Regionen sind zusammenhängend");
+    check($allRegions, "{$difficulty}: genau {$n} Regionen");
+    check($allBalanced, "{$difficulty}: keine Region über 2,25×N");
+    check($allNoSingleton, "{$difficulty}: keine Ein-Zellen-Region");
+    check($allUnique, "{$difficulty}: jede Lösung ist eindeutig");
+    check($deterministic, "{$difficulty}: gleicher Seed erzeugt dasselbe Rätsel");
+    printf("    %d Rätsel: ø %.1f ms · max %.1f ms\n", $puzzles, $avg, $max);
+}
+
+// Laufzeit-Grenze: 8×8 darf auf Shared Hosting nicht aus dem Ruder laufen.
+$hardMax = max($timings['hard']);
+$hardAvg = array_sum($timings['hard']) / count($timings['hard']);
+check($hardMax < 2500, 'schwer: kein Ausreißer über 2,5 s', sprintf('max %.0f ms', $hardMax));
+check($hardAvg < 400, 'schwer: durchschnittlich unter 400 ms', sprintf('ø %.0f ms', $hardAvg));
+
+// ---------------------------------------------------------------- Züge
+section('Zugprüfung und Herzen');
+
+$puzzle = $generated['medium'][0];
+$level = [
+    'n'        => $puzzle['n'],
+    'regions'  => $puzzle['regions'],
+    'solution' => $puzzle['solution'],
+    'crowns'   => [],
+    'marks'    => [],
+    'hearts'   => MEOWDOKU_HEARTS,
+    'solved'   => false,
+    'stars'    => 0,
+    'resets'   => 0,
+    'wrong'    => 0,
+];
+$n = (int)$level['n'];
+
+// Korrekte Krone setzen; ein Feld in derselben Zeile ist dann regelwidrig.
+$solutionCell = (int)$level['solution'][0];
+$seedCrown = meowdoku_apply_target($level, $solutionCell, 'crown');
+check($seedCrown['ok'] === true && in_array($solutionCell, $level['crowns'], true), 'erste Lösungskrone wird gesetzt');
+
+$wrongCell = -1;
+for ($c = 0; $c < $n; $c++) {
+    $candidate = intdiv($solutionCell, $n) * $n + $c;
+    if ($candidate !== $solutionCell) { $wrongCell = $candidate; break; }
+}
+check($wrongCell >= 0, 'falsches Testfeld gefunden');
+
+$first = meowdoku_apply_target($level, $wrongCell, 'crown');
+check($first['wrong'] === true && $first['hearts'] === 2, 'regelwidrige Krone kostet ein Herz');
+check(!in_array($wrongCell, $level['crowns'], true), 'regelwidrige Krone wird nicht gesetzt');
+
+$second = meowdoku_apply_target($level, $wrongCell, 'crown');
+$third = meowdoku_apply_target($level, $wrongCell, 'crown');
+check($second['hearts'] === 1 && $third['reset'] === true, 'dritter Fehler setzt das Rätsel zurück');
+check($level['hearts'] === MEOWDOKU_HEARTS && $level['crowns'] === [] && $level['resets'] === 1,
+    'Reset füllt Herzen auf und leert das Brett');
+
+$mark = meowdoku_apply_target($level, 0, 'mark');
+check($mark['ok'] === true && in_array(0, $level['marks'], true), 'Markierung wird gesetzt');
+
+$clear = meowdoku_apply_target($level, 0, 'empty');
+check($clear['ok'] === true && !in_array(0, $level['marks'], true), 'Markierung wird gelöscht');
+
+$solvedLevel = [
+    'n'        => $puzzle['n'],
+    'regions'  => $puzzle['regions'],
+    'solution' => $puzzle['solution'],
+    'crowns'   => [],
+    'marks'    => [],
+    'hearts'   => MEOWDOKU_HEARTS,
+    'solved'   => false,
+    'stars'    => 0,
+    'resets'   => 0,
+    'wrong'    => 0,
+];
+$last = [];
+foreach ($puzzle['solution'] as $cell) {
+    $last = meowdoku_apply_target($solvedLevel, (int)$cell, 'crown');
+}
+check($last['solved'] === true && $solvedLevel['solved'] === true, 'vollständige Lösung wird erkannt');
+check($last['stars'] === 3 && $solvedLevel['stars'] === 3, 'Lösung ohne Fehler ergibt drei Sterne');
+check(count($solvedLevel['crowns']) === $n, 'genau eine Krone pro Zeile/Spalte');
+
+// ---------------------------------------------------------------- Wertung
+section('Serverseitige Wertung');
+
+$levels = [];
+for ($i = 1; $i <= 10; $i++) {
+    $levels[] = [
+        'n' => 7, 'regions' => [], 'solution' => [],
+        'crowns' => [], 'marks' => [], 'hearts' => 3,
+        'solved' => true, 'stars' => $i === 1 ? 2 : 3, 'resets' => 0, 'wrong' => 0,
+    ];
+}
+$state = ['seed' => 1, 'difficulty' => 'medium', 'levels' => $levels];
+$eval = score_meowdoku(
+    ['difficulty' => 'medium', 'state_json' => json_encode($state)],
+    [],
+    600
+);
+check($eval['score_value'] === 10, 'zehn gelöste Rätsel werden gezählt');
+check($eval['points'] === 18 * 10 + 3 * 29 + 40, 'Punkteformel passt', (string)$eval['points']);
+check(($eval['aux_value'] & 1) !== 0, 'Perfekt-Flag wird gesetzt');
+check(($eval['aux_value'] & 4) !== 0, 'Ohne-Reset-Flag wird gesetzt');
+check($eval['won'] === true, 'zehn Rätsel gelten als gewonnene Runde');
+check($eval['detail']['verified'] === 'server', 'Wertung ist als serverseitig markiert');
+
+$short = score_meowdoku(
+    ['difficulty' => 'easy', 'state_json' => json_encode(['seed' => 2, 'difficulty' => 'easy', 'levels' => [
+        ['n' => 6, 'regions' => [], 'solution' => [], 'crowns' => [], 'marks' => [], 'hearts' => 3, 'solved' => true, 'stars' => 2, 'resets' => 0],
+    ]])],
+    [],
+    60
+);
+check($short['score_value'] === 1 && $short['won'] === false, 'eine Lösung ist noch keine gewonnene Runde');
+
+// ---------------------------------------------------------------- Ergebnis
+echo "\n";
+if ($failures > 0) {
+    echo "FEHLGESCHLAGEN: {$failures} von {$checks} Prüfungen.\n";
+    exit(1);
+}
+echo "Alle {$checks} Prüfungen bestanden.\n";
+exit(0);

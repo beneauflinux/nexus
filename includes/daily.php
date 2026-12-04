@@ -7,9 +7,9 @@
  * "ein Versuch pro Tag" durch den Primärschlüssel garantiert und ein
  * abgebrochener Versuch verbraucht den Tag.
  *
- * Blockfill läuft über genau drei Level; nach dem letzten Level wird
- * automatisch gewertet. Die Tagesrangliste sortiert nach der serverseitig
- * gemessenen Dauer (schnellste Zeit gewinnt), nicht nach Levelzahl.
+ * Blockfill und Kronendoku laufen über genau drei Level bzw. Rätsel; nach
+ * dem letzten wird automatisch gewertet. Die Tagesrangliste sortiert nach der
+ * serverseitig gemessenen Dauer (schnellste Zeit gewinnt), nicht nach Anzahl.
  *
  * Punkte: die normale, serverseitig geprüfte Bewertung des Spiels plus
  *   - Tagesbonus 20 % (höchstens 60 Punkte)
@@ -35,6 +35,16 @@ function daily_games(): array
             'score_label'  => 'Zeit',
             'value_format' => 'time',
             'levels'       => 3,
+        ],
+        'meowdoku' => [
+            'label'        => 'Kronendoku',
+            'difficulty'   => 'medium',
+            'order'        => 'asc',
+            'score_label'  => 'Zeit',
+            'value_format' => 'time',
+            'levels'       => 3,
+            'note'         => 'gleiches Rätsel für alle',
+            'rule'         => 'gleiches Rätsel für alle · schnellste Serverzeit gewinnt',
         ],
         'flappy' => [
             'label'        => 'Flattervogel',
@@ -139,10 +149,10 @@ function daily_challenge(string $gameKey): ?array
 function daily_meta(string $gameKey, string $date, int $seed): array
 {
     $meta = ['daily' => $date];
-    if (in_array($gameKey, ['blockfill', 'flappy', 'wordle', 'sudoku', 'stack'], true)) {
+    if (in_array($gameKey, ['blockfill', 'meowdoku', 'flappy', 'wordle', 'sudoku', 'stack'], true)) {
         $meta['seed'] = $seed;
     }
-    if ($gameKey === 'blockfill') {
+    if ($gameKey === 'blockfill' || $gameKey === 'meowdoku') {
         $cfg = daily_config($gameKey);
         $meta['levels'] = [];
         $meta['daily_levels'] = max(1, (int)($cfg['levels'] ?? 3));

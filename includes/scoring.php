@@ -20,6 +20,7 @@ require_once __DIR__ . '/chess.php';
 require_once __DIR__ . '/connect_four.php';
 require_once __DIR__ . '/reversi.php';
 require_once __DIR__ . '/blockfill.php';
+require_once __DIR__ . '/meowdoku.php';
 require_once __DIR__ . '/maze.php';
 require_once __DIR__ . '/wordle.php';
 require_once __DIR__ . '/flappy.php';
@@ -132,6 +133,7 @@ function evaluate_and_award(string $token, array $result): array
             case 'g2048':       $eval = score_2048($session, $result, $serverDuration, $recordBroken); break;
             case 'chess':       $eval = score_chess($session, $result, $serverDuration);      break;
             case 'blockfill':   $eval = score_blockfill($session, $result, $serverDuration); break;
+            case 'meowdoku':    $eval = score_meowdoku($session, $result, $serverDuration); break;
             case 'maze':        $eval = score_maze($session, $result, $serverDuration); break;
             case 'flappy':      $eval = score_flappy($session, $result, $serverDuration); break;
             case 'stack':       $eval = score_stack($session, $result, $serverDuration); break;
@@ -888,6 +890,75 @@ function score_blockfill(array $session, array $result, int $serverDuration): ar
             'cleared' => $cleared, 'no_hints' => $noHints, 'fast' => $fast,
             'daily' => $isDaily, 'daily_levels' => $isDaily ? $dailyLevels : null,
             'verified' => 'server',
+        ],
+        'outcome'     => $won ? 'win' : 'loss',
+    ];
+}
+
+/**
+ * Kronendoku: Star-Battle-Rätsel mit serverseitig erzeugten Leveln.
+ *
+ * Der Client sendet kein Ergebnis – alle Zahlen stehen bereits im
+ * Session-State: gelöste Rätsel, Sterne je Rätsel, Fehler und Resets.
+ * Die Dauer stammt aus der Session. Damit sind Herzen, Level und Sterne
+ * nicht fälschbar; der Client kann höchstens zu früh abbrechen.
+ *
+ * Flags (aux_value):
+ *  1 = mindestens ein Rätsel mit drei Sternen (kein Herzverlust)
+ *  2 = mindestens 10 Rätsel in einer Runde
+ *  4 = mindestens 10 Rätsel ohne einen einzigen Reset
+ */
+function score_meowdoku(array $session, array $result, int $serverDuration): array
+{
+    $state = meowdoku_state($session['state_json'] ?? null);
+    if ($state === null) {
+        json_error('Diese Runde wurde nicht serverseitig gestartet. Bitte starte eine neue Runde.', 409);
+    }
+
+    $summary = meowdoku_summary($state);
+    $solved  = (int)$summary['solved'];
+    if ($solved < 1) {
+        json_error('Es wurde noch kein Rätsel gelöst.', 422);
+    }
+
+    $isDaily = daily_session_date($session) !== null;
+    $dailyLevels = max(1, (int)($state['daily_levels'] ?? 3));
+    if ($isDaily && $solved !== $dailyLevels) {
+        json_error('Die Tages-Challenge umfasst genau ' . $dailyLevels . ' Rätsel.', 422);
+    }
+
+    if ($serverDuration < 5) json_error('Ergebnis zu schnell eingereicht.');
+    if ($serverDuration < $solved * 4) json_error('Spieldauer unplausibel.');
+
+    $cleared = $solved >= MEOWDOKU_CLEAR_LEVELS;
+    $perfect = !empty($summary['perfect']);
+    $flags = 0;
+    if ($perfect) $flags |= 1;
+    if ($cleared) $flags |= 2;
+    if ($cleared && (int)$summary['resets'] === 0) $flags |= 4;
+
+    $points = 18 * $solved + 3 * (int)$summary['stars'] + ($cleared ? 40 : 0);
+    $points = max(1, min(450, $points));
+
+    $won = $isDaily || $cleared;
+    $starsTotal = (int)$summary['stars'];
+
+    return [
+        'points'      => $points,
+        'xp'          => (int)ceil($points / 2),
+        'score_value' => $solved,
+        'aux_value'   => $flags,
+        'won'         => $won,
+        'reason'      => 'Kronendoku: ' . $solved . ' Rätsel, ' . $starsTotal . ($starsTotal === 1 ? ' Stern' : ' Sterne') . ($isDaily ? ' (Daily)' : ''),
+        'detail'      => [
+            'levels'  => $solved,
+            'stars'   => (int)$summary['stars'],
+            'perfect' => $perfect,
+            'resets'  => (int)$summary['resets'],
+            'duration'=> $serverDuration,
+            'daily'   => $isDaily,
+            'daily_levels' => $isDaily ? $dailyLevels : null,
+            'verified'=> 'server',
         ],
         'outcome'     => $won ? 'win' : 'loss',
     ];

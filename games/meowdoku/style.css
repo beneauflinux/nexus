@@ -1,0 +1,533 @@
+/* ============================================================================
+   KRONENDOKU – Nexus Arcade (Star Battle / Queens mit Kronen)
+   Namespace: .gp-meowdoku
+   ========================================================================== */
+
+.gp-meowdoku {
+  max-width: 1000px;
+  margin-inline: auto;
+}
+
+.gp-meowdoku [hidden] { display: none !important; }
+
+.gp-meowdoku .mk-title-crown {
+  display: inline-block;
+  filter: drop-shadow(0 0 10px rgba(251, 191, 36, .55));
+}
+
+.gp-meowdoku .mk-sub {
+  color: var(--muted);
+  font-size: .95rem;
+  margin: 6px 0 0;
+  max-width: 70ch;
+  line-height: 1.55;
+}
+
+/* ------------------------------------------------------------------ Toolbar */
+
+.gp-meowdoku .mk-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.gp-meowdoku .mk-toolbar .diff-group {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gp-meowdoku .mk-toolbar .diff-btn {
+  padding: 7px 12px;
+  font-size: .82rem;
+}
+
+.gp-meowdoku .mk-toolbar .diff-btn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.gp-meowdoku #mk-finish { margin-left: auto; }
+
+.gp-meowdoku .mk-message {
+  margin-bottom: 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--warning-soft);
+  border: 1px solid rgba(251, 191, 36, .35);
+  color: #fcd34d;
+  font-size: .9rem;
+  font-weight: 600;
+}
+
+.gp-meowdoku .mk-sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* -------------------------------------------------------------------- Bühne */
+
+.gp-meowdoku .mk-stage {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.gp-meowdoku .mk-board-wrap {
+  flex: 0 1 560px;
+  width: min(94vw, 560px);
+  max-width: 100%;
+}
+
+.gp-meowdoku .mk-levelbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.gp-meowdoku .mk-level-badge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 7px 15px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(139, 92, 246, .35);
+  color: var(--text-dim);
+  font-size: .8rem;
+  font-weight: 800;
+  letter-spacing: .8px;
+  text-transform: uppercase;
+}
+
+.gp-meowdoku .mk-level-badge strong {
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  letter-spacing: 0;
+}
+
+.gp-meowdoku .mk-diff-label {
+  color: var(--accent-2);
+  font-size: .78rem;
+  font-weight: 800;
+  letter-spacing: .8px;
+  text-transform: uppercase;
+}
+
+/* --------------------------------------------------------------------- Brett */
+
+.gp-meowdoku .mk-board {
+  --mk-cols: 7;
+  display: grid;
+  grid-template-columns: repeat(var(--mk-cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--mk-cols), minmax(0, 1fr));
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 10px;
+  gap: 2px;
+  background: #0b0d14;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow), 0 0 0 1px rgba(251, 191, 36, .06);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  overflow: hidden;
+}
+
+.gp-meowdoku .mk-cell {
+  position: relative;
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 3px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: clamp(1rem, 3.1vw, 1.7rem);
+  line-height: 1;
+  color: #fff;
+  transition: filter .12s ease, transform .12s ease, background-color .12s ease;
+  isolation: isolate;
+}
+
+.gp-meowdoku .mk-cell:hover { filter: brightness(1.12); }
+
+.gp-meowdoku .mk-cell:focus-visible {
+  outline: 3px solid #fbbf24;
+  outline-offset: 1px;
+  z-index: 3;
+}
+
+.gp-meowdoku .mk-cell:active { transform: scale(.97); }
+
+/* Regionsfarben – kräftig, aber nicht grell; die Grenzlinien tragen die
+   Unterscheidung zusätzlich zur Farbe (Farbsehschwäche). */
+.gp-meowdoku .rg-0 { background: linear-gradient(145deg, #4c3f91, #372f6d); }
+.gp-meowdoku .rg-1 { background: linear-gradient(145deg, #166a73, #114e58); }
+.gp-meowdoku .rg-2 { background: linear-gradient(145deg, #6e4a1f, #543814); }
+.gp-meowdoku .rg-3 { background: linear-gradient(145deg, #245a3c, #18442c); }
+.gp-meowdoku .rg-4 { background: linear-gradient(145deg, #6d3450, #512638); }
+.gp-meowdoku .rg-5 { background: linear-gradient(145deg, #2d4a7a, #21375b); }
+.gp-meowdoku .rg-6 { background: linear-gradient(145deg, #5a6330, #434a21); }
+.gp-meowdoku .rg-7 { background: linear-gradient(145deg, #643a2c, #492a20); }
+
+/* Regionsgrenzen: dunkle Innenkante an jeder Seite, an der eine andere
+   Region beginnt. Mehrere Schatten überlagern sich. */
+.gp-meowdoku .mk-cell.edge-t { box-shadow: inset 0 3px 0 rgba(5, 7, 13, .92); }
+.gp-meowdoku .mk-cell.edge-r { box-shadow: inset -3px 0 0 rgba(5, 7, 13, .92); }
+.gp-meowdoku .mk-cell.edge-b { box-shadow: inset 0 -3px 0 rgba(5, 7, 13, .92); }
+.gp-meowdoku .mk-cell.edge-l { box-shadow: inset 3px 0 0 rgba(5, 7, 13, .92); }
+.gp-meowdoku .mk-cell.edge-t.edge-r { box-shadow: inset 0 3px 0 rgba(5, 7, 13, .92), inset -3px 0 0 rgba(5, 7, 13, .92); }
+.gp-meowdoku .mk-cell.edge-t.edge-b { box-shadow: inset 0 3px 0 rgba(5, 7, 13, .92), inset 0 -3px 0 rgba(5, 7, 13, .92); }
+.gp-meowdoku .mk-cell.edge-t.edge-l { box-shadow: inset 0 3px 0 rgba(5, 7, 13, .92), inset 3px 0 0 rgba(5, 7, 13, .92); }
+.gp-meowdoku .mk-cell.edge-r.edge-b { box-shadow: inset -3px 0 0 rgba(5, 7, 13, .92), inset 0 -3px 0 rgba(5, 7, 13, .92); }
+.gp-meowdoku .mk-cell.edge-r.edge-l { box-shadow: inset -3px 0 0 rgba(5, 7, 13, .92), inset 3px 0 0 rgba(5, 7, 13, .92); }
+.gp-meowdoku .mk-cell.edge-b.edge-l { box-shadow: inset 0 -3px 0 rgba(5, 7, 13, .92), inset 3px 0 0 rgba(5, 7, 13, .92); }
+.gp-meowdoku .mk-cell.edge-t.edge-r.edge-b { box-shadow: inset 0 3px 0 rgba(5, 7, 13, .92), inset -3px 0 0 rgba(5, 7, 13, .92), inset 0 -3px 0 rgba(5, 7, 13, .92); }
+.gp-meowdoku .mk-cell.edge-t.edge-r.edge-l { box-shadow: inset 0 3px 0 rgba(5, 7, 13, .92), inset -3px 0 0 rgba(5, 7, 13, .92), inset 3px 0 0 rgba(5, 7, 13, .92); }
+.gp-meowdoku .mk-cell.edge-t.edge-b.edge-l { box-shadow: inset 0 3px 0 rgba(5, 7, 13, .92), inset 0 -3px 0 rgba(5, 7, 13, .92), inset 3px 0 0 rgba(5, 7, 13, .92); }
+.gp-meowdoku .mk-cell.edge-r.edge-b.edge-l { box-shadow: inset -3px 0 0 rgba(5, 7, 13, .92), inset 0 -3px 0 rgba(5, 7, 13, .92), inset 3px 0 0 rgba(5, 7, 13, .92); }
+.gp-meowdoku .mk-cell.edge-t.edge-r.edge-b.edge-l { box-shadow: inset 0 3px 0 rgba(5, 7, 13, .92), inset -3px 0 0 rgba(5, 7, 13, .92), inset 0 -3px 0 rgba(5, 7, 13, .92), inset 3px 0 0 rgba(5, 7, 13, .92); }
+
+.gp-meowdoku .mk-cell .mk-glyph {
+  position: relative;
+  z-index: 1;
+  display: block;
+  pointer-events: none;
+  transform: translateY(-1px);
+}
+
+.gp-meowdoku .mk-cell.is-crown {
+  background: linear-gradient(145deg, #7a5a16, #3b2a08);
+}
+
+/* Der Goldrand liegt auf einem Pseudo-Element, damit die Regionsgrenzen
+   (box-shadow der edge-*-Klassen) sichtbar bleiben. */
+.gp-meowdoku .mk-cell.is-crown::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  border: 2px solid rgba(251, 191, 36, .9);
+  box-shadow: 0 0 16px rgba(251, 191, 36, .38), inset 0 0 10px rgba(251, 191, 36, .18);
+  pointer-events: none;
+}
+
+.gp-meowdoku .mk-cell.is-crown .mk-glyph {
+  filter: drop-shadow(0 0 7px rgba(251, 191, 36, .95));
+  animation: mk-crown-in .22s cubic-bezier(.2, .8, .3, 1.35);
+}
+
+@keyframes mk-crown-in {
+  from { transform: scale(.35) translateY(-4px); opacity: 0; }
+  to   { transform: scale(1) translateY(-1px); opacity: 1; }
+}
+
+.gp-meowdoku .mk-cell.is-mark .mk-glyph {
+  color: rgba(255, 255, 255, .72);
+  font-size: .82em;
+  font-weight: 800;
+}
+
+.gp-meowdoku .mk-cell.is-wrong {
+  animation: mk-wrong .32s ease;
+  background: linear-gradient(145deg, #8e2c3a, #571521) !important;
+}
+
+@keyframes mk-wrong {
+  0%, 100% { transform: translateX(0); }
+  25%      { transform: translateX(-4px); }
+  60%      { transform: translateX(4px); }
+}
+
+.gp-meowdoku .mk-board.is-shake { animation: mk-board-shake .3s ease; }
+
+@keyframes mk-board-shake {
+  0%, 100% { transform: translateX(0); }
+  20%      { transform: translateX(-5px); }
+  50%      { transform: translateX(5px); }
+  80%      { transform: translateX(-3px); }
+}
+
+.gp-meowdoku .mk-board.is-solved .mk-cell.is-crown::after {
+  animation: mk-solved-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes mk-solved-pulse {
+  0%, 100% { box-shadow: inset 0 0 0 2px rgba(251, 191, 36, .9), 0 0 12px rgba(251, 191, 36, .35); }
+  50%      { box-shadow: inset 0 0 0 3px #fde68a, 0 0 24px rgba(251, 191, 36, .7); }
+}
+
+/* ------------------------------------------------------------------ Fortschritt */
+
+.gp-meowdoku .mk-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: .8rem;
+  font-weight: 800;
+  letter-spacing: .4px;
+}
+
+.gp-meowdoku .mk-progress-stars {
+  color: #fbbf24;
+  letter-spacing: 2px;
+  font-size: .95rem;
+}
+
+/* -------------------------------------------------------------------- Seite */
+
+.gp-meowdoku .mk-side {
+  flex: 1 1 290px;
+  max-width: 340px;
+  min-width: 250px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.gp-meowdoku .mk-side-title {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  margin: 0 0 12px;
+}
+
+.gp-meowdoku .mk-rules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 11px;
+  color: var(--text-dim);
+  font-size: .86rem;
+  line-height: 1.5;
+}
+
+.gp-meowdoku .mk-rules li {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+}
+
+.gp-meowdoku .mk-legend {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 5px;
+  font-size: .78rem;
+  font-weight: 800;
+}
+
+.gp-meowdoku .mk-legend-region { background: linear-gradient(145deg, #4c3f91, #6d3450); border: 1px solid rgba(255, 255, 255, .2); }
+.gp-meowdoku .mk-legend-row { background: linear-gradient(145deg, #166a73, #2d4a7a); border: 1px solid rgba(255, 255, 255, .2); }
+.gp-meowdoku .mk-legend-touch { background: rgba(255, 255, 255, .08); color: #fca5a5; }
+.gp-meowdoku .mk-legend-crown { background: rgba(251, 191, 36, .16); color: #fbbf24; }
+.gp-meowdoku .mk-legend-heart { background: rgba(244, 63, 94, .14); color: #fb7185; }
+
+.gp-meowdoku .mk-legend-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: .76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .5px;
+}
+
+.gp-meowdoku .mk-region-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.gp-meowdoku .mk-region-dots i {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  display: block;
+  border: 1px solid rgba(255, 255, 255, .16);
+}
+
+.gp-meowdoku .mk-tip {
+  margin: 16px 0 0;
+  font-size: .79rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.gp-meowdoku .mk-starinfo {
+  display: grid;
+  gap: 4px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: .76rem;
+}
+
+/* ------------------------------------------------------------------ Herzen */
+
+.gp-meowdoku .mk-hearts {
+  letter-spacing: 2px;
+  color: #fb7185;
+  text-shadow: 0 0 10px rgba(244, 63, 94, .35);
+}
+
+.gp-meowdoku .mk-hearts .is-empty { color: rgba(255, 255, 255, .2); text-shadow: none; }
+
+/* ------------------------------------------------------------------ Overlay */
+
+.gp-meowdoku .mk-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(5, 7, 14, .78);
+  backdrop-filter: blur(6px);
+  animation: mk-fade .2s ease;
+}
+
+@keyframes mk-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.gp-meowdoku .mk-modal {
+  width: min(470px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  padding: 28px 26px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  text-align: center;
+  animation: mk-pop .25s cubic-bezier(.2, .8, .3, 1.2);
+}
+
+@keyframes mk-pop {
+  from { opacity: 0; transform: translateY(18px) scale(.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.gp-meowdoku .mk-ov-icon { font-size: 3rem; line-height: 1; }
+
+.gp-meowdoku .mk-modal h2 {
+  font-family: var(--font-display);
+  margin: 10px 0 6px;
+  font-size: 1.4rem;
+}
+
+.gp-meowdoku .mk-ov-sub {
+  color: var(--muted);
+  margin: 0 0 10px;
+  font-size: .92rem;
+}
+
+.gp-meowdoku .mk-ov-stars {
+  font-size: 2rem;
+  letter-spacing: 6px;
+  margin: 4px 0 2px;
+  color: #fbbf24;
+  filter: drop-shadow(0 0 12px rgba(251, 191, 36, .5));
+}
+
+.gp-meowdoku .mk-ov-facts {
+  display: flex;
+  justify-content: center;
+  gap: 22px;
+  flex-wrap: wrap;
+  margin: 16px 0 18px;
+  color: var(--text-dim);
+  font-size: .85rem;
+}
+
+.gp-meowdoku .mk-ov-facts strong {
+  display: block;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+}
+
+.gp-meowdoku .mk-ov-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.gp-meowdoku .mk-ov-reward {
+  margin: 0 0 14px;
+  text-align: left;
+}
+
+/* ---------------------------------------------------------------- Responsiv */
+
+@media (max-width: 760px) {
+  .gp-meowdoku .mk-stage { flex-direction: column; align-items: center; }
+  .gp-meowdoku .mk-side { width: min(94vw, 560px); max-width: 100%; }
+  .gp-meowdoku .mk-toolbar .diff-group { width: 100%; }
+  .gp-meowdoku .mk-toolbar .diff-btn { flex: 1 1 auto; }
+  .gp-meowdoku #mk-reset { flex: 1 1 40%; }
+  .gp-meowdoku #mk-finish { flex: 1 1 40%; }
+}
+
+@media (max-width: 480px) {
+  /* Vier HUD-Kacheln bleiben in einer Reihe, statt 3+1 umzubrechen. */
+  .gp-meowdoku .hud {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+  }
+  .gp-meowdoku .hud-item { min-width: 0; padding: 8px 4px; }
+}
+
+@media (max-width: 420px) {
+  .gp-meowdoku .mk-board { padding: 4px; gap: 1px; }
+  .gp-meowdoku .mk-cell { border-radius: 2px; }
+  .gp-meowdoku .mk-progress { padding: 8px 12px; font-size: .74rem; }
+  .gp-meowdoku .mk-ov-actions .btn { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gp-meowdoku .mk-cell,
+  .gp-meowdoku .mk-board,
+  .gp-meowdoku .mk-modal,
+  .gp-meowdoku .mk-overlay,
+  .gp-meowdoku .mk-cell.is-crown .mk-glyph,
+  .gp-meowdoku .mk-cell.is-crown::after { animation: none !important; transition: none !important; }
+}

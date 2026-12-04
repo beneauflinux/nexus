@@ -672,6 +672,7 @@ select.input option { background: var(--surface); color: var(--text); }
 .cover-g2048      { background: linear-gradient(135deg, #92400e 0%, #f59e0b 55%, #fde68a 100%); }
 .cover-blockfill  { background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 55%, #bfdbfe 100%); }
 .cover-maze       { background: linear-gradient(135deg, #064e3b 0%, #10b981 55%, #a7f3d0 100%); }
+.cover-meowdoku   { background: linear-gradient(135deg, #3b0764 0%, #b45309 55%, #fde68a 100%); }
 .cover-blockblast { background: linear-gradient(135deg, #7c2d12 0%, #ef4444 55%, #fca5a5 100%); }
 .cover-flappy     { background: linear-gradient(135deg, #0c4a6e 0%, #0ea5e9 55%, #fde047 100%); }
 .cover-stack      { background: linear-gradient(135deg, #312e81 0%, #7c3aed 55%, #22d3ee 100%); }
