@@ -24,6 +24,7 @@ $input = json_decode(file_get_contents('php://input'), true) ?? [];
 $difficulty = (string)($input['difficulty'] ?? 'medium');
 if (!valid_difficulty($difficulty)) $difficulty = 'medium';
 $daily = !empty($input['daily']);
+$user = current_user();
 
 if ($daily) {
     // Legt den Tagesversuch an (einmalig pro Tag) und nutzt den Tages-Seed.
@@ -45,4 +46,5 @@ json_out([
     'config'     => flappy_config($difficulty),
     'difficulty' => $difficulty,
     'daily'      => $daily,
+    'bests'      => $user ? flappy_personal_bests((int)$user['id']) : [],
 ]);

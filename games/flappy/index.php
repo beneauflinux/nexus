@@ -6,6 +6,11 @@ $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gam
 if (!$game) { http_response_code(404); die('Spiel nicht gefunden.'); }
 store_require_game_access($game);
 
+$flappyUser = current_user();
+$flappyBests = $flappyUser
+    ? flappy_personal_bests((int)$flappyUser['id'])
+    : ['easy' => 0, 'medium' => 0, 'hard' => 0];
+
 page_header([
     'title' => $game['name'] . ' – Nexus Arcade',
     'css'   => ['games/flappy/style.css'],
@@ -15,7 +20,8 @@ page_header([
 ?>
 <main>
   <div class="container game-shell gp-flappy" id="flappy-root"
-       data-game-key="<?= e($gameKey) ?>">
+       data-game-key="<?= e($gameKey) ?>"
+       data-bests="<?= e(json_encode($flappyBests, JSON_UNESCAPED_UNICODE)) ?>">
 
     <?php if (is_logged_in() && ($_GET['daily'] ?? '') === '1'): ?>
     <div class="alert alert-info">
@@ -31,7 +37,7 @@ page_header([
       </div>
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Röhren</span><span class="hud-value" id="flappy-score">0</span></div>
-        <div class="hud-item"><span class="hud-label">Bestwert</span><span class="hud-value" id="flappy-best">0</span></div>
+        <div class="hud-item"><span class="hud-label">Bestwert</span><span class="hud-value" id="flappy-best"><?= (int)($flappyBests['medium'] ?? 0) ?></span></div>
       </div>
     </div>
 

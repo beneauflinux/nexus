@@ -144,6 +144,10 @@ function evaluate_and_award(string $token, array $result): array
                 json_error('Unbekanntes Spiel.');
         }
 
+        // Manche Spiele melden einen persönlichen Rekord direkt aus ihrer
+        // Bewertung (z. B. Flattervogel); er zählt wie ein Rekordbruch.
+        if (!empty($eval['personal_best'])) $recordBroken = true;
+
         // Tägliche Challenge: Versuch prüfen, Serie fortschreiben, Boni addieren
         // (vor dem Tageslimit, damit die Boni mit hineinlaufen).
         $eval = daily_apply_bonus($pdo, $session, $eval);
@@ -224,7 +228,7 @@ function evaluate_and_award(string $token, array $result): array
 
         $pdo->commit();
 
-        return [
+        $response = [
             'ok'           => true,
             'points'       => $eval['points'],
             'xp'           => $eval['xp'],
@@ -237,6 +241,14 @@ function evaluate_and_award(string $token, array $result): array
             'elo'          => $eval['elo'] ?? null,
             'ratings'      => $eval['ratings'] ?? null,
         ];
+
+        // Bestwerte nach dem Speichern frisch aus der Datenbank liefern, damit
+        // auch ein auf einem anderen Gerät aufgestellter Rekord sofort ankommt.
+        if ($session['game_key'] === 'flappy') {
+            $response['bests'] = flappy_personal_bests((int)$user['id']);
+        }
+
+        return $response;
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         error_log('[GamingPlatform] evaluate_and_award: ' . $e->getMessage());
@@ -1098,6 +1110,15 @@ function score_flappy(array $session, array $result, int $serverDuration): array
     $flags = 0;
     if ($pipes >= 50) $flags |= 1;
 
+    // Persönlicher Bestwert dieser Stufe aus den serverseitig gespeicherten
+    // Runden – nicht aus dem localStorage des Geräts.
+    $prevBest = (int)db_val(
+        'SELECT COALESCE(MAX(gs.score_value), 0) FROM game_scores gs
+           JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ? AND g.game_key = "flappy" AND gs.difficulty = ?',
+        [(int)$session['user_id'], $difficulty]
+    );
+
     return [
         'points'      => $points,
         'xp'          => (int)ceil($points / 2),
@@ -1111,6 +1132,7 @@ function score_flappy(array $session, array $result, int $serverDuration): array
             'daily' => daily_session_date($session) !== null, 'verified' => 'server',
         ],
         'outcome'     => $won ? 'win' : 'loss',
+        'personal_best' => $prevBest > 0 && $pipes > $prevBest,
     ];
 }
 

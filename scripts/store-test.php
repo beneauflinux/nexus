@@ -1060,11 +1060,29 @@ try {
         (int)$gamesPageC['code'] === 200
         && str_contains($gamesPageC['body'], 'Weiterspielen')
         && str_contains($gamesPageC['body'], 'Flattervogel'));
+    // Bestwerte kommen aus game_scores, nicht aus dem localStorage des Geräts.
+    // Der folgende Wert steht für einen Rekord, der auf einem anderen Gerät
+    // aufgestellt wurde und deshalb auch hier auftauchen muss.
+    dbq(
+        'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, aux_value, won, assisted, points_earned, xp_earned, detail, created_at)
+         VALUES (?, ?, "medium", 12, 0, 0, 0, 0, 0, "{}", NOW())',
+        [$c['id'], (int)$flappy['id']]
+    );
+    $flappyBestPage = $clientC->request('GET', '/games/flappy/index.php')['body'];
+    $flappyBestJson = [];
+    if (preg_match('/data-bests="([^"]*)"/', $flappyBestPage, $bestMatch) === 1) {
+        $flappyBestJson = json_decode(html_entity_decode($bestMatch[1], ENT_QUOTES), true) ?: [];
+    }
+    st_check('Flattervogel-Bestwert wird serverseitig auf die Spielseite geliefert',
+        (int)($flappyBestJson['medium'] ?? 0) === 12);
+
     $flappyStartedAt = microtime(true);
     $flappyStart = $clientC->api('POST', '/api/flappy-start.php', ['difficulty' => 'medium']);
     $flappyToken = (string)($flappyStart['token'] ?? '');
     st_check('Flattervogel-Start nach Kauf erlaubt', !empty($flappyStart['ok'])
         && strlen($flappyToken) === 64);
+    st_check('Flattervogel-Start liefert den Server-Bestwert',
+        (int)($flappyStart['bests']['medium'] ?? 0) === 12);
 
     // Auch die Wertung muss für das bezahlte Premium-Spiel funktionieren.
     $flappyWait = 3.2 - (microtime(true) - $flappyStartedAt);
@@ -1075,6 +1093,9 @@ try {
     ]);
     st_check('Bezahlte Flattervogel-Runde wird gewertet', !empty($flappySubmit['ok'])
         && (int)($flappySubmit['points'] ?? 0) >= 1, (string)($flappySubmit['error'] ?? ''));
+    st_check('Flattervogel-Wertung behält den serverseitigen Bestwert',
+        (int)($flappySubmit['bests']['medium'] ?? 0) === 12
+        && empty($flappySubmit['personal_best']));
     st_check('Flattervogel-Session ist abgeschlossen', (string)db_val(
         'SELECT status FROM game_sessions WHERE token = ?', [$flappyToken]
     ) === 'finished');
