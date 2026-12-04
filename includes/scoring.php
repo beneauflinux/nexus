@@ -1057,12 +1057,6 @@ function score_flappy(array $session, array $result, int $serverDuration): array
     $difficulty = valid_difficulty($session['difficulty'] ?? null) ? (string)$session['difficulty'] : 'medium';
     $cfg = flappy_config($difficulty);
 
-    if (daily_session_date($session) !== null) {
-        // Flattervogel ist Premium und nimmt nicht mehr an der Tages-Challenge
-        // teil. Offene Altversuche werden von der Migration geschlossen.
-        json_error('Flattervogel nimmt nicht mehr an der Tages-Challenge teil.', 409);
-    }
-
     $flaps = $result['flaps'] ?? null;
     if (!is_array($flaps)) json_error('Flügelschläge fehlen – Ergebnis nicht prüfbar.');
     if (count($flaps) > 1200) json_error('Zu viele Flügelschläge.');

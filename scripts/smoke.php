@@ -959,18 +959,74 @@ try {
     check('Versuch nicht mehr offen', strpos($afterPage, 'Versuch läuft') === false);
 
     echo "\nTages-Challenge (Flattervogel)\n";
-    $flappyGame = db_row('SELECT is_premium FROM games WHERE game_key = "flappy"');
+    $flappyGame = db_row('SELECT id, is_premium, unlock_price FROM games WHERE game_key = "flappy"');
     if ($flappyGame && (int)$flappyGame['is_premium'] === 1) {
-        // Flattervogel ist Premium: Die Tages-Challenge ist bewusst gesperrt.
-        // Der Test prüft die Sperre, statt einen freien Daily vorauszusetzen.
+        // Premium-Spiele bleiben sichtbar, sind ohne Freischaltung aber gesperrt.
+        $flappyPage = $clientA->request('GET', '/daily.php?game=flappy');
+        check('Flattervogel bleibt in der Daily-Übersicht',
+            (int)$flappyPage['code'] === 200
+                && str_contains($flappyPage['body'], 'Flattervogel')
+                && str_contains($flappyPage['body'], 'Freischalten')
+                && !str_contains($flappyPage['body'], '?daily=1'));
+
+        $flappyApi = $clientA->api('GET', '/api/daily.php?game_key=flappy');
+        $flappyEntry = null;
+        foreach (($flappyApi['games'] ?? []) as $entry) {
+            if (($entry['game_key'] ?? '') === 'flappy') $flappyEntry = $entry;
+        }
+        check('Flattervogel-Daily ist in der API gesperrt',
+            is_array($flappyEntry)
+                && !empty($flappyEntry['premium'])
+                && !empty($flappyEntry['locked'])
+                && (int)($flappyEntry['unlock_price'] ?? 0) === 1000);
+
         $flappyPremium = $clientA->api('POST', '/api/flappy-start.php', ['daily' => true]);
         check(
-            'Flattervogel: Premium-Spiel nimmt nicht an der Tages-Challenge teil',
+            'Flattervogel: Start ohne Freischaltung gesperrt',
             empty($flappyPremium['ok'])
                 && (int)($flappyPremium['__status'] ?? 0) === 403
-                && str_contains((string)($flappyPremium['error'] ?? ''), 'Premium'),
+                && str_contains((string)($flappyPremium['error'] ?? ''), 'freigeschaltet'),
             'status=' . ($flappyPremium['__status'] ?? '?') . ', ' . ($flappyPremium['error'] ?? '')
         );
+        check('Gesperrter Start legt keinen Versuch an', (int)db_val(
+            'SELECT COUNT(*) FROM daily_attempts WHERE user_id = ? AND game_key = "flappy" AND challenge_date = ?',
+            [$userA, daily_today()]
+        ) === 0);
+
+        // Freischaltung simulieren: Danach muss derselbe Daily startbar und
+        // fortsetzbar sein. Der Kauf selbst wird im Store-Test geprüft.
+        dbq(
+            'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, ?, "game", 0, NOW())',
+            [$userA, 'game:' . (int)$flappyGame['id']]
+        );
+        $flappyOwnedPage = $clientA->request('GET', '/daily.php?game=flappy');
+        check('Freigeschaltete Flattervogel-Daily bietet den Start',
+            (int)$flappyOwnedPage['code'] === 200
+                && str_contains($flappyOwnedPage['body'], '?daily=1')
+                && !str_contains($flappyOwnedPage['body'], 'Jetzt freischalten'));
+        $flappyA = $clientA->api('POST', '/api/flappy-start.php', ['daily' => true]);
+        $flappyB = $clientA->api('POST', '/api/flappy-start.php', ['daily' => true]);
+        check(
+            'Flattervogel: Fortsetzen liefert dieselbe Session und denselben Seed',
+            ($flappyA['token'] ?? '') !== ''
+                && ($flappyA['token'] ?? '') === ($flappyB['token'] ?? '')
+                && ($flappyA['seed'] ?? -1) === ($flappyB['seed'] ?? -2),
+            (string)($flappyB['error'] ?? '')
+        );
+
+        // Auch die Wertung muss über den Daily-Pfad laufen – früher blockte
+        // score_flappy() jede Tagesrunde pauschal ab.
+        $flappyToken = (string)($flappyA['token'] ?? '');
+        if ($flappyToken !== '') {
+            dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 5 SECOND WHERE token = ?', [$flappyToken]);
+            $flappySubmit = $clientA->api('POST', '/api/submit-score.php', [
+                'token' => $flappyToken,
+                'result' => ['flaps' => []],
+            ]);
+            check('Freigeschaltete Flattervogel-Daily wird gewertet',
+                ($flappySubmit['ok'] ?? false) === true && is_array($flappySubmit['daily_result'] ?? null),
+                (string)($flappySubmit['error'] ?? ''));
+        }
     } else {
         $flappyA = $clientA->api('POST', '/api/flappy-start.php', ['daily' => true]);
         $flappyB = $clientA->api('POST', '/api/flappy-start.php', ['daily' => true]);

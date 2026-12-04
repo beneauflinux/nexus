@@ -22,6 +22,7 @@
     url: function (path) { return '/' + path; },
   };
   const $ = function (id) { return document.getElementById(id); };
+  const DAILY = !P.isGuest && new URLSearchParams(location.search).get('daily') === '1';
 
   const canvas = $('flappy-canvas');
   if (!canvas) return;
@@ -46,6 +47,7 @@
 
   const S = {
     difficulty: 'medium',
+    daily: DAILY,
     cfg: FALLBACK,
     seed: 0,
     rng: null,
@@ -230,7 +232,7 @@
   }
 
   function showResult(awarded, note) {
-    $('flappy-ov-title').textContent = 'Runde beendet';
+    $('flappy-ov-title').textContent = S.daily ? 'Tages-Challenge beendet' : 'Runde beendet';
 
     const facts = $('flappy-ov-facts');
     facts.innerHTML = '';
@@ -262,12 +264,20 @@
     const actions = $('flappy-ov-actions');
     actions.innerHTML = '';
 
-    const again = document.createElement('button');
-    again.type = 'button';
-    again.className = 'btn btn-primary';
-    again.textContent = '🔄 Neue Runde';
-    again.addEventListener('click', toIdle);
-    actions.appendChild(again);
+    if (S.daily) {
+      const board = document.createElement('a');
+      board.className = 'btn btn-primary';
+      board.href = P.url('daily.php?game=flappy');
+      board.textContent = '🏆 Tagesrangliste';
+      actions.appendChild(board);
+    } else {
+      const again = document.createElement('button');
+      again.type = 'button';
+      again.className = 'btn btn-primary';
+      again.textContent = '🔄 Neue Runde';
+      again.addEventListener('click', toIdle);
+      actions.appendChild(again);
+    }
 
     const back = document.createElement('a');
     back.className = 'btn btn-ghost';
@@ -284,7 +294,7 @@
     const group = $('flappy-diff');
     if (!group) return;
     // Während eines laufenden Spiels ist die Stufe gesperrt.
-    const locked = S.phase === 'running' || S.phase === 'starting';
+    const locked = S.daily || S.phase === 'running' || S.phase === 'starting';
     group.querySelectorAll('.diff-btn').forEach(function (b) {
       const on = b.getAttribute('data-diff') === S.difficulty;
       b.classList.toggle('active', on);
@@ -308,12 +318,14 @@
 
     if (!P.isGuest) {
       try {
-        const res = await P.post('/flappy-start.php', { difficulty: S.difficulty });
+        const res = await P.post('/flappy-start.php', { difficulty: S.difficulty, daily: S.daily });
         if (res && res.ok && res.token) {
           token = res.token;
           seed = res.seed >>> 0;
           if (res.config) cfg = res.config;
           if (res.difficulty) S.difficulty = res.difficulty;
+          S.daily = !!res.daily;
+          syncDiffButtons();
         } else if (res && res.error) {
           S.phase = 'idle';
           $('flappy-start').disabled = false;

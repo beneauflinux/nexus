@@ -39,10 +39,19 @@ foreach (daily_games() as $key => $cfg) {
     if ($attempt) $attempt = daily_attempt_view($attempt);
     $finished = $attempt && $attempt['finished_at'] !== null;
 
+    $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$key]);
+    $premium = $game !== null && !empty($game['is_premium']);
+    $unlocked = !$premium || store_game_unlocked((int)$user['id'], $game);
+
     $entry = [
         'game_key'     => $key,
         'label'        => $cfg['label'],
         'difficulty'   => (string)$challenge['difficulty'],
+        'premium'      => $premium,
+        'unlocked'     => $unlocked,
+        'locked'       => !$unlocked,
+        'unlock_price' => $premium ? (int)($game['unlock_price'] ?? 0) : 0,
+        'unlock_url'   => game_path($key),
         'levels'       => isset($cfg['levels']) ? (int)$cfg['levels'] : null,
         'score_label'  => $cfg['score_label'] ?? 'Wert',
         'value_format' => $cfg['value_format'] ?? 'number',

@@ -17,6 +17,13 @@ page_header([
   <div class="container game-shell gp-flappy" id="flappy-root"
        data-game-key="<?= e($gameKey) ?>">
 
+    <?php if (is_logged_in() && ($_GET['daily'] ?? '') === '1'): ?>
+    <div class="alert alert-info">
+      📅 <strong>Tages-Challenge:</strong> ein Versuch pro Tag mit demselben Seed für alle.
+      Die Runde zählt bis Mitternacht.
+    </div>
+    <?php endif; ?>
+
     <div class="game-topbar">
       <div>
         <h1>🐤 <span class="grad"><?= e($game['name']) ?></span></h1>

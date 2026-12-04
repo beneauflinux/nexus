@@ -20,8 +20,8 @@
 
 /**
  * Spiele mit Tages-Challenge (nur serverseitig erzeugte Runden).
- * Premium-Spiele werden anhand der Spieldatenbank ausgeblendet, damit sie
- * weder Tabs noch Dashboard-Karten, Achievements oder API-Einträge erzeugen.
+ * Premium-Spiele bleiben sichtbar; ob der Spieler die Challenge starten darf,
+ * prüfen daily_start() und die Start-APIs über die Spielfreischaltung.
  */
 function daily_games(): array
 {
@@ -90,13 +90,13 @@ function daily_games(): array
 
     // Vor der Migration/frischen Installation bleibt der statische Katalog
     // sichtbar; danach entscheidet ausschließlich die Datenbank.
-    if (!db_table_exists('games') || !db_table_has_column('games', 'is_premium')) {
+    if (!db_table_exists('games')) {
         return $catalog;
     }
-    $free = dbq(
-        'SELECT game_key FROM games WHERE is_active = 1 AND is_premium = 0'
+    $active = dbq(
+        'SELECT game_key FROM games WHERE is_active = 1'
     )->fetchAll(PDO::FETCH_COLUMN);
-    return array_intersect_key($catalog, array_flip($free));
+    return array_intersect_key($catalog, array_flip($active));
 }
 
 function daily_config(string $gameKey): ?array
@@ -241,12 +241,14 @@ function daily_start(string $gameKey): string
 {
     $user = current_user();
     if (!$user) json_error('Nicht eingeloggt.', 401);
-    // Premium zuerst prüfen: daily_config() blendet diese Spiele bereits aus.
-    $dailyGame = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
-    if ($dailyGame && !empty($dailyGame['is_premium'])) {
-        json_error('Premium-Spiele nehmen nicht an der Tages-Challenge teil.', 403);
-    }
     if (!daily_config($gameKey)) json_error('Für dieses Spiel gibt es keine Tages-Challenge.', 400);
+
+    // Auch Besitzer eines laufenden Versuchs brauchen die Freischaltung: Der
+    // Versuch könnte aus der Zeit stammen, als das Spiel noch frei war.
+    $dailyGame = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
+    if ($dailyGame && !store_game_unlocked((int)$user['id'], $dailyGame)) {
+        json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
+    }
 
     $pdo = db();
     $pdo->beginTransaction();

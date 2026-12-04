@@ -7,9 +7,8 @@ $gameKeys = array_keys(daily_games());
 $requestedKey = trim((string)($_GET['game'] ?? ''));
 $gameKey = $requestedKey !== '' ? $requestedKey : ($gameKeys[0] ?? '');
 if ($requestedKey !== '' && !daily_config($requestedKey)) {
-    // Ein alter Lesezeichen-Link auf Flattervogel: Das Spiel ist jetzt Premium
-    // und nimmt nicht mehr an der Tages-Challenge teil. Statt stillschweigend
-    // Blockfill zu zeigen, führt der Link zur Premium-Seite.
+    // Ein Premium-Spiel ohne eigene Tages-Challenge (etwa 2048) führt zur
+    // Spielseite, statt stillschweigend die erste Daily zu zeigen.
     $requestedGame = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$requestedKey]);
     if ($requestedGame && !empty($requestedGame['is_premium'])) {
         header('Location: ' . game_url($requestedKey));
@@ -20,6 +19,10 @@ if ($requestedKey !== '' && !daily_config($requestedKey)) {
 
 $cfg       = daily_config($gameKey);
 $date      = daily_today();
+$dailyGame = $gameKey !== '' ? db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]) : null;
+$premium   = $dailyGame !== null && !empty($dailyGame['is_premium']);
+$unlocked  = !$premium || store_game_unlocked((int)$user['id'], $dailyGame);
+$unlockPrice = $premium ? (int)($dailyGame['unlock_price'] ?? 0) : 0;
 $challenge = $gameKey !== '' ? daily_challenge($gameKey) : null;
 $attempt   = $gameKey !== '' ? daily_attempt((int)$user['id'], $gameKey, $date) : null;
 if ($attempt) $attempt = daily_attempt_view($attempt);
@@ -91,10 +94,17 @@ page_header([
     <?php if (!$challenge || !$cfg): ?>
       <div class="card center text-muted">Die heutige Challenge konnte nicht geladen werden.</div>
     <?php else: ?>
+    <?php if (!$unlocked): ?>
+      <div class="alert alert-info">
+        🔒 <strong>Premium-Spiel:</strong> Diese Tages-Challenge ist für alle sichtbar,
+        aber nur mit freigeschaltetem Spiel startbar.
+        <a href="<?= game_url($gameKey) ?>">Jetzt freischalten</a>
+      </div>
+    <?php endif; ?>
     <div class="card daily-card mb-3">
       <div class="daily-head">
         <div>
-          <h3><?= game_icon($gameKey) ?> <?= e($cfg['label']) ?></h3>
+          <h3><?= game_icon($gameKey) ?> <?= e($cfg['label']) ?><?php if (!$unlocked): ?> <span class="badge badge-ach">🔒 Premium</span><?php endif; ?></h3>
           <p>
             Schwierigkeit <span class="badge badge-<?= e($challenge['difficulty']) ?>"><?= e(difficulty_label($challenge['difficulty'])) ?></span>
             · <?= e($note) ?>
@@ -109,10 +119,14 @@ page_header([
             <?php if (!empty($attempt['assisted'])): ?>
             <span class="badge badge-medium" title="Mit gekauften Tipps gespielt">Tipp-Hilfe</span>
             <?php endif; ?>
-          <?php elseif ($attempt): ?>
+          <?php endif; ?>
+          <?php if (!$unlocked): ?>
+            <span class="badge badge-ach">🔒 Premium<?= $unlockPrice > 0 ? ' · ' . nf($unlockPrice) . ' 💠' : '' ?></span>
+            <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>">Freischalten</a>
+          <?php elseif (!$finished && $attempt): ?>
             <span class="badge badge-medium">Versuch läuft</span>
             <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1">Fortsetzen ▶</a>
-          <?php else: ?>
+          <?php elseif (!$finished): ?>
             <span class="badge badge-easy">Noch offen</span>
             <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1">Jetzt spielen ▶</a>
           <?php endif; ?>
@@ -121,9 +135,13 @@ page_header([
 
       <?php if (!$finished): ?>
       <p class="text-muted" style="font-size:.88rem; margin:0;">
-        <?= $attempt
-            ? 'Dein heutiger Versuch ist gestartet – setze ihn über deinen Spielstand fort. Ein Neustart ist nicht möglich.'
-            : 'Der Versuch startet mit dem ersten Level und zählt bis Mitternacht. Punkte gibt es nach der serverseitigen Prüfung inklusive Tagesbonus.' ?>
+        <?php if (!$unlocked): ?>
+          Schalte das Spiel frei, um an dieser Tages-Challenge teilzunehmen. Die Rangliste bleibt für alle sichtbar.
+        <?php else: ?>
+          <?= $attempt
+              ? 'Dein heutiger Versuch ist gestartet – setze ihn über deinen Spielstand fort. Ein Neustart ist nicht möglich.'
+              : 'Der Versuch startet mit dem ersten Level und zählt bis Mitternacht. Punkte gibt es nach der serverseitigen Prüfung inklusive Tagesbonus.' ?>
+        <?php endif; ?>
       </p>
       <?php endif; ?>
     </div>

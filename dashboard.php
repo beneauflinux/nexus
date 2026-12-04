@@ -134,11 +134,15 @@ foreach (daily_games() as $key => $cfg) {
     $attempt  = daily_attempt((int)$user['id'], $key, (string)$challenge['challenge_date']);
     if ($attempt) $attempt = daily_attempt_view($attempt);
     $finished = $attempt && $attempt['finished_at'] !== null;
+    $dailyGame = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$key]);
+    $locked = $dailyGame !== null && !store_game_unlocked((int)$user['id'], $dailyGame);
     $dailyItems[] = [
         'key'        => $key,
         'label'      => $cfg['label'],
         'icon'       => game_icon($key),
         'difficulty' => (string)$challenge['difficulty'],
+        'locked'     => $locked,
+        'unlock_price' => $locked ? (int)($dailyGame['unlock_price'] ?? 0) : 0,
         'started'    => (bool)$attempt,
         'finished'   => $finished,
         'score'      => $finished ? (int)$attempt['score_value'] : null,
@@ -212,6 +216,8 @@ page_header([
                         <span>
                             <?php if ($d['finished']): ?>
                                 Gewertet<?= $d['rank'] ? ' · Rang #' . nf($d['rank']) : '' ?><?= $d['assisted'] ? ' · Tipp-Hilfe' : '' ?> · <?= e($d['score_text']) ?> <?= e($d['score_label']) ?> · <?= nf($d['points']) ?> Punkte
+                            <?php elseif ($d['locked']): ?>
+                                Premium-Spiel – zum Spielen freischalten
                             <?php elseif ($d['started']): ?>
                                 Versuch läuft – heute nicht neu startbar
                             <?php else: ?>
@@ -220,7 +226,10 @@ page_header([
                         </span>
                     </div>
                     <div class="daily-result">
-                        <?php if ($d['finished']): ?>
+                        <?php if ($d['locked']): ?>
+                            <span class="badge badge-ach">🔒 Premium<?= $d['unlock_price'] > 0 ? ' · ' . nf($d['unlock_price']) . ' 💠' : '' ?></span>
+                            <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>">Freischalten</a>
+                        <?php elseif ($d['finished']): ?>
                             <span class="daily-score"><?= e($d['score_text']) ?></span>
                             <a class="btn btn-ghost btn-sm" href="<?= url('daily.php?game=' . urlencode($d['key'])) ?>">Rangliste</a>
                         <?php elseif ($d['started']): ?>

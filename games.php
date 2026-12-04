@@ -108,7 +108,7 @@ page_header([
                 <div>
                     <strong>Tägliche Challenges</strong>
                     <span class="daily-banner-sub">
-                        <?= count($dailyGames) ?> <?= count($dailyGames) === 1 ? 'Spiel' : 'Spiele' ?>, ein Versuch pro Tag – heute für alle gleich
+                        <?= count($dailyGames) ?> <?= count($dailyGames) === 1 ? 'Spiel' : 'Spiele' ?>, ein Versuch pro Tag – Premium-Spiele nach Freischaltung
                     </span>
                 </div>
             </div>
