@@ -94,11 +94,14 @@ page_header([
     <?php if (!$challenge || !$cfg): ?>
       <div class="card center text-muted">Die heutige Challenge konnte nicht geladen werden.</div>
     <?php else: ?>
+    <?php if ($unlocked && ($_GET['unlocked'] ?? '') === '1'): ?>
+      <div class="alert alert-success">✔ Freischaltung erfolgreich – du kannst jetzt an der Tages-Challenge teilnehmen.</div>
+    <?php endif; ?>
     <?php if (!$unlocked): ?>
       <div class="alert alert-info">
         🔒 <strong>Premium-Spiel:</strong> Diese Tages-Challenge ist für alle sichtbar,
         aber nur mit freigeschaltetem Spiel startbar.
-        <a href="<?= game_url($gameKey) ?>">Jetzt freischalten</a>
+        <a href="<?= game_url($gameKey) ?>?daily=1">Jetzt freischalten</a>
       </div>
     <?php endif; ?>
     <div class="card daily-card mb-3">
@@ -122,7 +125,7 @@ page_header([
           <?php endif; ?>
           <?php if (!$unlocked): ?>
             <span class="badge badge-ach">🔒 Premium<?= $unlockPrice > 0 ? ' · ' . nf($unlockPrice) . ' 💠' : '' ?></span>
-            <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>">Freischalten</a>
+            <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1">Freischalten</a>
           <?php elseif (!$finished && $attempt): ?>
             <span class="badge badge-medium">Versuch läuft</span>
             <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1">Fortsetzen ▶</a>

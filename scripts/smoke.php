@@ -966,8 +966,8 @@ try {
         check('Flattervogel bleibt in der Daily-Übersicht',
             (int)$flappyPage['code'] === 200
                 && str_contains($flappyPage['body'], 'Flattervogel')
-                && str_contains($flappyPage['body'], 'Freischalten')
-                && !str_contains($flappyPage['body'], '?daily=1'));
+                && str_contains($flappyPage['body'], 'games/flappy/?daily=1')
+                && !str_contains($flappyPage['body'], 'Jetzt spielen'));
 
         $flappyApi = $clientA->api('GET', '/api/daily.php?game_key=flappy');
         $flappyEntry = null;

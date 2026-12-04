@@ -228,7 +228,7 @@ page_header([
                     <div class="daily-result">
                         <?php if ($d['locked']): ?>
                             <span class="badge badge-ach">🔒 Premium<?= $d['unlock_price'] > 0 ? ' · ' . nf($d['unlock_price']) . ' 💠' : '' ?></span>
-                            <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>">Freischalten</a>
+                            <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>?daily=1">Freischalten</a>
                         <?php elseif ($d['finished']): ?>
                             <span class="daily-score"><?= e($d['score_text']) ?></span>
                             <a class="btn btn-ghost btn-sm" href="<?= url('daily.php?game=' . urlencode($d['key'])) ?>">Rangliste</a>

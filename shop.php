@@ -31,9 +31,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'message' => (string)($result['message'] ?? $result['error'] ?? 'Aktion fehlgeschlagen.'),
         ];
 
-        if (!empty($result['ok']) && !empty($item['game_key']) && ($_POST['next'] ?? '') === 'game') {
-            // redirect() setzt BASE_URL davor; game_url() wäre hier bereits absolut.
-            redirect(game_path((string)$item['game_key']));
+        $next = (string)($_POST['next'] ?? '');
+        if (!empty($result['ok']) && !empty($item['game_key'])) {
+            if ($next === 'daily' && daily_config((string)$item['game_key']) !== null) {
+                redirect('daily.php?game=' . rawurlencode((string)$item['game_key']) . '&unlocked=1');
+            }
+            if ($next === 'game') {
+                // redirect() setzt BASE_URL davor; game_url() wäre hier bereits absolut.
+                redirect(game_path((string)$item['game_key']));
+            }
         }
         redirect('shop.php#item-' . rawurlencode($itemKey));
     }
@@ -84,6 +90,13 @@ $hintCount = store_consumable_quantity($userId, 'hint');
 
 $tab = (string)($_GET['tab'] ?? 'style');
 if (!in_array($tab, ['style', 'hints', 'games', 'boss'], true)) $tab = 'style';
+
+// Aus der Tages-Challenge heraus zum passenden Spiel zurückleiten.
+$returnDaily = '';
+if ($tab === 'games' && ($_GET['daily'] ?? '') === '1') {
+    $candidate = trim((string)($_GET['game'] ?? ''));
+    if ($candidate !== '' && daily_config($candidate) !== null) $returnDaily = $candidate;
+}
 
 $groups = [
     'style' => array_filter($catalog, fn($i) => ($i['kind'] ?? '') === 'cosmetic'),
@@ -226,7 +239,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
                   <?= csrf_field() ?>
                   <input type="hidden" name="action" value="buy">
                   <input type="hidden" name="item" value="<?= e($key) ?>">
-                  <input type="hidden" name="next" value="game">
+                  <input type="hidden" name="next" value="<?= $returnDaily !== '' && (string)$item['game_key'] === $returnDaily ? 'daily' : 'game' ?>">
                   <button class="btn btn-primary btn-sm" type="submit" <?= $locked || $tooPoor ? 'disabled' : '' ?>>
                     <?= $locked ? 'Gesperrt' : ($tooPoor ? 'Zu wenig Punkte' : 'Freischalten') ?>
                   </button>

@@ -537,13 +537,13 @@ try {
     ) === 1 && isset(daily_games()['sudoku']));
 
     $premiumDailyLockedPage = $clientB->request('GET', '/daily.php?game=sudoku')['body'];
-    st_check('Daily-Seite zeigt Premium-Sperre mit Freischalten',
+    st_check('Daily-Seite zeigt Premium-Sperre mit Daily-Freischaltung',
         str_contains($premiumDailyLockedPage, 'Premium-Spiel:')
-        && str_contains($premiumDailyLockedPage, 'Freischalten')
-        && !str_contains($premiumDailyLockedPage, '?daily=1'));
+        && str_contains($premiumDailyLockedPage, 'games/sudoku/?daily=1')
+        && !str_contains($premiumDailyLockedPage, 'Jetzt spielen'));
     $premiumDash = $clientB->request('GET', '/dashboard.php')['body'];
-    st_check('Dashboard zeigt Premium-Daily mit Freischalten',
-        preg_match('~Sudoku.{0,900}?Freischalten~su', $premiumDash) === 1);
+    st_check('Dashboard zeigt Premium-Daily mit Daily-Freischaltung',
+        preg_match('~Sudoku.{0,900}?games/sudoku/\?daily=1~su', $premiumDash) === 1);
 
     $lockedDailyStart = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);
     st_check('Daily-Start ohne Freischaltung gesperrt', empty($lockedDailyStart['ok'])
@@ -764,8 +764,42 @@ try {
     st_check('Flattervogel-Daily ist ohne Freischaltung gesperrt',
         (int)$flappyDailyPage['code'] === 200
         && str_contains($flappyDailyPage['body'], 'Flattervogel')
-        && str_contains($flappyDailyPage['body'], 'Freischalten')
-        && !str_contains($flappyDailyPage['body'], '?daily=1'));
+        && str_contains($flappyDailyPage['body'], 'games/flappy/?daily=1')
+        && !str_contains($flappyDailyPage['body'], 'Jetzt spielen'));
+
+    // Kompletter Kaufweg aus der Daily: Freischalten -> Paywall -> Kauf -> Daily.
+    $flow = st_user('flappy_daily_flow', 5000, 5);
+    $createdIds[] = $flow['id'];
+    $clientFlow = new StoreClient($baseUrl);
+    st_check('Login Testkonto Daily-Kaufweg', $clientFlow->login($flow['username'], $flow['password']), $clientFlow->error());
+    $flowDaily = $clientFlow->request('GET', '/daily.php?game=flappy')['body'];
+    st_check('Daily-Freischalten behält den Daily-Kontext',
+        str_contains($flowDaily, 'games/flappy/?daily=1'));
+    $flowDash = $clientFlow->request('GET', '/dashboard.php')['body'];
+    st_check('Dashboard-Freischalten behält den Daily-Kontext',
+        preg_match('~Flattervogel.{0,900}?games/flappy/\?daily=1~su', $flowDash) === 1);
+    $flowPaywall = $clientFlow->request('GET', '/games/flappy/index.php?daily=1')['body'];
+    st_check('Paywall behält das Daily-Ziel für den Kauf',
+        str_contains($flowPaywall, 'name="next" value="daily"')
+        && str_contains($flowPaywall, 'shop.php?tab=games&daily=1&game=flappy'));
+    $flowShop = $clientFlow->request('GET', '/shop.php?tab=games&daily=1&game=flappy')['body'];
+    st_check('Shop-Kauf behält das Daily-Ziel',
+        preg_match('~name="item" value="' . preg_quote($flappyKey, '~') . '".{0,300}?name="next" value="daily"~s', $flowShop) === 1);
+    $flowBuy = $clientFlow->postForm('/shop.php', [
+        'action' => 'buy',
+        'item'   => $flappyKey,
+        'next'   => 'daily',
+    ], false);
+    st_check('Kauf leitet zur Tages-Challenge statt zum Spiel',
+        (int)$flowBuy['code'] === 302
+        && str_contains($flowBuy['location'], '/daily.php?game=flappy&unlocked=1'),
+        'HTTP ' . $flowBuy['code'] . ', Ziel: ' . $flowBuy['location']);
+    $flowAfter = $clientFlow->request('GET', '/daily.php?game=flappy&unlocked=1')['body'];
+    st_check('Nach dem Kauf ist die Tages-Challenge startbar',
+        user_owns($flow['id'], $flappyKey)
+        && str_contains($flowAfter, 'Freischaltung erfolgreich')
+        && str_contains($flowAfter, 'Jetzt spielen')
+        && !str_contains($flowAfter, 'Jetzt freischalten'));
 
     // Ein alter Spielstand darf ohne Freischaltung nicht als "Weiterspielen"
     // angeboten werden – sonst führt der Link nur zur Paywall.

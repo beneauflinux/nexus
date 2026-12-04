@@ -51,7 +51,7 @@ foreach (daily_games() as $key => $cfg) {
         'unlocked'     => $unlocked,
         'locked'       => !$unlocked,
         'unlock_price' => $premium ? (int)($game['unlock_price'] ?? 0) : 0,
-        'unlock_url'   => game_path($key),
+        'unlock_url'   => game_path($key) . '?daily=1',
         'levels'       => isset($cfg['levels']) ? (int)$cfg['levels'] : null,
         'score_label'  => $cfg['score_label'] ?? 'Wert',
         'value_format' => $cfg['value_format'] ?? 'number',

@@ -862,6 +862,8 @@ function store_require_game_access(array $game): void
     $balance = $user ? user_points_balance((int)$user['id']) : 0;
     $missingPoints = $item !== null ? max(0, (int)$item['price'] - $balance) : 0;
     $blocked = $levelMissing || $missingPoints > 0;
+    // Aus der Tages-Challenge heraus soll der Kauf dorthin zurückführen.
+    $dailyTarget = ($_GET['daily'] ?? '') === '1' && daily_config((string)$game['game_key']) !== null;
 
     page_header(['title' => (string)$game['name'] . ' – Premium | ' . APP_NAME, 'nav' => 'games']);
     ?>
@@ -902,7 +904,7 @@ function store_require_game_access(array $game): void
               <?= csrf_field() ?>
               <input type="hidden" name="action" value="buy">
               <input type="hidden" name="item" value="<?= e((string)$item['key']) ?>">
-              <input type="hidden" name="next" value="game">
+              <input type="hidden" name="next" value="<?= $dailyTarget ? 'daily' : 'game' ?>">
               <button class="btn btn-primary" type="submit" <?= $blocked ? 'disabled' : '' ?>>
                 <?= $levelMissing
                     ? 'Ab Level ' . $requiredLevel . ' freischalten'
@@ -914,7 +916,11 @@ function store_require_game_access(array $game): void
             <a class="btn btn-primary" href="<?= url_with_redirect('login.php', game_path((string)$game['game_key'])) ?>">Anmelden &amp; freischalten</a>
             <a class="btn btn-ghost" href="<?= url_with_redirect('register.php', game_path((string)$game['game_key'])) ?>">Registrieren &amp; freischalten</a>
           <?php endif; ?>
-          <a class="btn btn-ghost" href="<?= url('shop.php?tab=games') ?>">Zum Punkte-Shop</a>
+          <?php
+          $shopGamesUrl = 'shop.php?tab=games';
+          if ($dailyTarget) $shopGamesUrl .= '&daily=1&game=' . rawurlencode((string)$game['game_key']);
+          ?>
+          <a class="btn btn-ghost" href="<?= url($shopGamesUrl) ?>">Zum Punkte-Shop</a>
         </div>
       </div>
     </main>
