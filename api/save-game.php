@@ -8,6 +8,7 @@ require_login();
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     json_error('Nur POST erlaubt.', 405);
 }
+csrf_check();
 
 $input = json_decode(file_get_contents('php://input'), true) ?? [];
 $action = (string)($input['action'] ?? 'save');
