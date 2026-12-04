@@ -164,14 +164,18 @@ function evaluate_and_award(string $token, array $result): array
             json_error('Spielsitzung wurde bereits abgerechnet.', 409);
         }
 
-        // Ergebnis protokollieren
+        // Ergebnis protokollieren. Bei Zwischenwertungen (z. B. Kronendoku)
+        // enthält already_* die bereits vorab gutgeschriebenen Beträge; der
+        // Score-Eintrag soll trotzdem die komplette Runde zeigen.
+        $earnedPoints = (int)($eval['already_points'] ?? 0) + (int)$eval['points'];
+        $earnedXp     = (int)($eval['already_xp'] ?? 0) + (int)$eval['xp'];
         $pdo->prepare('INSERT INTO game_scores
                           (user_id, game_id, difficulty, score_value, aux_value, won, assisted, points_earned, xp_earned, detail, created_at)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())')
             ->execute([
                 $user['id'], $session['game_id'], $session['difficulty'],
                 $eval['score_value'], $eval['aux_value'],
-                $eval['won'] ? 1 : 0, $eval['assisted'] ?? 0, $eval['points'], $eval['xp'],
+                $eval['won'] ? 1 : 0, $eval['assisted'] ?? 0, $earnedPoints, $earnedXp,
                 json_encode($eval['detail'], JSON_UNESCAPED_UNICODE),
             ]);
 
@@ -209,12 +213,19 @@ function evaluate_and_award(string $token, array $result): array
             ]);
 
         // Transaktionshistorie
-        $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, game_id, created_at)
-                        VALUES (?, ?, ?, ?, NOW())')
-            ->execute([$user['id'], $eval['points'], $eval['reason'], $session['game_id']]);
-        $pdo->prepare('INSERT INTO xp_transactions (user_id, delta, reason, game_id, created_at)
-                        VALUES (?, ?, ?, ?, NOW())')
-            ->execute([$user['id'], $eval['xp'], $eval['reason'], $session['game_id']]);
+        // Keine 0-Punkte-/0-XP-Buchungen, wenn eine Runde bereits vollständig
+        // über Zwischenwertungen bezahlt wurde; der Spieleintrag enthält
+        // trotzdem die volle Rundenbelohnung.
+        if ((int)$eval['points'] > 0) {
+            $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, game_id, created_at)
+                            VALUES (?, ?, ?, ?, NOW())')
+                ->execute([$user['id'], $eval['points'], $eval['reason'], $session['game_id']]);
+        }
+        if ((int)$eval['xp'] > 0) {
+            $pdo->prepare('INSERT INTO xp_transactions (user_id, delta, reason, game_id, created_at)
+                            VALUES (?, ?, ?, ?, NOW())')
+                ->execute([$user['id'], $eval['xp'], $eval['reason'], $session['game_id']]);
+        }
         // Persönlicher Rekord gebrochen? (vor Achievement-Check, damit es zählt)
         if ($recordBroken) {
             unlock_achievement($pdo, $user['id'], 'record_break', $eval['reason']);
@@ -232,6 +243,8 @@ function evaluate_and_award(string $token, array $result): array
             'ok'           => true,
             'points'       => $eval['points'],
             'xp'           => $eval['xp'],
+            'run_points'   => (int)($eval['already_points'] ?? 0) + (int)$eval['points'],
+            'run_xp'       => (int)($eval['already_xp'] ?? 0) + (int)$eval['xp'],
             'level'        => (int)$final['level'],
             'old_level'    => $oldLevel,
             'level_up'     => (int)$final['level'] > $oldLevel,
@@ -268,8 +281,11 @@ function apply_daily_cap(int $userId, array $eval): array
 {
     // Jede abgeschlossene Partie bringt mindestens einen Punkt – auch wenn das
     // Tageslimit ausgeschöpft ist oder die Formel eines Spiels 0 ergibt.
-    $eval['points'] = max(1, (int)$eval['points']);
-    $eval['xp']     = max(1, (int)$eval['xp']);
+    // Kronendoku setzt no_minimum, wenn die Runde bereits vollständig über
+    // Zwischenwertungen bezahlt wurde; dann wäre ein weiterer Punkt doppelt.
+    $minimum = !empty($eval['no_minimum']) ? 0 : 1;
+    $eval['points'] = max($minimum, (int)$eval['points']);
+    $eval['xp']     = max($minimum, (int)$eval['xp']);
 
     $earnedToday = (int)db_val(
         'SELECT COALESCE(SUM(delta), 0) FROM point_transactions
@@ -280,19 +296,149 @@ function apply_daily_cap(int $userId, array $eval): array
     if ($eval['points'] <= $remaining) return $eval;
 
     if ($remaining <= 0) {
-        $eval['points'] = 1;
+        $eval['points'] = $minimum;
         // Auch XP am Limit deckeln: Sonst ließen sich mit vielen sehr kurzen
         // Runden weiterhin große XP-Mengen farmen, obwohl keine Punkte mehr
         // gutgeschrieben werden.
-        $eval['xp'] = 1;
-        $eval['reason'] .= ' (Tageslimit erreicht – Mindestpunkt)';
+        $eval['xp'] = $minimum;
+        $eval['reason'] .= $minimum > 0
+            ? ' (Tageslimit erreicht – Mindestpunkt)'
+            : ' (Tageslimit erreicht – bereits vorab gutgeschrieben)';
     } else {
         $ratio = $remaining / $eval['points'];
-        $eval['xp'] = max(1, (int)ceil($eval['xp'] * $ratio));
+        $eval['xp'] = max($minimum, (int)ceil($eval['xp'] * $ratio));
         $eval['points'] = $remaining;
         $eval['reason'] .= ' (Tageslimit reduziert)';
     }
     return $eval;
+}
+
+/**
+ * Kronendoku: Belohnung für den aktuellen Rundenstand sofort gutschreiben.
+ *
+ * Die Runde läuft nach dem Lösen eines Rätsels weiter. Ohne diese
+ * Zwischenwertung gingen Punkte und XP verloren, wenn der Spieler statt
+ * "Runde beenden" direkt das nächste Rätsel startet (oder die Seite schließt).
+ * Die Endwertung zieht die bereits gutgeschriebenen Beträge wieder ab.
+ *
+ * Läuft innerhalb der Transaktion des Aufrufers und sperrt zuerst die
+ * Session (durch den Aufrufer) und dann die Statistikzeile – dieselbe
+ * Reihenfolge wie evaluate_and_award().
+ *
+ * @param array $session game_sessions-Zeile inkl. game_id
+ * @param array $state   Session-State; awarded_points/awarded_xp werden erhöht
+ * @return array|null null, wenn nichts (mehr) gutzuschreiben ist
+ */
+function meowdoku_award_progress(PDO $pdo, array $session, array &$state, int $userId): ?array
+{
+    // Die Tages-Challenge wird erst nach dem letzten Rätsel gewertet; eine
+    // Zwischenwertung würde den einen Tagesversuch vorzeitig abrechnen.
+    if (!empty($state['daily'])) return null;
+
+    $summary = meowdoku_summary($state);
+    $solved = (int)($summary['solved'] ?? 0);
+    if ($solved < 1) return null;
+
+    // Dieselbe Zeitprüfung wie score_meowdoku(): eine Runde dauert mindestens
+    // MEOWDOKU_MIN_ROUND_SECONDS, jedes gelöste Rätsel mindestens
+    // MEOWDOKU_MIN_LEVEL_SECONDS. Ohne diese Prüfung würde die
+    // Sofortgutschrift die Endwertung umgehen.
+    $sessionStartedAt = (int)strtotime((string)($session['started_at'] ?? ''));
+    $now = time();
+    $roundElapsed = $sessionStartedAt > 0 ? max(0, $now - $sessionStartedAt) : 0;
+    if ($roundElapsed < MEOWDOKU_MIN_ROUND_SECONDS) return null;
+    // Dieselbe Obergrenze wie evaluate_and_award(): abgelaufene Sessions
+    // dürfen nicht über die Sofortgutschrift doch noch Punkte erhalten.
+    if ($roundElapsed > 86400) return null;
+
+    // Dieselbe per-Level-Prüfung wie score_meowdoku(): Ein zu schnelles
+    // Rätsel bekommt keine Gutschrift, spätere normale Rätsel aber schon.
+    $plausible = meowdoku_plausible_summary($state, $sessionStartedAt, $now);
+    if ($plausible['timed']) {
+        $eligibleSolved = (int)$plausible['solved'];
+        $eligibleStars = (int)$plausible['stars'];
+        $eligiblePerfect = !empty($plausible['perfect']);
+    } else {
+        // Alte Spielstände ohne Zeitstempel: bisherige Rundendauer-Prüfung.
+        if ($roundElapsed < $solved * MEOWDOKU_MIN_LEVEL_SECONDS) return null;
+        $eligibleSolved = $solved;
+        $eligibleStars = (int)$summary['stars'];
+        $eligiblePerfect = !empty($summary['perfect']);
+    }
+    if ($eligibleSolved < 1) return null;
+
+    $eligibleSummary = [
+        'solved'  => $eligibleSolved,
+        'stars'   => $eligibleStars,
+        'perfect' => $eligiblePerfect,
+        'resets'  => (int)($summary['resets'] ?? 0),
+    ];
+    $targetPoints = meowdoku_round_points($eligibleSummary);
+    $targetXp = (int)ceil($targetPoints / 2);
+    $paidPoints = max(0, (int)($state['awarded_points'] ?? 0));
+    $paidXp = max(0, (int)($state['awarded_xp'] ?? 0));
+
+    $points = $targetPoints - $paidPoints;
+    $xp = max(0, $targetXp - $paidXp);
+    if ($points <= 0) return null;
+
+    // Dasselbe Tageslimit wie bei der Endwertung, nur ohne Mindestpunkt: Wenn
+    // heute schon genug verdient wurde, wird diese Zwischenstufe übersprungen.
+    $capped = false;
+    $earnedToday = (int)db_val(
+        'SELECT COALESCE(SUM(delta), 0) FROM point_transactions
+          WHERE user_id = ? AND delta > 0 AND created_at >= CURDATE()',
+        [$userId]
+    );
+    $remaining = max(0, POINTS_DAILY_CAP - $earnedToday);
+    if ($points > $remaining) {
+        if ($remaining <= 0) return null;
+        $xp = max(0, (int)ceil($xp * ($remaining / $points)));
+        $points = $remaining;
+        $capped = true;
+    }
+    if ($points <= 0) return null;
+
+    $stats = db_row('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE', [$userId]);
+    if (!$stats) {
+        $pdo->prepare('INSERT IGNORE INTO user_stats (user_id) VALUES (?)')->execute([$userId]);
+        $stats = db_row('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE', [$userId]);
+    }
+
+    $oldLevel = (int)($stats['level'] ?? 1);
+    $newXp = (int)($stats['total_xp'] ?? 0) + $xp;
+    [$newLevel] = level_from_xp($newXp);
+
+    $pdo->prepare('UPDATE user_stats SET
+                      total_points = total_points + ?,
+                      total_xp     = total_xp + ?,
+                      level        = ?,
+                      updated_at   = NOW()
+                    WHERE user_id = ?')
+        ->execute([$points, $xp, $newLevel, $userId]);
+
+    $reason = 'Kronendoku: ' . $eligibleSolved . ' Rätsel (Zwischenwertung)'
+        . ($capped ? ' (Tageslimit reduziert)' : '');
+    $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, game_id, created_at)
+                    VALUES (?, ?, ?, ?, NOW())')
+        ->execute([$userId, $points, $reason, (int)$session['game_id']]);
+    if ($xp > 0) {
+        $pdo->prepare('INSERT INTO xp_transactions (user_id, delta, reason, game_id, created_at)
+                        VALUES (?, ?, ?, ?, NOW())')
+            ->execute([$userId, $xp, $reason, (int)$session['game_id']]);
+    }
+
+    $state['awarded_points'] = $paidPoints + $points;
+    $state['awarded_xp'] = $paidXp + $xp;
+
+    return [
+        'points'       => $points,
+        'xp'           => $xp,
+        'level'        => (int)$newLevel,
+        'level_up'     => (int)$newLevel > $oldLevel,
+        'total_points' => (int)$state['awarded_points'],
+        'total_xp'     => (int)$state['awarded_xp'],
+    ];
 }
 
 /** Int-Validierung mit Range */
@@ -941,35 +1087,73 @@ function score_meowdoku(array $session, array $result, int $serverDuration): arr
         json_error('Die Tages-Challenge umfasst genau ' . $dailyLevels . ' Rätsel.', 422);
     }
 
-    if ($serverDuration < 5) json_error('Ergebnis zu schnell eingereicht.');
-    if ($serverDuration < $solved * 4) json_error('Spieldauer unplausibel.');
+    if ($serverDuration < MEOWDOKU_MIN_ROUND_SECONDS) json_error('Ergebnis zu schnell eingereicht.');
 
-    $cleared = $solved >= MEOWDOKU_CLEAR_LEVELS;
-    $perfect = !empty($summary['perfect']);
+    // Dieselbe Plausibilitätsprüfung pro Level wie die Sofortgutschrift:
+    // Ein zu schnelles Rätsel wird nicht bezahlt, blockiert aber auch keine
+    // späteren normalen Rätsel. Alte Spielstände ohne Zeitstempel fallen auf
+    // die bisherige Rundendauer-Prüfung zurück.
+    $sessionStartedAt = (int)strtotime((string)($session['started_at'] ?? ''));
+    $plausible = meowdoku_plausible_summary($state, $sessionStartedAt, time());
+    if (!$plausible['timed']) {
+        if ($serverDuration < $solved * MEOWDOKU_MIN_LEVEL_SECONDS) json_error('Spieldauer unplausibel.');
+        $eligibleSolved = $solved;
+        $eligibleStars = (int)$summary['stars'];
+        $eligiblePerfect = !empty($summary['perfect']);
+    } else {
+        $eligibleSolved = (int)$plausible['solved'];
+        $eligibleStars = (int)$plausible['stars'];
+        $eligiblePerfect = !empty($plausible['perfect']);
+        if ($eligibleSolved < 1) json_error('Spieldauer unplausibel.');
+        if ($isDaily && $eligibleSolved < $dailyLevels) {
+            json_error('Die Tages-Challenge enthält ein unplausibles Rätsel.', 422);
+        }
+    }
+
+    $eligibleSummary = [
+        'solved'  => $eligibleSolved,
+        'stars'   => $eligibleStars,
+        'perfect' => $eligiblePerfect,
+        'resets'  => (int)$summary['resets'],
+    ];
+    $cleared = $eligibleSolved >= MEOWDOKU_CLEAR_LEVELS;
+    $perfect = $eligiblePerfect;
     $flags = 0;
     if ($perfect) $flags |= 1;
     if ($cleared) $flags |= 2;
     if ($cleared && (int)$summary['resets'] === 0) $flags |= 4;
 
-    $points = 18 * $solved + 3 * (int)$summary['stars'] + ($cleared ? 40 : 0);
-    $points = max(1, min(450, $points));
+    // Punkte für die plausiblen Rätsel. Bereits nach einzelnen Rätseln
+    // gutgeschriebene Beträge werden nur noch abgezogen, nicht erneut gezahlt.
+    $targetPoints = meowdoku_round_points($eligibleSummary);
+    $targetXp = (int)ceil($targetPoints / 2);
+    $paidPoints = max(0, (int)($state['awarded_points'] ?? 0));
+    $paidXp = max(0, (int)($state['awarded_xp'] ?? 0));
+    $points = max(0, $targetPoints - $paidPoints);
+    $xp = max(0, $targetXp - $paidXp);
 
     $won = $isDaily || $cleared;
-    $starsTotal = (int)$summary['stars'];
+    $starsTotal = $eligibleStars;
 
     return [
         'points'      => $points,
-        'xp'          => (int)ceil($points / 2),
+        'xp'          => $xp,
+        'already_points' => $paidPoints,
+        'already_xp'  => $paidXp,
+        'no_minimum'  => $paidPoints > 0,
         'score_value' => $solved,
         'aux_value'   => $flags,
         'won'         => $won,
         'reason'      => 'Kronendoku: ' . $solved . ' Rätsel, ' . $starsTotal . ($starsTotal === 1 ? ' Stern' : ' Sterne') . ($isDaily ? ' (Daily)' : ''),
         'detail'      => [
             'levels'  => $solved,
-            'stars'   => (int)$summary['stars'],
+            'eligible_levels' => $eligibleSolved,
+            'stars'   => $eligibleStars,
             'perfect' => $perfect,
             'resets'  => (int)$summary['resets'],
             'duration'=> $serverDuration,
+            'awarded_points' => $paidPoints,
+            'awarded_xp' => $paidXp,
             'daily'   => $isDaily,
             'daily_levels' => $isDaily ? $dailyLevels : null,
             'verified'=> 'server',

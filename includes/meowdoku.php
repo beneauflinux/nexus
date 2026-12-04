@@ -20,6 +20,11 @@ require_once __DIR__ . '/game2048.php'; // rng2048_next (mulberry32)
 if (!defined('MEOWDOKU_MAX_LEVELS'))   define('MEOWDOKU_MAX_LEVELS', 200);
 if (!defined('MEOWDOKU_CLEAR_LEVELS')) define('MEOWDOKU_CLEAR_LEVELS', 10);
 if (!defined('MEOWDOKU_HEARTS'))       define('MEOWDOKU_HEARTS', 3);
+// Mindestdauer wie in score_meowdoku(): eine Runde dauert mindestens fünf
+// Sekunden, je gelöstem Rätsel mindestens vier. Dieselben Werte gelten für die
+// Sofortgutschrift, damit sie die Endwertung nicht umgeht.
+if (!defined('MEOWDOKU_MIN_ROUND_SECONDS')) define('MEOWDOKU_MIN_ROUND_SECONDS', 5);
+if (!defined('MEOWDOKU_MIN_LEVEL_SECONDS')) define('MEOWDOKU_MIN_LEVEL_SECONDS', 4);
 
 /** Brettgröße je Schwierigkeit. */
 function meowdoku_config(string $difficulty): array
@@ -849,6 +854,72 @@ function meowdoku_summary(array $state): array
     ];
 }
 
+/**
+ * Plausible gelöste Rätsel anhand der Level-Zeitstempel.
+ *
+ * `timed` ist false, wenn noch kein gelöstes Level Zeitstempel besitzt (alte
+ * Spielstände). Dann verwendet der Aufrufer weiterhin die bisherige
+ * Rundendauer-Prüfung. Sobald Zeitstempel vorhanden sind, zählt jedes Rätsel
+ * einzeln: zu schnelle Level werden übersprungen, spätere normale Level aber
+ * weiterhin belohnt.
+ *
+ * @return array{timed:bool,solved:int,stars:int,perfect:bool,resets:int,total_solved:int}
+ */
+function meowdoku_plausible_summary(array $state, int $sessionStartedAt, int $now): array
+{
+    $summary = meowdoku_summary($state);
+    $timed = false;
+    $solved = 0;
+    $stars = 0;
+    $perfect = false;
+
+    foreach ($state['levels'] as $level) {
+        if (empty($level['solved'])) break;
+
+        $startedAt = (int)($level['started_at'] ?? 0);
+        $solvedAt = (int)($level['solved_at'] ?? 0);
+        if ($startedAt > 0 || $solvedAt > 0) $timed = true;
+
+        $measureStart = $startedAt > 0 ? $startedAt : $sessionStartedAt;
+        $measureEnd = $solvedAt > 0 ? $solvedAt : $now;
+        $seconds = ($measureStart > 0 && $measureEnd >= $measureStart)
+            ? $measureEnd - $measureStart
+            : 0;
+        if ($seconds < MEOWDOKU_MIN_LEVEL_SECONDS) continue;
+
+        $solved++;
+        $levelStars = max(1, min(3, (int)($level['stars'] ?? 1)));
+        $stars += $levelStars;
+        if ($levelStars >= 3) $perfect = true;
+    }
+
+    return [
+        'timed'        => $timed,
+        'solved'       => $solved,
+        'stars'        => $stars,
+        'perfect'      => $perfect,
+        'resets'       => (int)$summary['resets'],
+        'total_solved' => (int)$summary['solved'],
+    ];
+}
+
+/**
+ * Belohnung für den aktuellen Rundenstand (ohne Tageslimit).
+ *
+ * Wird sowohl für die Zwischenwertung nach jedem gelösten Rätsel als auch
+ * für die Endwertung verwendet. So verwenden beide exakt dieselbe Formel;
+ * die Endwertung zieht nur die bereits gutgeschriebenen Beträge ab.
+ *
+ * @param array $summary Ergebnis von meowdoku_summary()
+ */
+function meowdoku_round_points(array $summary): int
+{
+    $solved = max(0, (int)($summary['solved'] ?? 0));
+    $stars  = max(0, (int)($summary['stars'] ?? 0));
+    $points = 18 * $solved + 3 * $stars + ($solved >= MEOWDOKU_CLEAR_LEVELS ? 40 : 0);
+    return max(0, min(450, $points));
+}
+
 /** Aktuelles Rätsel leeren; zählt als Reset und deckelt die Sterne auf 1. */
 function meowdoku_reset_level(array &$level): void
 {
@@ -856,6 +927,10 @@ function meowdoku_reset_level(array &$level): void
     $level['crowns'] = [];
     $level['marks'] = [];
     $level['resets'] = (int)($level['resets'] ?? 0) + 1;
+    // Der Reset beginnt einen neuen Versuch: Die Plausibilitätsprüfung pro
+    // Level misst ab jetzt, nicht die Zeit vor dem Reset.
+    $level['started_at'] = time();
+    $level['solved_at'] = null;
 }
 
 /**
@@ -903,8 +978,10 @@ function meowdoku_apply_target(array &$level, int $cell, string $target): array
                 $result['wrong'] = true;
 
                 if ($level['hearts'] <= 0) {
-                    $level['resets'] = (int)($level['resets'] ?? 0) + 1;
-                    $level['hearts'] = MEOWDOKU_HEARTS;
+                    // Derselbe Reset-Pfad wie beim manuellen Neustart: Auch der
+                    // automatische Reset beginnt einen neuen Versuch und setzt
+                    // die Zeitmessung zurück.
+                    meowdoku_reset_level($level);
                     $crowns = [];
                     $marks = [];
                     $result['reset'] = true;

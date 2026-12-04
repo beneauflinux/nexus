@@ -248,11 +248,16 @@ $first = meowdoku_apply_target($level, $wrongCell, 'crown');
 check($first['wrong'] === true && $first['hearts'] === 2, 'regelwidrige Krone kostet ein Herz');
 check(!in_array($wrongCell, $level['crowns'], true), 'regelwidrige Krone wird nicht gesetzt');
 
+$level['started_at'] = time() - 30;
+$level['solved_at'] = time() - 20;
+$resetBefore = time();
 $second = meowdoku_apply_target($level, $wrongCell, 'crown');
 $third = meowdoku_apply_target($level, $wrongCell, 'crown');
 check($second['hearts'] === 1 && $third['reset'] === true, 'dritter Fehler setzt das Rätsel zurück');
 check($level['hearts'] === MEOWDOKU_HEARTS && $level['crowns'] === [] && $level['resets'] === 1,
     'Reset füllt Herzen auf und leert das Brett');
+check($level['started_at'] >= $resetBefore, 'automatischer Reset beginnt eine neue Levelzeit');
+check($level['solved_at'] === null, 'automatischer Reset löscht den alten Lösezeitpunkt');
 
 $mark = meowdoku_apply_target($level, 0, 'mark');
 check($mark['ok'] === true && in_array(0, $level['marks'], true), 'Markierung wird gesetzt');
@@ -299,10 +304,101 @@ $eval = score_meowdoku(
 );
 check($eval['score_value'] === 10, 'zehn gelöste Rätsel werden gezählt');
 check($eval['points'] === 18 * 10 + 3 * 29 + 40, 'Punkteformel passt', (string)$eval['points']);
+check(meowdoku_round_points(['solved' => 1, 'stars' => 3]) === 27, 'einzelnes Rätsel bringt 27 Punkte');
 check(($eval['aux_value'] & 1) !== 0, 'Perfekt-Flag wird gesetzt');
 check(($eval['aux_value'] & 4) !== 0, 'Ohne-Reset-Flag wird gesetzt');
 check($eval['won'] === true, 'zehn Rätsel gelten als gewonnene Runde');
 check($eval['detail']['verified'] === 'server', 'Wertung ist als serverseitig markiert');
+
+// Zwischenwertung: Bereits pro Rätsel gutgeschriebene Punkte dürfen bei der
+// Endwertung nicht ein zweites Mal gezahlt werden.
+$paidState = $state;
+$paidState['awarded_points'] = 18 * 10 + 3 * 29 + 40;
+$paidState['awarded_xp'] = (int)ceil((18 * 10 + 3 * 29 + 40) / 2);
+$paidEval = score_meowdoku(
+    ['difficulty' => 'medium', 'state_json' => json_encode($paidState)],
+    [],
+    600
+);
+check($paidEval['points'] === 0 && $paidEval['xp'] === 0,
+    'Endwertung zahlt bereits gutgeschriebene Rätsel nicht erneut',
+    $paidEval['points'] . '/' . $paidEval['xp']);
+check($paidEval['already_points'] === $paidState['awarded_points']
+    && $paidEval['already_xp'] === $paidState['awarded_xp'],
+    'bereits gutgeschriebene Beträge werden ausgewiesen');
+
+$partialState = $state;
+$partialState['levels'] = array_slice($state['levels'], 0, 2);
+$partialState['awarded_points'] = 18 + 3 * 2; // erstes Rätsel mit zwei Sternen
+$partialState['awarded_xp'] = (int)ceil($partialState['awarded_points'] / 2);
+$partialEval = score_meowdoku(
+    ['difficulty' => 'medium', 'state_json' => json_encode($partialState)],
+    [],
+    600
+);
+check($partialEval['points'] === (18 * 2 + 3 * 5) - $partialState['awarded_points'],
+    'Endwertung zahlt nur den noch offenen Rest',
+    (string)$partialEval['points']);
+
+// Ein schnelles Folgelevel darf eine bereits bezahlte Runde nicht nachträglich
+// verwerfen; es wird nur selbst nicht belohnt.
+$now = time();
+$mixedLevels = [
+    [
+        'n' => 6, 'regions' => [], 'solution' => [], 'crowns' => [], 'marks' => [],
+        'hearts' => 3, 'solved' => true, 'stars' => 3, 'resets' => 0, 'wrong' => 0,
+        'started_at' => $now - 10, 'solved_at' => $now,
+    ],
+    [
+        'n' => 6, 'regions' => [], 'solution' => [], 'crowns' => [], 'marks' => [],
+        'hearts' => 3, 'solved' => true, 'stars' => 3, 'resets' => 0, 'wrong' => 0,
+        'started_at' => $now, 'solved_at' => $now,
+    ],
+];
+$mixedState = [
+    'seed' => 1, 'difficulty' => 'easy', 'levels' => $mixedLevels,
+    'awarded_points' => 27, 'awarded_xp' => 14,
+];
+$mixedEval = score_meowdoku(
+    [
+        'difficulty' => 'easy',
+        'state_json' => json_encode($mixedState),
+        'started_at' => date('Y-m-d H:i:s', $now - 10),
+    ],
+    [],
+    10
+);
+check($mixedEval['points'] === 0 && $mixedEval['xp'] === 0,
+    'Endwertung zahlt das schnelle Folgelevel nicht nach',
+    $mixedEval['points'] . '/' . $mixedEval['xp']);
+check($mixedEval['detail']['eligible_levels'] === 1 && $mixedEval['won'] === false,
+    'Endwertung zählt nur das plausible Level und keine gewonnene Runde',
+    (string)$mixedEval['detail']['eligible_levels']);
+
+// Tages-Challenge: erst nach allen drei Rätseln werten, dann ganz normal.
+$dailyLevelsArray = [];
+for ($i = 0; $i < 3; $i++) {
+    $dailyLevelsArray[] = [
+        'n' => 7, 'regions' => [], 'solution' => [],
+        'crowns' => [], 'marks' => [], 'hearts' => 3,
+        'solved' => true, 'stars' => 3, 'resets' => 0, 'wrong' => 0,
+        'started_at' => 0, 'solved_at' => 0,
+    ];
+}
+$dailyState = [
+    'seed' => 3, 'difficulty' => 'medium', 'daily' => daily_today(),
+    'daily_levels' => 3, 'levels' => $dailyLevelsArray,
+];
+$dailyEval = score_meowdoku(
+    ['difficulty' => 'medium', 'state_json' => json_encode($dailyState)],
+    [],
+    60
+);
+check($dailyEval['won'] === true, 'Tages-Challenge nach drei Rätseln gewonnen');
+check($dailyEval['score_value'] === 3, 'Tages-Challenge zählt alle drei Rätsel');
+check($dailyEval['detail']['daily'] === true && $dailyEval['detail']['daily_levels'] === 3,
+    'Tages-Challenge ist als Daily markiert');
+check($dailyEval['points'] > 0, 'Tages-Challenge bringt Punkte', (string)$dailyEval['points']);
 
 $short = score_meowdoku(
     ['difficulty' => 'easy', 'state_json' => json_encode(['seed' => 2, 'difficulty' => 'easy', 'levels' => [

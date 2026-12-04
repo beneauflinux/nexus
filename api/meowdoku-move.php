@@ -87,6 +87,7 @@ try {
             'reset'         => false,
             'solved'        => !empty($level['solved']),
             'stars'         => (int)($level['stars'] ?? 0),
+            'award'         => null,
             'elapsed'       => $elapsed,
             'daily'         => $isDaily,
             'daily_levels'  => $isDaily ? $dailyLevels : null,
@@ -103,6 +104,17 @@ try {
 
     $state['levels'][$index] = $level;
     $state['levels'][$index]['last_req'] = $req;
+    if (!empty($result['solved'])) {
+        // Zeitstempel für die Plausibilitätsprüfung pro Level.
+        $state['levels'][$index]['solved_at'] = time();
+    }
+
+    // Belohnung für das gerade gelöste Rätsel sofort gutschreiben. Die Runde
+    // bleibt aktiv; die Endwertung zieht diese Beträge später wieder ab.
+    $award = !empty($result['solved'])
+        ? meowdoku_award_progress($pdo, $session, $state, (int)$user['id'])
+        : null;
+
     $pdo->prepare('UPDATE game_sessions SET state_json = ? WHERE id = ?')
         ->execute([json_encode($state, JSON_UNESCAPED_UNICODE), (int)$session['id']]);
 
@@ -118,6 +130,7 @@ try {
         'reset'         => (bool)$result['reset'],
         'solved'        => (bool)$result['solved'],
         'stars'         => (int)$result['stars'],
+        'award'         => $award,
         'elapsed'       => $elapsed,
         'daily'         => $isDaily,
         'daily_levels'  => $isDaily ? $dailyLevels : null,

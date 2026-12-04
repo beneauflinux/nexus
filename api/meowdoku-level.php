@@ -62,6 +62,17 @@ try {
     $levels = $state['levels'];
     $changed = false;
 
+    // Zeitstempel für die Plausibilitätsprüfung pro Level. Nur ungelöste
+    // Rätsel starten die Messung beim nächsten Laden; bereits gelöste Level
+    // (etwa beim Fortsetzen eines alten Spielstands) bleiben unberührt.
+    if (isset($levels[$levelNo - 1])
+        && empty($levels[$levelNo - 1]['solved'])
+        && empty($levels[$levelNo - 1]['started_at'])) {
+        $levels[$levelNo - 1]['started_at'] = time();
+        $state['levels'] = $levels;
+        $changed = true;
+    }
+
     if ($levelNo > count($levels)) {
         if ($levelNo !== count($levels) + 1) {
             $pdo->rollBack();
@@ -97,6 +108,8 @@ try {
             'resets'   => 0,
             'wrong'    => 0,
             'last_req' => '',
+            'started_at' => time(),
+            'solved_at' => null,
         ];
         $state['levels'] = $levels;
         $changed = true;

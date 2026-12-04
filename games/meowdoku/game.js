@@ -68,6 +68,7 @@
     saveTimerId: null,
     gen: 0,
     lastFocus: null,
+    lastAward: null,
     inertEls: [],
     tapTimerId: null,
     tapCell: -1,
@@ -1142,6 +1143,7 @@
   async function loadLevel(levelNo, opts) {
     if (S.loading) return false;
     cancelPendingTap();
+    S.lastAward = null;
     const epoch = S.gen;
     const loadId = ++S.loadSeq;
     S.loading = true;
@@ -1307,6 +1309,7 @@
     S.solved = parseInt(res.solved_levels, 10) || 0;
     S.stars = parseInt(res.stars_total, 10) || 0;
     if (res.elapsed) S.elapsed = Math.max(S.elapsed, parseInt(res.elapsed, 10) || 0);
+    if (res.solved) S.lastAward = res.award || null;
 
     render();
     if (res.wrong) wrongFeedback(cell, S.hearts, !!res.reset);
@@ -1391,6 +1394,15 @@
     render();
     const epoch = S.gen;
     const lastDaily = S.daily && S.solved >= S.dailyLevels;
+    let reward = '';
+    const award = S.lastAward;
+    if (award && parseInt(award.points, 10) > 0) {
+      reward = '💠 <strong>+' + (parseInt(award.points, 10) || 0) + ' Punkte</strong>'
+        + ' · +' + (parseInt(award.xp, 10) || 0) + ' XP';
+      if (award.level_up) {
+        reward += '<br>⭐ Level-Up! Level ' + (parseInt(award.level, 10) || 0) + '!';
+      }
+    }
     // Wie Blockfill: Das letzte Tagesrätsel wird ohne Extraklick gewertet.
     if (lastDaily) {
       setTimeout(function () {
@@ -1410,6 +1422,7 @@
           ['Herzen', String(S.hearts)],
           ['Rätsel', S.solved + (S.daily ? ' / ' + S.dailyLevels : '')],
         ],
+        reward: reward,
         actions: [
           {
             label: 'Weiter ▶ Rätsel ' + (S.level + 1),
@@ -1489,8 +1502,16 @@
 
     let reward = '';
     if (awarded) {
-      if (awarded.points > 0) {
-        reward += '💠 <strong>+' + awarded.points + ' Punkte</strong> · +' + awarded.xp + ' XP';
+      // run_points enthält auch die bereits pro Rätsel gutgeschriebenen
+      // Beträge; points ist nur der Rest, der beim Abschluss dazukommt.
+      const runPoints = awarded.run_points !== undefined
+        ? (parseInt(awarded.run_points, 10) || 0)
+        : (parseInt(awarded.points, 10) || 0);
+      const runXp = awarded.run_xp !== undefined
+        ? (parseInt(awarded.run_xp, 10) || 0)
+        : (parseInt(awarded.xp, 10) || 0);
+      if (runPoints > 0) {
+        reward += '💠 <strong>+' + runPoints + ' Punkte</strong> · +' + runXp + ' XP';
       }
       if (awarded.personal_best) reward += '<br>🚀 Neuer persönlicher Rekord!';
       if (awarded.level_up) reward += '<br>⭐ Level-Up! Level ' + awarded.level + '!';
@@ -1699,6 +1720,7 @@
     S.dailyLevels = DAILY_LEVELS;
     S.started = true;
     S.finished = false;
+    S.lastAward = null;
     S.level = 1;
     S.solved = 0;
     S.stars = 0;
@@ -1797,6 +1819,7 @@
     S.dailyLevels = clamp(parseInt(saved.dailyLevels, 10) || DAILY_LEVELS, 1, 20);
     S.started = true;
     S.finished = false;
+    S.lastAward = null;
     S.serverLevels = !P.isGuest && !!saved.serverLevels;
     S.token = typeof saved.token === 'string' ? saved.token : null;
     S.solved = clamp(parseInt(saved.solved, 10) || 0, 0, MAX_LEVELS);
@@ -1962,7 +1985,7 @@
         const epoch = S.gen;
         if (S.solved > 0 || S.crowns.length > 0 || S.marks.length > 0) {
           const ok = await P.confirm(
-            'Schwierigkeit wechseln? Die laufende Runde startet neu; das aktuelle Ergebnis wird nicht eingereicht.',
+            'Schwierigkeit wechseln? Die laufende Runde startet neu. Bereits gutgeschriebene Rätsel-Belohnungen bleiben; der Rundenabschluss wird nicht gewertet.',
             { title: 'Schwierigkeit wechseln', okLabel: 'Neu starten', cancelLabel: 'Weiter spielen' }
           );
           if (!ok) { syncDiffButtons(); btn.focus(); return; }

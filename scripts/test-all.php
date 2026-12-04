@@ -12,6 +12,7 @@
  *   5. scripts/maze-test.php        – Serverlevel, Replay, Labyrinth-Wertung
  *   6. scripts/newsletter-test.php – Double-Opt-in, Warteschlange, Retry, Versand
  *   7. scripts/meowdoku-selftest.php – Generator, 200 Level, Fallback, Herzen
+ *   8. scripts/meowdoku-reward-test.php – Sofortgutschrift und keine Doppelzahlung
  *
  * Danach wird der Server wieder beendet. Exit-Code 0 nur, wenn alle Tests
  * bestanden sind. Der Lauf setzt NEXUS_MAIL_DRY_RUN=1, damit der HTTP-Server
@@ -182,6 +183,7 @@ $tests = [
     ['Shop & Premium-Gates', 'scripts/store-test.php'],
     ['Newsletter',          'scripts/newsletter-test.php'],
     ['Kronendoku',          'scripts/meowdoku-selftest.php'],
+    ['Kronendoku-Belohnungen', 'scripts/meowdoku-reward-test.php'],
 ];
 
 $results = [];
