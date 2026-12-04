@@ -252,9 +252,10 @@ function http_reward_test(string $baseUrl, PDO $pdo): void
         check($zeroPoints === 0 && $zeroXp === 0, 'keine 0-Punkte-/0-XP-Buchungen in der Historie',
             $zeroPoints . '/' . $zeroXp);
 
-        // Tages-Challenge: keine Sofortgutschrift, erst nach dem letzten der
-        // drei Rätsel. Die Punkte dürfen sich beim ersten Rätsel nicht ändern.
-        $beforeDaily = db_row('SELECT total_points FROM user_stats WHERE user_id = ?', [$userId]);
+        // Tages-Challenge: keine Sofortgutschrift; erst nach allen drei
+        // Rätseln wird die Runde gewertet. Jedes Level bekommt eine echte
+        // Mindestdauer, damit die serverseitige Plausibilitätsprüfung greift.
+        $beforeDaily = db_row('SELECT total_points, total_xp FROM user_stats WHERE user_id = ?', [$userId]);
         $dailyStart = $client->api('/api/start-game.php', [
             'game_key' => 'meowdoku', 'difficulty' => 'easy', 'daily' => true,
         ]);
@@ -263,35 +264,130 @@ function http_reward_test(string $baseUrl, PDO $pdo): void
             && preg_match('/^[a-f0-9]{64}$/', $dailyToken) === 1,
             'Tages-Challenge startet', (string)($dailyStart['error'] ?? ''));
         if ($dailyToken !== '') {
-            $dailyLevel = $client->api('/api/meowdoku-level.php', ['token' => $dailyToken, 'level' => 1]);
-            check(($dailyLevel['ok'] ?? false) === true, 'Daily-Level 1 lässt sich laden',
-                (string)($dailyLevel['error'] ?? ''));
-
             $dailySession = db_row('SELECT difficulty, state_json FROM game_sessions WHERE token = ?', [$dailyToken]);
             $dailyState = json_decode((string)($dailySession['state_json'] ?? ''), true);
             $dailySeed = is_array($dailyState) ? (int)($dailyState['seed'] ?? 0) : 0;
             $dailyDifficulty = (string)($dailySession['difficulty'] ?? 'easy');
-            $dailyPuzzle = meowdoku_generate($dailyDifficulty, meowdoku_level_seed($dailySeed, 1));
-            sleep(6);
+            $dailyLevels = max(1, (int)($dailyState['daily_levels'] ?? 3));
+            $dailySolved = 0;
+            check($dailyLevels === 3, 'Daily besteht aus genau drei Rätseln', (string)$dailyLevels);
+            $dailyScoreCount = (int)db_val(
+                'SELECT COUNT(*) FROM game_scores WHERE user_id = ?',
+                [$userId]
+            );
 
-            $dailyLast = null;
-            foreach ($dailyPuzzle['solution'] as $cell) {
-                $dailyLast = $client->api('/api/meowdoku-move.php', [
+            for ($dailyNo = 1; $dailyNo <= $dailyLevels; $dailyNo++) {
+                $dailyLevel = $client->api('/api/meowdoku-level.php', [
                     'token' => $dailyToken,
-                    'level' => 1,
-                    'cell' => (int)$cell,
-                    'target' => 'crown',
-                    'req' => bin2hex(random_bytes(6)),
+                    'level' => $dailyNo,
                 ]);
-                if (($dailyLast['ok'] ?? false) !== true) break;
+                check(($dailyLevel['ok'] ?? false) === true,
+                    'Daily-Level ' . $dailyNo . ' lässt sich laden',
+                    (string)($dailyLevel['error'] ?? ''));
+                if (($dailyLevel['ok'] ?? false) !== true) break;
+
+                $dailyPuzzle = meowdoku_generate(
+                    $dailyDifficulty,
+                    meowdoku_level_seed($dailySeed, $dailyNo)
+                );
+                sleep(5);
+
+                $dailyLast = null;
+                foreach ($dailyPuzzle['solution'] as $cell) {
+                    $dailyLast = $client->api('/api/meowdoku-move.php', [
+                        'token' => $dailyToken,
+                        'level' => $dailyNo,
+                        'cell' => (int)$cell,
+                        'target' => 'crown',
+                        'req' => bin2hex(random_bytes(6)),
+                    ]);
+                    if (($dailyLast['ok'] ?? false) !== true) break;
+                }
+                check(($dailyLast['solved'] ?? false) === true,
+                    'Daily-Level ' . $dailyNo . ' gilt als gelöst',
+                    (string)($dailyLast['error'] ?? ''));
+                check(($dailyLast['award'] ?? null) === null,
+                    'Daily-Level ' . $dailyNo . ' wird nicht zwischengewertet');
+                if (($dailyLast['solved'] ?? false) !== true) break;
+                $dailySolved++;
+
+                $afterLevel = db_row('SELECT total_points, total_xp FROM user_stats WHERE user_id = ?', [$userId]);
+                check((int)($afterLevel['total_points'] ?? 0) === (int)($beforeDaily['total_points'] ?? 0)
+                    && (int)($afterLevel['total_xp'] ?? 0) === (int)($beforeDaily['total_xp'] ?? 0),
+                    'Daily-Level ' . $dailyNo . ' verändert Punkte und XP nicht');
+                $openAttempt = db_row(
+                    'SELECT finished_at FROM daily_attempts
+                      WHERE user_id = ? AND game_key = ? AND challenge_date = ?',
+                    [$userId, 'meowdoku', daily_today()]
+                );
+                check($openAttempt !== null && $openAttempt['finished_at'] === null,
+                    'Daily-Versuch bleibt nach Level ' . $dailyNo . ' offen');
+                $scoresNow = (int)db_val(
+                    'SELECT COUNT(*) FROM game_scores WHERE user_id = ?',
+                    [$userId]
+                );
+                check($scoresNow === $dailyScoreCount,
+                    'Daily-Level ' . $dailyNo . ' erzeugt noch keinen Spieleintrag',
+                    $scoresNow . '/' . $dailyScoreCount);
             }
-            check(($dailyLast['solved'] ?? false) === true, 'Daily-Level 1 gilt als gelöst',
-                (string)($dailyLast['error'] ?? ''));
-            check(($dailyLast['award'] ?? null) === null,
-                'Tages-Challenge wird nicht zwischengewertet');
-            $afterDaily = db_row('SELECT total_points FROM user_stats WHERE user_id = ?', [$userId]);
-            check((int)($afterDaily['total_points'] ?? 0) === (int)($beforeDaily['total_points'] ?? 0),
-                'Daily-Level 1 verändert die Punkte nicht');
+
+            check($dailySolved === $dailyLevels, 'alle drei Daily-Rätsel sind gelöst',
+                $dailySolved . '/' . $dailyLevels);
+            if ($dailySolved === $dailyLevels) {
+                $dailySubmit = $client->api('/api/submit-score.php', [
+                    'token' => $dailyToken,
+                    'result' => [],
+                ]);
+                check(($dailySubmit['ok'] ?? false) === true,
+                    'Tages-Challenge lässt sich abschließen',
+                    (string)($dailySubmit['error'] ?? ''));
+                $dailyPoints = (int)($dailySubmit['points'] ?? 0);
+                check($dailyPoints > 0 && (int)($dailySubmit['run_points'] ?? 0) === $dailyPoints,
+                    'Daily wird erst nach dem letzten Rätsel gewertet',
+                    (string)$dailyPoints . '/' . (string)($dailySubmit['run_points'] ?? ''));
+                check($dailyPoints > 81, 'Daily enthält den Tagesbonus', (string)$dailyPoints);
+                check(isset($dailySubmit['daily_result'])
+                    && ($dailySubmit['daily_result']['value_format'] ?? '') === 'time'
+                    && (int)($dailySubmit['daily_result']['score_value'] ?? 0) > 0,
+                    'Daily-Ergebnis wird mit Serverzeit zurückgegeben');
+
+                $dailyAttempt = db_row(
+                    'SELECT finished_at, points, score_value, assisted FROM daily_attempts
+                      WHERE user_id = ? AND game_key = ? AND challenge_date = ?',
+                    [$userId, 'meowdoku', daily_today()]
+                );
+                check($dailyAttempt !== null && $dailyAttempt['finished_at'] !== null,
+                    'Daily-Versuch ist abgeschlossen');
+                check((int)($dailyAttempt['points'] ?? 0) === $dailyPoints,
+                    'Daily-Versuch speichert die Rundenpunkte',
+                    (string)($dailyAttempt['points'] ?? ''));
+                check((int)($dailyAttempt['score_value'] ?? 0) > 0
+                    && (int)($dailyAttempt['assisted'] ?? 1) === 0,
+                    'Daily-Versuch speichert Zeit und unmaskiertes Ergebnis');
+                check((int)($dailyAttempt['score_value'] ?? 0)
+                    === (int)($dailySubmit['daily_result']['score_value'] ?? -1),
+                    'Daily-Versuch und Antwort zeigen dieselbe Serverzeit',
+                    (string)($dailyAttempt['score_value'] ?? '') . '/'
+                    . (string)($dailySubmit['daily_result']['score_value'] ?? ''));
+
+                $dailyScore = db_row(
+                    'SELECT points_earned, xp_earned FROM game_scores WHERE user_id = ? ORDER BY id DESC LIMIT 1',
+                    [$userId]
+                );
+                check((int)($dailyScore['points_earned'] ?? 0) === $dailyPoints,
+                    'Daily-Spieleintrag zeigt die vollen Punkte',
+                    (string)($dailyScore['points_earned'] ?? ''));
+                check((int)($dailyScore['xp_earned'] ?? 0) === (int)($dailySubmit['xp'] ?? -1),
+                    'Daily-Spieleintrag zeigt die vollen XP',
+                    (string)($dailyScore['xp_earned'] ?? '') . '/'
+                    . (string)($dailySubmit['xp'] ?? ''));
+
+                $afterDaily = db_row('SELECT total_points, total_xp FROM user_stats WHERE user_id = ?', [$userId]);
+                check((int)($afterDaily['total_points'] ?? 0) >= (int)($beforeDaily['total_points'] ?? 0) + $dailyPoints,
+                    'Daily-Punkte landen in der Statistik');
+                check((int)($afterDaily['total_xp'] ?? 0) >= (int)($beforeDaily['total_xp'] ?? 0) + (int)($dailySubmit['xp'] ?? 0),
+                    'Daily-XP landen in der Statistik');
+            }
         }
     } finally {
         if ($userId > 0) {
@@ -475,6 +571,27 @@ try {
     check($expiredAward === null, 'abgelaufene Session wird nicht sofort gutgeschrieben');
     $expiredStats = db_row('SELECT total_points FROM user_stats WHERE user_id = ?', [$expiredUserId]);
     check((int)$expiredStats['total_points'] === 0, 'abgelaufene Session verändert die Statistik nicht');
+
+    echo "\nSofortgutschrift am Tageslimit\n";
+    $capSuffix = bin2hex(random_bytes(4));
+    $pdo->prepare('INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)')
+        ->execute(['mk-cap-' . $capSuffix, 'mk-cap-' . $capSuffix . '@example.test', 'test']);
+    $capUserId = (int)$pdo->lastInsertId();
+    $pdo->prepare('INSERT INTO user_stats (user_id) VALUES (?)')->execute([$capUserId]);
+    $capToken = bin2hex(random_bytes(32));
+    $capState = ['seed' => 1, 'difficulty' => 'easy', 'levels' => [solved_level(3)]];
+    $pdo->prepare('INSERT INTO game_sessions (user_id, game_id, difficulty, token, state_json, started_at, status)
+                   VALUES (?, ?, ?, ?, ?, DATE_SUB(NOW(), INTERVAL 10 SECOND), "active")')
+        ->execute([$capUserId, (int)$game['id'], 'easy', $capToken, json_encode($capState, JSON_UNESCAPED_UNICODE)]);
+    $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, created_at)
+                   VALUES (?, ?, ?, NOW())')
+        ->execute([$capUserId, POINTS_DAILY_CAP, 'Test: Tageslimit ausgeschöpft']);
+    $capSession = db_row('SELECT * FROM game_sessions WHERE token = ?', [$capToken]);
+    $capAward = meowdoku_award_progress($pdo, $capSession, $capState, $capUserId);
+    check($capAward === null, 'Sofortgutschrift respektiert das ausgeschöpfte Tageslimit');
+    $capStats = db_row('SELECT total_points, total_xp FROM user_stats WHERE user_id = ?', [$capUserId]);
+    check((int)($capStats['total_points'] ?? 0) === 0 && (int)($capStats['total_xp'] ?? 0) === 0,
+        'ausgeschöpftes Tageslimit verändert die Statistik nicht');
 
     echo "\nTages-Challenge\n";
     $dailyState = [

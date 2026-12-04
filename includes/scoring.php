@@ -182,22 +182,20 @@ function evaluate_and_award(string $token, array $result): array
         // Tages-Challenge-Versuch abschließen (gleiche Transaktion).
         $dailyResult = daily_finish($pdo, $session, $eval);
 
-        // User-Statistiken + Level atomar aktualisieren. Fehlt die Zeile
-        // (Altkonto), erst anlegen – sonst gingen Punkte/XP still verloren.
-        $stats = db_row('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE', [$user['id']]);
-        if (!$stats) {
-            $pdo->prepare('INSERT IGNORE INTO user_stats (user_id) VALUES (?)')->execute([$user['id']]);
-            $stats = db_row('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE', [$user['id']]);
-        }
-        $oldXp = (int)$stats['total_xp'];
-        $newXp = $oldXp + $eval['xp'];
-        $oldLevel = (int)$stats['level'];
-        [$newLevel] = level_from_xp($newXp);
+        // Punkte, XP und Level über den gemeinsamen Ledger-Helper buchen
+        // (derselbe Pfad wie die Kronendoku-Sofortgutschrift).
+        $credit = credit_reward(
+            $pdo,
+            (int)$user['id'],
+            (int)$session['game_id'],
+            (int)$eval['points'],
+            (int)$eval['xp'],
+            (string)$eval['reason']
+        );
+        $oldLevel = $credit['old_level'];
 
+        // Spielezähler und Sieg/Niederlage/Remis getrennt fortschreiben.
         $pdo->prepare('UPDATE user_stats SET
-                          total_points = total_points + ?,
-                          total_xp     = total_xp + ?,
-                          level        = ?,
                           games_played = games_played + 1,
                           wins         = wins + ?,
                           losses       = losses + ?,
@@ -205,27 +203,11 @@ function evaluate_and_award(string $token, array $result): array
                           updated_at   = NOW()
                         WHERE user_id = ?')
             ->execute([
-                $eval['points'], $eval['xp'], $newLevel,
                 $eval['won'] ? 1 : 0,
                 ($eval['outcome'] ?? '') === 'loss' ? 1 : 0,
                 ($eval['outcome'] ?? '') === 'draw' ? 1 : 0,
                 $user['id'],
             ]);
-
-        // Transaktionshistorie
-        // Keine 0-Punkte-/0-XP-Buchungen, wenn eine Runde bereits vollständig
-        // über Zwischenwertungen bezahlt wurde; der Spieleintrag enthält
-        // trotzdem die volle Rundenbelohnung.
-        if ((int)$eval['points'] > 0) {
-            $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, game_id, created_at)
-                            VALUES (?, ?, ?, ?, NOW())')
-                ->execute([$user['id'], $eval['points'], $eval['reason'], $session['game_id']]);
-        }
-        if ((int)$eval['xp'] > 0) {
-            $pdo->prepare('INSERT INTO xp_transactions (user_id, delta, reason, game_id, created_at)
-                            VALUES (?, ?, ?, ?, NOW())')
-                ->execute([$user['id'], $eval['xp'], $eval['reason'], $session['game_id']]);
-        }
         // Persönlicher Rekord gebrochen? (vor Achievement-Check, damit es zählt)
         if ($recordBroken) {
             unlock_achievement($pdo, $user['id'], 'record_break', $eval['reason']);
@@ -276,18 +258,19 @@ function evaluate_and_award(string $token, array $result): array
 // ------------------------------------------------------------------ Spielregeln
 
 /**
- * Tageslimit für verdiente Punkte (POINTS_DAILY_CAP).
- * Überschreitet die Belohnung das Tageslimit, wird sie proportional gekürzt.
+ * Tageslimit auf eine Belohnung anwenden.
+ *
+ * Das Minimum ist explizit: normale Partien sichern mindestens einen Punkt,
+ * eine Kronendoku-Runde, die bereits vollständig über Zwischenwertungen
+ * bezahlt wurde, darf dagegen keinen zusätzlichen Punkt erhalten.
+ *
+ * @return array{points:int,xp:int,reason:string}
  */
-function apply_daily_cap(int $userId, array $eval): array
+function cap_reward(int $userId, int $points, int $xp, int $minimum, string $reason): array
 {
-    // Jede abgeschlossene Partie bringt mindestens einen Punkt – auch wenn das
-    // Tageslimit ausgeschöpft ist oder die Formel eines Spiels 0 ergibt.
-    // Kronendoku setzt no_minimum, wenn die Runde bereits vollständig über
-    // Zwischenwertungen bezahlt wurde; dann wäre ein weiterer Punkt doppelt.
-    $minimum = !empty($eval['no_minimum']) ? 0 : 1;
-    $eval['points'] = max($minimum, (int)$eval['points']);
-    $eval['xp']     = max($minimum, (int)$eval['xp']);
+    $minimum = max(0, $minimum);
+    $points = max($minimum, $points);
+    $xp = max($minimum, $xp);
 
     $earnedToday = (int)db_val(
         'SELECT COALESCE(SUM(delta), 0) FROM point_transactions
@@ -295,24 +278,101 @@ function apply_daily_cap(int $userId, array $eval): array
         [$userId]
     );
     $remaining = max(0, POINTS_DAILY_CAP - $earnedToday);
-    if ($eval['points'] <= $remaining) return $eval;
+    if ($points <= $remaining) {
+        return ['points' => $points, 'xp' => $xp, 'reason' => $reason];
+    }
 
     if ($remaining <= 0) {
-        $eval['points'] = $minimum;
+        $points = $minimum;
         // Auch XP am Limit deckeln: Sonst ließen sich mit vielen sehr kurzen
         // Runden weiterhin große XP-Mengen farmen, obwohl keine Punkte mehr
         // gutgeschrieben werden.
-        $eval['xp'] = $minimum;
-        $eval['reason'] .= $minimum > 0
+        $xp = $minimum;
+        $reason .= $minimum > 0
             ? ' (Tageslimit erreicht – Mindestpunkt)'
             : ' (Tageslimit erreicht – bereits vorab gutgeschrieben)';
     } else {
-        $ratio = $remaining / $eval['points'];
-        $eval['xp'] = max($minimum, (int)ceil($eval['xp'] * $ratio));
-        $eval['points'] = $remaining;
-        $eval['reason'] .= ' (Tageslimit reduziert)';
+        $ratio = $remaining / $points;
+        $xp = max($minimum, (int)ceil($xp * $ratio));
+        $points = $remaining;
+        $reason .= ' (Tageslimit reduziert)';
     }
+
+    return ['points' => $points, 'xp' => $xp, 'reason' => $reason];
+}
+
+/**
+ * Tageslimit für verdiente Punkte (POINTS_DAILY_CAP).
+ * Überschreitet die Belohnung das Tageslimit, wird sie proportional gekürzt.
+ */
+function apply_daily_cap(int $userId, array $eval): array
+{
+    // Jede abgeschlossene Partie bringt mindestens einen Punkt – auch wenn das
+    // Tageslimit ausgeschöpft ist oder die Formel eines Spiels 0 ergibt.
+    // `minimum` = 0 nur für bereits vollständig vorab bezahlte Runden.
+    $minimum = max(0, (int)($eval['minimum'] ?? 1));
+    $capped = cap_reward(
+        $userId,
+        (int)$eval['points'],
+        (int)$eval['xp'],
+        $minimum,
+        (string)($eval['reason'] ?? '')
+    );
+    $eval['points'] = $capped['points'];
+    $eval['xp']     = $capped['xp'];
+    $eval['reason'] = $capped['reason'];
     return $eval;
+}
+
+/**
+ * Gemeinsame Ledger-Buchung für Punkte/XP und Level.
+ *
+ * Sperrt die Statistikzeile, aktualisiert Punkte, XP und Level und schreibt
+ * nur positive Transaktionen. Wird von der Sofortgutschrift und der
+ * Endwertung verwendet, damit beide exakt dieselbe Buchhaltung haben.
+ *
+ * @return array{points:int,xp:int,old_level:int,new_level:int,level_up:bool}
+ */
+function credit_reward(PDO $pdo, int $userId, int $gameId, int $points, int $xp, string $reason): array
+{
+    $stats = db_row('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE', [$userId]);
+    if (!$stats) {
+        $pdo->prepare('INSERT IGNORE INTO user_stats (user_id) VALUES (?)')->execute([$userId]);
+        $stats = db_row('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE', [$userId]);
+    }
+
+    $points = max(0, $points);
+    $xp = max(0, $xp);
+    $oldLevel = (int)($stats['level'] ?? 1);
+    $newXp = (int)($stats['total_xp'] ?? 0) + $xp;
+    [$newLevel] = level_from_xp($newXp);
+
+    $pdo->prepare('UPDATE user_stats SET
+                      total_points = total_points + ?,
+                      total_xp     = total_xp + ?,
+                      level        = ?,
+                      updated_at   = NOW()
+                    WHERE user_id = ?')
+        ->execute([$points, $xp, $newLevel, $userId]);
+
+    if ($points > 0) {
+        $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, game_id, created_at)
+                        VALUES (?, ?, ?, ?, NOW())')
+            ->execute([$userId, $points, $reason, $gameId]);
+    }
+    if ($xp > 0) {
+        $pdo->prepare('INSERT INTO xp_transactions (user_id, delta, reason, game_id, created_at)
+                        VALUES (?, ?, ?, ?, NOW())')
+            ->execute([$userId, $xp, $reason, $gameId]);
+    }
+
+    return [
+        'points'     => $points,
+        'xp'         => $xp,
+        'old_level'  => $oldLevel,
+        'new_level'  => (int)$newLevel,
+        'level_up'   => (int)$newLevel > $oldLevel,
+    ];
 }
 
 /**
@@ -384,60 +444,32 @@ function meowdoku_award_progress(PDO $pdo, array $session, array &$state, int $u
     $xp = max(0, $targetXp - $paidXp);
     if ($points <= 0) return null;
 
-    // Dasselbe Tageslimit wie bei der Endwertung, nur ohne Mindestpunkt: Wenn
+    // Dasselbe Tageslimit wie bei der Endwertung, aber mit Minimum 0: Wenn
     // heute schon genug verdient wurde, wird diese Zwischenstufe übersprungen.
-    $capped = false;
-    $earnedToday = (int)db_val(
-        'SELECT COALESCE(SUM(delta), 0) FROM point_transactions
-          WHERE user_id = ? AND delta > 0 AND created_at >= CURDATE()',
-        [$userId]
-    );
-    $remaining = max(0, POINTS_DAILY_CAP - $earnedToday);
-    if ($points > $remaining) {
-        if ($remaining <= 0) return null;
-        $xp = max(0, (int)ceil($xp * ($remaining / $points)));
-        $points = $remaining;
-        $capped = true;
-    }
+    $reason = 'Kronendoku: ' . $eligibleSolved . ' Rätsel (Zwischenwertung)';
+    $capped = cap_reward($userId, $points, $xp, 0, $reason);
+    $points = $capped['points'];
+    $xp = $capped['xp'];
+    $reason = $capped['reason'];
     if ($points <= 0) return null;
 
-    $stats = db_row('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE', [$userId]);
-    if (!$stats) {
-        $pdo->prepare('INSERT IGNORE INTO user_stats (user_id) VALUES (?)')->execute([$userId]);
-        $stats = db_row('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE', [$userId]);
-    }
+    $credit = credit_reward(
+        $pdo,
+        $userId,
+        (int)$session['game_id'],
+        $points,
+        $xp,
+        $reason
+    );
 
-    $oldLevel = (int)($stats['level'] ?? 1);
-    $newXp = (int)($stats['total_xp'] ?? 0) + $xp;
-    [$newLevel] = level_from_xp($newXp);
-
-    $pdo->prepare('UPDATE user_stats SET
-                      total_points = total_points + ?,
-                      total_xp     = total_xp + ?,
-                      level        = ?,
-                      updated_at   = NOW()
-                    WHERE user_id = ?')
-        ->execute([$points, $xp, $newLevel, $userId]);
-
-    $reason = 'Kronendoku: ' . $eligibleSolved . ' Rätsel (Zwischenwertung)'
-        . ($capped ? ' (Tageslimit reduziert)' : '');
-    $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, game_id, created_at)
-                    VALUES (?, ?, ?, ?, NOW())')
-        ->execute([$userId, $points, $reason, (int)$session['game_id']]);
-    if ($xp > 0) {
-        $pdo->prepare('INSERT INTO xp_transactions (user_id, delta, reason, game_id, created_at)
-                        VALUES (?, ?, ?, ?, NOW())')
-            ->execute([$userId, $xp, $reason, (int)$session['game_id']]);
-    }
-
-    $state['awarded_points'] = $paidPoints + $points;
-    $state['awarded_xp'] = $paidXp + $xp;
+    $state['awarded_points'] = $paidPoints + $credit['points'];
+    $state['awarded_xp'] = $paidXp + $credit['xp'];
 
     return [
-        'points'       => $points,
-        'xp'           => $xp,
-        'level'        => (int)$newLevel,
-        'level_up'     => (int)$newLevel > $oldLevel,
+        'points'       => $credit['points'],
+        'xp'           => $credit['xp'],
+        'level'        => $credit['new_level'],
+        'level_up'     => $credit['level_up'],
         'total_points' => (int)$state['awarded_points'],
         'total_xp'     => (int)$state['awarded_xp'],
     ];
@@ -1142,7 +1174,7 @@ function score_meowdoku(array $session, array $result, int $serverDuration): arr
         'xp'          => $xp,
         'already_points' => $paidPoints,
         'already_xp'  => $paidXp,
-        'no_minimum'  => $paidPoints > 0,
+        'minimum'     => $paidPoints > 0 ? 0 : 1,
         'score_value' => $solved,
         'aux_value'   => $flags,
         'won'         => $won,
