@@ -1637,27 +1637,17 @@ function award_multiplayer_result(PDO $pdo, int $gameId, string $gameKey, string
             'outcome' => $outcome,
         ]);
 
-        // Statistiken atomar aktualisieren (Zeile sperren gegen Parallel-Requests)
-        $stmt = $pdo->prepare('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE');
-        $stmt->execute([$uid]);
-        $stats = $stmt->fetch();
-        if (!$stats) {
-            // Altkonto ohne Statistik-Zeile: anlegen, sonst gingen die Punkte
-            // der 1v1-Partie still verloren.
-            $pdo->prepare('INSERT IGNORE INTO user_stats (user_id) VALUES (?)')->execute([$uid]);
-            $stmt->execute([$uid]);
-            $stats = $stmt->fetch();
-        }
-
-        $oldXp = (int)$stats['total_xp'];
-        $newXp = $oldXp + $eval['xp'];
-        $oldLevel = (int)$stats['level'];
-        [$newLevel] = level_from_xp($newXp);
-
+        // Punkte, XP und Level über denselben Ledger-Helper wie Einzel- und
+        // Kronendoku-Runden buchen; nur die 1v1-Zähler bleiben hier.
+        $credit = credit_reward(
+            $pdo,
+            $uid,
+            $gameId,
+            (int)$eval['points'],
+            (int)$eval['xp'],
+            (string)$eval['reason']
+        );
         $pdo->prepare('UPDATE user_stats SET
-                          total_points = total_points + ?,
-                          total_xp     = total_xp + ?,
-                          level        = ?,
                           games_played = games_played + 1,
                           wins         = wins + ?,
                           losses       = losses + ?,
@@ -1665,19 +1655,11 @@ function award_multiplayer_result(PDO $pdo, int $gameId, string $gameKey, string
                           updated_at   = NOW()
                         WHERE user_id = ?')
             ->execute([
-                $eval['points'], $eval['xp'], $newLevel,
                 $outcome === 'win' ? 1 : 0,
                 $outcome === 'loss' ? 1 : 0,
                 $outcome === 'draw' ? 1 : 0,
                 $uid,
             ]);
-
-        $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, game_id, created_at)
-                        VALUES (?, ?, ?, ?, NOW())')
-            ->execute([$uid, $eval['points'], $eval['reason'], $gameId]);
-        $pdo->prepare('INSERT INTO xp_transactions (user_id, delta, reason, game_id, created_at)
-                        VALUES (?, ?, ?, ?, NOW())')
-            ->execute([$uid, $eval['xp'], $eval['reason'], $gameId]);
 
         // Optional: 1v1-Partie auch in game_scores protokollieren
         // (Leaderboard, "Spiele gespielt"- und Schach-Achievements).
@@ -1690,10 +1672,10 @@ function award_multiplayer_result(PDO $pdo, int $gameId, string $gameKey, string
                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())')
                 ->execute([
                     $uid, $gameId, (string)($meta['difficulty'] ?? 'medium'),
-                    (int)$eval['points'],
+                    (int)$credit['points'],
                     $aux,
                     $outcome === 'win' ? 1 : 0,
-                    $eval['points'], $eval['xp'],
+                    $credit['points'], $credit['xp'],
                     json_encode([
                         'mode'     => '1v1',
                         'outcome'  => $outcome,
@@ -1704,7 +1686,7 @@ function award_multiplayer_result(PDO $pdo, int $gameId, string $gameKey, string
         // Achievements für beide Spieler prüfen (in derselben Transaktion)
         check_achievements($pdo, $uid);
 
-        $awards[$uid] = ['points' => (int)$eval['points'], 'xp' => (int)$eval['xp']];
+        $awards[$uid] = ['points' => (int)$credit['points'], 'xp' => (int)$credit['xp']];
     }
 
     return $awards;

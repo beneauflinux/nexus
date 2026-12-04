@@ -227,8 +227,37 @@ try {
     $awards = $finalState['awards'] ?? [];
     ok(isset($awards[(string)$uidA]) && isset($awards[(string)$uidB]), 'beide Spieler haben eine Wertung');
     $points = $expectedSymbol === 'draw' ? 10 : 30;
-    ok((int)($awards[(string)$uidA]['points'] ?? 0) === ($expectedSymbol === 'X' ? 30 : ($expectedSymbol === 'draw' ? 10 : 3)),
+    $expectedPointsA = $expectedSymbol === 'X' ? 30 : ($expectedSymbol === 'draw' ? 10 : 3);
+    ok((int)($awards[(string)$uidA]['points'] ?? 0) === $expectedPointsA,
         'Punkte für A passen zum Ergebnis');
+
+    // Der gemeinsame Ledger-Helper muss auch im 1v1-Pfad Statistik und
+    // Transaktionen schreiben, nicht nur die Antwortwerte liefern.
+    $statsA = db_row('SELECT total_points, total_xp, games_played, wins, losses, draws
+                        FROM user_stats WHERE user_id = ?', [$uidA]);
+    ok((int)($statsA['games_played'] ?? 0) === 1
+        && (int)($statsA['wins'] ?? 0) === ($expectedSymbol === 'X' ? 1 : 0)
+        && (int)($statsA['losses'] ?? 0) === ($expectedSymbol === 'O' ? 1 : 0)
+        && (int)($statsA['draws'] ?? 0) === ($expectedSymbol === 'draw' ? 1 : 0),
+        '1v1-Zähler in der Statistik');
+    ok((int)($statsA['total_points'] ?? 0) >= $expectedPointsA
+        && (int)($statsA['total_xp'] ?? 0) >= $expectedPointsA,
+        '1v1-Punkte und XP in der Statistik',
+        (string)($statsA['total_points'] ?? '') . '/' . (string)($statsA['total_xp'] ?? ''));
+    $ledgerPoints = db_row(
+        'SELECT delta FROM point_transactions
+          WHERE user_id = ? AND reason LIKE ? ORDER BY id DESC LIMIT 1',
+        [$uidA, '%1v1%']
+    );
+    $ledgerXp = db_row(
+        'SELECT delta FROM xp_transactions
+          WHERE user_id = ? AND reason LIKE ? ORDER BY id DESC LIMIT 1',
+        [$uidA, '%1v1%']
+    );
+    ok((int)($ledgerPoints['delta'] ?? 0) === $expectedPointsA
+        && (int)($ledgerXp['delta'] ?? 0) === $expectedPointsA,
+        '1v1-Buchungen laufen über den Ledger-Helper',
+        (string)($ledgerPoints['delta'] ?? '') . '/' . (string)($ledgerXp['delta'] ?? ''));
 
     $results = dbq('SELECT user_id, result FROM game_participants WHERE room_id = ?', [$roomId])->fetchAll();
     ok(count($results) === 2, 'beide Teilnehmer haben ein Ergebnis');
