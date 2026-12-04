@@ -197,7 +197,7 @@
     m.id = 'platform-modal';
     m.className = 'modal-backdrop';
     m.innerHTML =
-      '<div class="modal-box" role="dialog" aria-modal="true">' +
+      '<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="platform-modal-title">' +
       '  <div class="modal-content"></div>' +
       '  <div class="modal-actions"></div>' +
       '</div>';
@@ -213,10 +213,12 @@
     opts = opts || {};
     return new Promise(function (resolve) {
       const m = buildModal();
+      const previousFocus = document.activeElement;
+      const inerted = [];
       const content = m.querySelector('.modal-content');
       const actions = m.querySelector('.modal-actions');
       const title = opts.title || 'Bestätigen';
-      content.innerHTML = '<h3>' + escapeHtml(title) + '</h3>' +
+      content.innerHTML = '<h3 id="platform-modal-title">' + escapeHtml(title) + '</h3>' +
         (opts.html ? '<div class="modal-html">' + opts.html + '</div>'
                    : '<p>' + escapeHtml(message) + '</p>');
       actions.innerHTML = '';
@@ -231,21 +233,68 @@
       actions.appendChild(cancel);
       actions.appendChild(ok);
 
+      function setBackgroundInert(on) {
+        if (on) {
+          Array.prototype.forEach.call(document.body.children, function (el) {
+            if (el !== m && el instanceof HTMLElement && !el.inert) {
+              el.inert = true;
+              inerted.push(el);
+            }
+          });
+          return;
+        }
+        inerted.forEach(function (el) { el.inert = false; });
+        inerted.length = 0;
+      }
+
+      function focusable() {
+        return Array.prototype.slice.call(
+          m.querySelectorAll('button, a[href], [tabindex]:not([tabindex="-1"])')
+        ).filter(function (el) { return !el.disabled; });
+      }
+
       function close(result) {
         m.classList.remove('open');
         document.removeEventListener('keydown', onKey);
+        setBackgroundInert(false);
         setTimeout(function () { m.remove(); }, 200);
+        if (previousFocus && document.contains(previousFocus) && !previousFocus.disabled) {
+          previousFocus.focus();
+        }
         resolve(result);
       }
-      function onKey(e) { if (e.key === 'Escape') close(false); }
+
+      function onKey(e) {
+        if (e.key === 'Escape') { close(false); return; }
+        if (e.key !== 'Tab') return;
+        const items = focusable();
+        if (!items.length) { e.preventDefault(); return; }
+        const first = items[0];
+        const last = items[items.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey) {
+          if (active === first || !m.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !m.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
 
       ok.addEventListener('click', function () { close(true); });
       cancel.addEventListener('click', function () { close(false); });
       m.addEventListener('click', function (e) { if (e.target === m) close(false); });
       document.addEventListener('keydown', onKey);
 
-      requestAnimationFrame(function () { m.classList.add('open'); });
-      setTimeout(function () { ok.focus(); }, 50);
+      setBackgroundInert(true);
+      // Sofort öffnen: requestAnimationFrame kann in einem inaktiven Tab
+      // ausgesetzt sein, sodass der Dialog sonst unsichtbar hängen bliebe.
+      m.classList.add('open');
+      setTimeout(function () {
+        if (m.classList.contains('open')) ok.focus();
+      }, 50);
     });
   };
 
