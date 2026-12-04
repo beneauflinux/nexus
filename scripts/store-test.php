@@ -623,6 +623,7 @@ try {
         'next'   => 'game',
     ], false);
     st_check('Premium-Kauf über Shop leitet zum Spiel', (int)$buy['code'] === 302
+        && substr_count((string)$buy['location'], '://') === 1
         && str_contains($buy['location'], '/games/2048/')
         && user_owns($b['id'], 'game:' . $g2048['id']));
     st_check('Premium-Kauf bucht Preis ab', st_balance($b['id']) === $balanceBefore - 1200);
@@ -675,6 +676,7 @@ try {
         str_contains($flappyShop, 'Flattervogel')
         && str_contains($flappyShop, '1.000')
         && str_contains($flappyShop, 'ab Level 5'));
+    st_check('Shop-Spielkauf leitet zum Spiel', str_contains($flappyShop, 'name="next" value="game"'));
     st_check('Flattervogel fehlt in der Tages-Challenge', !isset(daily_games()['flappy']));
 
     $legacyDailyLink = $clientB->request('GET', '/daily.php?game=flappy', null, false, false);

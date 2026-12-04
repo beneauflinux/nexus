@@ -32,7 +32,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ];
 
         if (!empty($result['ok']) && !empty($item['game_key']) && ($_POST['next'] ?? '') === 'game') {
-            redirect(game_url((string)$item['game_key']));
+            // redirect() setzt BASE_URL davor; game_url() wäre hier bereits absolut.
+            redirect(game_path((string)$item['game_key']));
         }
         redirect('shop.php#item-' . rawurlencode($itemKey));
     }
@@ -225,6 +226,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
                   <?= csrf_field() ?>
                   <input type="hidden" name="action" value="buy">
                   <input type="hidden" name="item" value="<?= e($key) ?>">
+                  <input type="hidden" name="next" value="game">
                   <button class="btn btn-primary btn-sm" type="submit" <?= $locked || $tooPoor ? 'disabled' : '' ?>>
                     <?= $locked ? 'Gesperrt' : ($tooPoor ? 'Zu wenig Punkte' : 'Freischalten') ?>
                   </button>
