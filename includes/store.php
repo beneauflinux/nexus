@@ -439,33 +439,15 @@ function store_consumable_quantity(int $userId, string $itemKey): int
 /**
  * Punkte atomar abbuchen. Der Aufrufer muss eine Transaktion gestartet haben.
  *
+ * Dünne Hülle um debit_points(): Der Shop setzt nur noch die Begründung
+ * ("Shop: …") und game_id = NULL; Guthabenprüfung und Historie laufen über
+ * den gemeinsamen Ledger-Helper in scoring.php.
+ *
  * @return array{ok:bool,balance?:int,error?:string}
  */
 function spend_points(PDO $pdo, int $userId, int $amount, string $reason): array
 {
-    if ($amount <= 0) return ['ok' => false, 'error' => 'Ungültiger Preis.'];
-    if (!db_table_has_column('user_stats', 'points_spent')) {
-        return ['ok' => false, 'error' => 'Shop-Migration fehlt.'];
-    }
-
-    $stmt = $pdo->prepare('SELECT total_points, points_spent FROM user_stats WHERE user_id = ? FOR UPDATE');
-    $stmt->execute([$userId]);
-    $row = $stmt->fetch();
-    if (!$row) return ['ok' => false, 'error' => 'Spielerstatistik fehlt.'];
-
-    $balance = (int)$row['total_points'] - (int)$row['points_spent'];
-    if ($balance < $amount) {
-        return ['ok' => false, 'error' => 'Nicht genug Punkte. Dir fehlen ' . nf($amount - max(0, $balance)) . '.'];
-    }
-
-    $pdo->prepare('UPDATE user_stats SET points_spent = points_spent + ?, updated_at = NOW() WHERE user_id = ?')
-        ->execute([$amount, $userId]);
-
-    $reason = mb_substr('Shop: ' . $reason, 0, 190, 'UTF-8');
-    $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, created_at) VALUES (?, ?, ?, NOW())')
-        ->execute([$userId, -$amount, $reason]);
-
-    return ['ok' => true, 'balance' => $balance - $amount];
+    return debit_points($pdo, $userId, null, $amount, 'Shop: ' . $reason);
 }
 
 // ---------------------------------------------------------------- Besitz / Ausrüstung

@@ -325,6 +325,20 @@ function apply_daily_cap(int $userId, array $eval): array
 }
 
 /**
+ * Einzige Schreibstelle der Punkte-Historie.
+ *
+ * Gutschriften (credit_reward) und Abbuchungen (debit_points) laufen beide
+ * hier durch, damit jede Punktebuchung dieselben Spalten nutzt und die
+ * Begründung einheitlich auf die Spaltenlänge gekürzt wird.
+ */
+function record_point_transaction(PDO $pdo, int $userId, ?int $gameId, int $delta, string $reason): void
+{
+    $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, game_id, created_at)
+                    VALUES (?, ?, ?, ?, NOW())')
+        ->execute([$userId, $delta, mb_substr($reason, 0, 190, 'UTF-8'), $gameId]);
+}
+
+/**
  * Gemeinsame Ledger-Buchung für Punkte/XP und Level.
  *
  * Sperrt die Statistikzeile, aktualisiert Punkte, XP und Level und schreibt
@@ -358,9 +372,7 @@ function credit_reward(PDO $pdo, int $userId, ?int $gameId, int $points, int $xp
         ->execute([$points, $xp, $newLevel, $userId]);
 
     if ($points > 0) {
-        $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, game_id, created_at)
-                        VALUES (?, ?, ?, ?, NOW())')
-            ->execute([$userId, $points, $reason, $gameId]);
+        record_point_transaction($pdo, $userId, $gameId, $points, $reason);
     }
     if ($xp > 0) {
         $pdo->prepare('INSERT INTO xp_transactions (user_id, delta, reason, game_id, created_at)
@@ -375,6 +387,42 @@ function credit_reward(PDO $pdo, int $userId, ?int $gameId, int $points, int $xp
         'new_level'  => (int)$newLevel,
         'level_up'   => (int)$newLevel > $oldLevel,
     ];
+}
+
+/**
+ * Punkte abbuchen (Shop-Käufe, kostenpflichtige Benutzername-Änderung).
+ *
+ * Sperrt die Statistikzeile und prüft das verfügbare Guthaben. total_points
+ * bleibt als Lebenszeit-Punktzahl unverändert; abgebucht wird ausschließlich
+ * über points_spent, damit Rangliste, Level und Erfolge gleich bleiben. Die
+ * negative Historie schreibt dieselbe Stelle wie credit_reward(), game_id ist
+ * NULL, weil kein Kauf an ein einzelnes Spiel gebunden ist.
+ *
+ * @return array{ok:bool,balance?:int,error?:string}
+ */
+function debit_points(PDO $pdo, int $userId, ?int $gameId, int $amount, string $reason): array
+{
+    if ($amount <= 0) return ['ok' => false, 'error' => 'Ungültiger Preis.'];
+    if (!db_table_has_column('user_stats', 'points_spent')) {
+        return ['ok' => false, 'error' => 'Shop-Migration fehlt.'];
+    }
+
+    $stmt = $pdo->prepare('SELECT total_points, points_spent FROM user_stats WHERE user_id = ? FOR UPDATE');
+    $stmt->execute([$userId]);
+    $row = $stmt->fetch();
+    if (!$row) return ['ok' => false, 'error' => 'Spielerstatistik fehlt.'];
+
+    $balance = (int)$row['total_points'] - (int)$row['points_spent'];
+    if ($balance < $amount) {
+        return ['ok' => false, 'error' => 'Nicht genug Punkte. Dir fehlen ' . nf($amount - max(0, $balance)) . '.'];
+    }
+
+    $pdo->prepare('UPDATE user_stats SET points_spent = points_spent + ?, updated_at = NOW() WHERE user_id = ?')
+        ->execute([$amount, $userId]);
+
+    record_point_transaction($pdo, $userId, $gameId, -$amount, $reason);
+
+    return ['ok' => true, 'balance' => $balance - $amount];
 }
 
 /**

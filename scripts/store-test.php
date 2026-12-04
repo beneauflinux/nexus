@@ -306,6 +306,14 @@ try {
         'SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND delta = -200',
         [$a['id']]
     ) === 1);
+    st_check('Shop-Buchung ohne Spielbezug', (int)db_val(
+        'SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND delta = -200 AND game_id IS NULL AND reason = ?',
+        [$a['id'], 'Shop: Polarlicht']
+    ) === 1);
+    st_check('Ausgaben entsprechen der negativen Punkte-Historie', (int)db_val(
+        'SELECT COALESCE(-SUM(delta), 0) FROM point_transactions WHERE user_id = ? AND delta < 0',
+        [$a['id']]
+    ) === st_spent($a['id']));
     st_check('Avatar-Farbe gekauft und automatisch ausgerüstet', !empty($r['ok'])
         && st_value($a['id'], 'user_entitlements', 'item_key', 'avatar_polar') === 'avatar_polar'
         && (string)db_val('SELECT avatar FROM users WHERE id = ?', [$a['id']]) === 'c1'
