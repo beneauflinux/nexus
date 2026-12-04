@@ -103,7 +103,8 @@ function meowdoku_star_layout(int $n, int &$rng): ?array
 function meowdoku_grow_regions(int $n, array $stars, int &$rng, int $maxRestarts = 40): ?array
 {
     $total = $n * $n;
-    $cap = max(3, (int)ceil(2.25 * $n));
+    // Kompaktere Regionen: weniger große Blobs und mehr sichtbare Farbwechsel.
+    $cap = max(3, (int)ceil(2.1 * $n));
 
     for ($restart = 0; $restart < $maxRestarts; $restart++) {
         $region = array_fill(0, $total, -1);
@@ -158,6 +159,145 @@ function meowdoku_grow_regions(int $n, array $stars, int &$rng, int $maxRestarts
         if ($complete && max($sizes) <= $cap && min($sizes) >= 2) return $region;
     }
     return null;
+}
+
+/** Prüft, ob alle Zellen einer Region orthogonal zusammenhängen. */
+function meowdoku_region_connected(int $n, array $regions, int $id): bool
+{
+    $cells = [];
+    foreach ($regions as $cell => $regionId) {
+        if ((int)$regionId === $id) $cells[] = (int)$cell;
+    }
+    if (!$cells) return false;
+
+    $seen = [$cells[0] => true];
+    $queue = [$cells[0]];
+    while ($queue) {
+        $cell = array_pop($queue);
+        foreach (meowdoku_neighbors($cell, $n) as $nb) {
+            if (!isset($seen[$nb]) && (int)$regions[$nb] === $id) {
+                $seen[$nb] = true;
+                $queue[] = $nb;
+            }
+        }
+    }
+    return count($seen) === count($cells);
+}
+
+/**
+ * Ein einzelner Einzelzellen-Tausch reicht bei engen Regionen oft nicht, weil
+ * die Eindeutigkeit sonst kippt. Dieser Fallback verschiebt zwei Zellen einer
+ * zu großen Region gemeinsam in dieselbe Nachbarregion.
+ *
+ * @return array{0:int[],1:int,2:int}|null [Regionen, Geber-ID, Nehmer-ID]
+ */
+function meowdoku_try_pair_move(int $n, array $regions, array $solution, array $sizes, int $targetMax, array $ids): ?array
+{
+    foreach ($ids as $id) {
+        if (($sizes[$id] ?? 0) <= $targetMax) continue;
+        $cells = [];
+        foreach ($regions as $cell => $regionId) {
+            if ((int)$regionId === $id && !in_array((int)$cell, $solution, true)) {
+                $cells[] = (int)$cell;
+            }
+        }
+
+        for ($i = 0; $i < count($cells); $i++) {
+            for ($j = $i + 1; $j < count($cells); $j++) {
+                $candidates = [];
+                foreach ([$cells[$i], $cells[$j]] as $cell) {
+                    foreach (meowdoku_neighbors($cell, $n) as $nb) {
+                        $other = (int)$regions[$nb];
+                        if ($other !== $id && ($sizes[$other] ?? 0) + 2 <= $targetMax) {
+                            $candidates[$other] = true;
+                        }
+                    }
+                }
+                uksort($candidates, static function (int $a, int $b) use ($sizes): int {
+                    return ($sizes[$a] ?? 0) <=> ($sizes[$b] ?? 0) ?: $a <=> $b;
+                });
+
+                foreach (array_keys($candidates) as $other) {
+                    $next = $regions;
+                    $next[$cells[$i]] = $other;
+                    $next[$cells[$j]] = $other;
+                    if (!meowdoku_region_connected($n, $next, $id)) continue;
+                    if (!meowdoku_region_connected($n, $next, $other)) continue;
+                    if (meowdoku_count_solutions($n, $next, 2) !== 1) continue;
+                    return [$next, $id, $other];
+                }
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * Macht große Regionen kompakter: Randzellen wandern in benachbarte kleinere
+ * Regionen, sofern die Geberregion zusammenhängend und die Lösung weiterhin
+ * eindeutig bleibt. Das ist deutlich billiger als ein noch engerer
+ * Wachstums-Cap und verhindert einzelne Riesenblobs.
+ */
+function meowdoku_compact_regions(int $n, array $regions, array $solution, int $targetMax): array
+{
+    $targetMax = max(3, $targetMax);
+    for ($pass = 0; $pass < 12; $pass++) {
+        $sizes = array_count_values($regions);
+        $ids = array_keys($sizes);
+        usort($ids, static function (int $a, int $b) use ($sizes): int {
+            return ($sizes[$b] ?? 0) <=> ($sizes[$a] ?? 0) ?: $a <=> $b;
+        });
+
+        $moved = false;
+        foreach ($ids as $id) {
+            if (($sizes[$id] ?? 0) <= $targetMax) continue;
+
+            $cells = [];
+            foreach ($regions as $cell => $regionId) {
+                if ((int)$regionId === $id) $cells[] = (int)$cell;
+            }
+
+            foreach ($cells as $cell) {
+                // Lösungskronen bleiben in ihrer Region; sonst passt die
+                // gespeicherte Lösung nicht mehr zu den neuen Regionen.
+                if (in_array($cell, $solution, true)) continue;
+                $candidates = [];
+                foreach (meowdoku_neighbors($cell, $n) as $nb) {
+                    $other = (int)$regions[$nb];
+                    if ($other !== $id && ($sizes[$other] ?? 0) < $targetMax) {
+                        $candidates[$other] = true;
+                    }
+                }
+                uksort($candidates, static function (int $a, int $b) use ($sizes): int {
+                    return ($sizes[$a] ?? 0) <=> ($sizes[$b] ?? 0) ?: $a <=> $b;
+                });
+
+                foreach (array_keys($candidates) as $other) {
+                    $next = $regions;
+                    $next[$cell] = $other;
+                    if (!meowdoku_region_connected($n, $next, $id)) continue;
+                    if (meowdoku_count_solutions($n, $next, 2) !== 1) continue;
+
+                    $regions = $next;
+                    $sizes[$id]--;
+                    $sizes[$other]++;
+                    $moved = true;
+                    break 2;
+                }
+            }
+        }
+
+        if (!$moved) {
+            $pair = meowdoku_try_pair_move($n, $regions, $solution, $sizes, $targetMax, $ids);
+            if ($pair !== null) {
+                $regions = $pair[0];
+                $moved = true;
+            }
+        }
+
+        if (!$moved) break;
+    }
+    return $regions;
 }
 
 /**
@@ -239,16 +379,335 @@ function meowdoku_level_seed(int $seed, int $level): int
     return ($seed + $level * 0x9E3779B9) & 0xFFFFFFFF;
 }
 
+/** Zellindex unter einer der acht Diedergruppen-Symmetrien abbilden. */
+function meowdoku_transform_cell(int $cell, int $n, int $transform): int
+{
+    $r = intdiv($cell, $n);
+    $c = $cell % $n;
+    switch ($transform % 8) {
+        case 1: $nr = $c; $nc = $n - 1 - $r; break;             // 90°
+        case 2: $nr = $n - 1 - $r; $nc = $n - 1 - $c; break;     // 180°
+        case 3: $nr = $n - 1 - $c; $nc = $r; break;             // 270°
+        case 4: $nr = $r; $nc = $n - 1 - $c; break;             // horizontal
+        case 5: $nr = $n - 1 - $r; $nc = $c; break;             // vertikal
+        case 6: $nr = $c; $nc = $r; break;                       // diagonal
+        case 7: $nr = $n - 1 - $c; $nc = $n - 1 - $r; break;     // antidiagonal
+        default: $nr = $r; $nc = $c;
+    }
+    return $nr * $n + $nc;
+}
+
+/**
+ * Schwere 8×8-Bretter aus vorberechneten, geprüften Grundlayouts. Die
+ * Grundform wird symmetrisch gedreht/gespiegelt und die Regions-IDs werden
+ * seedabhängig permutiert. Dadurch bleibt jede Lösung eindeutig, während die
+ * teure Suche nach einer neuen Partition entfällt.
+ *
+ * Der Bankinhalt enthält serverseitig auch die Lösung; der Browser erhält nur
+ * die Regionen und berechnet die eindeutige Lösung lokal.
+ *
+ * @return array{n:int,regions:int[],solution:int[]}|null
+ */
+function meowdoku_generate_hard_from_bank(int $seed): ?array
+{
+    static $bank = null;
+    if ($bank === null) {
+        $file = __DIR__ . '/meowdoku-bank-hard.php';
+        $loaded = is_file($file) ? require $file : [];
+        $bank = is_array($loaded) ? $loaded : [];
+    }
+    if (!$bank) return null;
+
+    $n = 8;
+    $rng = $seed & 0xFFFFFFFF;
+    $entry = $bank[(int)floor(rng2048_next($rng) * count($bank))];
+    $transform = (int)floor(rng2048_next($rng) * 8);
+    $regions = array_fill(0, $n * $n, -1);
+    foreach ($entry['regions'] as $cell => $id) {
+        $regions[meowdoku_transform_cell((int)$cell, $n, $transform)] = (int)$id;
+    }
+    $solution = [];
+    foreach ($entry['solution'] as $cell) {
+        $solution[] = meowdoku_transform_cell((int)$cell, $n, $transform);
+    }
+    sort($solution);
+
+    // Regions-IDs permutieren; die Zellform bleibt unverändert.
+    $permutation = meowdoku_shuffle(range(0, $n - 1), $rng);
+    foreach ($regions as $cell => $id) {
+        $regions[$cell] = (int)$permutation[$id];
+    }
+
+    if (count(array_unique($regions)) !== $n) return null;
+    if (meowdoku_count_solutions($n, $regions, 2) !== 1) return null;
+
+    return ['n' => $n, 'regions' => $regions, 'solution' => $solution];
+}
+
+/**
+ * Alle gültigen Kronenlayouts für ein Brett einmalig aufzählen. Für 8×8 sind
+ * das 5.242 Layouts; sie dienen dem schnellen Generator als Konkurrenzliste.
+ *
+ * @return array<int, int[]>
+ */
+function meowdoku_all_star_layouts(int $n): array
+{
+    static $cache = [];
+    if (isset($cache[$n])) return $cache[$n];
+
+    $out = [];
+    $cols = array_fill(0, $n, -1);
+    $used = array_fill(0, $n, false);
+    meowdoku_enumerate_star_layouts(0, -1, $n, $cols, $used, $out);
+    return $cache[$n] = $out;
+}
+
+/** Rekursive Hilfe für meowdoku_all_star_layouts(). */
+function meowdoku_enumerate_star_layouts(int $row, int $prev, int $n, array &$cols, array &$used, array &$out): void
+{
+    if ($row === $n) {
+        $cells = [];
+        for ($r = 0; $r < $n; $r++) $cells[] = $r * $n + $cols[$r];
+        $out[] = $cells;
+        return;
+    }
+    for ($c = 0; $c < $n; $c++) {
+        if ($used[$c] || ($prev >= 0 && abs($c - $prev) < 2)) continue;
+        $used[$c] = true;
+        $cols[$row] = $c;
+        meowdoku_enumerate_star_layouts($row + 1, $c, $n, $cols, $used, $out);
+        $used[$c] = false;
+    }
+}
+
+/**
+ * Sucht eine eindeutige Regionenpartition mit inkrementeller Blockierung aller
+ * konkurrierenden Kronenlayouts. Jede gesetzte Zelle aktualisiert nur die
+ * Layouts, die diese Zelle enthalten; dadurch entfällt der teure Solver nach
+ * jedem Schritt. Backtracking korrigiert Sackgassen, statt neu zu würfeln.
+ */
+function meowdoku_fast_search(
+    int $n,
+    int $total,
+    int $cap,
+    int $nodeLimit,
+    array $byCell,
+    int $chosenIndex,
+    array &$region,
+    array &$sizes,
+    array &$remaining,
+    array &$mask,
+    array &$dead,
+    int &$assigned,
+    int &$nodes,
+    int &$rng
+): bool {
+    if ($assigned === $total) return min($sizes) >= 2;
+    if (++$nodes > $nodeLimit) return false;
+
+    $cells = [];
+    for ($cell = 0; $cell < $total; $cell++) {
+        if ($region[$cell] !== -1) continue;
+        $seen = [];
+        $ids = [];
+        foreach (meowdoku_neighbors($cell, $n) as $nb) {
+            $id = $region[$nb];
+            if ($id >= 0 && $sizes[$id] < $cap && !isset($seen[$id])) {
+                $seen[$id] = true;
+                $ids[] = $id;
+            }
+        }
+        if ($ids) $cells[] = [$cell, $ids];
+    }
+    if (!$cells) return false;
+
+    $cells = meowdoku_shuffle($cells, $rng);
+    usort($cells, static function (array $a, array $b): int {
+        return count($a[1]) <=> count($b[1]) ?: $a[0] <=> $b[0];
+    });
+
+    $cell = $cells[0][0];
+    foreach ($cells[0][1] as $id) {
+        if ($sizes[$id] >= $cap) continue;
+        $undo = [];
+        $completes = false;
+        foreach ($byCell[$cell] as $li) {
+            if ($dead[$li] || $remaining[$li] === 0) continue;
+            $undo[] = [$li, $remaining[$li], $mask[$li], $dead[$li]];
+            if ($mask[$li] & (1 << $id)) {
+                $dead[$li] = true;
+                continue;
+            }
+            $mask[$li] |= 1 << $id;
+            $remaining[$li]--;
+            if ($remaining[$li] === 0 && $li !== $chosenIndex) $completes = true;
+        }
+        if ($completes) {
+            foreach (array_reverse($undo) as [$li, $rem, $m, $d]) {
+                $remaining[$li] = $rem;
+                $mask[$li] = $m;
+                $dead[$li] = $d;
+            }
+            continue;
+        }
+
+        $region[$cell] = $id;
+        $sizes[$id]++;
+        $assigned++;
+        if (meowdoku_fast_search($n, $total, $cap, $nodeLimit, $byCell, $chosenIndex, $region, $sizes, $remaining, $mask, $dead, $assigned, $nodes, $rng)) {
+            return true;
+        }
+        $assigned--;
+        $sizes[$id]--;
+        $region[$cell] = -1;
+        foreach (array_reverse($undo) as [$li, $rem, $m, $d]) {
+            $remaining[$li] = $rem;
+            $mask[$li] = $m;
+            $dead[$li] = $d;
+        }
+    }
+    return false;
+}
+
+/**
+ * Echter, schneller 8×8-Generator. Die Bank ist nur noch der Fallback, wenn
+ * diese Suche ihr festes, seeddeterministisches Versuchsbudget ausschöpft.
+ *
+ * @return array{n:int,regions:int[],solution:int[]}|null
+ */
+function meowdoku_generate_hard_fast(int $seed, int $maxRestarts = 120, int $nodeLimit = 4000): ?array
+{
+    $n = 8;
+    $total = 64;
+    $cap = 12;
+    $layouts = meowdoku_all_star_layouts($n);
+    $byCell = array_fill(0, $total, []);
+    $chosenKeys = [];
+    foreach ($layouts as $li => $cells) {
+        foreach ($cells as $cell) $byCell[$cell][] = $li;
+        $chosenKeys[implode(',', $cells)] = $li;
+    }
+
+    $rng = $seed & 0xFFFFFFFF;
+    for ($restart = 0; $restart < $maxRestarts; $restart++) {
+        $stars = meowdoku_star_layout($n, $rng);
+        if ($stars === null) continue;
+        $chosen = [];
+        for ($row = 0; $row < $n; $row++) $chosen[] = $row * $n + $stars[$row];
+        $chosenIndex = $chosenKeys[implode(',', $chosen)] ?? null;
+        if ($chosenIndex === null) continue;
+
+        $region = array_fill(0, $total, -1);
+        $sizes = array_fill(0, $n, 1);
+        $remaining = array_fill(0, count($layouts), $n);
+        $mask = array_fill(0, count($layouts), 0);
+        $dead = array_fill(0, count($layouts), false);
+        $assigned = 0;
+        foreach ($chosen as $row => $cell) {
+            $region[$cell] = $row;
+            $assigned++;
+            foreach ($byCell[$cell] as $li) {
+                if ($dead[$li]) continue;
+                if ($mask[$li] & (1 << $row)) {
+                    $dead[$li] = true;
+                } else {
+                    $mask[$li] |= 1 << $row;
+                    $remaining[$li]--;
+                }
+            }
+        }
+
+        $nodes = 0;
+        if (!meowdoku_fast_search($n, $total, $cap, $nodeLimit, $byCell, $chosenIndex, $region, $sizes, $remaining, $mask, $dead, $assigned, $nodes, $rng)) {
+            continue;
+        }
+        $puzzle = ['n' => $n, 'regions' => $region, 'solution' => $chosen];
+        $puzzle = meowdoku_diversify_hard($puzzle, $seed);
+        $regionSizes = array_count_values($puzzle['regions']);
+        if (min($regionSizes) < 2 || max($regionSizes) > $cap) continue;
+        if (meowdoku_count_solutions($n, $puzzle['regions'], 2) !== 1) continue;
+        return $puzzle;
+    }
+    return null;
+}
+
+/**
+ * Erzeugt aus einer eindeutigen Partition weitere gültige Formen. Die
+ * Verschiebungen ändern keine Kronenzelle, halten Regionen zusammenhängend
+ * und verwerfen jede Variante, die nicht mehr eindeutig ist.
+ *
+ * @param array{n:int,regions:int[],solution:int[]} $puzzle
+ * @return array{n:int,regions:int[],solution:int[]}
+ */
+function meowdoku_diversify_hard(array $puzzle, int $seed, int $moves = 8): array
+{
+    $n = 8;
+    $cap = 12;
+    $regions = array_values(array_map('intval', $puzzle['regions']));
+    $protected = array_fill_keys(array_map('intval', $puzzle['solution']), true);
+    $rng = ($seed ^ 0xA5A5A5A5) & 0xFFFFFFFF;
+
+    for ($move = 0; $move < $moves; $move++) {
+        $sizes = array_count_values($regions);
+        $candidates = [];
+        for ($cell = 0; $cell < $n * $n; $cell++) {
+            if (isset($protected[$cell])) continue;
+            $id = (int)$regions[$cell];
+            if (($sizes[$id] ?? 0) <= 2) continue;
+            foreach (meowdoku_neighbors($cell, $n) as $nb) {
+                $other = (int)$regions[$nb];
+                if ($other !== $id && ($sizes[$other] ?? 0) < $cap) {
+                    $candidates[] = [$cell, $other];
+                }
+            }
+        }
+        if (!$candidates) break;
+        $candidates = meowdoku_shuffle($candidates, $rng);
+        $moved = false;
+        foreach ($candidates as [$cell, $other]) {
+            $next = $regions;
+            $next[$cell] = $other;
+            if (!meowdoku_region_connected($n, $next, $regions[$cell])) continue;
+            if (meowdoku_count_solutions($n, $next, 2) !== 1) continue;
+            $regions = $next;
+            $moved = true;
+            break;
+        }
+        if (!$moved) break;
+    }
+
+    return [
+        'n' => $n,
+        'regions' => $regions,
+        'solution' => array_map('intval', $puzzle['solution']),
+    ];
+}
+
 /**
  * Rätsel erzeugen. Deterministisch für gleichen Seed und gleiche Schwierigkeit.
  * Es wird so lange neu partitioniert, bis die Lösung eindeutig ist.
  *
  * @return array{n:int,regions:int[],solution:int[]}
  */
-function meowdoku_generate(string $difficulty, int $seed): array
+function meowdoku_generate(string $difficulty, int $seed, bool $useBank = true, int $maxRestarts = 120, int $nodeLimit = 4000): array
 {
     $conf = meowdoku_config($difficulty);
     $n = (int)$conf['n'];
+
+    // 8×8 zuerst mit dem echten Generator erzeugen. Nur wenn er sein festes
+    // Versuchsbudget ausschöpft oder keine eindeutige Form findet, greift die
+    // vorberechnete Bank als schneller Fallback. Keine Wanduhr: derselbe Seed
+    // liefert auf schnellen und langsamen Hosts dasselbe Brett.
+    if ($n === 8) {
+        $fastPuzzle = meowdoku_generate_hard_fast($seed, $maxRestarts, $nodeLimit);
+        if ($fastPuzzle !== null) return $fastPuzzle;
+        if ($useBank) {
+            $bankPuzzle = meowdoku_generate_hard_from_bank($seed);
+            if ($bankPuzzle !== null) return $bankPuzzle;
+        }
+        throw new RuntimeException('Kronendoku: Für diesen Seed ließ sich kein eindeutiges 8×8-Rätsel erzeugen.');
+    }
+
     $rng = $seed & 0xFFFFFFFF;
 
     for ($layoutTry = 0; $layoutTry < 20; $layoutTry++) {
@@ -261,6 +720,11 @@ function meowdoku_generate(string $difficulty, int $seed): array
         $regions = meowdoku_grow_regions($n, $cols, $rng);
         if ($regions === null) continue;
         if (meowdoku_count_solutions($n, $regions, 2) !== 1) continue;
+        $regions = meowdoku_compact_regions($n, $regions, $solution, (int)ceil(1.5 * $n));
+        if (meowdoku_count_solutions($n, $regions, 2) !== 1) continue;
+        // Das Größen Ziel ist Teil der Erzeugung: Sonst wird das nächste
+        // Layout probiert, statt einen Riesenblob auszuliefern.
+        if (max(array_count_values($regions)) > (int)ceil(1.75 * $n)) continue;
 
         return [
             'n'        => $n,

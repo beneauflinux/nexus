@@ -64,6 +64,29 @@ function regions_connected(int $n, array $regions): bool
     return true;
 }
 
+/** Kanonische Regionsform: Labels normalisieren und alle acht Symmetrien. */
+function canonical_region_shape(array $regions, int $n): string
+{
+    $best = null;
+    $total = $n * $n;
+    for ($t = 0; $t < 8; $t++) {
+        $mapped = array_fill(0, $total, -1);
+        foreach ($regions as $cell => $id) {
+            $mapped[meowdoku_transform_cell((int)$cell, $n, $t)] = (int)$id;
+        }
+        $labels = [];
+        $next = 0;
+        $parts = [];
+        foreach ($mapped as $id) {
+            if (!isset($labels[$id])) $labels[$id] = $next++;
+            $parts[] = $labels[$id];
+        }
+        $key = implode(',', $parts);
+        if ($best === null || strcmp($key, $best) < 0) $best = $key;
+    }
+    return $best;
+}
+
 // ---------------------------------------------------------------- Generator
 section('Generator und Eindeutigkeit');
 
@@ -100,9 +123,9 @@ foreach ($sizes as $difficulty => $n) {
         sort($regionIds);
         if ($regionIds !== range(0, $n - 1)) $allRegions = false;
 
-        // Keine Region darf das Brett dominieren (Obergrenze 2,25 × N).
+        // Keine Region darf das Brett dominieren (Obergrenze 1,75 × N).
         $regionSizes = array_count_values($regions);
-        if (max($regionSizes) > (int)ceil(2.25 * $n)) $allBalanced = false;
+        if (max($regionSizes) > (int)ceil(1.75 * $n)) $allBalanced = false;
         if (min($regionSizes) < 2) $allNoSingleton = false;
 
         if (meowdoku_count_solutions($n, $regions, 2) !== 1) $allUnique = false;
@@ -122,7 +145,7 @@ foreach ($sizes as $difficulty => $n) {
     check($allRules, "{$difficulty}: Lösung hält alle Regeln ein");
     check($allConnected, "{$difficulty}: alle Regionen sind zusammenhängend");
     check($allRegions, "{$difficulty}: genau {$n} Regionen");
-    check($allBalanced, "{$difficulty}: keine Region über 2,25×N");
+    check($allBalanced, "{$difficulty}: keine Region über 1,75×N");
     check($allNoSingleton, "{$difficulty}: keine Ein-Zellen-Region");
     check($allUnique, "{$difficulty}: jede Lösung ist eindeutig");
     check($deterministic, "{$difficulty}: gleicher Seed erzeugt dasselbe Rätsel");
@@ -134,6 +157,62 @@ $hardMax = max($timings['hard']);
 $hardAvg = array_sum($timings['hard']) / count($timings['hard']);
 check($hardMax < 2500, 'schwer: kein Ausreißer über 2,5 s', sprintf('max %.0f ms', $hardMax));
 check($hardAvg < 400, 'schwer: durchschnittlich unter 400 ms', sprintf('ø %.0f ms', $hardAvg));
+
+// Eine echte 200-Level-Runde darf nicht auf wenigen Grundformen stehen bleiben.
+section('Schwere 8×8-Runde über 200 Level');
+
+$roundBase = 0x6D2B79F5;
+$roundTimes = [];
+$roundShapes = [];
+$roundFast = true;
+$roundValid = true;
+for ($level = 1; $level <= 200; $level++) {
+    $seed = meowdoku_level_seed($roundBase, $level);
+    $start = microtime(true);
+    $puzzle = meowdoku_generate_hard_fast($seed);
+    $roundTimes[] = (microtime(true) - $start) * 1000;
+    if ($puzzle === null) { $roundFast = false; continue; }
+
+    $sizes = array_count_values($puzzle['regions']);
+    if (meowdoku_count_solutions(8, $puzzle['regions'], 2) !== 1
+        || !meowdoku_solution_valid(8, $puzzle['regions'], $puzzle['solution'])
+        || !regions_connected(8, $puzzle['regions'])
+        || min($sizes) < 2 || max($sizes) > 12) {
+        $roundValid = false;
+    }
+    $roundShapes[] = canonical_region_shape($puzzle['regions'], 8);
+}
+sort($roundTimes);
+$roundShapeCounts = array_count_values($roundShapes);
+$roundP95 = $roundTimes[(int)floor(0.95 * (count($roundTimes) - 1))];
+$roundMax = max($roundTimes);
+$roundRepeat = $roundShapeCounts ? max($roundShapeCounts) : 0;
+
+check($roundFast, '200 Level werden ohne leeren Generatorlauf erzeugt');
+check($roundValid, '200 Level sind gültig, zusammenhängend und eindeutig');
+check(count($roundShapeCounts) >= 190, 'mindestens 190 verschiedene kanonische Formen', (string)count($roundShapeCounts));
+check($roundRepeat <= 2, 'keine Form mehr als zweimal in 200 Leveln', (string)$roundRepeat);
+check($roundP95 < 500, 'schwer: p95 unter 500 ms', sprintf('p95 %.0f ms', $roundP95));
+check($roundMax < 2500, 'schwer: Worst Case unter 2,5 s', sprintf('max %.0f ms', $roundMax));
+printf("    200 Level: %d Formen · max %d× · p95 %.0f ms · max %.0f ms\n",
+    count($roundShapeCounts), $roundRepeat, $roundP95, $roundMax);
+
+// Die Bank bleibt als Fallback verfügbar und muss weiterhin eindeutig sein.
+$fallbackPuzzle = meowdoku_generate_hard_from_bank(meowdoku_level_seed($roundBase, 200));
+$fallbackSizes = $fallbackPuzzle ? array_count_values($fallbackPuzzle['regions']) : [];
+check($fallbackPuzzle !== null
+    && meowdoku_count_solutions(8, $fallbackPuzzle['regions'], 2) === 1
+    && meowdoku_solution_valid(8, $fallbackPuzzle['regions'], $fallbackPuzzle['solution'])
+    && min($fallbackSizes) >= 2 && max($fallbackSizes) <= 12,
+    'Fallback-Bank liefert weiterhin ein gültiges 8×8-Rätsel');
+
+// Ein erzwungenes Ende des Fast-Generators muss deterministisch in der Bank
+// landen – ohne Wanduhr und ohne einen zweiten, anderen Pfad.
+$forcedFallback = meowdoku_generate('hard', meowdoku_level_seed($roundBase, 200), true, 0, 0);
+check($forcedFallback !== null
+    && meowdoku_count_solutions(8, $forcedFallback['regions'], 2) === 1
+    && meowdoku_solution_valid(8, $forcedFallback['regions'], $forcedFallback['solution']),
+    'öffentlicher Generator fällt bei erschöpftem Budget auf die Bank zurück');
 
 // ---------------------------------------------------------------- Züge
 section('Zugprüfung und Herzen');

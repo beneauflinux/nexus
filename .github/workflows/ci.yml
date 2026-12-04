@@ -46,6 +46,11 @@ jobs:
           extensions: pdo_mysql, curl, mbstring
           coverage: none
 
+      - name: Bun für Kronendoku-Tests einrichten
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
       - name: Konfiguration für CI anlegen
         run: |-
           cp includes/config.example.php includes/config.php
@@ -90,6 +95,9 @@ jobs:
           set -euo pipefail
           php scripts/data-quality.php | tee /tmp/data-quality.log
           grep -q "Keine Auffälligkeiten" /tmp/data-quality.log
+
+      - name: Kronendoku JS-Parität, Diversität und Tipp-Queue
+        run: bun scripts/meowdoku-js-selftest.mjs
 
       - name: Ablauftests (Server + Smoke + Reversi + Admin-Login)
         env:

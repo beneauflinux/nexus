@@ -29,6 +29,9 @@
     medium: { n: 7, label: 'Mittel' },
     hard:   { n: 8, label: 'Schwer' },
   };
+  // Die Palette kommt aus dem Markup, damit PHP-Legende und Spiel dieselbe
+  // Anzahl verwenden; die rg-Klassen in style.css bleiben die CSS-Seite.
+  const REGION_PALETTE = Math.max(1, parseInt(root.dataset.regionPalette, 10) || 16);
 
   const S = {
     difficulty: 'medium',
@@ -66,6 +69,11 @@
     gen: 0,
     lastFocus: null,
     inertEls: [],
+    tapTimerId: null,
+    tapCell: -1,
+    tapFirstWasCrown: false,
+    tapLevel: 0,
+    queuedTap: null,
   };
 
   // ------------------------------------------------------------------ Helfer
@@ -113,11 +121,76 @@
     return 'empty';
   }
 
-  function nextTarget(cell) {
+  // Einmal tippen setzt/entfernt ✕ sofort. Ein zweiter Tipp auf dieselbe Zelle
+  // innerhalb des Doppeltipp-Fensters setzt stattdessen die Krone; der Timer
+  // dient nur der Erkennung und verzögert den Einfachzug nicht.
+  const TAP_DELAY = 300;
+  function clearTapWindow() {
+    if (S.tapTimerId) clearTimeout(S.tapTimerId);
+    S.tapTimerId = null;
+    S.tapCell = -1;
+    S.tapLevel = 0;
+    S.tapFirstWasCrown = false;
+  }
+
+  function cancelPendingTap() {
+    clearTapWindow();
+    S.queuedTap = null;
+  }
+
+  function beginTapWindow(cell, firstWasCrown) {
+    clearTapWindow();
+    S.tapCell = cell;
+    S.tapLevel = S.level;
+    S.tapFirstWasCrown = firstWasCrown;
+    S.tapTimerId = setTimeout(function () {
+      if (S.tapLevel === S.level && S.tapCell === cell) clearTapWindow();
+    }, TAP_DELAY);
+  }
+
+  function drainQueuedTap() {
+    const queued = S.queuedTap;
+    S.queuedTap = null;
+    if (queued) handleCellTap(queued.cell, queued.double ? 2 : 1);
+  }
+
+  function handleCellTap(cell, detail) {
+    if (S.finished || S.levelSolved || S.loading) return;
+    const sameWindow = S.tapTimerId && S.tapCell === cell;
+    const firstWasCrown = sameWindow && S.tapFirstWasCrown;
+    if (S.pending) {
+      // Während eines laufenden Serverzugs nicht verpuffen lassen: höchstens
+      // einen Folge-Tipp vormerken und nach der Antwort ausführen. Auch ein
+      // zweiter Programm-/Touch-Klick (detail 0/1) innerhalb des Fensters ist
+      // ein Doppeltipp.
+      if (!firstWasCrown) {
+        S.queuedTap = { cell: cell, double: detail >= 2 || sameWindow };
+      }
+      clearTapWindow();
+      return;
+    }
+    // Ein echter Browser-Doppelklick liefert je nach Plattform nur einen
+    // click mit detail >= 2 (ohne vorherigen detail-1-Click).
+    if (sameWindow && firstWasCrown) {
+      // Die erste Berührung hat die Krone bereits entfernt; ein zweiter
+      // Tipp soll sie nicht sofort wieder einsetzen.
+      clearTapWindow();
+      return;
+    }
+    if (detail >= 2) {
+      clearTapWindow();
+      performCellAction(cell, cellState(cell) === 'crown' ? 'empty' : 'crown');
+      return;
+    }
+    if (sameWindow) {
+      clearTapWindow();
+      performCellAction(cell, 'crown');
+      return;
+    }
+    clearTapWindow();
     const state = cellState(cell);
-    if (state === 'crown') return 'empty';
-    if (state === 'mark') return 'crown';
-    return 'mark';
+    performCellAction(cell, state === 'empty' ? 'mark' : 'empty');
+    beginTapWindow(cell, state === 'crown');
   }
 
   // -------------------------------------------------------- Lokaler Generator
@@ -220,7 +293,9 @@
   function growRegions(n, stars, rng, maxRestarts) {
     maxRestarts = maxRestarts || 40;
     const total = n * n;
-    const cap = Math.max(3, Math.ceil(2.25 * n));
+    // Kompaktere Regionen: weniger große Blobs, dadurch mehr sichtbare
+    // Farbwechsel und ein abwechslungsreicheres Brett.
+    const cap = Math.max(3, Math.ceil(2.1 * n));
 
     for (let restart = 0; restart < maxRestarts; restart++) {
       const region = new Array(total).fill(-1);
@@ -280,7 +355,378 @@
     return null;
   }
 
-  function generatePuzzle(n, seed) {
+  /** Prüft, ob alle Zellen einer Region orthogonal zusammenhängen. */
+  function regionConnected(n, regions, id) {
+    const cells = [];
+    for (let cell = 0; cell < regions.length; cell++) {
+      if (regions[cell] === id) cells.push(cell);
+    }
+    if (!cells.length) return false;
+
+    const seen = {};
+    seen[cells[0]] = true;
+    const queue = [cells[0]];
+    while (queue.length) {
+      const cell = queue.pop();
+      const ns = neighborsOf(cell, n);
+      for (let k = 0; k < ns.length; k++) {
+        const nb = ns[k];
+        if (!seen[nb] && regions[nb] === id) {
+          seen[nb] = true;
+          queue.push(nb);
+        }
+      }
+    }
+    return Object.keys(seen).length === cells.length;
+  }
+
+  /**
+   * Macht große Regionen kompakter: Randzellen wandern in benachbarte kleinere
+   * Regionen, sofern die Geberregion zusammenhängend und die Lösung weiterhin
+   * eindeutig bleibt. Deutlich billiger als ein noch engerer Wachstums-Cap.
+   */
+  function compactRegions(n, regions, solution, targetMax) {
+    targetMax = Math.max(3, targetMax);
+    const protectedCells = new Set(solution);
+    let work = regions.slice();
+
+    for (let pass = 0; pass < 12; pass++) {
+      const sizes = {};
+      for (let cell = 0; cell < work.length; cell++) {
+        const id = work[cell];
+        sizes[id] = (sizes[id] || 0) + 1;
+      }
+      const ids = Object.keys(sizes).map(Number).sort(function (a, b) {
+        return (sizes[b] - sizes[a]) || (a - b);
+      });
+
+      let moved = false;
+      outer: for (let ii = 0; ii < ids.length; ii++) {
+        const id = ids[ii];
+        if ((sizes[id] || 0) <= targetMax) continue;
+
+        const cells = [];
+        for (let cell = 0; cell < work.length; cell++) {
+          if (work[cell] === id) cells.push(cell);
+        }
+
+        for (let ci = 0; ci < cells.length; ci++) {
+          const cell = cells[ci];
+          // Lösungskronen bleiben in ihrer Region; sonst passt die
+          // gespeicherte Lösung nicht mehr zu den neuen Regionen.
+          if (protectedCells.has(cell)) continue;
+          const candidates = {};
+          const ns = neighborsOf(cell, n);
+          for (let k = 0; k < ns.length; k++) {
+            const other = work[ns[k]];
+            if (other !== id && (sizes[other] || 0) < targetMax) candidates[other] = true;
+          }
+          const others = Object.keys(candidates).map(Number).sort(function (a, b) {
+            return (sizes[a] - sizes[b]) || (a - b);
+          });
+
+          for (let oi = 0; oi < others.length; oi++) {
+            const other = others[oi];
+            const next = work.slice();
+            next[cell] = other;
+            if (!regionConnected(n, next, id)) continue;
+            if (countSolutions(n, next, 2) !== 1) continue;
+
+            work = next;
+            sizes[id]--;
+            sizes[other]++;
+            moved = true;
+            break outer;
+          }
+        }
+      }
+
+      if (!moved) break;
+    }
+    return work;
+  }
+
+  function transformCell(cell, n, transform) {
+    const r = Math.floor(cell / n);
+    const c = cell % n;
+    let nr = r;
+    let nc = c;
+    if (transform === 1) { nr = c; nc = n - 1 - r; }
+    else if (transform === 2) { nr = n - 1 - r; nc = n - 1 - c; }
+    else if (transform === 3) { nr = n - 1 - c; nc = r; }
+    else if (transform === 4) { nr = r; nc = n - 1 - c; }
+    else if (transform === 5) { nr = n - 1 - r; nc = c; }
+    else if (transform === 6) { nr = c; nc = r; }
+    else if (transform === 7) { nr = n - 1 - c; nc = n - 1 - r; }
+    return nr * n + nc;
+  }
+
+  /** Eindeutige Lösung einer fertigen Regionsaufteilung suchen. */
+  function findSolution(n, regions) {
+    const out = [];
+    let colUsed = 0;
+    let regUsed = 0;
+
+    function search(row, prevCol) {
+      if (row === n) return true;
+      for (let c = 0; c < n; c++) {
+        if (colUsed & (1 << c)) continue;
+        if (prevCol >= 0 && Math.abs(c - prevCol) < 2) continue;
+        const cell = row * n + c;
+        const id = regions[cell];
+        if (id < 0 || id >= n || (regUsed & (1 << id))) continue;
+
+        out.push(cell);
+        colUsed |= (1 << c);
+        regUsed |= (1 << id);
+        if (search(row + 1, c)) return true;
+        regUsed &= ~(1 << id);
+        colUsed &= ~(1 << c);
+        out.pop();
+      }
+      return false;
+    }
+
+    return search(0, -1) ? out.slice() : null;
+  }
+
+  /** Alle gültigen Kronenlayouts eines Bretts, einmalig pro Seite. */
+  const ALL_LAYOUTS = {};
+  function allStarLayouts(n) {
+    if (ALL_LAYOUTS[n]) return ALL_LAYOUTS[n];
+    const out = [];
+    const cols = new Array(n).fill(-1);
+    const used = new Array(n).fill(false);
+    function search(row, prev) {
+      if (row === n) {
+        const cells = [];
+        for (let r = 0; r < n; r++) cells.push(r * n + cols[r]);
+        out.push(cells);
+        return;
+      }
+      for (let c = 0; c < n; c++) {
+        if (used[c] || (prev >= 0 && Math.abs(c - prev) < 2)) continue;
+        used[c] = true;
+        cols[row] = c;
+        search(row + 1, c);
+        used[c] = false;
+      }
+    }
+    search(0, -1);
+    ALL_LAYOUTS[n] = out;
+    return out;
+  }
+
+  /**
+   * Echter 8×8-Generator: eine eindeutige Regionenpartition wird mit
+   * inkrementeller Blockierung aller konkurrierenden Kronenlayouts gesucht.
+   * Backtracking korrigiert Sackgassen; die Bank bleibt nur Fallback.
+   */
+  function generateHardFast(seed, maxRestarts, nodeLimit) {
+    maxRestarts = maxRestarts === undefined ? 120 : maxRestarts;
+    nodeLimit = nodeLimit === undefined ? 4000 : nodeLimit;
+    const n = 8;
+    const total = 64;
+    const cap = 12;
+    const layouts = allStarLayouts(n);
+    const byCell = Array.from({ length: total }, function () { return []; });
+    const chosenKeys = new Map();
+    for (let li = 0; li < layouts.length; li++) {
+      const cells = layouts[li];
+      for (let k = 0; k < cells.length; k++) byCell[cells[k]].push(li);
+      chosenKeys.set(cells.join(','), li);
+    }
+
+    const rng = makeRng(seed);
+    for (let restart = 0; restart < maxRestarts; restart++) {
+      const stars = starLayout(n, rng);
+      if (!stars) continue;
+      const chosen = [];
+      for (let row = 0; row < n; row++) chosen.push(row * n + stars[row]);
+      const chosenIndex = chosenKeys.get(chosen.join(','));
+      if (chosenIndex === undefined) continue;
+
+      const region = new Array(total).fill(-1);
+      const sizes = new Array(n).fill(1);
+      const remaining = new Array(layouts.length).fill(n);
+      const mask = new Array(layouts.length).fill(0);
+      const dead = new Array(layouts.length).fill(false);
+      let assigned = 0;
+      for (let row = 0; row < n; row++) {
+        const cell = chosen[row];
+        region[cell] = row;
+        assigned++;
+        const affected = byCell[cell];
+        for (let a = 0; a < affected.length; a++) {
+          const li = affected[a];
+          if (dead[li]) continue;
+          if (mask[li] & (1 << row)) dead[li] = true;
+          else { mask[li] |= 1 << row; remaining[li]--; }
+        }
+      }
+
+      let nodes = 0;
+      function search() {
+        if (assigned === total) return Math.min.apply(null, sizes) >= 2;
+        if (++nodes > nodeLimit) return false;
+
+        const cells = [];
+        for (let cell = 0; cell < total; cell++) {
+          if (region[cell] !== -1) continue;
+          const seen = {};
+          const ids = [];
+          const ns = neighborsOf(cell, n);
+          for (let k = 0; k < ns.length; k++) {
+            const id = region[ns[k]];
+            if (id >= 0 && sizes[id] < cap && !seen[id]) {
+              seen[id] = true;
+              ids.push(id);
+            }
+          }
+          if (ids.length) cells.push([cell, ids]);
+        }
+        if (!cells.length) return false;
+
+        const ordered = shuffleWithRng(cells, rng);
+        ordered.sort(function (a, b) {
+          return (a[1].length - b[1].length) || (a[0] - b[0]);
+        });
+        const cell = ordered[0][0];
+        const ids = ordered[0][1];
+        for (let ii = 0; ii < ids.length; ii++) {
+          const id = ids[ii];
+          if (sizes[id] >= cap) continue;
+          const undo = [];
+          let completes = false;
+          const affected = byCell[cell];
+          for (let a = 0; a < affected.length; a++) {
+            const li = affected[a];
+            if (dead[li] || remaining[li] === 0) continue;
+            undo.push([li, remaining[li], mask[li], dead[li]]);
+            if (mask[li] & (1 << id)) { dead[li] = true; continue; }
+            mask[li] |= 1 << id;
+            remaining[li]--;
+            if (remaining[li] === 0 && li !== chosenIndex) completes = true;
+          }
+          if (completes) {
+            for (let u = undo.length - 1; u >= 0; u--) {
+              remaining[undo[u][0]] = undo[u][1];
+              mask[undo[u][0]] = undo[u][2];
+              dead[undo[u][0]] = undo[u][3];
+            }
+            continue;
+          }
+
+          region[cell] = id;
+          sizes[id]++;
+          assigned++;
+          if (search()) return true;
+          assigned--;
+          sizes[id]--;
+          region[cell] = -1;
+          for (let u = undo.length - 1; u >= 0; u--) {
+            remaining[undo[u][0]] = undo[u][1];
+            mask[undo[u][0]] = undo[u][2];
+            dead[undo[u][0]] = undo[u][3];
+          }
+        }
+        return false;
+      }
+
+      if (!search()) continue;
+      const puzzle = diversifyHard({ n: n, regions: region, solution: chosen }, seed);
+      const regionSizes = {};
+      for (let i = 0; i < puzzle.regions.length; i++) {
+        const id = puzzle.regions[i];
+        regionSizes[id] = (regionSizes[id] || 0) + 1;
+      }
+      const sizeValues = Object.values(regionSizes);
+      if (Math.min.apply(null, sizeValues) < 2 || Math.max.apply(null, sizeValues) > cap) continue;
+      if (countSolutions(n, puzzle.regions, 2) !== 1) continue;
+      return puzzle;
+    }
+    return null;
+  }
+
+  /** Nachbearbeitung mit eindeutigen, zusammenhängenden Zellverschiebungen. */
+  function diversifyHard(puzzle, seed, moves) {
+    moves = moves || 8;
+    const n = 8;
+    const cap = 12;
+    let regions = puzzle.regions.slice();
+    const protectedCells = new Set(puzzle.solution);
+    const rng = makeRng((seed ^ 0xA5A5A5A5) >>> 0);
+
+    for (let move = 0; move < moves; move++) {
+      const sizes = {};
+      for (let i = 0; i < regions.length; i++) sizes[regions[i]] = (sizes[regions[i]] || 0) + 1;
+      const candidates = [];
+      for (let cell = 0; cell < n * n; cell++) {
+        if (protectedCells.has(cell)) continue;
+        const id = regions[cell];
+        if ((sizes[id] || 0) <= 2) continue;
+        const ns = neighborsOf(cell, n);
+        for (let k = 0; k < ns.length; k++) {
+          const other = regions[ns[k]];
+          if (other !== id && (sizes[other] || 0) < cap) candidates.push([cell, other]);
+        }
+      }
+      if (!candidates.length) break;
+      const shuffled = shuffleWithRng(candidates, rng);
+      let moved = false;
+      for (let ci = 0; ci < shuffled.length; ci++) {
+        const cell = shuffled[ci][0];
+        const other = shuffled[ci][1];
+        const next = regions.slice();
+        next[cell] = other;
+        if (!regionConnected(n, next, regions[cell])) continue;
+        if (countSolutions(n, next, 2) !== 1) continue;
+        regions = next;
+        moved = true;
+        break;
+      }
+      if (!moved) break;
+    }
+    return { n: n, regions: regions, solution: puzzle.solution.slice() };
+  }
+
+  /**
+   * Schwere 8×8-Bretter aus den vorberechneten Grundformen. Der Browser hat
+   * nur die Regionen (keine Lösung); die eindeutige Lösung wird lokal
+   * berechnet. PHP wählt mit demselben RNG dieselbe Grundform und Permutation.
+   */
+  function generateHardFromBank(seed) {
+    const bank = (typeof window !== 'undefined' && Array.isArray(window.MEOWDOKU_HARD_BANK))
+      ? window.MEOWDOKU_HARD_BANK : null;
+    if (!bank || !bank.length) return null;
+    const n = 8;
+    const rng = makeRng(seed);
+    const base = bank[Math.floor(rng() * bank.length)];
+    if (!base || base.length !== n * n) return null;
+    const transform = Math.floor(rng() * 8);
+    const regions = new Array(n * n).fill(-1);
+    for (let cell = 0; cell < n * n; cell++) {
+      regions[transformCell(cell, n, transform)] = base[cell];
+    }
+
+    const permutation = shuffleWithRng(Array.from({ length: n }, function (_, i) { return i; }), rng);
+    for (let cell = 0; cell < regions.length; cell++) regions[cell] = permutation[regions[cell]];
+
+    const solution = findSolution(n, regions);
+    if (!solution || countSolutions(n, regions, 2) !== 1) return null;
+    solution.sort(function (a, b) { return a - b; });
+    return { n: n, regions: regions, solution: solution };
+  }
+
+  function generatePuzzle(n, seed, maxRestarts, nodeLimit) {
+    if (n === 8) {
+      const fastPuzzle = generateHardFast(seed, maxRestarts, nodeLimit);
+      if (fastPuzzle) return fastPuzzle;
+      const bankPuzzle = generateHardFromBank(seed);
+      if (bankPuzzle) return bankPuzzle;
+      return null;
+    }
+
     const rng = makeRng(seed);
     for (let layoutTry = 0; layoutTry < 20; layoutTry++) {
       const cols = starLayout(n, rng);
@@ -288,9 +734,15 @@
       let regions = growRegions(n, cols, rng);
       if (!regions) continue;
       if (countSolutions(n, regions, 2) !== 1) continue;
-
       const solution = [];
       for (let row = 0; row < n; row++) solution.push(row * n + cols[row]);
+      regions = compactRegions(n, regions, solution, Math.ceil(1.5 * n));
+      if (countSolutions(n, regions, 2) !== 1) continue;
+      const regionSizes = {};
+      for (let i = 0; i < regions.length; i++) {
+        regionSizes[regions[i]] = (regionSizes[regions[i]] || 0) + 1;
+      }
+      if (Math.max.apply(null, Object.values(regionSizes)) > Math.ceil(1.75 * n)) continue;
       return { n: n, regions: regions, solution: solution };
     }
     return null;
@@ -298,36 +750,15 @@
 
   // ------------------------------------------------------------- Brettfarben
 
-  /** Nachbarregionen bekommen unterschiedliche Palettenfarben. */
-  function computeRegionColors(n, regions, offset) {
-    const adj = [];
-    for (let i = 0; i < n; i++) adj.push({});
-    for (let r = 0; r < n; r++) {
-      for (let c = 0; c < n; c++) {
-        const cell = r * n + c;
-        const id = regions[cell];
-        if (c < n - 1) {
-          const other = regions[cell + 1];
-          if (other !== id) { adj[id][other] = true; adj[other][id] = true; }
-        }
-        if (r < n - 1) {
-          const other = regions[cell + n];
-          if (other !== id) { adj[id][other] = true; adj[other][id] = true; }
-        }
-      }
-    }
-
-    const colors = new Array(n).fill(0);
+  /** Jede Region bekommt eine eigene Farbe – bei 6–8 Regionen bleiben so
+   *  alle Farbflächen unterscheidbar und das Brett wirkt farbiger als eine
+   *  minimale Graphenfärbung mit nur drei oder vier Farben. */
+  function computeRegionColors(n, offset) {
+    const colors = [];
     for (let id = 0; id < n; id++) {
-      const used = {};
-      Object.keys(adj[id]).forEach(function (other) {
-        if (parseInt(other, 10) < id) used[colors[parseInt(other, 10)]] = true;
-      });
-      let color = 0;
-      while (used[color]) color++;
-      colors[id] = color;
+      colors.push((id + offset) % REGION_PALETTE);
     }
-    return colors.map(function (c) { return (c + offset) % 8; });
+    return colors;
   }
 
   function edgeClassesFor(cell, n, regions) {
@@ -348,7 +779,7 @@
     const board = $('mk-board');
     if (!board) return;
 
-    S.regionColors = computeRegionColors(S.n, S.regions, (S.level + S.n) % 8);
+    S.regionColors = computeRegionColors(S.n, (S.level + S.n) % REGION_PALETTE);
     board.style.setProperty('--mk-cols', String(S.n));
     board.setAttribute('aria-rowcount', String(S.n));
     board.setAttribute('aria-colcount', String(S.n));
@@ -543,6 +974,10 @@
 
   async function saveNow() {
     if (!S.started || S.finished) return;
+    // Ein lokal gestarteter Fallback eines eingeloggten Spielers darf den
+    // serverseitigen Spielstand nicht überschreiben. Er bleibt nur im
+    // Speicher; nach einem Reload ist weiterhin der Server-Save vorhanden.
+    if (!S.serverLevels && !P.isGuest) return;
     const state = {
       v: 1,
       started: true,
@@ -706,6 +1141,7 @@
 
   async function loadLevel(levelNo, opts) {
     if (S.loading) return false;
+    cancelPendingTap();
     const epoch = S.gen;
     const loadId = ++S.loadSeq;
     S.loading = true;
@@ -841,9 +1277,8 @@
     }
   }
 
-  async function onCell(cell, forceEmpty) {
+  async function performCellAction(cell, target) {
     if (S.finished || S.levelSolved || S.pending || S.loading) return;
-    const target = forceEmpty ? 'empty' : nextTarget(cell);
     if (target === 'empty' && cellState(cell) === 'empty') return;
 
     if (!S.serverLevels) {
@@ -864,6 +1299,7 @@
     if (!res || !res.ok) {
       renderHud();
       P.toast((res && res.error) || 'Zug konnte nicht gespeichert werden.', 'error');
+      drainQueuedTap();
       return;
     }
 
@@ -875,16 +1311,34 @@
     render();
     if (res.wrong) wrongFeedback(cell, S.hearts, !!res.reset);
     if (res.reset) {
+      // Der Server hat das Brett neu aufgesetzt; ein während des Zuges
+      // vorgemerkter Tipp darf nicht auf dem frischen Brett landen.
+      S.queuedTap = null;
       P.toast('Alle Herzen verbraucht – das Rätsel beginnt neu.', 'info');
       announce('Rätsel zurückgesetzt. Drei Herzen.');
     }
 
-    if (res.solved) onSolved();
-    else saveSoon();
+    if (res.solved) {
+      S.queuedTap = null;
+      onSolved();
+    } else {
+      saveSoon();
+      if (!res.reset) drainQueuedTap();
+    }
+  }
+
+  async function onCell(cell, forceEmpty, detail) {
+    if (forceEmpty) {
+      cancelPendingTap();
+      await performCellAction(cell, 'empty');
+      return;
+    }
+    handleCellTap(cell, detail || 1);
   }
 
   async function resetLevel() {
     if (S.finished || S.levelSolved || S.pending || S.loading) return;
+    cancelPendingTap();
     const epoch = S.gen;
     if (S.crowns.length === 0 && S.marks.length === 0 && S.hearts === HEARTS_MAX) {
       P.toast('Es gibt noch nichts zurückzusetzen.', 'info');
@@ -913,6 +1367,8 @@
     });
     if (epoch !== S.gen) return;
     S.pending = false;
+    // Ein während des Resets vorgemerkter Tipp gehört zum alten Brett.
+    S.queuedTap = null;
     if (!res || !res.ok) {
       renderHud();
       P.toast((res && res.error) || 'Rätsel konnte nicht zurückgesetzt werden.', 'error');
@@ -930,6 +1386,7 @@
   // ------------------------------------------------------------- Abschluss
 
   function onSolved() {
+    cancelPendingTap();
     stopTimer();
     render();
     const epoch = S.gen;
@@ -981,6 +1438,8 @@
 
   async function finishRound() {
     if (S.finished || S.solved === 0 || S.loading || S.pending) return;
+    cancelPendingTap();
+    S.queuedTap = null;
     if (S.daily && S.solved < S.dailyLevels) {
       P.toast('Löse zuerst alle ' + S.dailyLevels + ' Rätsel der Tages-Challenge.', 'info');
       return;
@@ -1013,7 +1472,9 @@
       S.token = null;
     }
 
-    P.clearSave(GAME_KEY).catch(function () {});
+    // Ein lokal gestarteter Fallback eines eingeloggten Spielers darf den
+    // weiterhin gültigen Server-Save nicht löschen.
+    if (P.isGuest || S.serverLevels) P.clearSave(GAME_KEY).catch(function () {});
     showFinishOverlay(awarded);
   }
 
@@ -1218,6 +1679,7 @@
   // ------------------------------------------------------------------ Runden
 
   async function startRun(difficulty, daily) {
+    cancelPendingTap();
     if (S.saveTimerId) { clearTimeout(S.saveTimerId); S.saveTimerId = null; }
     stopTimer();
     // Jeder neue Lauf entwertet laufende Level-/Zuganfragen des alten Laufs.
@@ -1226,7 +1688,10 @@
     S.loading = false;
     S.pending = false;
     const epoch = S.gen;
-    P.clearSave(GAME_KEY).catch(function () {});
+    // Gäste starten bewusst ohne alten lokalen Save. Bei eingeloggten Spielern
+    // wird der alte Server-Save erst durch den neuen Spielstand ersetzt, wenn
+    // die neue Server-Session erfolgreich geladen wurde.
+    if (P.isGuest) P.clearSave(GAME_KEY).catch(function () {});
 
     S.difficulty = DIFFS[difficulty] ? difficulty : 'medium';
     S.daily = !!daily && !P.isGuest;
@@ -1322,10 +1787,10 @@
     updateDailyBanner();
     startTimer();
     saveSoon();
-    focusBoard();
   }
 
   async function resumeRun(saved) {
+    cancelPendingTap();
     const epoch = S.gen;
     S.difficulty = DIFFS[saved.difficulty] ? saved.difficulty : 'medium';
     S.daily = !!saved.daily && !P.isGuest;
@@ -1357,6 +1822,10 @@
           await finishRound();
           return true;
         }
+        if (S.level >= MAX_LEVELS) {
+          await finishRound();
+          return true;
+        }
         await loadServerLevel(S.level + 1, { syncTime: true });
         if (epoch !== S.gen) return false;
       }
@@ -1379,6 +1848,10 @@
       S.levelStars = clamp(parseInt(local.levelStars, 10) || 0, 0, 3);
 
       if (S.levelSolved) {
+        if (S.level >= MAX_LEVELS) {
+          await finishRound();
+          return true;
+        }
         await loadLocalLevel(S.level + 1);
       } else {
         S.boardKey = S.n + '|' + S.regions.join(',');
@@ -1393,7 +1866,6 @@
     if (S.daily) loadDailyMeta();
     updateDailyBanner();
     startTimer();
-    focusBoard();
     return true;
   }
 
@@ -1415,7 +1887,7 @@
       });
       board.addEventListener('click', function (e) {
         const idx = cellIndexFromEvent(e);
-        if (idx >= 0) onCell(idx, false);
+        if (idx >= 0) onCell(idx, false, e.detail);
       });
       board.addEventListener('contextmenu', function (e) {
         const idx = cellIndexFromEvent(e);
@@ -1540,7 +2012,12 @@
       }
     } catch (e) { /* ohne Spielstand neu starten */ }
 
-    if (resumed) return;
+    if (resumed) {
+      // Nach der bewussten "Fortsetzen"-Entscheidung ist der Brettfokus
+      // hilfreich; beim bloßen Seitenaufruf bleibt der Fokus oben.
+      if ($('mk-overlay').hidden) focusBoard();
+      return;
+    }
 
     const wantsDaily = new URLSearchParams(window.location.search).get('daily') === '1';
     if (wantsDaily && !P.isGuest) {
@@ -1562,5 +2039,23 @@
     }
   }
 
-  init();
+  if (typeof globalThis !== 'undefined' && globalThis.__MEOWDOKU_TEST__ === true) {
+    globalThis.__meowdokuTest = {
+      generatePuzzle: generatePuzzle,
+      generateHardFast: generateHardFast,
+      generateHardFromBank: generateHardFromBank,
+      countSolutions: countSolutions,
+      findSolution: findSolution,
+      transformCell: transformCell,
+      computeRegionColors: computeRegionColors,
+      regionPalette: REGION_PALETTE,
+      state: S,
+      handleCellTap: handleCellTap,
+      onCell: onCell,
+      cancelPendingTap: cancelPendingTap,
+      drainQueuedTap: drainQueuedTap,
+    };
+  } else {
+    init();
+  }
 })();

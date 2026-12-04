@@ -4,20 +4,25 @@ require_once __DIR__ . '/../../includes/init.php';
 $gameKey = 'meowdoku';
 $dailyCfg = daily_config($gameKey);
 $dailyLevels = (int)($dailyCfg['levels'] ?? 3);
+// Muss zu den rg-0…rg-15-Klassen in style.css passen.
+$regionPalette = 16;
 $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
 if (!$game) { http_response_code(404); die('Spiel nicht gefunden.'); }
 store_require_game_access($game);
 
+// Nur die Gastseite ist bewusst offline cachebar; angemeldete Seiten nicht.
+if (!current_user() && !headers_sent()) header('X-Offline-Cache: 1');
+
 page_header([
     'title' => 'Kronendoku – Nexus Arcade',
     'css'   => ['games/meowdoku/style.css'],
-    'js'    => ['assets/js/daily.js', 'games/meowdoku/game.js'],
+    'js'    => ['assets/js/daily.js', 'games/meowdoku/bank.js', 'games/meowdoku/game.js'],
     'nav'   => 'games',
 ]);
 ?>
-<main>
   <div class="container game-shell gp-meowdoku" id="meowdoku-root"
        data-game-key="<?= e($gameKey) ?>"
+       data-region-palette="<?= (int)$regionPalette ?>"
        data-daily-levels="<?= (int)$dailyLevels ?>">
 
     <?php if (!current_user()): ?>
@@ -88,19 +93,20 @@ page_header([
           <li><span class="mk-legend mk-legend-region" aria-hidden="true"></span><span>Jede <strong>Farbregion</strong> enthält genau eine Krone.</span></li>
           <li><span class="mk-legend mk-legend-row" aria-hidden="true"></span><span>Jede <strong>Reihe</strong> und jede <strong>Spalte</strong> enthält genau eine Krone.</span></li>
           <li><span class="mk-legend mk-legend-touch" aria-hidden="true">✕</span><span>Keine zwei Kronen <strong>berühren</strong> sich – auch nicht diagonal.</span></li>
-          <li><span class="mk-legend mk-legend-crown" aria-hidden="true">👑</span><span>Einmal tippen setzt <strong>✕</strong>, zweimal tippen setzt die <strong>Krone</strong>, dreimal tippen löscht.</span></li>
+          <li><span class="mk-legend mk-legend-crown" aria-hidden="true">👑</span><span>Einmal tippen setzt <strong>✕</strong> oder entfernt es; doppelt tippen setzt die <strong>Krone</strong>. Einmal auf eine Krone tippen entfernt sie.</span></li>
           <li><span class="mk-legend mk-legend-heart" aria-hidden="true">♥</span><span>Drei <strong>Herzen</strong> pro Rätsel. Eine regelwidrige Krone kostet ein Herz; bei null beginnt das Rätsel neu.</span></li>
         </ul>
 
         <div class="mk-legend-box">
           <span>Regionen</span>
           <div class="mk-region-dots" aria-hidden="true">
-            <i class="rg-0"></i><i class="rg-1"></i><i class="rg-2"></i><i class="rg-3"></i>
-            <i class="rg-4"></i><i class="rg-5"></i><i class="rg-6"></i><i class="rg-7"></i>
+            <?php for ($regionColor = 0; $regionColor < $regionPalette; $regionColor++): ?>
+            <i class="rg-<?= (int)$regionColor ?>"></i>
+            <?php endfor; ?>
           </div>
         </div>
 
-        <p class="mk-tip">💡 <strong>Tipp:</strong> Streiche Felder mit ✕, die durch eine Krone ausgeschlossen sind. Auf dem Handy tippst du einfach auf das Feld; mit den Pfeiltasten und Enter geht es auch ohne Maus.</p>
+        <p class="mk-tip">💡 <strong>Tipp:</strong> Streiche Felder mit ✕, die durch eine Krone ausgeschlossen sind. Einmal tippen setzt oder entfernt ✕, doppelt tippen setzt eine Krone; eine Krone verschwindet mit einem Tipp. Mit den Pfeiltasten und Enter geht es auch ohne Maus.</p>
         <div class="mk-starinfo">
           <span>★★★ ohne Herzverlust</span>
           <span>★★ mit einem Fehler</span>
@@ -122,5 +128,4 @@ page_header([
     </div>
 
   </div>
-</main>
 <?php page_footer(); ?>

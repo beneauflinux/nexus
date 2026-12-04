@@ -3,7 +3,8 @@
  * =========================================================
  * Aufgaben:
  *  - Statische Assets (CSS/JS/Bilder) cachen → schneller Start als App
- *  - Seiten (Navigationen): immer frisch vom Netz, Offline-Fallback auf Startseite
+ *  - Seiten (Navigationen): immer frisch vom Netz; offline nur ausdrücklich
+ *    markierte Gastseiten aus dem Cache
  *  - API-Aufrufe: NIEMALS cachen (Sessions, Punkte, 1v1-Züge!)
  *
  * Die Version kommt aus der Registrierungs-URL (?v=<jüngste Asset-Änderung>,
@@ -25,7 +26,7 @@ const STATIC_CACHE = 'nexus-static-' + VERSION;
 
 // Assets selbst werden beim ersten Abruf gecacht (mit ihrer ?v=-URL).
 const PRECACHE = [
-  './',
+  './games/meowdoku/bank.js',
   './assets/img/icon-192.png',
   './assets/img/icon-512.png',
   './assets/img/apple-touch-icon.png',
@@ -56,18 +57,26 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.includes('/api/')) return; // Sessions & Punkte niemals cachen
 
-  // Seitenaufrufe: network-first mit Offline-Fallback auf die Startseite
+  // Seitenaufrufe: network-first. Nur ausdrücklich als offline-cachebar
+  // markierte Gastseiten werden abgelegt; angemeldete Seiten nie.
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(STATIC_CACHE).then((cache) => cache.put(req, copy));
+          if (res.ok && res.type === 'basic' && res.headers.get('x-offline-cache') === '1') {
+            const copy = res.clone();
+            caches.open(STATIC_CACHE).then((cache) => cache.put(req, copy));
+          }
           return res;
         })
-        .catch(() =>
-          caches.match(req).then((cached) => cached || caches.match('./'))
-        )
+        .catch(async () => {
+          const cached = await caches.match(req);
+          if (cached && cached.headers.get('x-offline-cache') === '1') return cached;
+          return new Response('Offline – bitte Verbindung herstellen.', {
+            status: 503,
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+          });
+        })
     );
     return;
   }
