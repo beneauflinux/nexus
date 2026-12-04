@@ -1,0 +1,80 @@
+#!/bin/sh
+# Prüft die GitHub-Workflows der tatsächlich gepushten Commits.
+# Aktivieren mit: git config core.hooksPath .githooks
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+if ! command -v php >/dev/null 2>&1; then
+    echo "pre-push: PHP nicht gefunden – Workflow-Prüfung nicht möglich." >&2
+    exit 1
+fi
+
+# Manueller Aufruf im Terminal: Arbeitsbaum prüfen, nicht auf Refs warten.
+if [ -t 0 ]; then
+    php scripts/check-workflows.php
+    exit $?
+fi
+
+tmp=$(mktemp -d)
+cleanup() {
+    rm -rf "$tmp"
+}
+trap cleanup 0
+trap 'exit 1' 1 2 15
+
+processed=0
+seen=""
+
+while IFS=' ' read -r local_ref local_sha remote_ref remote_sha; do
+    [ -n "${local_ref:-}" ] || continue
+    processed=1
+
+    case "$local_sha" in
+        0000000000000000000000000000000000000000) continue ;;
+    esac
+
+    commit=$(git rev-parse --verify "${local_sha}^{commit}" 2>/dev/null) || {
+        echo "pre-push: Commit ${local_sha} nicht gefunden." >&2
+        exit 1
+    }
+
+    case " $seen " in
+        *" $commit "*) continue ;;
+    esac
+    seen="$seen $commit"
+
+    if ! git cat-file -e "${commit}:.github/workflows" 2>/dev/null; then
+        continue
+    fi
+
+    dest="$tmp/$commit"
+    mkdir -p "$dest"
+    archive="$tmp/$commit.tar"
+
+    if ! git archive "$commit" .github/workflows > "$archive" 2>/dev/null; then
+        echo "pre-push: Workflows aus ${commit} konnten nicht gelesen werden." >&2
+        exit 1
+    fi
+    if ! tar -xf "$archive" -C "$dest" 2>/dev/null; then
+        echo "pre-push: Workflows aus ${commit} konnten nicht entpackt werden." >&2
+        exit 1
+    fi
+
+    check_dir="$dest/.github/workflows"
+    if [ ! -d "$check_dir" ]; then
+        continue
+    fi
+    if command -v cygpath >/dev/null 2>&1; then
+        check_dir=$(cygpath -w "$check_dir")
+    fi
+
+    echo "Prüfe Workflows aus Commit ${commit}"
+    php scripts/check-workflows.php --dir="$check_dir" || exit 1
+done
+
+# Ohne Refs (manueller Aufruf) den Arbeitsbaum prüfen.
+if [ "$processed" -eq 0 ]; then
+    php scripts/check-workflows.php
+fi
