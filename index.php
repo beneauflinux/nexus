@@ -57,7 +57,7 @@ if ($user) {
     foreach ($saves as $k) $hasSave[$k] = true;
 }
 
-page_header(['title' => APP_NAME . ' – Spiele, level auf, werde Legende', 'nav' => 'home']);
+page_header(['title' => APP_NAME . ' – Spiele, level auf, werde Legende']);
 ?>
 
 <main>

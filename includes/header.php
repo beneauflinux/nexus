@@ -8,7 +8,7 @@ function page_header(array $opts = []): void
 {
     $user  = current_user();
     $title = $opts['title'] ?? APP_NAME;
-    $nav   = $opts['nav'] ?? (str_contains($_SERVER['REQUEST_URI'] ?? '', '/games/') ? 'games' : 'home');
+    $nav   = $opts['nav'] ?? (str_contains($_SERVER['REQUEST_URI'] ?? '', '/games/') ? 'games' : '');
     $css   = array_merge(['assets/css/style.css'], $opts['css'] ?? []);
     $GLOBALS['page_js'] = $opts['js'] ?? [];
 
@@ -59,14 +59,13 @@ function page_header(array $opts = []): void
 
 <header class="navbar">
     <div class="container">
-        <a class="brand" href="<?= url('index.php') ?>">
+        <a class="brand" href="<?= url('index.php') ?>" aria-label="NEXUS Arcade – zur Startseite">
             <span class="logo">⬢</span> NEXUS <span class="accent">ARCADE</span>
         </a>
 
         <button class="nav-toggle" aria-expanded="false" aria-controls="nav-links" aria-label="Menü öffnen">☰</button>
 
         <ul class="nav-links" id="nav-links">
-            <li><a href="<?= url('index.php') ?>" class="<?= $nav === 'home' ? 'active' : '' ?>">Home</a></li>
             <li><a href="<?= url('games.php') ?>" class="<?= $nav === 'games' ? 'active' : '' ?>">Spiele</a></li>
             <li><a href="<?= url('leaderboard.php') ?>" class="<?= $nav === 'leaderboard' ? 'active' : '' ?>">Leaderboard</a></li>
             <?php if ($user): ?>
@@ -80,9 +79,9 @@ function page_header(array $opts = []): void
             <?php endif; ?>
             <?php // Auf dem Handy liegen Login/Logout im Menü (Platz in der Navbar) ?>
             <?php if ($user): ?>
-            <li class="nav-mobile-only"><a href="<?= url('logout.php') ?>">Logout</a></li>
+            <li class="nav-mobile-only nav-mobile-divider"><a href="<?= url('logout.php') ?>">Logout</a></li>
             <?php else: ?>
-            <li class="nav-mobile-only"><a href="<?= url('login.php') ?>">Login</a></li>
+            <li class="nav-mobile-only nav-mobile-divider"><a href="<?= url('login.php') ?>">Login</a></li>
             <li class="nav-mobile-only"><a href="<?= url('register.php') ?>">Registrieren</a></li>
             <?php endif; ?>
         </ul>

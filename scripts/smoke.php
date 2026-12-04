@@ -1367,6 +1367,12 @@ try {
     $questPage = $clientA->request('GET', '/dashboard.php')['body'];
     check('Dashboard zeigt die Quest-Karte', str_contains($questPage, '🎯 Quests'));
     check('Navigation zeigt den Tagesziel-Zähler', preg_match('~class="nav-quest[^"]*"[^>]*>.*?\d/3~su', $questPage) === 1);
+    check('Startseite ist nur noch über das Logo verlinkt',
+        preg_match('~>\s*Home\s*</a>~u', $questPage) === 0
+        && preg_match(
+            '~<a\b(?=[^>]*\bhref="[^"]*index\.php")(?=[^>]*\bclass="[^"]*\bbrand\b)(?=[^>]*\baria-label="NEXUS Arcade – zur Startseite")[^>]*>~u',
+            $questPage
+        ) === 1);
     check('Dashboard listet sechs Quests', substr_count($questPage, 'class="quest-item') === 6,
         'gefunden=' . substr_count($questPage, 'class="quest-item'));
 

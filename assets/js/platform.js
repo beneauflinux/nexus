@@ -309,9 +309,19 @@
 
     function setNavOpen(open) {
       navLinks.classList.toggle('open', open);
+      // Nach dem Scrollen soll das Menü beim nächsten Öffnen wieder oben starten.
+      if (open) navLinks.scrollTop = 0;
       navToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
       navToggle.setAttribute('aria-label', open ? 'Menü schließen' : 'Menü öffnen');
     }
+
+    // Beim Wechsel zurück auf Desktop darf kein ausgeblendetes, aber als
+    // geöffnet markiertes Menü zurückbleiben.
+    const navBreakpoint = window.matchMedia('(max-width: 1200px)');
+    function syncNavBreakpoint() {
+      if (!navBreakpoint.matches && navLinks.classList.contains('open')) setNavOpen(false);
+    }
+    window.addEventListener('resize', syncNavBreakpoint, { passive: true });
 
     navToggle.addEventListener('click', function (e) {
       e.stopPropagation();

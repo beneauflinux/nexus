@@ -1245,6 +1245,7 @@ select.input option { background: var(--surface); color: var(--text); }
 
 /* Nur im mobilen Menü sichtbar (Logout/Login/Registrieren wandern dort hinein) */
 .nav-mobile-only { display: none; }
+.nav-mobile-divider { margin-top: 6px; border-top: 1px solid var(--border); padding-top: 6px; }
 
 /* Unter 1200 px passt die Leiste nicht mehr in eine Zeile: Burger-Menü,
    Punkte/Quests fallen weg, der Chip zeigt nur noch den Avatar. */
@@ -1268,11 +1269,17 @@ select.input option { background: var(--surface); color: var(--text); }
     align-items: stretch;
     background: var(--bg);
     border-bottom: 1px solid var(--border-strong);
-    padding: 10px 20px 18px;
+    padding: 10px 20px max(18px, env(safe-area-inset-bottom));
     gap: 4px;
     display: none;
     z-index: 1300;
     backdrop-filter: blur(14px);
+    /* Auf niedrigen Displays bleibt der letzte Eintrag erreichbar. */
+    max-height: calc(100vh - var(--nav-h));
+    max-height: calc(100dvh - var(--nav-h));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
   .nav-links.open { display: flex; }
   .nav-links a { padding: 13px 16px; font-size: 1rem; }

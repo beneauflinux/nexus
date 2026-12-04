@@ -1,7 +1,8 @@
 name: CI
 
 # Prüft bei jedem Push und Pull Request, dass
-#   1. der Dump auf eine frische MariaDB-Datenbank importierbar ist,
+#   1. der Dump auf eine frische MariaDB-Datenbank importierbar ist und
+#      die Shop-Tabelle anschließend dem erwarteten Schema entspricht,
 #   2. der Migrations-Runner die Dateien gegen das vollständige Schema
 #      einmal ausführt (Guards müssen greifen) und beim zweiten Lauf
 #      "Nichts zu tun" meldet,
@@ -66,6 +67,11 @@ jobs:
           mysql --protocol=TCP -h 127.0.0.1 -P 3306 -u nexus -pnexus nexus_test < database/database.sql
           mysql --protocol=TCP -h 127.0.0.1 -P 3306 -u nexus -pnexus nexus_test \
             -e "SELECT COUNT(*) AS tabellen FROM information_schema.tables WHERE table_schema = 'nexus_test';"
+
+      - name: Frischimport: Shop-Schema prüfen
+        env:
+          NEXUS_STORE_SCHEMA_EXPECT_EMPTY: '1'
+        run: php scripts/check-store-schema.php
 
       - name: Migrationen (1. Lauf, Schema besteht bereits – Guards müssen greifen)
         run: php scripts/migrate.php
