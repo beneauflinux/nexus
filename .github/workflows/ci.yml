@@ -68,7 +68,7 @@ jobs:
           mysql --protocol=TCP -h 127.0.0.1 -P 3306 -u nexus -pnexus nexus_test \
             -e "SELECT COUNT(*) AS tabellen FROM information_schema.tables WHERE table_schema = 'nexus_test';"
 
-      - name: Frischimport: Shop-Schema prüfen
+      - name: "Frischimport: Shop-Schema prüfen"
         env:
           NEXUS_STORE_SCHEMA_EXPECT_EMPTY: '1'
         run: php scripts/check-store-schema.php
