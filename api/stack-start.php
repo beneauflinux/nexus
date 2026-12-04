@@ -38,6 +38,8 @@ if ($daily) {
     $token = start_game_session('stack', $difficulty, ['seed' => $seed]);
 }
 
+$user = current_user();
+
 json_out([
     'ok'         => true,
     'token'      => $token,
@@ -45,4 +47,5 @@ json_out([
     'config'     => stack_config($difficulty),
     'difficulty' => $difficulty,
     'daily'      => $daily,
+    'bests'      => $user ? stack_personal_bests((int)$user['id']) : [],
 ]);

@@ -246,6 +246,8 @@ function evaluate_and_award(string $token, array $result): array
         // auch ein auf einem anderen Gerät aufgestellter Rekord sofort ankommt.
         if ($session['game_key'] === 'flappy') {
             $response['bests'] = flappy_personal_bests((int)$user['id']);
+        } elseif ($session['game_key'] === 'stack') {
+            $response['bests'] = stack_personal_bests((int)$user['id']);
         }
 
         return $response;
@@ -1222,6 +1224,15 @@ function score_stack(array $session, array $result, int $serverDuration): array
     if ($maxStreak >= 5) $flags |= 16;     // fünf perfekte Treffer in Folge
     if ($maxStreak >= 9) $flags |= 32;     // neun perfekte Treffer in Folge
 
+    // Persönlicher Bestwert dieser Stufe aus den serverseitig gespeicherten
+    // Runden – nicht aus dem localStorage des Geräts.
+    $prevBest = (int)db_val(
+        'SELECT COALESCE(MAX(gs.score_value), 0) FROM game_scores gs
+           JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ? AND g.game_key = "stack" AND gs.difficulty = ?',
+        [(int)$session['user_id'], $difficulty]
+    );
+
     return [
         'points'      => $points,
         'xp'          => (int)ceil($points / 2),
@@ -1239,6 +1250,7 @@ function score_stack(array $session, array $result, int $serverDuration): array
             'daily' => daily_session_date($session) !== null, 'verified' => 'server',
         ],
         'outcome'     => $won ? 'win' : 'loss',
+        'personal_best' => $prevBest > 0 && $blocks > $prevBest,
     ];
 }
 

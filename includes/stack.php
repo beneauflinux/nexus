@@ -39,6 +39,38 @@ function stack_points_factor(string $difficulty): float
     return ['easy' => 0.8, 'hard' => 1.25][$difficulty] ?? 1.0;
 }
 
+/**
+ * Persönliche Bestwerte je Schwierigkeitsgrad.
+ *
+ * Ein Bestwert darf nicht aus dem localStorage des Geräts stammen: Sonst
+ * zeigt ein Gerät einen Rekord, der nie gespeichert wurde, während andere
+ * Geräte desselben Kontos ihn nicht kennen. Quelle sind ausschließlich die
+ * serverseitig geprüften Runden in game_scores.
+ *
+ * @return array{easy:int,medium:int,hard:int}
+ */
+function stack_personal_bests(int $userId): array
+{
+    $bests = ['easy' => 0, 'medium' => 0, 'hard' => 0];
+    $rows = dbq(
+        "SELECT gs.difficulty, MAX(gs.score_value) AS best
+           FROM game_scores gs
+           JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ? AND g.game_key = 'stack'
+          GROUP BY gs.difficulty",
+        [$userId]
+    )->fetchAll();
+
+    foreach ($rows as $row) {
+        $difficulty = (string)($row['difficulty'] ?? '');
+        if (isset($bests[$difficulty])) {
+            $bests[$difficulty] = max($bests[$difficulty], (int)($row['best'] ?? 0));
+        }
+    }
+
+    return $bests;
+}
+
 /** Spielkonstanten – werden auch an den Client ausgeliefert. */
 function stack_config(?string $difficulty = null): array
 {

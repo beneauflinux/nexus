@@ -6,6 +6,11 @@ $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gam
 if (!$game) { http_response_code(404); die('Spiel nicht gefunden.'); }
 store_require_game_access($game);
 
+$stackUser = current_user();
+$stackBests = $stackUser
+    ? stack_personal_bests((int)$stackUser['id'])
+    : ['easy' => 0, 'medium' => 0, 'hard' => 0];
+
 page_header([
     'title' => $game['name'] . ' – Nexus Arcade',
     'css'   => ['games/stack/style.css'],
@@ -15,7 +20,8 @@ page_header([
 ?>
 <main>
   <div class="container game-shell gp-stack" id="stack-root"
-       data-game-key="<?= e($gameKey) ?>">
+       data-game-key="<?= e($gameKey) ?>"
+       data-bests="<?= e(json_encode($stackBests, JSON_UNESCAPED_UNICODE)) ?>">
 
     <?php if (!current_user()): ?>
     <div class="guest-banner">🕵️ <strong>Gastmodus:</strong>
@@ -46,7 +52,7 @@ page_header([
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Blöcke</span><span class="hud-value" id="stack-score">0</span></div>
         <div class="hud-item"><span class="hud-label">Perfekt</span><span class="hud-value" id="stack-perfect">0</span></div>
-        <div class="hud-item"><span class="hud-label">Bestwert</span><span class="hud-value" id="stack-best">0</span></div>
+        <div class="hud-item"><span class="hud-label">Bestwert</span><span class="hud-value" id="stack-best"><?= (int)($stackBests['medium'] ?? 0) ?></span></div>
       </div>
     </div>
 

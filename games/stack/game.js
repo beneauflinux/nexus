@@ -34,6 +34,16 @@
   const LS_BEST_PREFIX = 'nexus_stack_best_';
   const MIN_SCORED_SECONDS = 3;
 
+  // Serverseitige Bestwerte (gleicher Account auf allen Geräten). Bei
+  // eingeloggten Nutzern ist ausschließlich der Server die Quelle; Gäste
+  // nutzen weiterhin localStorage.
+  const serverBests = (function () {
+    try {
+      const parsed = JSON.parse(root.getAttribute('data-bests') || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) { return {}; }
+  })();
+
   // Virtuelle Zeichenfläche (die Bühne ist 9:16).
   const VW = 360;
   const VH = 640;
@@ -78,8 +88,23 @@
   }
 
   function loadBest() {
+    if (!P.isGuest) {
+      S.best = Math.max(0, parseInt(serverBests[S.difficulty] || '0', 10) || 0);
+      return;
+    }
     try { S.best = parseInt(localStorage.getItem(bestKey()) || '0', 10) || 0; }
-    catch (e) { S.best = 0; }
+    catch (e) { S.best = 0; /* gesperrt */ }
+  }
+
+  /** Vom Server gelieferte Bestwerte übernehmen (Start und Wertung). */
+  function applyBests(bests) {
+    if (!bests || typeof bests !== 'object') return;
+    ['easy', 'medium', 'hard'].forEach(function (difficulty) {
+      const value = parseInt(bests[difficulty], 10);
+      if (Number.isFinite(value) && value >= 0) serverBests[difficulty] = value;
+    });
+    loadBest();
+    updateHud();
   }
 
   loadBest();
@@ -273,7 +298,10 @@
     S.phase = 'over';
 
     const score = Math.max(0, S.level - 1);
-    if (score > S.best) {
+    // Gäste führen ihren Bestwert lokal. Bei eingeloggten Nutzern kommt er
+    // ausschließlich aus der serverseitigen Wertung – ein lokaler Rekord, der
+    // nie gespeichert wurde, darf nicht angezeigt werden.
+    if (P.isGuest && score > S.best) {
       S.best = score;
       try { localStorage.setItem(bestKey(), String(S.best)); } catch (e) { /* gesperrt */ }
     }
@@ -296,7 +324,13 @@
     } else {
       awarded = await P.submitResult(S.token, { drops: S.drops });
       S.token = null;
-      if (!awarded) note = 'Die Wertung konnte nicht gespeichert werden.';
+      if (awarded) {
+        // Der Server liefert die Bestwerte nach dem Speichern zurück – damit
+        // erscheint auch ein Rekord, der auf einem anderen Gerät aufgestellt wurde.
+        applyBests(awarded.bests);
+      } else {
+        note = 'Die Wertung konnte nicht gespeichert werden.';
+      }
     }
 
     showResult(awarded, note, reason);
@@ -464,6 +498,7 @@
           if (res.difficulty) S.difficulty = res.difficulty;
           S.daily = !!res.daily;
           if (S.daily) { loadDailyMeta(); syncDiffButtons(); }
+          applyBests(res.bests);
         } else if (res && res.error) {
           S.phase = 'idle';
           $('stack-start').disabled = false;

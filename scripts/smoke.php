@@ -1188,6 +1188,61 @@ try {
     check('Erfolg „Fünf in Serie“ freigeschaltet', in_array('stack_streak5', $stAchKeys, true), implode(',', $stAchKeys));
     check('Erfolg „Neun in Serie“ freigeschaltet', in_array('stack_streak9', $stAchKeys, true), implode(',', $stAchKeys));
 
+    // Bestwerte kommen aus game_scores, nicht aus dem localStorage des Geräts.
+    $stBPage = $clientB->request('GET', '/games/stack/');
+    $stBPageBests = [];
+    if (preg_match('/data-bests="([^"]*)"/', $stBPage['body'], $stBPageMatch) === 1) {
+        $stBPageBests = json_decode(html_entity_decode($stBPageMatch[1], ENT_QUOTES, 'UTF-8'), true) ?: [];
+    }
+    check('Stack-Bestwert wird serverseitig auf die Spielseite geliefert',
+        (int)($stBPageBests['medium'] ?? -1) === 0,
+        'bests=' . json_encode($stBPageBests));
+
+    // Vorher 5 Blöcke gespeichert, jetzt 12 aus demselben deterministischen
+    // Seed-Replay: Der Server muss bests erhöhen und personal_best melden.
+    $stGameId = (int)db_val('SELECT id FROM games WHERE game_key = "stack"');
+    dbq(
+        'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, aux_value, won, assisted, points_earned, xp_earned, detail, created_at)
+         VALUES (?, ?, "medium", 5, 0, 0, 0, 0, 0, "{}", NOW())',
+        [$userB, $stGameId]
+    );
+    $stBRecordStart = $clientB->api('POST', '/api/stack-start.php', ['difficulty' => 'medium']);
+    check('Stack-Start liefert den Server-Bestwert',
+        (int)($stBRecordStart['bests']['medium'] ?? -1) === 5,
+        json_encode($stBRecordStart['bests'] ?? null));
+    $stBRecordToken = (string)($stBRecordStart['token'] ?? '');
+    dbq(
+        'UPDATE game_sessions SET state_json = ?, started_at = started_at - INTERVAL 30 SECOND WHERE token = ?',
+        [json_encode(['seed' => $stSeed]), $stBRecordToken]
+    );
+    $stBRecordDrops = smoke_stack_drops($stSeed, 12, 'medium');
+    $stBRecordSubmit = $clientB->api('POST', '/api/submit-score.php', [
+        'token'  => $stBRecordToken,
+        'result' => ['drops' => $stBRecordDrops],
+    ]);
+    check('Neuer Stack-Rekord erhöht bests und meldet personal_best',
+        ($stBRecordSubmit['ok'] ?? false) === true
+        && ($stBRecordSubmit['personal_best'] ?? false) === true
+        && (int)($stBRecordSubmit['bests']['medium'] ?? 0) === 12,
+        (string)($stBRecordSubmit['error'] ?? ''));
+
+    // Eine schwächere Folgerunde darf den serverseitigen Bestwert nicht senken.
+    $stBLowerStart = $clientB->api('POST', '/api/stack-start.php', ['difficulty' => 'medium']);
+    $stBLowerToken = (string)($stBLowerStart['token'] ?? '');
+    dbq(
+        'UPDATE game_sessions SET state_json = ?, started_at = started_at - INTERVAL 30 SECOND WHERE token = ?',
+        [json_encode(['seed' => $stSeed]), $stBLowerToken]
+    );
+    $stBLowerSubmit = $clientB->api('POST', '/api/submit-score.php', [
+        'token'  => $stBLowerToken,
+        'result' => ['drops' => smoke_stack_drops($stSeed, 3, 'medium')],
+    ]);
+    check('Stack-Wertung behält den serverseitigen Bestwert',
+        ($stBLowerSubmit['ok'] ?? false) === true
+        && (int)($stBLowerSubmit['bests']['medium'] ?? 0) === 12
+        && empty($stBLowerSubmit['personal_best']),
+        (string)($stBLowerSubmit['error'] ?? ''));
+
     $stDaily = $clientA->api('POST', '/api/stack-start.php', ['daily' => true]);
     $stDailyToken = (string)($stDaily['token'] ?? '');
     $stDailyAgain = $clientA->api('POST', '/api/stack-start.php', ['daily' => true]);
