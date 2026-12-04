@@ -59,6 +59,7 @@
     selected: -1,
     score: 0,
     best: 0,
+    serverBest: 0,
     lines: 0,
     streak: 0,
     maxClear: 0,
@@ -703,8 +704,27 @@
 
   // ------------------------------------------------------------------ Runde
 
+  function loadBest() {
+    if (!P.isGuest) {
+      S.best = S.serverBest;
+      return;
+    }
+    try { S.best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; }
+    catch (e) { S.best = 0; /* ignore */ }
+  }
+
+  /** Vom Server gelieferten Bestwert übernehmen (nach der Wertung). */
+  function applyBest(best) {
+    const value = parseInt(best, 10);
+    if (Number.isFinite(value) && value >= 0) S.serverBest = value;
+    loadBest();
+    updateHud();
+  }
+
   function updateBest() {
-    if (S.score > S.best) {
+    // Gäste führen ihren Bestwert lokal. Bei eingeloggten Nutzern kommt er
+    // ausschließlich aus der serverseitigen Wertung.
+    if (P.isGuest && S.score > S.best) {
       S.best = S.score;
       try { localStorage.setItem(BEST_KEY, String(S.best)); } catch (e) { /* ignore */ }
     }
@@ -736,6 +756,8 @@
       awarded = await P.submitResult(token, {});
       S.token = null;
     }
+
+    if (awarded) applyBest(awarded.best);
 
     let reward = '';
     if (awarded && awarded.points > 0) {
@@ -1201,10 +1223,9 @@
 
   (async function init() {
     buildBoard();
-    try {
-      const v = parseInt(localStorage.getItem(BEST_KEY) || '0', 10);
-      if (Number.isFinite(v) && v > 0) S.best = v;
-    } catch (e) { /* ignore */ }
+    const initialBest = parseInt(root.getAttribute('data-best') || '0', 10);
+    if (Number.isFinite(initialBest) && initialBest >= 0) S.serverBest = initialBest;
+    loadBest();
     updateHud();
 
     let resumed = false;

@@ -261,6 +261,8 @@ function evaluate_and_award(string $token, array $result): array
             $response['bests'] = flappy_personal_bests((int)$user['id']);
         } elseif ($session['game_key'] === 'stack') {
             $response['bests'] = stack_personal_bests((int)$user['id']);
+        } elseif ($session['game_key'] === 'g2048' || $session['game_key'] === 'blockblast') {
+            $response['best'] = game_personal_best((int)$user['id'], (string)$session['game_key']);
         }
 
         return $response;

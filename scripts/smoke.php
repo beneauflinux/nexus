@@ -1298,6 +1298,110 @@ try {
         'meta=' . ($stAssets['meta'] ?? 'fehlt') . ' · erwartet=' . asset_version()
     );
 
+    echo "\nBestwerte 2048 / Block Blast\n";
+
+    // 2048: Bestwert kommt aus game_scores, nicht aus localStorage.
+    $g2PageBefore = $clientB->request('GET', '/games/2048/')['body'];
+    $g2BestBefore = preg_match('/data-best="([^"]*)"/', $g2PageBefore, $g2BestMatch) === 1
+        ? (int)$g2BestMatch[1] : -1;
+    check('2048-Bestwert wird serverseitig auf die Spielseite geliefert', $g2BestBefore === 0, 'best=' . $g2BestBefore);
+
+    $g2GameId = (int)db_val('SELECT id FROM games WHERE game_key = "g2048"');
+    dbq(
+        'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, aux_value, won, assisted, points_earned, xp_earned, detail, created_at)
+         VALUES (?, ?, "easy", 2, 2, 0, 0, 0, 0, "{}", NOW())',
+        [$userB, $g2GameId]
+    );
+    $g2Start = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'g2048', 'difficulty' => 'easy']);
+    $g2Token = (string)($g2Start['token'] ?? '');
+    dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 10 SECOND WHERE token = ?', [$g2Token]);
+    $g2Submit = $clientB->api('POST', '/api/submit-score.php', [
+        'token'  => $g2Token,
+        'result' => ['score' => 4, 'max_tile' => 4, 'duration_seconds' => 5, 'seed' => 0, 'moves' => [0, 1]],
+    ]);
+    check('Neuer 2048-Rekord erhöht best und meldet personal_best',
+        ($g2Submit['ok'] ?? false) === true
+        && ($g2Submit['personal_best'] ?? false) === true
+        && (int)($g2Submit['best'] ?? 0) === 4,
+        (string)($g2Submit['error'] ?? ''));
+
+    $g2LowerStart = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'g2048', 'difficulty' => 'easy']);
+    $g2LowerToken = (string)($g2LowerStart['token'] ?? '');
+    dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 10 SECOND WHERE token = ?', [$g2LowerToken]);
+    $g2LowerSubmit = $clientB->api('POST', '/api/submit-score.php', [
+        'token'  => $g2LowerToken,
+        'result' => ['score' => 0, 'max_tile' => 2, 'duration_seconds' => 5, 'seed' => 0, 'moves' => [0]],
+    ]);
+    check('2048-Wertung behält den serverseitigen Bestwert',
+        ($g2LowerSubmit['ok'] ?? false) === true
+        && (int)($g2LowerSubmit['best'] ?? 0) === 4
+        && empty($g2LowerSubmit['personal_best']),
+        (string)($g2LowerSubmit['error'] ?? ''));
+    $g2PageAfter = $clientB->request('GET', '/games/2048/')['body'];
+    $g2BestAfter = preg_match('/data-best="([^"]*)"/', $g2PageAfter, $g2BestAfterMatch) === 1
+        ? (int)$g2BestAfterMatch[1] : -1;
+    check('2048-Seite zeigt den Server-Bestwert nach dem Rekord', $g2BestAfter === 4, 'best=' . $g2BestAfter);
+
+    // Block Blast: Score und Bestwert stammen aus dem Serverzustand.
+    $bbPageBefore = $clientB->request('GET', '/games/block-blast/')['body'];
+    $bbBestBefore = preg_match('/data-best="([^"]*)"/', $bbPageBefore, $bbBestMatch) === 1
+        ? (int)$bbBestMatch[1] : -1;
+    check('Block-Blast-Bestwert wird serverseitig auf die Spielseite geliefert', $bbBestBefore === 0, 'best=' . $bbBestBefore);
+
+    $bbGameId = (int)db_val('SELECT id FROM games WHERE game_key = "blockblast"');
+    dbq(
+        'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, aux_value, won, assisted, points_earned, xp_earned, detail, created_at)
+         VALUES (?, ?, "medium", 50, 0, 0, 0, 0, 0, "{}", NOW())',
+        [$userB, $bbGameId]
+    );
+    $bbStart = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'blockblast', 'difficulty' => 'medium']);
+    $bbToken = (string)($bbStart['token'] ?? '');
+    $bbState = [
+        'board' => array_fill(0, 64, null),
+        'score' => 100,
+        'lines' => 2,
+        'pieces' => 1,
+        'max_clear' => 2,
+        'status' => 'active',
+        'game_over' => false,
+    ];
+    dbq(
+        'UPDATE game_sessions SET state_json = ?, started_at = started_at - INTERVAL 10 SECOND WHERE token = ?',
+        [json_encode($bbState, JSON_UNESCAPED_UNICODE), $bbToken]
+    );
+    $bbSubmit = $clientB->api('POST', '/api/submit-score.php', ['token' => $bbToken, 'result' => []]);
+    check('Neuer Block-Blast-Rekord erhöht best und meldet personal_best',
+        ($bbSubmit['ok'] ?? false) === true
+        && ($bbSubmit['personal_best'] ?? false) === true
+        && (int)($bbSubmit['best'] ?? 0) === 100,
+        (string)($bbSubmit['error'] ?? ''));
+
+    $bbLowerStart = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'blockblast', 'difficulty' => 'medium']);
+    $bbLowerToken = (string)($bbLowerStart['token'] ?? '');
+    $bbLowerState = [
+        'board' => array_fill(0, 64, null),
+        'score' => 20,
+        'lines' => 0,
+        'pieces' => 1,
+        'max_clear' => 0,
+        'status' => 'active',
+        'game_over' => false,
+    ];
+    dbq(
+        'UPDATE game_sessions SET state_json = ?, started_at = started_at - INTERVAL 10 SECOND WHERE token = ?',
+        [json_encode($bbLowerState, JSON_UNESCAPED_UNICODE), $bbLowerToken]
+    );
+    $bbLowerSubmit = $clientB->api('POST', '/api/submit-score.php', ['token' => $bbLowerToken, 'result' => []]);
+    check('Block-Blast-Wertung behält den serverseitigen Bestwert',
+        ($bbLowerSubmit['ok'] ?? false) === true
+        && (int)($bbLowerSubmit['best'] ?? 0) === 100
+        && empty($bbLowerSubmit['personal_best']),
+        (string)($bbLowerSubmit['error'] ?? ''));
+    $bbPageAfter = $clientB->request('GET', '/games/block-blast/')['body'];
+    $bbBestAfter = preg_match('/data-best="([^"]*)"/', $bbPageAfter, $bbBestAfterMatch) === 1
+        ? (int)$bbBestAfterMatch[1] : -1;
+    check('Block-Blast-Seite zeigt den Server-Bestwert nach dem Rekord', $bbBestAfter === 100, 'best=' . $bbBestAfter);
+
     echo "\nDaily-Sudoku\n";
     $sdA = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);
     $sdAToken = (string)($sdA['token'] ?? '');

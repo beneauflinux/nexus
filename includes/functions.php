@@ -463,6 +463,22 @@ function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?b
 
 // ------------------------------------------------------------------ Kompatibilität
 
+// ------------------------------------------------------------------ Bestwerte
+
+/**
+ * Persönlicher Bestwert eines Spiels aus den serverseitig geprüften
+ * Wertungen in game_scores – nie aus dem localStorage des Geräts.
+ */
+function game_personal_best(int $userId, string $gameKey): int
+{
+    return (int)db_val(
+        'SELECT COALESCE(MAX(gs.score_value), 0) FROM game_scores gs
+           JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ? AND g.game_key = ?',
+        [$userId, $gameKey]
+    );
+}
+
 // ------------------------------------------------------------------ Deploy-Status
 
 /** Pfad der Statusdatei, die scripts/post-deploy.php nach jedem Lauf schreibt. */

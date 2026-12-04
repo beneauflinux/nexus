@@ -20,6 +20,7 @@
         nextId: 1,
         score: 0,
         best: 0,
+        serverBest: 0,
         duration: 0,
         moves: 0,
         started: false,
@@ -250,8 +251,27 @@
 
     // ------------------------------------------------------------- Bestwert
 
+    function loadBest() {
+        if (!P.isGuest) {
+            S.best = S.serverBest;
+            return;
+        }
+        try { S.best = parseInt(localStorage.getItem('nxs_2048_best') || '0', 10) || 0; }
+        catch (e) { S.best = 0; /* gesperrt */ }
+    }
+
+    /** Vom Server gelieferten Bestwert übernehmen (nach der Wertung). */
+    function applyBest(best) {
+        const value = parseInt(best, 10);
+        if (Number.isFinite(value) && value >= 0) S.serverBest = value;
+        loadBest();
+        updateHud();
+    }
+
     function updateBest() {
-        if (S.score > S.best) {
+        // Gäste führen ihren Bestwert lokal. Bei eingeloggten Nutzern kommt er
+        // ausschließlich aus der serverseitigen Wertung.
+        if (P.isGuest && S.score > S.best) {
             S.best = S.score;
             try { localStorage.setItem('nxs_2048_best', String(S.best)); } catch (e) {}
         }
@@ -369,6 +389,7 @@
             S.token = null;
         }
 
+        if (awarded) applyBest(awarded.best);
         showResult(reason, awarded);
     }
 
@@ -500,10 +521,9 @@
     // ------------------------------------------------------------- START
 
     (async function init() {
-        try {
-            const savedBest = parseInt(localStorage.getItem('nxs_2048_best') || '0', 10);
-            if (!isNaN(savedBest)) S.best = savedBest;
-        } catch (e) { S.best = 0; }
+        const initialBest = parseInt(root.getAttribute('data-best') || '0', 10);
+        if (Number.isFinite(initialBest) && initialBest >= 0) S.serverBest = initialBest;
+        loadBest();
 
         // Gespeicherten Spielstand anbieten
         try {

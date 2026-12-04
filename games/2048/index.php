@@ -6,6 +6,9 @@ $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gam
 if (!$game) { http_response_code(404); die('Spiel nicht gefunden.'); }
 store_require_game_access($game);
 
+$g2048User = current_user();
+$g2048Best = $g2048User ? game_personal_best((int)$g2048User['id'], 'g2048') : 0;
+
 page_header([
     'title' => '2048 – Nexus Arcade',
     'css'   => ['games/2048/style.css'],
@@ -14,7 +17,7 @@ page_header([
 ]);
 ?>
 <main>
-  <div class="container game-shell gp-2048">
+  <div class="container game-shell gp-2048" data-best="<?= (int)$g2048Best ?>">
 
     <?php if (!current_user()): ?>
     <div class="guest-banner">🕵️ <strong>Gastmodus:</strong> Punkte und Spielstände werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
@@ -27,7 +30,7 @@ page_header([
       </div>
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Score</span><span class="hud-value" id="hud-score">0</span></div>
-        <div class="hud-item"><span class="hud-label">Bestwert</span><span class="hud-value" id="hud-best">0</span></div>
+        <div class="hud-item"><span class="hud-label">Bestwert</span><span class="hud-value" id="hud-best"><?= (int)$g2048Best ?></span></div>
         <div class="hud-item"><span class="hud-label">Zeit</span><span class="hud-value" id="hud-time">0:00</span></div>
       </div>
     </div>

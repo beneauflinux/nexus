@@ -6,6 +6,9 @@ $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gam
 if (!$game) { http_response_code(404); die('Spiel nicht gefunden.'); }
 store_require_game_access($game);
 
+$blastUser = current_user();
+$blastBest = $blastUser ? game_personal_best((int)$blastUser['id'], 'blockblast') : 0;
+
 page_header([
     'title' => 'Block Blast – Nexus Arcade',
     'css'   => ['games/block-blast/style.css'],
@@ -14,7 +17,8 @@ page_header([
 ]);
 ?>
 <main>
-  <div class="container game-shell gp-blast" id="blast-root" data-game-key="<?= e($gameKey) ?>">
+  <div class="container game-shell gp-blast" id="blast-root" data-game-key="<?= e($gameKey) ?>"
+       data-best="<?= (int)$blastBest ?>">
 
     <?php if (!current_user()): ?>
     <div class="guest-banner">🕵️ <strong>Gastmodus:</strong> Punkte und Spielstände werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
@@ -27,7 +31,7 @@ page_header([
       </div>
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Score</span><span class="hud-value" id="blast-score">0</span></div>
-        <div class="hud-item"><span class="hud-label">Bestwert</span><span class="hud-value" id="blast-best">0</span></div>
+        <div class="hud-item"><span class="hud-label">Bestwert</span><span class="hud-value" id="blast-best"><?= (int)$blastBest ?></span></div>
         <div class="hud-item"><span class="hud-label">Reihen</span><span class="hud-value" id="blast-lines">0</span></div>
         <div class="hud-item"><span class="hud-label">Combo</span><span class="hud-value" id="blast-combo">–</span></div>
       </div>
