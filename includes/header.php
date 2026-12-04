@@ -7,6 +7,9 @@
 function page_header(array $opts = []): void
 {
     $user  = current_user();
+    // Angemeldete Seiten enthalten Benutzername/CSRF-Metadaten und dürfen
+    // nicht als Offline-HTML im Service-Worker-Cache landen.
+    if ($user && !headers_sent()) header('Cache-Control: no-store, private');
     $title = $opts['title'] ?? APP_NAME;
     $nav   = $opts['nav'] ?? (str_contains($_SERVER['REQUEST_URI'] ?? '', '/games/') ? 'games' : '');
     $css   = array_merge(['assets/css/style.css'], $opts['css'] ?? []);
