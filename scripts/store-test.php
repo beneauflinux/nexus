@@ -537,9 +537,15 @@ try {
     ) === 1 && isset(daily_games()['sudoku']));
 
     $premiumDailyLockedPage = $clientB->request('GET', '/daily.php?game=sudoku')['body'];
-    st_check('Daily-Seite zeigt Premium-Sperre mit Daily-Freischaltung',
+    st_check('Daily-Seite zeigt Premium-Sperre mit Preis, Level und Guthaben',
         str_contains($premiumDailyLockedPage, 'Premium-Spiel:')
-        && str_contains($premiumDailyLockedPage, 'games/sudoku/?daily=1')
+        && str_contains($premiumDailyLockedPage, 'id="daily-unlock"')
+        && str_contains($premiumDailyLockedPage, 'name="action" value="buy_daily"')
+        && str_contains($premiumDailyLockedPage, '100 💠')
+        && str_contains($premiumDailyLockedPage, 'Mindestlevel')
+        && str_contains($premiumDailyLockedPage, 'Dein Level: 1')
+        && str_contains($premiumDailyLockedPage, 'Dein Guthaben')
+        && str_contains($premiumDailyLockedPage, '5.000 💠')
         && !str_contains($premiumDailyLockedPage, 'Jetzt spielen'));
     $premiumDash = $clientB->request('GET', '/dashboard.php')['body'];
     st_check('Dashboard zeigt Premium-Daily mit Daily-Freischaltung',
@@ -764,7 +770,11 @@ try {
     st_check('Flattervogel-Daily ist ohne Freischaltung gesperrt',
         (int)$flappyDailyPage['code'] === 200
         && str_contains($flappyDailyPage['body'], 'Flattervogel')
-        && str_contains($flappyDailyPage['body'], 'games/flappy/?daily=1')
+        && str_contains($flappyDailyPage['body'], 'id="daily-unlock"')
+        && str_contains($flappyDailyPage['body'], '1.000 💠')
+        && str_contains($flappyDailyPage['body'], 'Dein Level: 1')
+        && str_contains($flappyDailyPage['body'], 'Ab Level 5 freischalten')
+        && preg_match('~<button[^>]*disabled[^>]*>\s*Ab Level 5~s', $flappyDailyPage['body']) === 1
         && !str_contains($flappyDailyPage['body'], 'Jetzt spielen'));
 
     // Kompletter Kaufweg aus der Daily: Freischalten -> Paywall -> Kauf -> Daily.
@@ -773,8 +783,14 @@ try {
     $clientFlow = new StoreClient($baseUrl);
     st_check('Login Testkonto Daily-Kaufweg', $clientFlow->login($flow['username'], $flow['password']), $clientFlow->error());
     $flowDaily = $clientFlow->request('GET', '/daily.php?game=flappy')['body'];
-    st_check('Daily-Freischalten behält den Daily-Kontext',
-        str_contains($flowDaily, 'games/flappy/?daily=1'));
+    st_check('Daily-Kaufkarte zeigt Preis, Level und Guthaben',
+        str_contains($flowDaily, 'id="daily-unlock"')
+        && str_contains($flowDaily, 'name="action" value="buy_daily"')
+        && str_contains($flowDaily, '1.000 💠')
+        && str_contains($flowDaily, 'Dein Level: 5')
+        && str_contains($flowDaily, 'Dein Guthaben')
+        && str_contains($flowDaily, '5.000 💠')
+        && str_contains($flowDaily, 'Für 1.000 💠 freischalten'));
     $flowDash = $clientFlow->request('GET', '/dashboard.php')['body'];
     st_check('Dashboard-Freischalten behält den Daily-Kontext',
         preg_match('~Flattervogel.{0,900}?games/flappy/\?daily=1~su', $flowDash) === 1);
@@ -800,6 +816,52 @@ try {
         && str_contains($flowAfter, 'Freischaltung erfolgreich')
         && str_contains($flowAfter, 'Jetzt spielen')
         && !str_contains($flowAfter, 'Jetzt freischalten'));
+
+    // Direktkauf aus der Daily: kein Umweg über Paywall oder Shop.
+    $direct = st_user('flappy_daily_direct', 5000, 5);
+    $createdIds[] = $direct['id'];
+    $clientDirect = new StoreClient($baseUrl);
+    st_check('Login Testkonto Daily-Direktkauf', $clientDirect->login($direct['username'], $direct['password']), $clientDirect->error());
+    $directDaily = $clientDirect->request('GET', '/daily.php?game=flappy');
+    st_check('Daily-Kaufkarte ist direkt bedienbar',
+        (int)$directDaily['code'] === 200
+        && str_contains($directDaily['body'], 'id="daily-unlock"')
+        && str_contains($directDaily['body'], 'name="action" value="buy_daily"')
+        && str_contains($directDaily['body'], 'Dein Level: 5')
+        && str_contains($directDaily['body'], 'Dein Guthaben')
+        && str_contains($directDaily['body'], 'Für 1.000 💠 freischalten'));
+
+    $directNoCsrf = $clientDirect->postForm('/daily.php?game=flappy', [
+        'action' => 'buy_daily',
+        'game'   => 'flappy',
+        'item'   => $flappyKey,
+    ], false, false);
+    st_check('Daily-Direktkauf ohne CSRF abgelehnt',
+        (int)$directNoCsrf['code'] === 302
+        && !user_owns($direct['id'], $flappyKey)
+        && st_balance($direct['id']) === 5000);
+
+    $directBuy = $clientDirect->postForm('/daily.php?game=flappy', [
+        'action' => 'buy_daily',
+        'game'   => 'flappy',
+        'item'   => $flappyKey,
+    ], false);
+    st_check('Direkter Daily-Kauf leitet zur Daily zurück',
+        (int)$directBuy['code'] === 302
+        && str_contains($directBuy['location'], '/daily.php?game=flappy&unlocked=1'),
+        'HTTP ' . $directBuy['code'] . ', Ziel: ' . $directBuy['location']);
+    st_check('Direkter Daily-Kauf bucht genau 1.000 Punkte ab',
+        user_owns($direct['id'], $flappyKey) && st_balance($direct['id']) === 4000);
+    $directAfter = $clientDirect->request('GET', '/daily.php?game=flappy&unlocked=1')['body'];
+    st_check('Nach direktem Kauf ist die Daily sofort startbar',
+        str_contains($directAfter, 'freigeschaltet')
+        && str_contains($directAfter, 'Jetzt spielen')
+        && !str_contains($directAfter, 'id="daily-unlock"')
+        && !str_contains($directAfter, 'Jetzt freischalten'));
+    $directStart = $clientDirect->api('POST', '/api/flappy-start.php', ['daily' => true]);
+    st_check('Nach direktem Kauf startet die Daily auch per API',
+        !empty($directStart['ok']) && ($directStart['token'] ?? '') !== '',
+        (string)($directStart['error'] ?? ''));
 
     // Ein alter Spielstand darf ohne Freischaltung nicht als "Weiterspielen"
     // angeboten werden – sonst führt der Link nur zur Paywall.
@@ -911,6 +973,37 @@ try {
         && str_contains($lowPage, 'Ab Level 5 freischalten')
         && preg_match('~<button[^>]*disabled[^>]*>\s*Ab Level 5~s', $lowPage) === 1);
 
+    $lowDailyPage = $clientC->request('GET', '/daily.php?game=flappy')['body'];
+    st_check('Daily-Kaufkarte sperrt unter Level 5 mit sichtbarem Grund',
+        str_contains($lowDailyPage, 'id="daily-unlock"')
+        && str_contains($lowDailyPage, '1.000 💠')
+        && str_contains($lowDailyPage, 'Dein Level: 4')
+        && str_contains($lowDailyPage, 'Dein Guthaben')
+        && str_contains($lowDailyPage, '5.000 💠')
+        && str_contains($lowDailyPage, 'Ab Level 5 freischalten')
+        && preg_match('~<button[^>]*disabled[^>]*>\s*Ab Level 5~s', $lowDailyPage) === 1
+        && !str_contains($lowDailyPage, 'name="action" value="buy_daily"'));
+
+    // Die Karte ist deaktiviert, aber ein manipulierter POST darf trotzdem
+    // nichts kaufen: Level-Gate, kein Abgang, keine Freischaltung.
+    $lowDirectBuy = $clientC->postForm('/daily.php?game=flappy', [
+        'action' => 'buy_daily',
+        'game'   => 'flappy',
+        'item'   => $flappyKey,
+    ], false);
+    st_check('Blockierter Daily-Direktkauf wird serverseitig abgelehnt',
+        (int)$lowDirectBuy['code'] === 302
+        && str_contains($lowDirectBuy['location'], '/daily.php?game=flappy')
+        && !str_contains($lowDirectBuy['location'], 'unlocked=1')
+        && !user_owns($c['id'], $flappyKey)
+        && st_balance($c['id']) === 5000,
+        'HTTP ' . $lowDirectBuy['code'] . ', Ziel: ' . $lowDirectBuy['location']);
+    $lowDirectPage = $clientC->request('GET', '/daily.php?game=flappy')['body'];
+    st_check('Blockierter Daily-Direktkauf nennt den Level-Grund',
+        str_contains($lowDirectPage, 'alert-error')
+        && str_contains($lowDirectPage, 'Dafür brauchst du Level 5.')
+        && str_contains($lowDirectPage, 'Ab Level 5 freischalten'));
+
     $lowBuy = store_buy_entitlement(st_fetch($c['id']), $flappyKey);
     st_check('Kauf unter Level 5 wird abgelehnt', empty($lowBuy['ok'])
         && str_contains((string)($lowBuy['error'] ?? ''), 'Level 5'));
@@ -923,6 +1016,15 @@ try {
     st_check('Paywall zeigt fehlende Punkte ab Level 5',
         str_contains($poorPage, 'Dir fehlen noch <strong>500 Punkte</strong>')
         && str_contains($poorPage, 'Zu wenig Punkte'));
+    $poorDailyPage = $clientC->request('GET', '/daily.php?game=flappy')['body'];
+    st_check('Daily-Kaufkarte zeigt fehlende Punkte ab Level 5',
+        str_contains($poorDailyPage, 'id="daily-unlock"')
+        && str_contains($poorDailyPage, 'Dein Level: 5')
+        && str_contains($poorDailyPage, 'Dein Guthaben')
+        && str_contains($poorDailyPage, '500 💠')
+        && str_contains($poorDailyPage, 'Dir fehlen noch <strong>500 Punkte</strong>')
+        && str_contains($poorDailyPage, 'Noch 500 💠 nötig')
+        && !str_contains($poorDailyPage, 'name="action" value="buy_daily"'));
     $poorBuy = store_buy_entitlement(st_fetch($c['id']), $flappyKey);
     st_check('Kauf mit zu wenig Punkten wird abgelehnt', empty($poorBuy['ok'])
         && str_contains((string)($poorBuy['error'] ?? ''), 'Nicht genug Punkte'));

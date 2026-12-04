@@ -23,6 +23,65 @@ $dailyGame = $gameKey !== '' ? db_row('SELECT * FROM games WHERE game_key = ? AN
 $premium   = $dailyGame !== null && !empty($dailyGame['is_premium']);
 $unlocked  = !$premium || store_game_unlocked((int)$user['id'], $dailyGame);
 $unlockPrice = $premium ? (int)($dailyGame['unlock_price'] ?? 0) : 0;
+$unlockItem = $premium && $dailyGame ? store_game_item($dailyGame, false) : null;
+$userLevel = store_user_level_by_id((int)$user['id']);
+$userBalance = user_points_balance((int)$user['id']);
+$requiredLevel = $unlockItem
+    ? (int)($unlockItem['min_level'] ?? 1)
+    : ($dailyGame ? (int)($dailyGame['unlock_min_level'] ?? 1) : 1);
+$displayPrice = $unlockItem ? (int)$unlockItem['price'] : $unlockPrice;
+$levelMissing = max(0, $requiredLevel - $userLevel);
+$pointsMissing = max(0, $displayPrice - $userBalance);
+$canBuyDaily = $unlockItem !== null
+    && ($unlockItem['is_active'] ?? true)
+    && $levelMissing === 0
+    && $pointsMissing === 0;
+
+// Direktkauf aus der Tages-Challenge. Der Kauf läuft über dieselbe
+// serverseitige Prüfung wie der Shop; Preis, Level und Guthaben werden hier
+// nur vorab angezeigt, damit niemand in eine deaktivierte Paywall läuft.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'buy_daily') {
+    if (!csrf_valid()) {
+        $_SESSION['daily_flash'] = [
+            'type' => 'error',
+            'message' => 'Deine Sitzung ist abgelaufen. Bitte lade die Daily neu und versuche es erneut.',
+        ];
+        redirect('daily.php?game=' . rawurlencode($gameKey));
+    }
+
+    $postedGame = trim((string)($_POST['game'] ?? ''));
+    if ($postedGame !== $gameKey || $dailyGame === null || !$premium || $unlockItem === null) {
+        $_SESSION['daily_flash'] = [
+            'type' => 'error',
+            'message' => 'Diese Tages-Challenge kann derzeit nicht freigeschaltet werden.',
+        ];
+        redirect('daily.php?game=' . rawurlencode($gameKey));
+    }
+
+    if ($unlocked) {
+        $_SESSION['daily_flash'] = [
+            'type' => 'success',
+            'message' => 'Das Spiel ist bereits freigeschaltet.',
+        ];
+        redirect('daily.php?game=' . rawurlencode($gameKey) . '&unlocked=1');
+    }
+
+    $result = store_buy_entitlement($user, (string)$unlockItem['key']);
+    if (!empty($result['ok'])) {
+        $_SESSION['daily_flash'] = [
+            'type' => 'success',
+            'message' => (string)($result['message'] ?? 'Freischaltung erfolgreich.'),
+        ];
+        redirect('daily.php?game=' . rawurlencode($gameKey) . '&unlocked=1');
+    }
+
+    $_SESSION['daily_flash'] = [
+        'type' => 'error',
+        'message' => (string)($result['error'] ?? 'Freischaltung fehlgeschlagen.'),
+    ];
+    redirect('daily.php?game=' . rawurlencode($gameKey));
+}
+
 $challenge = $gameKey !== '' ? daily_challenge($gameKey) : null;
 $attempt   = $gameKey !== '' ? daily_attempt((int)$user['id'], $gameKey, $date) : null;
 if ($attempt) $attempt = daily_attempt_view($attempt);
@@ -31,6 +90,19 @@ $myRank    = $finished ? daily_rank($gameKey, $date, $attempt) : null;
 $board     = $gameKey !== '' ? daily_leaderboard($gameKey, $date, 20) : [];
 $streak    = daily_streak((int)$user['id']);
 $endsIn    = daily_ends_in();
+$dailyNotice = '';
+$dailyError = '';
+if (!empty($_SESSION['daily_flash'])) {
+    $flash = $_SESSION['daily_flash'];
+    unset($_SESSION['daily_flash']);
+    if (($flash['type'] ?? '') === 'success') $dailyNotice = (string)($flash['message'] ?? '');
+    else $dailyError = (string)($flash['message'] ?? '');
+}
+if ($dailyNotice === '' && $dailyError === '' && $unlocked && ($_GET['unlocked'] ?? '') === '1') {
+    $dailyNotice = $finished
+        ? 'Freischaltung erfolgreich – die Tages-Challenge ist für heute bereits gewertet.'
+        : 'Freischaltung erfolgreich – du kannst jetzt an der Tages-Challenge teilnehmen.';
+}
 $levels    = $cfg ? (int)($cfg['levels'] ?? 0) : 0;
 $label     = $cfg ? (string)($cfg['score_label'] ?? 'Wert') : 'Wert';
 $note      = $cfg && !empty($cfg['note'])
@@ -94,14 +166,22 @@ page_header([
     <?php if (!$challenge || !$cfg): ?>
       <div class="card center text-muted">Die heutige Challenge konnte nicht geladen werden.</div>
     <?php else: ?>
-    <?php if ($unlocked && ($_GET['unlocked'] ?? '') === '1'): ?>
-      <div class="alert alert-success">✔ Freischaltung erfolgreich – du kannst jetzt an der Tages-Challenge teilnehmen.</div>
+    <?php if ($dailyNotice): ?>
+      <div class="alert alert-success daily-unlock-success">
+        <span>✔ <?= e($dailyNotice) ?></span>
+        <?php if ($unlocked && !$finished): ?>
+          <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1"><?= $attempt ? 'Fortsetzen ▶' : 'Jetzt spielen ▶' ?></a>
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
+    <?php if ($dailyError): ?>
+      <div class="alert alert-error">⚠ <?= e($dailyError) ?></div>
     <?php endif; ?>
     <?php if (!$unlocked): ?>
       <div class="alert alert-info">
         🔒 <strong>Premium-Spiel:</strong> Diese Tages-Challenge ist für alle sichtbar,
         aber nur mit freigeschaltetem Spiel startbar.
-        <a href="<?= game_url($gameKey) ?>?daily=1">Jetzt freischalten</a>
+        <a href="#daily-unlock">Preis &amp; Freischaltung</a>
       </div>
     <?php endif; ?>
     <div class="card daily-card mb-3">
@@ -125,7 +205,7 @@ page_header([
           <?php endif; ?>
           <?php if (!$unlocked): ?>
             <span class="badge badge-ach">🔒 Premium<?= $unlockPrice > 0 ? ' · ' . nf($unlockPrice) . ' 💠' : '' ?></span>
-            <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1">Freischalten</a>
+            <a class="btn btn-primary btn-sm" href="#daily-unlock">Freischalten</a>
           <?php elseif (!$finished && $attempt): ?>
             <span class="badge badge-medium">Versuch läuft</span>
             <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1">Fortsetzen ▶</a>
@@ -135,6 +215,61 @@ page_header([
           <?php endif; ?>
         </div>
       </div>
+
+      <?php if (!$unlocked): ?>
+      <div class="daily-unlock" id="daily-unlock">
+        <div class="daily-unlock-head">
+          <h4>🔓 Tages-Challenge freischalten</h4>
+          <span class="badge badge-ach">Premium</span>
+        </div>
+        <div class="daily-unlock-stats">
+          <div class="daily-unlock-stat">
+            <span>Preis</span>
+            <strong><?= $unlockItem ? nf($displayPrice) . ' 💠' : '–' ?></strong>
+            <small>einmalig, dauerhaft</small>
+          </div>
+          <div class="daily-unlock-stat">
+            <span>Mindestlevel</span>
+            <strong><?= nf($requiredLevel) ?></strong>
+            <small>Dein Level: <?= nf($userLevel) ?></small>
+          </div>
+          <div class="daily-unlock-stat">
+            <span>Dein Guthaben</span>
+            <strong><?= nf($userBalance) ?> 💠</strong>
+            <small><?= $unlockItem === null ? 'Derzeit nicht im Verkauf' : ($pointsMissing > 0 ? 'Es fehlen ' . nf($pointsMissing) . ' 💠' : 'Reicht für die Freischaltung') ?></small>
+          </div>
+        </div>
+        <?php if (!$unlockItem): ?>
+          <p class="daily-unlock-note is-blocked">Dieses Premium-Spiel ist derzeit nicht im Shop verfügbar.</p>
+          <button class="btn btn-primary" type="button" disabled>Derzeit nicht verfügbar</button>
+        <?php elseif ($levelMissing > 0): ?>
+          <p class="daily-unlock-note is-blocked">
+            🔒 Du brauchst <strong>Level <?= nf($requiredLevel) ?></strong>.
+            Dir <?= $levelMissing === 1 ? 'fehlt' : 'fehlen' ?> noch <strong><?= nf($levelMissing) ?> Level</strong>.
+            <a href="<?= url('games.php') ?>">Level sammeln</a>
+          </p>
+          <button class="btn btn-primary" type="button" disabled>Ab Level <?= nf($requiredLevel) ?> freischalten</button>
+        <?php elseif ($pointsMissing > 0): ?>
+          <p class="daily-unlock-note is-blocked">
+            💠 Dir <?= $pointsMissing === 1 ? 'fehlt' : 'fehlen' ?> noch <strong><?= nf($pointsMissing) ?> <?= $pointsMissing === 1 ? 'Punkt' : 'Punkte' ?></strong> für die Freischaltung.
+            <a href="<?= url('games.php') ?>">Punkte sammeln</a>
+          </p>
+          <button class="btn btn-primary" type="button" disabled>Noch <?= nf($pointsMissing) ?> 💠 nötig</button>
+        <?php elseif (!$canBuyDaily): ?>
+          <p class="daily-unlock-note is-blocked">Dieses Premium-Spiel ist derzeit nicht im Shop verfügbar.</p>
+          <button class="btn btn-primary" type="button" disabled>Derzeit nicht verfügbar</button>
+        <?php else: ?>
+          <p class="daily-unlock-note is-ready">Einmalig kaufen, dauerhaft spielen. Die Freischaltung gilt sofort für die heutige Tages-Challenge.</p>
+          <form method="post" action="<?= url('daily.php?game=' . urlencode($gameKey)) ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="buy_daily">
+            <input type="hidden" name="game" value="<?= e($gameKey) ?>">
+            <input type="hidden" name="item" value="<?= e((string)$unlockItem['key']) ?>">
+            <button class="btn btn-primary" type="submit">Für <?= nf($displayPrice) ?> 💠 freischalten</button>
+          </form>
+        <?php endif; ?>
+      </div>
+      <?php endif; ?>
 
       <?php if (!$finished): ?>
       <p class="text-muted" style="font-size:.88rem; margin:0;">
