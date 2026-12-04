@@ -265,32 +265,17 @@ function quest_claim(int $userId, string $key): array
             return ['ok' => false, 'code' => 'already', 'already' => true, 'error' => 'Belohnung wurde bereits abgeholt.'];
         }
 
-        // Altkonten ohne Statistik-Zeile: erst anlegen, sonst liefe das UPDATE
-        // unten ins Leere und die Quest-Belohnung wäre verloren.
-        $stats = db_row('SELECT total_xp, level FROM user_stats WHERE user_id = ? FOR UPDATE', [$userId]);
-        if (!$stats) {
-            dbq('INSERT IGNORE INTO user_stats (user_id) VALUES (?)', [$userId]);
-            $stats = db_row('SELECT total_xp, level FROM user_stats WHERE user_id = ? FOR UPDATE', [$userId]);
-        }
-        $oldLevel = (int)$stats['level'];
-        $newXp    = (int)$stats['total_xp'] + (int)$def['xp'];
-        [$newLevel] = level_from_xp($newXp);
-
-        dbq(
-            'UPDATE user_stats SET total_points = total_points + ?, total_xp = total_xp + ?,
-                    level = ?, updated_at = NOW() WHERE user_id = ?',
-            [(int)$def['points'], (int)$def['xp'], $newLevel, $userId]
+        // Punkte, XP und Level über denselben Ledger-Helper wie Runden,
+        // 1v1 und Achievements. Eine Quest hängt an keinem einzelnen Spiel,
+        // deshalb geht game_id als NULL in die Historie.
+        $credit = credit_reward(
+            $pdo,
+            $userId,
+            null,
+            (int)$def['points'],
+            (int)$def['xp'],
+            'Quest: ' . $def['title']
         );
-
-        $reason = 'Quest: ' . $def['title'];
-        if ((int)$def['points'] > 0) {
-            dbq('INSERT INTO point_transactions (user_id, delta, reason, created_at) VALUES (?, ?, ?, NOW())',
-                [$userId, (int)$def['points'], $reason]);
-        }
-        if ((int)$def['xp'] > 0) {
-            dbq('INSERT INTO xp_transactions (user_id, delta, reason, created_at) VALUES (?, ?, ?, NOW())',
-                [$userId, (int)$def['xp'], $reason]);
-        }
 
         $pdo->commit();
     } catch (Throwable $e) {
@@ -300,10 +285,10 @@ function quest_claim(int $userId, string $key): array
 
     return [
         'ok'       => true,
-        'points'   => (int)$def['points'],
-        'xp'       => (int)$def['xp'],
-        'level'    => $newLevel,
-        'level_up' => $newLevel > $oldLevel,
+        'points'   => $credit['points'],
+        'xp'       => $credit['xp'],
+        'level'    => $credit['new_level'],
+        'level_up' => $credit['level_up'],
     ];
 }
 

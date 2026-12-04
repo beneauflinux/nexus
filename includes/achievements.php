@@ -163,23 +163,10 @@ function unlock_achievement(PDO $pdo, int $userId, string $achKey, string $reaso
     $pts = (int)$ach['points_reward'];
     $xp  = (int)$ach['xp_reward'];
     if ($pts > 0 || $xp > 0) {
-        $xpNow = db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userId]);
-        if ($xpNow === null) {
-            $pdo->prepare('INSERT IGNORE INTO user_stats (user_id) VALUES (?)')->execute([$userId]);
-            $xpNow = 0;
-        }
-        [$newLevel] = level_from_xp((int)$xpNow + $xp);
-        $pdo->prepare('UPDATE user_stats SET total_points = total_points + ?, total_xp = total_xp + ?, level = ?, updated_at = NOW()
-                        WHERE user_id = ?')
-            ->execute([$pts, $xp, $newLevel, $userId]);
-        if ($pts > 0) {
-            $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, created_at) VALUES (?, ?, ?, NOW())')
-                ->execute([$userId, $pts, $reason . ' – Bonus']);
-        }
-        if ($xp > 0) {
-            $pdo->prepare('INSERT INTO xp_transactions (user_id, delta, reason, created_at) VALUES (?, ?, ?, NOW())')
-                ->execute([$userId, $xp, $reason . ' – Bonus']);
-        }
+        // Punkte, XP und Level über denselben Ledger-Helper wie Runden,
+        // 1v1 und Quests. Ein Erfolg hängt an keinem einzelnen Spiel,
+        // deshalb geht game_id als NULL in die Historie.
+        credit_reward($pdo, $userId, null, $pts, $xp, $reason . ' – Bonus');
     }
 }
 

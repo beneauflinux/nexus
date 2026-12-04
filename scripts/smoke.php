@@ -1295,6 +1295,20 @@ try {
     check('Erfolg „Fünf in Serie“ freigeschaltet', in_array('stack_streak5', $stAchKeys, true), implode(',', $stAchKeys));
     check('Erfolg „Neun in Serie“ freigeschaltet', in_array('stack_streak9', $stAchKeys, true), implode(',', $stAchKeys));
 
+    // Achievement-Boni laufen über denselben Ledger-Helper: je Erfolg genau
+    // eine Punkte- und eine XP-Buchung, beide ohne Spielbezug.
+    $stAchPointRows = dbq(
+        'SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason LIKE ? AND game_id IS NULL',
+        [$userA, 'Achievement: % – Bonus']
+    )->fetchColumn();
+    $stAchXpRows = dbq(
+        'SELECT COUNT(*) FROM xp_transactions WHERE user_id = ? AND reason LIKE ? AND game_id IS NULL',
+        [$userA, 'Achievement: % – Bonus']
+    )->fetchColumn();
+    check('Achievement-Bonus je Erfolg einmal gebucht',
+        (int)$stAchPointRows >= count($stAchKeys) && (int)$stAchPointRows === (int)$stAchXpRows,
+        'punkte=' . $stAchPointRows . ' xp=' . $stAchXpRows . ' erfolge=' . count($stAchKeys));
+
     // Bestwerte kommen aus game_scores, nicht aus dem localStorage des Geräts.
     $stBPage = $clientB->request('GET', '/games/stack/');
     $stBPageBests = [];
@@ -1698,6 +1712,19 @@ try {
         'Buchung in der Punkte-Historie',
         (int)db_val('SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = ?', [$userQ, 'Quest: Abwechslung']) === 1
     );
+    // Quest-Belohnungen laufen über denselben Ledger-Helper wie Runden: eine
+    // Buchung ohne Spielbezug, und Statistik/Level folgen der XP-Summe.
+    check('Quest-Buchung ohne Spielbezug',
+        (int)db_val('SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = ? AND game_id IS NULL',
+            [$userQ, 'Quest: Abwechslung']) === 1);
+    check('Punkte-Bilanz entspricht der Historie',
+        (int)db_val('SELECT COALESCE(SUM(delta), 0) FROM point_transactions WHERE user_id = ?', [$userQ])
+            === (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userQ]));
+    $qXp = (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userQ]);
+    [$qLevel] = level_from_xp($qXp);
+    check('Level folgt der XP-Summe',
+        (int)db_val('SELECT level FROM user_stats WHERE user_id = ?', [$userQ]) === (int)$qLevel,
+        'level=' . db_val('SELECT level FROM user_stats WHERE user_id = ?', [$userQ]));
 
     $again = quest_claim($userQ, 'd_mix');
     check('Doppeltes Abholen verweigert', ($again['ok'] ?? true) === false && ($again['already'] ?? false) === true);

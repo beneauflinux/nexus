@@ -328,12 +328,14 @@ function apply_daily_cap(int $userId, array $eval): array
  * Gemeinsame Ledger-Buchung für Punkte/XP und Level.
  *
  * Sperrt die Statistikzeile, aktualisiert Punkte, XP und Level und schreibt
- * nur positive Transaktionen. Wird von der Sofortgutschrift und der
- * Endwertung verwendet, damit beide exakt dieselbe Buchhaltung haben.
+ * nur positive Transaktionen. Wird von der Sofortgutschrift, der Endwertung,
+ * dem 1v1, den Quests und den Achievements verwendet, damit überall exakt
+ * dieselbe Buchhaltung gilt. game_id ist NULL, wenn die Belohnung an kein
+ * einzelnes Spiel gebunden ist (Quests, Achievements).
  *
  * @return array{points:int,xp:int,old_level:int,new_level:int,level_up:bool}
  */
-function credit_reward(PDO $pdo, int $userId, int $gameId, int $points, int $xp, string $reason): array
+function credit_reward(PDO $pdo, int $userId, ?int $gameId, int $points, int $xp, string $reason): array
 {
     $stats = db_row('SELECT * FROM user_stats WHERE user_id = ? FOR UPDATE', [$userId]);
     if (!$stats) {
