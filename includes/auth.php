@@ -317,6 +317,118 @@ function account_change_email(int $userId, string $newEmail, string $currentPass
     }
 }
 
+/**
+ * Stand der Benutzername-Änderungen eines Kontos.
+ *
+ * @return array{ready:bool,changes:int,free:bool,price:int}
+ */
+function account_username_change_state(int $userId): array
+{
+    $ready = db_table_has_column('users', 'username_changes');
+    $changes = $ready
+        ? (int)(db_val('SELECT username_changes FROM users WHERE id = ?', [$userId]) ?? 0)
+        : 0;
+
+    return [
+        'ready' => $ready,
+        'changes' => $changes,
+        'free' => $changes === 0,
+        'price' => store_username_change_price(),
+    ];
+}
+
+/**
+ * Benutzername nach Passwortprüfung ändern.
+ *
+ * Die erste Änderung ist kostenlos; jede weitere kostet den im Admin-Shop
+ * konfigurierten Preis. Punkte und Name werden in einer Transaktion geändert,
+ * damit ein ungültiger oder bereits vergebener Name nie Punkte kostet.
+ *
+ * @return array{ok:bool,message:string,username?:string,free?:bool,price?:int}
+ */
+function account_change_username(int $userId, string $newUsername, string $currentPassword): array
+{
+    $newUsername = trim($newUsername);
+
+    if (!db_table_has_column('users', 'username_changes')) {
+        return ['ok' => false, 'message' => 'Die Funktion ist noch nicht verfügbar (Datenbank-Migration fehlt).'];
+    }
+
+    $user = db_row('SELECT username, password_hash FROM users WHERE id = ?', [$userId]);
+    if ($user === null || !password_verify($currentPassword, (string)$user['password_hash'])) {
+        return ['ok' => false, 'message' => 'Das aktuelle Passwort ist falsch.'];
+    }
+    if (preg_match('/^[A-Za-z0-9_]{3,20}$/u', $newUsername) !== 1) {
+        return ['ok' => false, 'message' => 'Der Benutzername muss 3–20 Zeichen lang sein und darf nur Buchstaben, Zahlen und Unterstriche enthalten.'];
+    }
+    if ($newUsername === (string)$user['username']) {
+        return ['ok' => false, 'message' => 'Das ist bereits dein Benutzername.'];
+    }
+    if (db_val('SELECT id FROM users WHERE username = ? AND id <> ?', [$newUsername, $userId]) !== null) {
+        return ['ok' => false, 'message' => 'Dieser Benutzername ist bereits vergeben.'];
+    }
+
+    $pdo = db();
+    try {
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare('SELECT username, username_changes FROM users WHERE id = ? FOR UPDATE');
+        $stmt->execute([$userId]);
+        $locked = $stmt->fetch();
+        if (!$locked) {
+            $pdo->rollBack();
+            return ['ok' => false, 'message' => 'Konto nicht gefunden.'];
+        }
+        if ($newUsername === (string)$locked['username']) {
+            $pdo->rollBack();
+            return ['ok' => false, 'message' => 'Das ist bereits dein Benutzername.'];
+        }
+
+        $changes = (int)$locked['username_changes'];
+        $free = $changes === 0;
+        $price = $free ? 0 : store_username_change_price();
+
+        if (!$free) {
+            $spend = spend_points($pdo, $userId, $price, 'Benutzername ändern');
+            if (empty($spend['ok'])) {
+                $pdo->rollBack();
+                return ['ok' => false, 'message' => (string)($spend['error'] ?? 'Die Punkte konnten nicht abgebucht werden.')];
+            }
+        }
+
+        $update = $pdo->prepare('UPDATE users SET username = ?, username_changes = username_changes + 1 WHERE id = ?');
+        $update->execute([$newUsername, $userId]);
+        if ($update->rowCount() !== 1) {
+            $pdo->rollBack();
+            return ['ok' => false, 'message' => 'Der Benutzername konnte nicht gespeichert werden.'];
+        }
+
+        $pdo->commit();
+        return [
+            'ok' => true,
+            'message' => $free
+                ? 'Benutzername geändert. Deine kostenlose Änderung ist damit verbraucht.'
+                : 'Benutzername geändert. ' . nf($price) . ' Punkte wurden abgebucht.',
+            'username' => $newUsername,
+            'free' => $free,
+            'price' => $price,
+        ];
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('[GamingPlatform] Benutzername ändern: ' . $e->getMessage());
+        return [
+            'ok' => false,
+            'message' => (string)$e->getCode() === '23000'
+                ? 'Dieser Benutzername ist bereits vergeben.'
+                : 'Der Benutzername konnte nicht geändert werden. Bitte versuche es später erneut.',
+        ];
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('[GamingPlatform] Benutzername ändern: ' . $e->getMessage());
+        return ['ok' => false, 'message' => 'Der Benutzername konnte nicht geändert werden. Bitte versuche es später erneut.'];
+    }
+}
+
 // ---------------------------------------------------------------- Rate-Limiting
 
 /**

@@ -145,6 +145,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         admin_store_redirect('ok', $item['name'] . ': Einstellungen gespeichert.');
     }
 
+    // ---------------------------------------------------------- Konto-Services
+    if ($action === 'save_service' || $action === 'reset_service') {
+        if (!$hasOverrides) {
+            admin_store_redirect(
+                'err',
+                'Die Tabelle für Shop-Einstellungen fehlt. Bitte database/migrate-store_4-catalog-settings.sql einspielen.'
+            );
+        }
+
+        $key = admin_store_text('service_key');
+        $service = store_service_catalog()[$key] ?? null;
+        if ($service === null) {
+            admin_store_redirect('err', 'Service nicht gefunden.');
+        }
+
+        if ($action === 'reset_service') {
+            dbq('DELETE FROM store_catalog_overrides WHERE item_key = ?', [$key]);
+            store_clear_cache();
+            admin_store_redirect('ok', $service['name'] . ': Standardpreis wiederhergestellt.');
+        }
+
+        $price = admin_store_int('price', 1, STORE_ADMIN_MAX_PRICE);
+        if ($price === null) {
+            admin_store_redirect('err', 'Preis (1–1.000.000) prüfen.');
+        }
+
+        dbq(
+            'INSERT INTO store_catalog_overrides
+                (item_key, price, min_level, is_active, updated_by, updated_at)
+             VALUES (?, ?, 1, 1, ?, NOW())
+             ON DUPLICATE KEY UPDATE
+                price = VALUES(price), min_level = 1, is_active = 1,
+                updated_by = VALUES(updated_by), updated_at = NOW()',
+            [$key, $price, (int)$me['id']]
+        );
+        store_clear_cache();
+        admin_store_redirect('ok', $service['name'] . ': Preis gespeichert.');
+    }
+
     admin_store_redirect('err', 'Unbekannte Aktion.');
 }
 
@@ -153,6 +192,12 @@ $games = dbq('SELECT * FROM games WHERE is_active = 1 ORDER BY sort_order, name'
 $catalog = store_static_catalog();
 $defaults = store_cosmetic_catalog() + store_consumable_catalog();
 $overrides = store_catalog_overrides();
+$serviceDefaults = store_service_catalog();
+$services = [];
+foreach (array_keys($serviceDefaults) as $serviceKey) {
+    $service = store_service_item($serviceKey);
+    if ($service !== null) $services[$serviceKey] = $service;
+}
 
 $slotLabels = [
     'avatar_color'  => 'Avatar-Farben',
@@ -298,13 +343,53 @@ function admin_store_render_item_row(string $key, array $item, array $default, b
     <?php
 }
 
+/** Eine Konto-Service-Zeile: nur der Preis ist einstellbar. */
+function admin_store_render_service_row(string $key, array $item, array $default, bool $custom, bool $enabled): void
+{
+    $formId = 'service-form-' . preg_replace('/[^A-Za-z0-9_-]/', '-', $key);
+    $price = (int)($item['price'] ?? 0);
+    $disabled = $enabled ? '' : ' disabled';
+    ?>
+    <tr>
+        <td data-label="Service">
+            <strong><?= e((string)($item['icon'] ?? '')) ?> <?= e((string)($item['name'] ?? $key)) ?></strong>
+            <span class="admin-store-key"><?= e($key) ?></span>
+            <?php if ($custom): ?><span class="badge badge-ach">angepasst</span><?php endif; ?>
+            <br><span class="text-muted" style="font-size:.82rem;"><?= e((string)($item['description'] ?? '')) ?></span>
+        </td>
+        <td data-label="Preis">
+            <input form="<?= e($formId) ?>" class="input admin-store-number" type="number"
+                   name="price" min="1" max="1000000" step="1" value="<?= $price ?>" required<?= $disabled ?>
+                   aria-label="Preis für <?= e((string)($item['name'] ?? $key)) ?>">
+        </td>
+        <td>
+            <form id="<?= e($formId) ?>" method="post" action="<?= url('admin/store.php') ?>" class="admin-store-form">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="save_service">
+                <input type="hidden" name="service_key" value="<?= e($key) ?>">
+                <button class="btn btn-primary btn-sm" type="submit"<?= $disabled ?>>Speichern</button>
+            </form>
+            <?php if ($custom): ?>
+            <form method="post" action="<?= url('admin/store.php') ?>" class="admin-store-form">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="reset_service">
+                <input type="hidden" name="service_key" value="<?= e($key) ?>">
+                <button class="btn btn-ghost btn-sm" type="submit"<?= $disabled ?>>Standard</button>
+            </form>
+            <?php endif; ?>
+            <span class="admin-store-hint">Standard: <?= nf((int)($default['price'] ?? 0)) ?> 💠</span>
+        </td>
+    </tr>
+    <?php
+}
+
 page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' => 'admin']);
 ?>
 
 <div class="container section">
     <div class="section-head">
         <h1>🎛 Shop-Einstellungen</h1>
-        <p class="sub">Preise, Mindestlevel und Verkaufsstatus für Spiele, Bosse, Kosmetik und Tipp-Pakete.</p>
+        <p class="sub">Preise, Mindestlevel und Verkaufsstatus für Spiele, Bosse, Kosmetik und Tipp-Pakete sowie den Preis für Benutzername-Änderungen.</p>
     </div>
 
     <div class="admin-subnav">
@@ -319,7 +404,7 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
     <?php if (!$hasOverrides): ?>
     <div class="alert alert-error">
         ⚠ Die Tabelle <code>store_catalog_overrides</code> fehlt. Spiele lassen sich weiterhin bearbeiten;
-        für Kosmetik und Tipp-Pakete bitte <code>database/migrate-store_4-catalog-settings.sql</code> einspielen.
+        für Kosmetik, Tipp-Pakete und Konto-Services bitte <code>database/migrate-store_4-catalog-settings.sql</code> einspielen.
     </div>
     <?php endif; ?>
 
@@ -332,6 +417,7 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
     <div class="alert alert-info">
         Änderungen gelten für neue Käufe. Bestehende Freischaltungen und ausgerüstete Kosmetik bleiben erhalten;
         deaktivierte Artikel verschwinden nur für Nicht-Besitzer aus dem Verkauf. Preissenkungen erstatten keine Punkte.
+        Der Preis für Benutzername-Änderungen gilt ab der zweiten Änderung; die erste bleibt kostenlos.
     </div>
 
     <div class="card admin-store-card" id="games">
@@ -417,6 +503,35 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
                             (string)$key,
                             $item,
                             $defaults[$key] ?? $item,
+                            isset($overrides[$key]),
+                            $hasOverrides
+                        ); ?>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card admin-store-card" id="services">
+        <div class="admin-card-head">
+            <h2>👤 Benutzername &amp; Konto</h2>
+            <span class="text-muted admin-store-caption">Preis ab der zweiten Änderung · kein Shop-Artikel</span>
+        </div>
+        <div class="table-scroll">
+            <table class="lb-table admin-table admin-store-table">
+                <thead>
+                    <tr>
+                        <th>Service</th>
+                        <th>Preis 💠</th>
+                        <th>Aktion</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($services as $key => $item): ?>
+                        <?php admin_store_render_service_row(
+                            (string)$key,
+                            $item,
+                            $serviceDefaults[$key] ?? $item,
                             isset($overrides[$key]),
                             $hasOverrides
                         ); ?>

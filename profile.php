@@ -39,9 +39,20 @@ if ($param !== '') {
 $isOwn = $me && (int)$me['id'] === (int)$profile['id'];
 $profile['cosmetics'] = store_equipped((int)$profile['id']);
 
-// ---- Eigene Bearbeitung: Avatar & Passwort ----
+// ---- Eigene Bearbeitung: Avatar, Benutzername & Passwort ----
 $notice = $error = '';
+$usernameDraft = '';
 $newsletterMailFailed = false;
+
+// Erfolgsmeldung nach einer Benutzername-Änderung: Der Redirect lädt den
+// Header mit dem neuen Namen neu, statt die alte current_user()-Kopie zu zeigen.
+$flash = $_SESSION['profile_flash'] ?? null;
+if (is_array($flash)) {
+    unset($_SESSION['profile_flash']);
+    if (($flash['type'] ?? '') === 'success') $notice = (string)($flash['message'] ?? '');
+    else $error = (string)($flash['message'] ?? '');
+}
+
 if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $action = $_POST['action'] ?? '';
@@ -75,6 +86,21 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $error = (string)($result['error'] ?? 'Lieblingsspiel konnte nicht gespeichert werden.');
         }
+    } elseif ($action === 'username') {
+        $result = account_change_username(
+            (int)$me['id'],
+            (string)($_POST['new_username'] ?? ''),
+            (string)($_POST['current_password'] ?? '')
+        );
+        if (!empty($result['ok'])) {
+            $_SESSION['profile_flash'] = [
+                'type' => 'success',
+                'message' => (string)($result['message'] ?? 'Benutzername geändert.'),
+            ];
+            redirect('profile.php#username');
+        }
+        $error = (string)($result['message'] ?? 'Der Benutzername konnte nicht geändert werden.');
+        $usernameDraft = trim((string)($_POST['new_username'] ?? ''));
     } elseif ($action === 'password') {
         $current = $_POST['current_password'] ?? '';
         $new = $_POST['new_password'] ?? '';
@@ -189,6 +215,9 @@ if ($showcaseEquipped) {
     $showcaseGame = store_showcase_game((int)$profile['id']);
     if ($isOwn) $showcaseGameId = store_showcase_game_id((int)$profile['id']);
 }
+
+$usernameChange = $isOwn ? account_username_change_state((int)$me['id']) : null;
+$usernameBalance = $isOwn ? user_points_balance((int)$me['id']) : 0;
 
 $bests = [];
 foreach ($games as $g) {
@@ -465,6 +494,67 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                         </div>
                         <button type="submit" class="btn btn-secondary btn-sm mt-2">Speichern</button>
                     </form>
+                </div>
+
+                <div class="card mb-3" id="username">
+                    <div class="flex items-center gap-1" style="justify-content:space-between; flex-wrap:wrap; margin-bottom:14px;">
+                        <h3 style="margin:0;">✏️ Benutzername</h3>
+                        <?php if (!empty($usernameChange['ready'])): ?>
+                            <span class="badge <?= $usernameChange['free'] ? 'badge-level' : 'badge-cat' ?>">
+                                <?= $usernameChange['free'] ? '1 Änderung kostenlos' : 'kostenpflichtig' ?>
+                            </span>
+                        <?php endif; ?>
+                    </div>
+                    <p class="text-muted" style="font-size:.85rem; margin-top:0;">
+                        Aktuell: <strong><?= e($me['username']) ?></strong>
+                    </p>
+
+                    <?php if (empty($usernameChange['ready'])): ?>
+                        <div class="alert alert-warning" style="margin-bottom:0;">
+                            Die Benutzername-Änderung ist noch nicht verfügbar, weil die Datenbank-Migration fehlt.
+                            Bitte den Administrator informieren.
+                        </div>
+                    <?php else: ?>
+                        <p class="text-muted" style="font-size:.85rem;">
+                            <?php if ($usernameChange['free']): ?>
+                                Deine erste Änderung ist <strong>kostenlos</strong>. Danach kostet jede weitere
+                                Änderung <strong><?= nf($usernameChange['price']) ?> Punkte</strong>.
+                            <?php else: ?>
+                                Deine kostenlose Änderung ist verbraucht. Jede weitere Änderung kostet
+                                <strong><?= nf($usernameChange['price']) ?> Punkte</strong>.
+                                Verfügbar: <strong><?= nf($usernameBalance) ?> Punkte</strong>.
+                            <?php endif; ?>
+                        </p>
+                        <?php if (!$usernameChange['free'] && $usernameBalance < $usernameChange['price']): ?>
+                            <div class="alert alert-warning" style="margin-bottom:14px;">
+                                Dir fehlen <strong><?= nf($usernameChange['price'] - $usernameBalance) ?> Punkte</strong>
+                                für die nächste Änderung. Sammle zuerst weitere Punkte.
+                            </div>
+                        <?php endif; ?>
+
+                        <form method="post" action="<?= url('profile.php') ?>">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="action" value="username">
+                            <div class="field">
+                                <label for="username-new">Neuer Benutzername</label>
+                                <input class="input" type="text" id="username-new" name="new_username"
+                                       maxlength="20" pattern="[A-Za-z0-9_]{3,20}" required
+                                       value="<?= e($usernameDraft) ?>" autocomplete="username"
+                                       placeholder="z. B. PixelHunter">
+                                <div class="form-hint">3–20 Zeichen, nur Buchstaben, Zahlen und _</div>
+                            </div>
+                            <div class="field">
+                                <label for="username-current-password">Aktuelles Passwort</label>
+                                <input class="input" type="password" id="username-current-password"
+                                       name="current_password" required autocomplete="current-password">
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-sm">
+                                <?= $usernameChange['free']
+                                    ? 'Kostenlos ändern'
+                                    : 'Für ' . nf($usernameChange['price']) . ' Punkte ändern' ?>
+                            </button>
+                        </form>
+                    <?php endif; ?>
                 </div>
 
                 <?php if (consent_schema_ready()): ?>

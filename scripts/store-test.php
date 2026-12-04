@@ -218,6 +218,7 @@ $flappyMigrationPos = array_search('migrate-store_1-flappy-premium.sql', $migrat
 $closeDailyPos = array_search('migrate-store_2-close-premium-dailies.sql', $migrationFiles, true);
 $level5Pos = array_search('migrate-store_3-flappy-level5.sql', $migrationFiles, true);
 $catalogSettingsPos = array_search('migrate-store_4-catalog-settings.sql', $migrationFiles, true);
+$usernameChangePos = array_search('migrate-store_5-username-change.sql', $migrationFiles, true);
 
 /** Einfache SQL-Migration aus database/ zeilenweise ausführen (nur für Tests). */
 $runMigrationFile = static function (string $filename): void {
@@ -241,9 +242,12 @@ try {
     st_check('Level-5-Migration läuft nach der Aufräum-Migration',
         $closeDailyPos !== false && $level5Pos !== false
         && $closeDailyPos < $level5Pos);
-    st_check('Shop-Einstellungen-Migration läuft zuletzt',
+    st_check('Shop-Einstellungen-Migration läuft nach Level 5',
         $level5Pos !== false && $catalogSettingsPos !== false
         && $level5Pos < $catalogSettingsPos);
+    st_check('Benutzername-Migration läuft nach den Shop-Einstellungen',
+        $catalogSettingsPos !== false && $usernameChangePos !== false
+        && $catalogSettingsPos < $usernameChangePos);
     st_check('Shop-Einstellungen-Tabelle existiert', db_table_exists('store_catalog_overrides'));
     st_check('Keine offenen Tagesversuche für Premium-Spiele', (int)db_val(
         'SELECT COUNT(*) FROM daily_attempts da JOIN games g ON g.game_key = da.game_key
@@ -268,6 +272,10 @@ try {
     st_check('Kein XP-/Level-/Daily-Kauf im Katalog', !array_filter($static, fn($i) => in_array($i['kind'] ?? '', ['xp', 'level', 'daily'], true)));
     st_check('Shop-Migration aktiv (points_spent + Tabellen)', db_table_has_column('user_stats', 'points_spent')
         && db_table_exists('user_entitlements') && db_table_exists('user_consumables'));
+    st_check('Benutzername-Änderungszähler existiert', db_table_has_column('users', 'username_changes'));
+    st_check('Benutzername-Änderung hat Standardpreis 500',
+        (int)(store_service_catalog()['username_change']['price'] ?? 0) === 500);
+    st_check('Benutzername-Änderung ist kein Shop-Artikel', store_item('username_change') === null);
 
     // -------------------------------------------------------------- 2./3./4. Kaufregeln
     $a = st_user('a', 10000, 30);
@@ -931,7 +939,7 @@ try {
     st_check('Shop verlinkt freigeschalteten Boss ins Spiel', str_contains($bossLink, '?boss=1'));
 
     // -------------------------------------------------------------- 10. Admin-Shop-Einstellungen
-    $overrideKeys = ['frame_gold', 'hint_3'];
+    $overrideKeys = ['frame_gold', 'hint_3', 'username_change'];
     $overrideBackup = [];
     foreach ($overrideKeys as $overrideKey) {
         $overrideBackup[$overrideKey] = db_row(
@@ -951,7 +959,8 @@ try {
         && str_contains($adminPage['body'], 'Shop-Einstellungen')
         && str_contains($adminPage['body'], 'Flattervogel')
         && str_contains($adminPage['body'], 'Polarlicht')
-        && str_contains($adminPage['body'], 'Tipp-Pakete'));
+        && str_contains($adminPage['body'], 'Tipp-Pakete')
+        && str_contains($adminPage['body'], 'Benutzername ändern'));
 
     $guestAdmin = new StoreClient($baseUrl);
     $guestAdminPage = $guestAdmin->request('GET', '/admin/store.php', null, false, false);
@@ -1268,6 +1277,110 @@ try {
     ]);
     st_check('Unbekannter Katalogschlüssel abgelehnt', str_contains($unknownItem['body'], 'nicht gefunden')
         && (int)db_val('SELECT COUNT(*) FROM store_catalog_overrides WHERE item_key = ?', ['does_not_exist']) === 0);
+
+    // -------------------------------------------------------------- 10b. Benutzername ändern
+    $servicePage = $clientAdmin->request('GET', '/admin/store.php')['body'];
+    st_check('Admin-Shop zeigt Benutzername-Service', str_contains($servicePage, 'Benutzername ändern')
+        && str_contains($servicePage, 'service_key')
+        && str_contains($servicePage, 'name="price"'));
+
+    $serviceSave = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_service', 'service_key' => 'username_change', 'price' => '333',
+    ]);
+    store_clear_cache();
+    st_check('Admin speichert Benutzername-Preis', (int)$serviceSave['code'] === 200
+        && str_contains($serviceSave['body'], 'Preis gespeichert')
+        && store_username_change_price() === 333
+        && (int)db_val('SELECT price FROM store_catalog_overrides WHERE item_key = ?', ['username_change']) === 333);
+
+    $rename = st_user('rename', 1000, 5);
+    $createdIds[] = $rename['id'];
+    $clientRename = new StoreClient($baseUrl);
+    st_check('Login Benutzername-Testkonto', $clientRename->login($rename['username'], $rename['password']), $clientRename->error());
+    $renameProfile = $clientRename->request('GET', '/profile.php')['body'];
+    st_check('Profil zeigt kostenlose erste Änderung', str_contains($renameProfile, 'id="username"')
+        && str_contains($renameProfile, 'Deine erste Änderung ist')
+        && str_contains($renameProfile, 'Kostenlos ändern')
+        && str_contains($renameProfile, '333 Punkte'));
+
+    $newName1 = 'rn_' . bin2hex(random_bytes(8));
+    $wrongPassword = $clientRename->postForm('/profile.php', [
+        'action' => 'username', 'new_username' => $newName1, 'current_password' => 'Falsch123!',
+    ]);
+    $renameRow = db_row('SELECT username, username_changes FROM users WHERE id = ?', [$rename['id']]);
+    st_check('Falsches Passwort ändert den Namen nicht',
+        str_contains($wrongPassword['body'], 'aktuelle Passwort ist falsch')
+        && (string)$renameRow['username'] === $rename['username']
+        && (int)$renameRow['username_changes'] === 0);
+
+    $duplicateName = $clientRename->postForm('/profile.php', [
+        'action' => 'username', 'new_username' => $a['username'], 'current_password' => $rename['password'],
+    ]);
+    $renameRow = db_row('SELECT username, username_changes FROM users WHERE id = ?', [$rename['id']]);
+    st_check('Vergebener Benutzername wird ohne Verbrauch abgelehnt',
+        str_contains($duplicateName['body'], 'bereits vergeben')
+        && (string)$renameRow['username'] === $rename['username']
+        && (int)$renameRow['username_changes'] === 0);
+
+    $freeChange = $clientRename->postForm('/profile.php', [
+        'action' => 'username', 'new_username' => $newName1, 'current_password' => $rename['password'],
+    ]);
+    $renameRow = db_row('SELECT username, username_changes FROM users WHERE id = ?', [$rename['id']]);
+    st_check('Erste Benutzername-Änderung ist kostenlos', (int)$freeChange['code'] === 200
+        && str_contains($freeChange['body'], 'kostenlose Änderung ist damit verbraucht')
+        && (string)$renameRow['username'] === $newName1
+        && (int)$renameRow['username_changes'] === 1
+        && st_spent($rename['id']) === 0);
+    $renameProfile = $clientRename->request('GET', '/profile.php')['body'];
+    st_check('Profil zeigt verbrauchte kostenlose Änderung',
+        str_contains($renameProfile, 'kostenlose Änderung ist verbraucht')
+        && str_contains($renameProfile, 'Für 333 Punkte ändern'));
+
+    $newName2 = 'r2_' . bin2hex(random_bytes(8));
+    $paidChange = $clientRename->postForm('/profile.php', [
+        'action' => 'username', 'new_username' => $newName2, 'current_password' => $rename['password'],
+    ]);
+    $renameRow = db_row('SELECT username, username_changes FROM users WHERE id = ?', [$rename['id']]);
+    st_check('Zweite Benutzername-Änderung kostet 333 Punkte', (int)$paidChange['code'] === 200
+        && str_contains($paidChange['body'], '333 Punkte wurden abgebucht')
+        && (string)$renameRow['username'] === $newName2
+        && (int)$renameRow['username_changes'] === 2
+        && st_spent($rename['id']) === 333
+        && (int)db_val(
+            'SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND delta = -333 AND reason LIKE ?',
+            [$rename['id'], '%Benutzername ändern%']
+        ) === 1);
+
+    $newLogin = new StoreClient($baseUrl);
+    st_check('Login mit neuem Benutzernamen', $newLogin->login($newName2, $rename['password']), $newLogin->error());
+
+    dbq('UPDATE user_stats SET points_spent = total_points WHERE user_id = ?', [$rename['id']]);
+    $spentBeforePoor = st_spent($rename['id']);
+    $newName3 = 'r3_' . bin2hex(random_bytes(8));
+    $poorChange = $clientRename->postForm('/profile.php', [
+        'action' => 'username', 'new_username' => $newName3, 'current_password' => $rename['password'],
+    ]);
+    $renameRow = db_row('SELECT username, username_changes FROM users WHERE id = ?', [$rename['id']]);
+    st_check('Benutzername-Änderung ohne Guthaben abgelehnt',
+        str_contains($poorChange['body'], 'Nicht genug Punkte')
+        && (string)$renameRow['username'] === $newName2
+        && (int)$renameRow['username_changes'] === 2
+        && st_spent($rename['id']) === $spentBeforePoor);
+
+    $serviceReset = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'reset_service', 'service_key' => 'username_change',
+    ]);
+    store_clear_cache();
+    st_check('Standard stellt Benutzername-Preis zurück', (int)$serviceReset['code'] === 200
+        && str_contains($serviceReset['body'], 'Standardpreis wiederhergestellt')
+        && store_username_change_price() === 500
+        && (int)db_val('SELECT COUNT(*) FROM store_catalog_overrides WHERE item_key = ?', ['username_change']) === 0);
+
+    $badServicePrice = $clientAdmin->postForm('/admin/store.php', [
+        'action' => 'save_service', 'service_key' => 'username_change', 'price' => '0',
+    ]);
+    st_check('Benutzername-Preis unter 1 abgelehnt', str_contains($badServicePrice['body'], 'Preis (1–1.000.000)')
+        && (int)db_val('SELECT COUNT(*) FROM store_catalog_overrides WHERE item_key = ?', ['username_change']) === 0);
 
     // -------------------------------------------------------------- 11. Login und Kaskade
     $anonymous = new StoreClient($baseUrl);

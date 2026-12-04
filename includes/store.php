@@ -7,9 +7,13 @@
  *
  * Alle Preise, Mindestlevel und Slot-Zuordnungen kommen aus diesem Server-
  * Katalog. Formulare liefern nur einen Item-Schlüssel, niemals einen Preis.
+ * Konto-Services (z. B. Benutzername ändern) liegen getrennt davon, weil sie
+ * nicht im Shop gekauft, sondern direkt im Profil abgerechnet werden.
  */
 
 declare(strict_types=1);
+
+const STORE_USERNAME_CHANGE_DEFAULT_PRICE = 500;
 
 // ---------------------------------------------------------------- Katalog
 
@@ -201,6 +205,46 @@ function store_consumable_catalog(): array
             'price' => 350, 'min_level' => 8, 'quantity' => 10, 'icon' => '💡',
         ],
     ];
+}
+
+/**
+ * Konto-Services, die nicht im Shop verkauft werden.
+ *
+ * Der Preis für eine Benutzername-Änderung wird im Admin-Shop gepflegt, ist
+ * aber kein Shop-Artikel: Bezahlt wird direkt bei der Änderung im Profil.
+ */
+function store_service_catalog(): array
+{
+    return [
+        'username_change' => [
+            'key' => 'username_change', 'kind' => 'service',
+            'name' => 'Benutzername ändern',
+            'description' => 'Ändert den eigenen Benutzernamen. Die erste Änderung ist kostenlos, jede weitere kostet diesen Preis.',
+            'price' => STORE_USERNAME_CHANGE_DEFAULT_PRICE, 'min_level' => 1, 'icon' => '✏️',
+        ],
+    ];
+}
+
+/** Service-Item mit Admin-Override (Preis aus dem Shop-Menü). */
+function store_service_item(string $key): ?array
+{
+    $item = store_service_catalog()[$key] ?? null;
+    if ($item === null) return null;
+
+    $override = store_catalog_overrides()[$key] ?? null;
+    $item['is_active'] = $override === null ? true : (bool)$override['is_active'];
+    if ($override !== null) {
+        if ($override['price'] !== null) $item['price'] = (int)$override['price'];
+        if ($override['min_level'] !== null) $item['min_level'] = (int)$override['min_level'];
+    }
+    return $item;
+}
+
+/** Preis für eine kostenpflichtige Benutzername-Änderung. */
+function store_username_change_price(): int
+{
+    $item = store_service_item('username_change');
+    return max(1, (int)($item['price'] ?? STORE_USERNAME_CHANGE_DEFAULT_PRICE));
 }
 
 /** Requestweiter Cache für die Admin-Overrides des statischen Katalogs. */

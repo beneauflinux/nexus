@@ -29,6 +29,7 @@ CREATE TABLE users (
   email         VARCHAR(190) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
   avatar        VARCHAR(4)   NOT NULL DEFAULT '',
+  username_changes INT UNSIGNED NOT NULL DEFAULT 0,            -- kostenlose erste Änderung + bezahlte weitere
   birthdate     DATE         NULL DEFAULT NULL,               -- Pflicht bei Registrierung (18+)
   terms_accepted_at DATETIME NULL DEFAULT NULL,               -- Zustimmung zu Nutzungsbedingungen/Datenschutz
   analytics_consent TINYINT(1) NOT NULL DEFAULT 0,            -- freiwillige, widerrufbare Statistik-Einwilligung
