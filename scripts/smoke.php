@@ -469,6 +469,113 @@ HTML;
 }
 
 /**
+ * Browser: Eingeloggte Nutzer dürfen keinen localStorage-Bestwert sehen.
+ *
+ * Die Testseite meldet den Nutzer serverseitig an, setzt bewusst falsche
+ * localStorage-Bestwerte und lädt 2048 und Block Blast in iframes. Gelesen
+ * wird der tatsächlich gerenderte HUD-Wert.
+ *
+ * @return array{ok?:bool,actual?:array,expected?:array,error?:string}|null
+ *         null = kein Browser gefunden
+ */
+function smoke_best_localstorage(string $baseUrl, string $root, int $userId, int $expected2048, int $expectedBlast): ?array
+{
+    $chrome = smoke_chrome();
+    if ($chrome === null) return null;
+
+    $harness = $root . '/_smoke-best-localstorage.php';
+    $expectedJson = json_encode(['g2048' => $expected2048, 'blockblast' => $expectedBlast], JSON_UNESCAPED_UNICODE);
+    $template = <<<'HTML'
+<?php
+require_once __DIR__ . '/includes/init.php';
+login_user(__USER_ID__);
+header('Content-Type: text/html; charset=utf-8');
+?>
+<!doctype html><html lang="de"><body>
+<script>
+window.EXPECTED = __EXPECTED__;
+localStorage.setItem('nxs_2048_best', '999999');
+localStorage.setItem('nxs_blockblast_best', '999999');
+</script>
+<iframe id="g2" src="/games/2048/" style="width:480px;height:700px;border:0"></iframe>
+<iframe id="bb" src="/games/block-blast/" style="width:480px;height:700px;border:0"></iframe>
+<pre id="out">{}</pre>
+<script>
+(function () {
+  var out = document.getElementById('out');
+  var g2 = document.getElementById('g2');
+  var bb = document.getElementById('bb');
+  var expected = window.EXPECTED || {};
+  var done = false, ticks = 0;
+
+  function digits(value) { return String(value || '').replace(/[^\d]/g, ''); }
+  function finish(obj) { out.textContent = JSON.stringify(obj); done = true; }
+
+  function read() {
+    var d2 = g2.contentDocument, db = bb.contentDocument;
+    if (!d2 || !db) return false;
+    var h2 = d2.getElementById('hud-best');
+    var hb = db.getElementById('blast-best');
+    if (!h2 || !hb) return false;
+
+    var actual = { g2048: digits(h2.textContent), blockblast: digits(hb.textContent) };
+    var local = {
+      g2048: localStorage.getItem('nxs_2048_best'),
+      blockblast: localStorage.getItem('nxs_blockblast_best')
+    };
+    var ok = actual.g2048 === String(expected.g2048)
+      && actual.blockblast === String(expected.blockblast)
+      && local.g2048 === '999999'
+      && local.blockblast === '999999';
+    finish({ ok: ok, actual: actual, expected: expected, local: local });
+    return true;
+  }
+
+  function tick() {
+    if (done) return;
+    if (++ticks > 180) { finish({ error: 'Timeout beim Lesen der HUD-Werte' }); return; }
+    try { if (read()) return; } catch (e) { /* Frames laden noch */ }
+    setTimeout(tick, 100);
+  }
+
+  setTimeout(tick, 100);
+})();
+</script></body></html>
+HTML;
+
+    $html = str_replace(['__USER_ID__', '__EXPECTED__'], [(string)$userId, $expectedJson], $template);
+    file_put_contents($harness, $html);
+    $profile = sys_get_temp_dir() . '/nx_smoke_best_' . bin2hex(random_bytes(4));
+
+    try {
+        $cmd = escapeshellarg($chrome)
+            . ' --headless=new --disable-gpu --no-first-run --no-default-browser-check'
+            . ' --user-data-dir=' . escapeshellarg($profile)
+            . ' --window-size=1000,760 --virtual-time-budget=30000 --dump-dom '
+            . escapeshellarg($baseUrl . '/_smoke-best-localstorage.php');
+        $dom = (string)@shell_exec($cmd . ' 2>&1');
+
+        if (!preg_match('~<pre id="out">(\{.*?\})</pre>~s', $dom, $m)) {
+            return ['error' => 'Browserseite lieferte kein Ergebnis'];
+        }
+        $data = json_decode($m[1], true);
+        return is_array($data) ? $data : ['error' => 'Ergebnis nicht lesbar'];
+    } finally {
+        @unlink($harness);
+        if (is_dir($profile)) {
+            $items = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($profile, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::CHILD_FIRST
+            );
+            foreach ($items as $item) {
+                $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+            }
+            @rmdir($profile);
+        }
+    }
+}
+
+/**
  * Gast-Fortsetzen im echten Browser prüfen.
  *
  * Die Testseite lädt das Spiel in einem iframe, wartet auf den automatisch
@@ -1401,6 +1508,27 @@ try {
     $bbBestAfter = preg_match('/data-best="([^"]*)"/', $bbPageAfter, $bbBestAfterMatch) === 1
         ? (int)$bbBestAfterMatch[1] : -1;
     check('Block-Blast-Seite zeigt den Server-Bestwert nach dem Rekord', $bbBestAfter === 100, 'best=' . $bbBestAfter);
+
+    // Die vorherigen Prüfungen setzen die Server-Bestwerte 4 und 100.
+    $bestBrowser = smoke_best_localstorage($baseUrl, APP_ROOT, $userB, 4, 100);
+    if ($bestBrowser === null) {
+        skip('2048 zeigt im Browser den Server-Bestwert', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+        skip('Block Blast zeigt im Browser den Server-Bestwert', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+    } elseif (isset($bestBrowser['error'])) {
+        check('2048 zeigt im Browser den Server-Bestwert', false, (string)$bestBrowser['error']);
+        check('Block Blast zeigt im Browser den Server-Bestwert', false, (string)$bestBrowser['error']);
+    } else {
+        $bestActual = $bestBrowser['actual'] ?? [];
+        $bestLocal = $bestBrowser['local'] ?? [];
+        check('2048 zeigt im Browser den Server-Bestwert',
+            ($bestActual['g2048'] ?? null) === '4'
+            && ($bestLocal['g2048'] ?? null) === '999999',
+            json_encode($bestBrowser));
+        check('Block Blast zeigt im Browser den Server-Bestwert',
+            ($bestActual['blockblast'] ?? null) === '100'
+            && ($bestLocal['blockblast'] ?? null) === '999999',
+            json_encode($bestBrowser));
+    }
 
     echo "\nDaily-Sudoku\n";
     $sdA = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);
