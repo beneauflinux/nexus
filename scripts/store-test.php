@@ -189,6 +189,19 @@ function st_balance(int $id): int
     return (int)db_val('SELECT total_points - points_spent FROM user_stats WHERE user_id = ?', [$id]);
 }
 
+/**
+ * Abstand zwischen Punkte-Historie und Guthaben (total_points - points_spent).
+ *
+ * Das Startguthaben der Testkonten wird direkt in user_stats angelegt und hat
+ * keine Buchung; entscheidend ist, dass sich dieser Abstand durch echte
+ * Buchungen nicht verändert. Für Konten ohne Startguthaben ist er 0.
+ */
+function st_ledger_gap(int $id): int
+{
+    return (int)db_val('SELECT COALESCE(SUM(delta), 0) FROM point_transactions WHERE user_id = ?', [$id])
+        - st_balance($id);
+}
+
 function st_count(string $table, int $id): int
 {
     return (int)db_val("SELECT COUNT(*) FROM {$table} WHERE user_id = ?", [$id]);
@@ -301,6 +314,7 @@ try {
     $r = store_equip_cosmetic(st_fetch($a['id']), 'frame_silver');
     st_check('Ausrüsten ohne Besitz abgelehnt', empty($r['ok']));
 
+    $gapBeforePurchase = st_ledger_gap($a['id']);
     $r = store_buy_entitlement(st_fetch($a['id']), 'avatar_polar');
     st_check('Kauf erzeugt negative Punktebuchung', (int)db_val(
         'SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND delta = -200',
@@ -314,6 +328,7 @@ try {
         'SELECT COALESCE(-SUM(delta), 0) FROM point_transactions WHERE user_id = ? AND delta < 0',
         [$a['id']]
     ) === st_spent($a['id']));
+    st_check('Punkte-Historie passt nach dem Kauf zum Guthaben', st_ledger_gap($a['id']) === $gapBeforePurchase);
     st_check('Avatar-Farbe gekauft und automatisch ausgerüstet', !empty($r['ok'])
         && st_value($a['id'], 'user_entitlements', 'item_key', 'avatar_polar') === 'avatar_polar'
         && (string)db_val('SELECT avatar FROM users WHERE id = ?', [$a['id']]) === 'c1'
@@ -328,6 +343,7 @@ try {
     $r3 = store_buy_entitlement(st_fetch($a['id']), 'title_legend');
     $r4 = store_buy_entitlement(st_fetch($a['id']), 'effect_prism');
     st_check('Rahmen, Theme, Titel und Namenseffekt gekauft', !empty($r['ok']) && !empty($r2['ok']) && !empty($r3['ok']) && !empty($r4['ok']));
+    st_check('Punkte-Historie passt nach mehreren Käufen zum Guthaben', st_ledger_gap($a['id']) === $gapBeforePurchase);
 
     // -------------------------------------------------------------- 6. Profil-HTML
     $clientA = new StoreClient($baseUrl);
@@ -1576,6 +1592,7 @@ try {
         && str_contains($renameProfile, 'Für 333 Punkte ändern'));
 
     $newName2 = 'r2_' . bin2hex(random_bytes(8));
+    $gapBeforeRename = st_ledger_gap($rename['id']);
     $paidChange = $clientRename->postForm('/profile.php', [
         'action' => 'username', 'new_username' => $newName2, 'current_password' => $rename['password'],
     ]);
@@ -1589,6 +1606,8 @@ try {
             'SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND delta = -333 AND reason LIKE ?',
             [$rename['id'], '%Benutzername ändern%']
         ) === 1);
+    st_check('Punkte-Historie passt nach der Benutzername-Änderung zum Guthaben',
+        st_ledger_gap($rename['id']) === $gapBeforeRename);
 
     $newLogin = new StoreClient($baseUrl);
     st_check('Login mit neuem Benutzernamen', $newLogin->login($newName2, $rename['password']), $newLogin->error());

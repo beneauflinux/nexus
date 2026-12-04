@@ -1717,9 +1717,11 @@ try {
     check('Quest-Buchung ohne Spielbezug',
         (int)db_val('SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = ? AND game_id IS NULL',
             [$userQ, 'Quest: Abwechslung']) === 1);
-    check('Punkte-Bilanz entspricht der Historie',
+    // Punkte-Historie und Guthaben müssen immer zusammenpassen: jede Buchung
+    // verändert total_points - points_spent um exakt ihren delta-Wert.
+    check('Punkte-Historie entspricht total_points − points_spent',
         (int)db_val('SELECT COALESCE(SUM(delta), 0) FROM point_transactions WHERE user_id = ?', [$userQ])
-            === (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userQ]));
+            === (int)db_val('SELECT total_points - points_spent FROM user_stats WHERE user_id = ?', [$userQ]));
     $qXp = (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userQ]);
     [$qLevel] = level_from_xp($qXp);
     check('Level folgt der XP-Summe',
