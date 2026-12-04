@@ -3,6 +3,12 @@ require_once __DIR__ . '/includes/init.php';
 
 $user = current_user();
 
+// Der Lieblingsspiel-Pin steht nur Nutzern zur Verfügung, die ihn ausgerüstet haben.
+$showcaseGame = null;
+if ($user && (($user['cosmetics']['showcase'] ?? '') === 'showcase_pin')) {
+    $showcaseGame = store_showcase_game((int)$user['id']);
+}
+
 $games = dbq(
     'SELECT g.*, COUNT(gs.id) AS plays, ' . game_activity_sql() . ' AS units
        FROM games g LEFT JOIN game_scores gs ON gs.game_id = g.id
@@ -80,6 +86,20 @@ page_header([
                 <p class="sub">Alle Spiele direkt im Browser – mit Punktesystem, Bestwerten und Spielständen</p>
             </div>
         </div>
+
+        <?php if ($showcaseGame): ?>
+        <div class="pinned-game">
+            <span class="pinned-game-icon" aria-hidden="true"><?= game_icon($showcaseGame['cover_key']) ?></span>
+            <div class="pinned-game-text">
+                <span class="pinned-game-kicker">📌 Dein Lieblingsspiel</span>
+                <strong><?= e($showcaseGame['name']) ?></strong>
+            </div>
+            <div class="pinned-game-actions">
+                <a class="btn btn-primary btn-sm" href="<?= e(game_url((string)$showcaseGame['game_key'])) ?>">▶ Spielen</a>
+                <a class="btn btn-ghost btn-sm" href="<?= url('profile.php') ?>#showcase-game">Ändern</a>
+            </div>
+        </div>
+        <?php endif; ?>
 
         <?php if ($dailyGames): ?>
         <div class="daily-banner">

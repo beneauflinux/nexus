@@ -330,6 +330,36 @@ try {
         str_contains($unownedAvatar['body'], 'besitzt du noch nicht')
         && (string)db_val('SELECT avatar FROM users WHERE id = ?', [$a['id']]) === 'c1');
 
+    // -------------------------------------------------------------- 6b. Lieblingsspiel-Pin
+    $r = store_buy_entitlement(st_fetch($a['id']), 'showcase_pin');
+    st_check('Lieblingsspiel-Pin gekauft und ausgerüstet', !empty($r['ok'])
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "showcase"', [$a['id']]) === 'showcase_pin');
+
+    $r = store_set_showcase_game((int)$low['id'], (int)$connectFour['id']);
+    st_check('Lieblingsspiel ohne Pin abgelehnt', empty($r['ok']));
+
+    $r = store_set_showcase_game((int)$a['id'], 999999);
+    st_check('Unbekanntes Lieblingsspiel abgelehnt', empty($r['ok']) && store_showcase_game_id((int)$a['id']) === 0);
+
+    $pick = $clientA->postForm('/profile.php', ['action' => 'showcase', 'game_id' => (int)$connectFour['id']]);
+    st_check('Lieblingsspiel im Profil gespeichert', $pick['code'] === 200
+        && str_contains($pick['body'], 'Lieblingsspiel gespeichert')
+        && store_showcase_game_id((int)$a['id']) === (int)$connectFour['id']);
+
+    $profile = $clientA->request('GET', '/profile.php')['body'];
+    st_check('Profil zeigt Pin und Auswahl', str_contains($profile, 'profile-pin')
+        && str_contains($profile, 'name="game_id"')
+        && str_contains($profile, 'id="showcase-game"')
+        && preg_match('/<option value="' . (int)$connectFour['id'] . '" selected/', $profile) === 1);
+
+    $gamesPage = $clientA->request('GET', '/games.php')['body'];
+    st_check('Spiele-Seite zeigt Lieblingsspiel oben', str_contains($gamesPage, 'pinned-game-kicker')
+        && str_contains($gamesPage, 'Dein Lieblingsspiel'));
+
+    $auto = $clientA->postForm('/profile.php', ['action' => 'showcase', 'game_id' => 0]);
+    st_check('Lieblingsspiel wieder auf automatisch', $auto['code'] === 200
+        && store_showcase_game_id((int)$a['id']) === 0);
+
     // -------------------------------------------------------------- 7. Sudoku-Tipp
     $r = store_buy_consumable(st_fetch($a['id']), 'hint_3');
     st_check('Tipp-Paket gekauft', !empty($r['ok']) && store_consumable_quantity($a['id'], 'hint') === 3);
@@ -1252,6 +1282,7 @@ try {
     foreach ($deleteIds as $id) {
         $left += st_count('user_entitlements', $id);
         $left += st_count('user_cosmetic_equipment', $id);
+        $left += st_count('user_showcase', $id);
         $left += st_count('user_consumables', $id);
         $left += st_count('game_sessions', $id);
     }

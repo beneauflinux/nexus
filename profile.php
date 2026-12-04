@@ -68,6 +68,13 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $error = 'Diese Profilbild-Farbe besitzt du noch nicht.';
         }
+    } elseif ($action === 'showcase') {
+        $result = store_set_showcase_game((int)$me['id'], (int)($_POST['game_id'] ?? 0));
+        if (!empty($result['ok'])) {
+            $notice = (string)($result['message'] ?? 'Lieblingsspiel gespeichert.');
+        } else {
+            $error = (string)($result['error'] ?? 'Lieblingsspiel konnte nicht gespeichert werden.');
+        }
     } elseif ($action === 'password') {
         $current = $_POST['current_password'] ?? '';
         $new = $_POST['new_password'] ?? '';
@@ -173,6 +180,16 @@ $rank = 1 + (int)db_val('SELECT COUNT(*) FROM user_stats WHERE total_points > ?'
 
 // Bestwerte pro Spiel
 $games = dbq('SELECT * FROM games WHERE is_active = 1 ORDER BY sort_order')->fetchAll();
+
+// Lieblingsspiel-Pin: eigene Auswahl, sonst automatisch das meistgespielte Spiel.
+$showcaseEquipped = ($profile['cosmetics']['showcase'] ?? '') === 'showcase_pin';
+$showcaseGame = null;
+$showcaseGameId = 0;
+if ($showcaseEquipped) {
+    $showcaseGame = store_showcase_game((int)$profile['id']);
+    if ($isOwn) $showcaseGameId = store_showcase_game_id((int)$profile['id']);
+}
+
 $bests = [];
 foreach ($games as $g) {
     $assistFilter = $g['game_key'] === 'sudoku' ? ' AND assisted = 0' : '';
@@ -251,16 +268,25 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                     <?php if ($profileTitle !== ''): ?>
                     <span class="profile-title"><?= e($profileTitle) ?></span>
                     <?php endif; ?>
-                    <?php if (($profile['cosmetics']['showcase'] ?? '') !== ''):
-                        $pinGame = db_row(
-                            'SELECT g.name, g.game_key FROM game_scores gs JOIN games g ON g.id = gs.game_id
-                              WHERE gs.user_id = ? GROUP BY g.id ORDER BY COUNT(*) DESC LIMIT 1',
-                            [(int)$profile['id']]
-                        );
-                    ?>
-                    <a class="profile-pin" href="<?= e($pinGame ? game_url((string)$pinGame['game_key']) : url('games.php')) ?>">
-                        📌 <?= e($pinGame['name'] ?? 'Lieblingsspiel') ?>
-                    </a>
+                    <?php if ($showcaseEquipped): ?>
+                    <div class="profile-pin-row">
+                        <a class="profile-pin" href="<?= e($showcaseGame ? game_url((string)$showcaseGame['game_key']) : url('games.php')) ?>">
+                            📌 <?= e($showcaseGame['name'] ?? 'Lieblingsspiel') ?>
+                        </a>
+                        <?php if ($isOwn): ?>
+                        <form class="profile-pin-form" method="post" action="<?= url('profile.php') ?>">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="action" value="showcase">
+                            <select name="game_id" id="showcase-game" aria-label="Lieblingsspiel wählen">
+                                <option value="0" <?= $showcaseGameId === 0 ? 'selected' : '' ?>>Automatisch: meistgespielt</option>
+                                <?php foreach ($games as $pickGame): ?>
+                                <option value="<?= (int)$pickGame['id'] ?>" <?= $showcaseGameId === (int)$pickGame['id'] ? 'selected' : '' ?>><?= e($pickGame['name']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <button type="submit" class="btn btn-ghost btn-sm">Speichern</button>
+                        </form>
+                        <?php endif; ?>
+                    </div>
                     <?php endif; ?>
                     <p class="ph-meta">
                         Level <?= (int)$profile['level'] ?> ·

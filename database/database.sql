@@ -14,7 +14,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS multiplayer_matches, game_participants, game_invitations,
   newsletter_campaign_recipients, newsletter_campaigns, newsletter_subscribers, game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts, password_resets,
   remember_tokens, friendships, xp_transactions, point_transactions, game_sessions,
-  user_consumables, user_cosmetic_equipment, user_entitlements, store_catalog_overrides,
+  user_showcase, user_consumables, user_cosmetic_equipment, user_entitlements, store_catalog_overrides,
   chess_rating_history, chess_ratings, game_saves, game_scores, games, user_stats, users,
   analytics_pageviews, analytics_daily, user_quest_claims, schema_migrations;
 
@@ -170,6 +170,19 @@ CREATE TABLE games (
   created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_games_key (game_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Lieblingsspiel-Pin: gewähltes Spiel fürs Profil und die Spiele-Übersicht
+-- --------------------------------------------------------------------------
+CREATE TABLE user_showcase (
+  user_id    INT UNSIGNED NOT NULL,
+  game_id    INT UNSIGNED NOT NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id),
+  KEY idx_showcase_game (game_id),
+  CONSTRAINT fk_showcase_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_showcase_game FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------------------------

@@ -76,7 +76,7 @@ $requiredTables = ['users', 'user_stats', 'games', 'game_scores', 'game_saves', 
                    'game_rooms', 'game_invitations', 'game_participants', 'multiplayer_matches',
                    'chess_ratings', 'chess_rating_history', 'analytics_pageviews', 'analytics_daily',
                    'daily_challenges', 'daily_attempts', 'user_daily_streaks', 'user_quest_claims',
-                   'user_entitlements', 'user_cosmetic_equipment', 'user_consumables',
+                   'user_entitlements', 'user_cosmetic_equipment', 'user_showcase', 'user_consumables',
                    'store_catalog_overrides'];
 if ($dbOk) {
     $existing = db()->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);

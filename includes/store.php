@@ -175,7 +175,7 @@ function store_cosmetic_catalog(): array
         // ---------------------------------------------------- Schaufenster
         'showcase_pin' => [
             'key' => 'showcase_pin', 'kind' => 'cosmetic', 'slot' => 'showcase',
-            'name' => 'Lieblingsspiel-Pin', 'description' => 'Zeigt dein meistgespieltes Spiel im Profil.',
+            'name' => 'Lieblingsspiel-Pin', 'description' => 'Zeigt dein gewähltes Lieblingsspiel im Profil und oben in der Spiele-Bibliothek.',
             'price' => 250, 'min_level' => 6, 'icon' => '📌',
         ],
     ];
@@ -471,6 +471,77 @@ function store_equipped(int $userId): array
         $out[(string)$row['slot']] = (string)$row['item_key'];
     }
     return $cache[$userId] = $out;
+}
+
+// ---------------------------------------------------------------- Lieblingsspiel-Pin
+
+/** Vom Nutzer ausdrücklich gewähltes Lieblingsspiel (0 = automatisch). */
+function store_showcase_game_id(int $userId): int
+{
+    if ($userId <= 0 || !db_table_exists('user_showcase')) return 0;
+    return (int)(db_val(
+        'SELECT us.game_id FROM user_showcase us JOIN games g ON g.id = us.game_id
+          WHERE us.user_id = ? AND g.is_active = 1',
+        [$userId]
+    ) ?? 0);
+}
+
+/**
+ * Spiel für den Lieblingsspiel-Pin: zuerst die eigene Auswahl, sonst wie
+ * bisher das meistgespielte aktive Spiel.
+ */
+function store_showcase_game(int $userId): ?array
+{
+    if ($userId <= 0) return null;
+
+    $selectedId = store_showcase_game_id($userId);
+    if ($selectedId > 0) {
+        $game = db_row('SELECT * FROM games WHERE id = ? AND is_active = 1', [$selectedId]);
+        if ($game) return $game;
+    }
+
+    return db_row(
+        'SELECT g.* FROM game_scores gs JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ? AND g.is_active = 1
+          GROUP BY g.id
+          ORDER BY COUNT(*) DESC, MAX(gs.created_at) DESC
+          LIMIT 1',
+        [$userId]
+    );
+}
+
+/**
+ * Lieblingsspiel speichern; 0 setzt die Auswahl auf „automatisch“ zurück.
+ *
+ * @return array{ok:bool,message?:string,error?:string}
+ */
+function store_set_showcase_game(int $userId, int $gameId): array
+{
+    if (!user_owns($userId, 'showcase_pin')) {
+        return ['ok' => false, 'error' => 'Dafür brauchst du den Lieblingsspiel-Pin aus dem Shop.'];
+    }
+    if (!db_table_exists('user_showcase')) {
+        return ['ok' => false, 'error' => 'Die Auswahl ist noch nicht eingerichtet. Bitte den Administrator informieren.'];
+    }
+
+    if ($gameId <= 0) {
+        dbq('DELETE FROM user_showcase WHERE user_id = ?', [$userId]);
+        return ['ok' => true, 'message' => 'Lieblingsspiel wird wieder automatisch gewählt.'];
+    }
+
+    $game = db_row('SELECT id, name FROM games WHERE id = ? AND is_active = 1', [$gameId]);
+    if (!$game) {
+        return ['ok' => false, 'error' => 'Dieses Spiel ist nicht verfügbar.'];
+    }
+
+    dbq(
+        'INSERT INTO user_showcase (user_id, game_id, updated_at)
+         VALUES (?, ?, NOW())
+         ON DUPLICATE KEY UPDATE game_id = VALUES(game_id), updated_at = NOW()',
+        [$userId, $gameId]
+    );
+
+    return ['ok' => true, 'message' => 'Lieblingsspiel gespeichert: ' . (string)$game['name'] . '.'];
 }
 
 /** Cache nach Käufen, Ausrüsten oder Admin-Änderungen leeren. */
