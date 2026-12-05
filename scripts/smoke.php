@@ -1757,6 +1757,7 @@ $nameB = 'sm_' . $suffix . 'b';
 $userA = 0;
 $userB = 0;
 $userQ = 0;
+$userCfWin = 0;
 $oldLoginName = '';
 $freshLoginName = '';
 
@@ -1989,6 +1990,61 @@ try {
 
     $afterPage = $clientB->request('GET', '/daily.php?game=connect-four')['body'];
     check('Versuch nicht mehr offen', strpos($afterPage, 'Versuch läuft') === false);
+
+    // Eine schnelle Sieg-Zeile einsetzen: Die Tagesrangliste muss Ergebnis und
+    // Siegzeit zeigen, nach Siegzeit sortieren und auf die Punkte-Spalte
+    // verzichten. Der synthetische Gegner wird unten wieder gelöscht.
+    $cfWinName = 'sm_' . $suffix . 'w';
+    $userCfWin = smoke_user($cfWinName);
+    $cfGameId = (int)db_val('SELECT id FROM games WHERE game_key = "connect-four"');
+    $cfWinToken = bin2hex(random_bytes(32));
+    dbq(
+        'INSERT INTO game_sessions (user_id, game_id, difficulty, token, state_json, started_at, finished_at, status)
+         VALUES (?, ?, "medium", ?, NULL, DATE_SUB(NOW(), INTERVAL 90 SECOND), DATE_SUB(NOW(), INTERVAL 30 SECOND), "finished")',
+        [$userCfWin, $cfGameId, $cfWinToken]
+    );
+    $cfWinSessionId = (int)db()->lastInsertId();
+    dbq(
+        'INSERT INTO daily_attempts
+             (challenge_date, game_key, user_id, session_id, started_at, finished_at, score_value, points, assisted, detail_json)
+         VALUES (?, "connect-four", ?, ?, DATE_SUB(NOW(), INTERVAL 90 SECOND), DATE_SUB(NOW(), INTERVAL 30 SECOND), 40, 48, 0, ?)',
+        [daily_today(), $userCfWin, $cfWinSessionId, json_encode(['outcome' => 'win', 'moves' => 7, 'verified' => 'server'])]
+    );
+
+    $cfWinPage = $clientA->request('GET', '/daily.php?game=connect-four')['body'];
+    check('Tagesrangliste Vier gewinnt zeigt Ergebnis und Siegzeit',
+        str_contains($cfWinPage, '<th>Ergebnis</th>')
+        && str_contains($cfWinPage, '<th>Zeit</th>')
+        && str_contains($cfWinPage, 'Gewonnen')
+        && str_contains($cfWinPage, '1:00'));
+    check('Tagesrangliste Vier gewinnt zeigt Niederlage statt Punkte',
+        str_contains($cfWinPage, 'Verloren')
+        && !str_contains($cfWinPage, '<th>Punkte</th>'));
+    check('Schnellster Sieg steht vor der Niederlage',
+        strpos($cfWinPage, $cfWinName) !== false
+        && strpos($cfWinPage, $nameB) !== false
+        && strpos($cfWinPage, $cfWinName) < strpos($cfWinPage, $nameB));
+
+    $cfWinAttempt = db_row(
+        'SELECT * FROM daily_attempts WHERE challenge_date = ? AND game_key = "connect-four" AND user_id = ?',
+        [daily_today(), $userCfWin]
+    );
+    check('Schnellster Sieg erhält Rang 1', $cfWinAttempt && daily_rank('connect-four', daily_today(), $cfWinAttempt) === 1);
+
+    $dailyGameLinks = [
+        'stack' => 'games/stack/game.js',
+        'wordle' => 'games/wordle/game.js',
+        'blockfill' => 'games/blockfill/game.js',
+        'meowdoku' => 'games/meowdoku/game.js',
+        'flappy' => 'games/flappy/game.js',
+        'connect-four' => 'games/connect-four/index.php',
+    ];
+    $missingDailyLinks = [];
+    foreach ($dailyGameLinks as $linkKey => $linkFile) {
+        $source = (string)@file_get_contents(APP_ROOT . '/' . $linkFile);
+        if (!str_contains($source, 'daily.php?game=' . $linkKey)) $missingDailyLinks[] = $linkKey;
+    }
+    check('Daily-Rangliste verlinkt das jeweilige Spiel', $missingDailyLinks === [], implode(',', $missingDailyLinks));
 
     echo "\nTages-Challenge (Flattervogel)\n";
     $flappyGame = db_row('SELECT id, is_premium, unlock_price FROM games WHERE game_key = "flappy"');
@@ -2934,6 +2990,7 @@ try {
     if ($userA > 0) dbq('DELETE FROM users WHERE id = ?', [$userA]);
     if ($userB > 0) dbq('DELETE FROM users WHERE id = ?', [$userB]);
     if ($userQ > 0) dbq('DELETE FROM users WHERE id = ?', [$userQ]);
+    if ($userCfWin > 0) dbq('DELETE FROM users WHERE id = ?', [$userCfWin]);
     dbq('DELETE FROM login_attempts WHERE ip = "10.0.0.9"');
     if ($oldLoginName !== '') dbq('DELETE FROM login_attempts WHERE username = ?', [$oldLoginName]);
     if ($freshLoginName !== '') dbq('DELETE FROM login_attempts WHERE username = ?', [$freshLoginName]);

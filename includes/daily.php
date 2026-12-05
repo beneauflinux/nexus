@@ -80,10 +80,10 @@ function daily_games(): array
             'label'        => 'Vier gewinnt',
             'difficulty'   => 'medium',
             'order'        => 'desc',
-            'score_label'  => 'Spielpunkte',
-            'value_format' => 'number',
+            'score_label'  => 'Ergebnis',
+            'value_format' => 'result',
             'note'         => 'gleiche KI-Stufe für alle',
-            'rule'         => 'gleiche KI-Stufe für alle · gewertet werden die meisten Punkte',
+            'rule'         => 'gleiche KI-Stufe für alle · Sieg zählt, schnellster Sieg gewinnt',
         ],
         ];
     }
@@ -108,7 +108,72 @@ function daily_config(string $gameKey): ?array
 function daily_value(string $gameKey, int $value): string
 {
     $cfg = daily_config($gameKey);
+    if (($cfg['value_format'] ?? '') === 'result') return 'Gewertet';
     return ($cfg['value_format'] ?? '') === 'time' ? format_time($value) : nf($value);
+}
+
+/**
+ * Ergebnis eines Vier-gewinnt-Tagesversuchs aus dem serverseitigen Detail.
+ *
+ * Der Punktwert ist für die Rangliste nicht aussagekräftig: Dort zählen
+ * Sieg/Niederlage und bei einem Sieg die benötigte Zeit. Die Zeit wird aus
+ * Start und Abschluss des Tagesversuchs berechnet, damit sie auch für alte
+ * Versuche ohne eigene Dauer im Detail-JSON verfügbar ist.
+ *
+ * @return array{outcome:string,won:bool,draw:bool,lost:bool,duration:?int,label:string}
+ */
+function daily_connect_four_result(array $attempt): array
+{
+    $outcome = '';
+    if (!empty($attempt['detail_json'])) {
+        $detail = json_decode((string)$attempt['detail_json'], true);
+        if (is_array($detail)) $outcome = (string)($detail['outcome'] ?? '');
+    }
+    if (!in_array($outcome, ['win', 'draw', 'loss'], true)) $outcome = 'unknown';
+
+    $duration = null;
+    if (!empty($attempt['started_at']) && !empty($attempt['finished_at'])) {
+        $start = strtotime((string)$attempt['started_at']);
+        $end = strtotime((string)$attempt['finished_at']);
+        if ($start !== false && $end !== false && $end >= $start) {
+            $duration = $end - $start;
+        }
+    }
+
+    return [
+        'outcome'  => $outcome,
+        'won'      => $outcome === 'win',
+        'draw'     => $outcome === 'draw',
+        'lost'     => $outcome === 'loss',
+        'duration' => $duration,
+        'label'    => ['win' => 'Gewonnen', 'draw' => 'Unentschieden', 'loss' => 'Verloren'][$outcome] ?? 'Gewertet',
+    ];
+}
+
+/** Siegzeit anzeigen; Niederlagen und Remis haben keine Wettkampfzeit. */
+function daily_connect_four_time(array $result): string
+{
+    if (empty($result['won']) || !isset($result['duration'])) return '–';
+    return format_time((int)$result['duration']);
+}
+
+/** Sortierschlüssel der Ergebnisse: Sieg vor Remis vor Niederlage. */
+function daily_connect_four_outcome_rank(string $outcome): int
+{
+    return ['win' => 0, 'draw' => 1, 'loss' => 2][$outcome] ?? 3;
+}
+
+/** SQL-Ausdruck für den Ergebnis-Rang (MariaDB JSON-Funktionen). */
+function daily_connect_four_sql_outcome(string $alias = 'da'): string
+{
+    return "CASE COALESCE(JSON_UNQUOTE(JSON_EXTRACT({$alias}.detail_json, '$.outcome')), '') "
+        . "WHEN 'win' THEN 0 WHEN 'draw' THEN 1 WHEN 'loss' THEN 2 ELSE 3 END";
+}
+
+/** SQL-Ausdruck für die benötigte Zeit eines Tagesversuchs. */
+function daily_connect_four_sql_duration(string $alias = 'da'): string
+{
+    return "GREATEST(0, TIMESTAMPDIFF(SECOND, {$alias}.started_at, {$alias}.finished_at))";
 }
 
 /** Heutiges Datum aus der Datenbank (eine Zeitquelle für alle Prüfungen). */
@@ -462,16 +527,22 @@ function daily_leaderboard(string $gameKey, string $date, int $limit = 10): arra
     $cfg = daily_config($gameKey);
     $dir = ($cfg['order'] ?? 'desc') === 'asc' ? 'ASC' : 'DESC';
     $limit = max(1, min(50, $limit));
+    $isConnectFour = $gameKey === 'connect-four';
+    $order = $isConnectFour
+        ? daily_connect_four_sql_outcome('da') . ' ASC, '
+            . daily_connect_four_sql_duration('da') . ' ASC, da.finished_at ASC, da.user_id ASC'
+        : 'da.score_value ' . $dir . ', da.finished_at ASC';
 
     return dbq(
-        'SELECT da.user_id, u.username, u.avatar, da.score_value, da.points, da.finished_at,
+        'SELECT da.user_id, u.username, u.avatar, da.score_value, da.points, da.started_at, da.finished_at,
+                da.detail_json, ' . daily_connect_four_sql_duration('da') . ' AS duration_seconds,
                 COALESCE(ds.longest_streak, 0) AS longest_streak
            FROM daily_attempts da
            JOIN users u ON u.id = da.user_id
            LEFT JOIN user_daily_streaks ds ON ds.user_id = da.user_id
           WHERE da.challenge_date = ? AND da.game_key = ? AND da.finished_at IS NOT NULL
             AND da.assisted = 0
-          ORDER BY da.score_value ' . $dir . ', da.finished_at ASC
+          ORDER BY ' . $order . '
           LIMIT ' . $limit,
         [$date, $gameKey]
     )->fetchAll();
@@ -481,6 +552,24 @@ function daily_leaderboard(string $gameKey, string $date, int $limit = 10): arra
 function daily_rank(string $gameKey, string $date, array $attempt): ?int
 {
     if ($attempt['finished_at'] === null || !empty($attempt['assisted'])) return null;
+
+    if ($gameKey === 'connect-four') {
+        $result = daily_connect_four_result($attempt);
+        $outcomeRank = daily_connect_four_outcome_rank($result['outcome']);
+        $duration = $result['duration'] ?? 2147483647;
+        $better = (int)db_val(
+            'SELECT COUNT(*) FROM daily_attempts da
+              WHERE da.challenge_date = ? AND da.game_key = ? AND da.finished_at IS NOT NULL
+                AND da.assisted = 0
+                AND (' . daily_connect_four_sql_outcome('da') . ' < ?
+                  OR (' . daily_connect_four_sql_outcome('da') . ' = ? AND '
+                        . daily_connect_four_sql_duration('da') . ' < ?)
+                  OR (' . daily_connect_four_sql_outcome('da') . ' = ? AND '
+                        . daily_connect_four_sql_duration('da') . ' = ? AND da.finished_at < ?))',
+            [$date, $gameKey, $outcomeRank, $outcomeRank, $duration, $outcomeRank, $duration, $attempt['finished_at']]
+        );
+        return $better + 1;
+    }
 
     $cfg = daily_config($gameKey);
     $cmp = ($cfg['order'] ?? 'desc') === 'asc' ? '<' : '>';

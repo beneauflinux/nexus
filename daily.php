@@ -88,6 +88,8 @@ if ($attempt) $attempt = daily_attempt_view($attempt);
 $finished  = $attempt && $attempt['finished_at'] !== null;
 $myRank    = $finished ? daily_rank($gameKey, $date, $attempt) : null;
 $board     = $gameKey !== '' ? daily_leaderboard($gameKey, $date, 20) : [];
+$isConnectFour = $gameKey === 'connect-four';
+$myConnectFour = $isConnectFour && $finished ? daily_connect_four_result($attempt) : null;
 $streak    = daily_streak((int)$user['id']);
 $endsIn    = daily_ends_in();
 $dailyNotice = '';
@@ -197,8 +199,12 @@ page_header([
         <div class="daily-result">
           <?php if ($finished): ?>
             <span class="badge badge-level"><?= $myRank ? (!empty($attempt['view_closed']) ? 'Gewertet · ' : '') . 'Rang #' . nf($myRank) : 'Gewertet' ?></span>
+            <?php if ($isConnectFour && $myConnectFour): ?>
+            <strong><?= e($myConnectFour['label']) ?><?= $myConnectFour['won'] ? ' · ' . e(daily_connect_four_time($myConnectFour)) : '' ?></strong>
+            <?php else: ?>
             <strong><?= daily_value($gameKey, (int)$attempt['score_value']) ?> <?= e($cfg['score_label']) ?></strong>
             <span class="text-muted">· <?= nf($attempt['points']) ?> Punkte</span>
+            <?php endif; ?>
             <?php if (!empty($attempt['assisted'])): ?>
             <span class="badge badge-medium" title="Mit gekauften Tipps gespielt">Tipp-Hilfe</span>
             <?php endif; ?>
@@ -278,7 +284,9 @@ page_header([
         <?php else: ?>
           <?= $attempt
               ? 'Dein heutiger Versuch ist gestartet – setze ihn über deinen Spielstand fort. Ein Neustart ist nicht möglich.'
-              : 'Der Versuch startet mit dem ersten Level und zählt bis Mitternacht. Punkte gibt es nach der serverseitigen Prüfung inklusive Tagesbonus.' ?>
+              : ($isConnectFour
+                  ? 'Der Versuch startet mit dem ersten Zug und zählt bis Mitternacht. Gewertet wird das Ergebnis: Sieg, Remis oder Niederlage – bei einem Sieg zählt die benötigte Zeit.'
+                  : 'Der Versuch startet mit dem ersten Level und zählt bis Mitternacht. Punkte gibt es nach der serverseitigen Prüfung inklusive Tagesbonus.') ?>
         <?php endif; ?>
       </p>
       <?php endif; ?>
@@ -288,13 +296,18 @@ page_header([
       <div class="table-scroll">
         <table class="lb-table lb-board">
           <thead>
+            <?php if ($isConnectFour): ?>
+            <tr><th>Rang</th><th>Spieler</th><th>Ergebnis</th><th>Zeit</th><th>Serie</th></tr>
+            <?php else: ?>
             <tr><th>Rang</th><th>Spieler</th><th><?= e($cfg['score_label']) ?></th><th>Punkte</th><th>Serie</th><th>Zeit</th></tr>
+            <?php endif; ?>
           </thead>
           <tbody>
             <?php if (!$board): ?>
-            <tr><td colspan="6" class="center text-muted" style="padding:26px;">Noch niemand heute gewertet – sei der Erste!</td></tr>
+            <tr><td colspan="<?= $isConnectFour ? 5 : 6 ?>" class="center text-muted" style="padding:26px;">Noch niemand heute gewertet – sei der Erste!</td></tr>
             <?php else: ?>
               <?php foreach ($board as $i => $r): $pos = $i + 1; $isMe = (int)$r['user_id'] === (int)$user['id']; ?>
+              <?php $rowConnectFour = $isConnectFour ? daily_connect_four_result($r) : null; ?>
               <tr class="<?= $isMe ? 'me-row' : ($pos <= 3 ? 'podium-row podium-' . $pos : '') ?>">
                 <td class="rank-cell rank-<?= $pos <= 3 ? $pos : '' ?>"><?= ['🥇', '🥈', '🥉'][$pos - 1] ?? '#' . $pos ?></td>
                 <td>
@@ -306,10 +319,16 @@ page_header([
                     </span>
                   </div>
                 </td>
+                <?php if ($isConnectFour && $rowConnectFour): ?>
+                <td><strong><?= e($rowConnectFour['label']) ?></strong></td>
+                <td class="text-muted"><?= e(daily_connect_four_time($rowConnectFour)) ?></td>
+                <td title="Längste Serie">🔥 <?= nf($r['longest_streak']) ?></td>
+                <?php else: ?>
                 <td><strong style="color:var(--accent-2)"><?= daily_value($gameKey, (int)$r['score_value']) ?></strong></td>
                 <td><?= nf($r['points']) ?></td>
                 <td title="Längste Serie">🔥 <?= nf($r['longest_streak']) ?></td>
                 <td class="text-muted"><?= date('H:i', strtotime($r['finished_at'])) ?></td>
+                <?php endif; ?>
               </tr>
               <?php endforeach; ?>
             <?php endif; ?>
@@ -326,7 +345,11 @@ page_header([
     <?php if ($finished && $myRank > count($board)): ?>
     <div class="card mt-2 flex items-center gap-2 flex-wrap">
       <strong>📍 Deine Position: #<?= nf($myRank) ?></strong>
+      <?php if ($isConnectFour && $myConnectFour): ?>
+      <span class="text-muted">mit <?= e($myConnectFour['label']) ?><?= $myConnectFour['won'] ? ' in ' . e(daily_connect_four_time($myConnectFour)) : '' ?></span>
+      <?php else: ?>
       <span class="text-muted">mit <?= daily_value($gameKey, (int)$attempt['score_value']) ?> <?= e($cfg['score_label']) ?> und <?= nf($attempt['points']) ?> Punkten</span>
+      <?php endif; ?>
     </div>
     <?php endif; ?>
     <?php endif; ?>

@@ -907,7 +907,7 @@
       stars: '',
       facts: [],
       actions: [
-        { label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php') },
+        { label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php?game=blockfill') },
         { label: '🧱 Normale Runde', cls: 'btn btn-ghost', onClick: () => { $('bf-overlay').hidden = true; startRun('medium'); } },
       ],
     });
@@ -941,7 +941,7 @@
       reward = '⚠️ Diese Runde lief ohne Serverprüfung – keine Punkte.';
     } else if (awarded && awarded.points > 0) {
       reward = '💠 <strong>+' + awarded.points + ' Punkte</strong> · +' + awarded.xp + ' XP';
-      if (S.daily) reward += '<br>📅 Tages-Challenge gewertet – <a href="' + P.url('daily.php') + '">zur Tagesrangliste</a>.';
+      if (S.daily) reward += '<br>📅 Tages-Challenge gewertet – <a href="' + P.url('daily.php?game=blockfill') + '">zur Tagesrangliste</a>.';
       if (awarded.personal_best) reward += '<br>🚀 Neuer persönlicher Rekord!';
       if (awarded.level_up) reward += '<br>⭐ Level-Up! Level ' + awarded.level + '!';
       (awarded.achievements || []).forEach((a) => {
@@ -978,7 +978,7 @@
           ],
       actions: isDaily
         ? [
-            { label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php') },
+            { label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php?game=blockfill') },
             { label: '🧱 Normale Runde', cls: 'btn btn-ghost', onClick: () => startRun(S.difficulty) },
             { label: '📚 Zur Spieleübersicht', cls: 'btn btn-ghost', href: P.url('games.php') },
           ]

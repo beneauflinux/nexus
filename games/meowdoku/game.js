@@ -1060,7 +1060,7 @@
         showOverlay({
           icon: '⚠️', title: 'Rätsel nicht verfügbar', sub: error, stars: '', facts: [],
           actions: [
-            { label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php') },
+            { label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php?game=meowdoku') },
             { label: '📚 Alle Spiele', cls: 'btn btn-ghost', href: P.url('games.php') },
           ],
         });
@@ -1532,7 +1532,7 @@
 
     const actions = [];
     if (S.daily) {
-      actions.push({ label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php') });
+      actions.push({ label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php?game=meowdoku') });
       actions.push({
         label: '👑 Normale Runde', cls: 'btn btn-ghost',
         onClick: function () {
@@ -1691,7 +1691,7 @@
       stars: '',
       facts: [],
       actions: [
-        { label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php') },
+        { label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php?game=meowdoku') },
         { label: '👑 Normale Runde', cls: 'btn btn-ghost', onClick: function () { hideOverlay(); startRun('medium', false).then(focusBoard); } },
       ],
     });

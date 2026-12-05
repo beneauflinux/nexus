@@ -329,7 +329,7 @@
     if (S.daily) {
       const board = document.createElement('a');
       board.className = 'btn btn-primary';
-      board.href = P.url('daily.php');
+      board.href = P.url('daily.php?game=wordle');
       board.textContent = '🏆 Tagesrangliste';
       actions.appendChild(board);
     } else {
