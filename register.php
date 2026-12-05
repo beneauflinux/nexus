@@ -158,7 +158,7 @@ page_header(['title' => 'Registrieren – ' . APP_NAME, 'nav' => 'register']);
                     </label>
                     <label class="checkbox-row consent-check">
                         <input type="checkbox" name="analytics_consent" value="1">
-                        <span><strong>Optional:</strong> Anonyme Nutzungsstatistik erlauben (Seitenaufrufe, Gerät, Browser, Bildschirmgröße, grobe Region). Jederzeit im Profil widerrufbar.</span>
+                        <span><strong>Optional:</strong> Anonyme Nutzungsstatistik erlauben (Seitenaufrufe, Gerät, Browser, Bildschirmgröße, grobe Region). Jederzeit in den Einstellungen widerrufbar.</span>
                     </label>
                 </div>
 

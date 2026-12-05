@@ -49,7 +49,7 @@ page_header(['title' => 'Admin · Analyse – ' . APP_NAME, 'nav' => 'admin']);
     </div>
     <?php elseif ($a['views30'] === 0): ?>
     <div class="alert alert-info">
-        ℹ Noch keine Statistikdaten. Erfasst wird erst nach freiwilliger Einwilligung im Profil – Gäste werden nie getrackt.
+        ℹ Noch keine Statistikdaten. Erfasst wird erst nach freiwilliger Einwilligung in den Einstellungen – Gäste werden nie getrackt.
     </div>
     <?php endif; ?>
 

@@ -38,14 +38,14 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
             <li><b>Spieldaten:</b> Spielstände, Ergebnisse, Punkte, XP, Level, Achievements, Ranglisten und Spielverläufe (z. B. 1v1-Partien).</li>
             <li><b>Soziale Daten:</b> Freundschaften, Spieleinladungen und Partien mit anderen Nutzern.</li>
             <li><b>Technische Daten:</b> Zeitpunkt der letzten Aktivität (Online-Anzeige). Zur Abwehr von Login-Angriffen speichern wir fehlgeschlagene Login-Versuche mit IP-Adresse und Zeitpunkt für maximal 24 Stunden. Server- und Fehlerprotokolle können technisch bedingt IP-Adressen enthalten und werden nur zur Sicherheit und Fehleranalyse verarbeitet.</li>
-            <li><b>Newsletter:</b> Wenn du dich im Profil freiwillig für den Newsletter entscheidest: E-Mail-Adresse, Status (angefragt, aktiv oder abgemeldet), Zeitpunkt der Anmeldung, der letzten Bestätigungsmail, der Bestätigung und der Abmeldung, Status und Zeitpunkte der Willkommensmail einschließlich Fehlversuchen sowie die IP-Adresse, von der die Anmeldung ausgelöst wurde, zum Nachweis deiner Einwilligung. Der Versand erfolgt über das Postfach <code>newsletter@duopen.de</code>. Der Bestätigungslink ist 30 Tage gültig. Nach der Bestätigung senden wir einmalig eine Willkommensmail.</li>
+            <li><b>Newsletter:</b> Wenn du dich in den Einstellungen freiwillig für den Newsletter entscheidest: E-Mail-Adresse, Status (angefragt, aktiv oder abgemeldet), Zeitpunkt der Anmeldung, der letzten Bestätigungsmail, der Bestätigung und der Abmeldung, Status und Zeitpunkte der Willkommensmail einschließlich Fehlversuchen sowie die IP-Adresse, von der die Anmeldung ausgelöst wurde, zum Nachweis deiner Einwilligung. Der Versand erfolgt über das Postfach <code>newsletter@duopen.de</code>. Der Bestätigungslink ist 30 Tage gültig. Nach der Bestätigung senden wir einmalig eine Willkommensmail.</li>
             <li><b>Lokale Browserdaten:</b> Für Gäste werden Spielstände, Bestwerte und Einstellungen im <code>localStorage</code> deines Browsers gespeichert. Diese Daten verbleiben auf deinem Gerät und werden nicht an uns übertragen.</li>
         </ul>
 
         <h2>4. Freiwillige Nutzungsstatistik</h2>
         <p>
             Wir möchten die Plattform verbessern und erfassen deshalb – <b>nur wenn du ausdrücklich
-            einwilligst</b> – anonyme Nutzungsdaten. Die Einwilligung ist freiwillig, jederzeit im Profil
+            einwilligst</b> – anonyme Nutzungsdaten. Die Einwilligung ist freiwillig, jederzeit in den Einstellungen
             widerrufbar und keine Voraussetzung für die Nutzung. Gäste werden <b>nie</b> getrackt.
         </p>
         <p><b>Erfasst werden ausschließlich:</b></p>
@@ -96,7 +96,7 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
         </ul>
         <p>
             Eine erteilte Einwilligung kannst du jederzeit mit Wirkung für die Zukunft widerrufen
-            (Profil → „Newsletter“ bzw. „Daten &amp; Privatsphäre“). Die Rechtmäßigkeit der bis zum
+            (Einstellungen → „Newsletter“ bzw. „Daten &amp; Privatsphäre“). Die Rechtmäßigkeit der bis zum
             Widerruf erfolgten Verarbeitung bleibt davon unberührt.
         </p>
 
@@ -138,7 +138,7 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
             <li><b>Lokale Browserdaten:</b> bis du sie in deinem Browser löschst.</li>
         </ul>
         <p>
-            Du kannst deinen Account jederzeit selbst im Profil unter „Daten &amp; Privatsphäre“ →
+            Du kannst deinen Account jederzeit selbst in den Einstellungen unter
             „Konto löschen“ <b>sofort und endgültig</b> löschen – ohne Wartezeit und ohne Frist.
             Dafür genügen dein aktuelles Passwort und die Bestätigung mit dem Wort „LÖSCHEN“.
             Mit dem Account werden Punkte, Bestwerte, Erfolge, Freundschaften, Partien,
@@ -158,7 +158,7 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
             <li>Beschwerde bei einer Aufsichtsbehörde (Art. 77 DSGVO)</li>
         </ul>
         <p>
-            Für die Löschung kannst du direkt die Funktion im Profil nutzen (siehe Abschnitt 10).
+            Für die Löschung kannst du direkt die Funktion in den Einstellungen nutzen (siehe Abschnitt 10).
             Wende dich für Auskunft, Berichtigung oder Löschung ansonsten einfach per E-Mail an
             <a href="mailto:verifyrbacc2024real@gmail.com">verifyrbacc2024real@gmail.com</a>.
             Zuständige Aufsichtsbehörde ist das Bayerische Landesamt für Datenschutzaufsicht

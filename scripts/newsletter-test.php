@@ -291,7 +291,7 @@ try {
     check('Willkommensmail geht an das Konto', ($welcomeMail['to'] ?? '') === $email);
     check('Willkommensmail nutzt den Newsletter-Kanal', ($welcomeMail['channel'] ?? '') === 'newsletter');
     check('Willkommensmail nennt die Spiele', str_contains((string)($welcomeMail['text'] ?? ''), 'games.php'));
-    check('Willkommensmail nennt das Profil', str_contains((string)($welcomeMail['text'] ?? ''), 'profile.php#newsletter'));
+    check('Willkommensmail nennt die Einstellungen', str_contains((string)($welcomeMail['text'] ?? ''), 'settings.php#newsletter'));
     check('Willkommensmail hat Abbestelllink', str_contains((string)($welcomeMail['text'] ?? ''), $unsubUrl));
     check('Willkommensmail hat Datenschutz-Link', str_contains((string)($welcomeMail['text'] ?? ''), 'Datenschutz:'));
     check('Willkommensmail HTML enthält Spiele-Link', str_contains((string)($welcomeMail['html'] ?? ''), 'games.php'));

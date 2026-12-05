@@ -10,7 +10,7 @@ angemeldet. Wenn du das nicht warst, klicke hier zum Abbrechen:
 {{UNSUBSCRIBE_URL}}
 
 Jede Newsletter-Mail enthält unten einen Abbestelllink. Du kannst
-dich jederzeit im Profil wieder abmelden.
+dich jederzeit in den Einstellungen wieder abmelden.
 
 Viele Grüße
 {{APP_NAME}}

@@ -105,19 +105,19 @@ if ($action === 'confirm') {
         case 'unsubscribed':
             $icon = 'ℹ️';
             $heading = 'Abo ist abbestellt';
-            $message = 'Dieser Link gehört zu einem bereits abbestellten Newsletter-Abo. Du kannst dich im Profil jederzeit neu anmelden.';
+            $message = 'Dieser Link gehört zu einem bereits abbestellten Newsletter-Abo. Du kannst dich in den Einstellungen jederzeit neu anmelden.';
             break;
         case 'expired':
             $icon = '⌛';
             $heading = 'Link abgelaufen';
-            $message = 'Der Bestätigungslink ist älter als 30 Tage. Melde dich im Profil erneut für den Newsletter an – dann bekommst du einen neuen Link.';
+            $message = 'Der Bestätigungslink ist älter als 30 Tage. Melde dich in den Einstellungen erneut für den Newsletter an – dann bekommst du einen neuen Link.';
             break;
         default:
             $icon = '⚠️';
             $heading = 'Link ungültig';
             $message = $csrfError
                 ? 'Deine Sitzung ist abgelaufen. Bitte öffne den Link aus der E-Mail erneut.'
-                : 'Dieser Bestätigungslink ist ungültig oder gehört nicht zu einem aktiven Konto. Melde dich im Profil erneut für den Newsletter an.';
+                : 'Dieser Bestätigungslink ist ungültig oder gehört nicht zu einem aktiven Konto. Melde dich in den Einstellungen erneut für den Newsletter an.';
             break;
     }
 } else {
@@ -132,7 +132,7 @@ if ($action === 'confirm') {
         case 'unsubscribed':
             $icon = '✅';
             $heading = 'Erfolgreich abgemeldet';
-            $message = 'Du erhältst ab sofort keine Newsletter-Mails mehr. Schade, dass du gehst – du kannst dich im Profil jederzeit wieder anmelden.';
+            $message = 'Du erhältst ab sofort keine Newsletter-Mails mehr. Schade, dass du gehst – du kannst dich in den Einstellungen jederzeit wieder anmelden.';
             break;
         case 'already':
             $icon = 'ℹ️';
@@ -144,7 +144,7 @@ if ($action === 'confirm') {
             $heading = 'Link ungültig';
             $message = $csrfError
                 ? 'Deine Sitzung ist abgelaufen. Bitte öffne den Link aus der E-Mail erneut.'
-                : 'Dieser Abbestelllink ist ungültig. Bitte nutze den Link aus der letzten Newsletter-Mail oder melde dich im Profil ab.';
+                : 'Dieser Abbestelllink ist ungültig. Bitte nutze den Link aus der letzten Newsletter-Mail oder melde dich in den Einstellungen ab.';
             break;
     }
 }
@@ -172,7 +172,7 @@ page_header(['title' => $title . ' – ' . APP_NAME]);
                     <button type="submit" class="btn btn-primary btn-block btn-lg">Newsletter-Abo jetzt bestätigen</button>
                 </form>
                 <p class="center mt-2 text-muted" style="font-size:.82rem;">
-                    Mit dem Klick willigst du in den Empfang des Newsletters ein. Du kannst ihn jederzeit über den Link in jeder Mail oder im Profil abbestellen.
+                    Mit dem Klick willigst du in den Empfang des Newsletters ein. Du kannst ihn jederzeit über den Link in jeder Mail oder in den Einstellungen abbestellen.
                 </p>
                 <p class="newsletter-tip">
                     Tipp: Speichere <?= $newsletterFrom !== '' ? '<strong>' . e($newsletterFrom) . '</strong>' : 'die Absenderadresse' ?>
@@ -186,7 +186,7 @@ page_header(['title' => $title . ' – ' . APP_NAME]);
                 </ul>
                 <div class="newsletter-actions">
                     <a class="btn btn-primary btn-lg" href="<?= url('games.php') ?>">Jetzt spielen</a>
-                    <a class="btn btn-secondary btn-lg" href="<?= url('profile.php#newsletter') ?>">Profil öffnen</a>
+                    <a class="btn btn-secondary btn-lg" href="<?= url('settings.php#newsletter') ?>">Einstellungen öffnen</a>
                 </div>
                 <p class="newsletter-tip">
                     Tipp: Speichere <?= $newsletterFrom !== '' ? '<strong>' . e($newsletterFrom) . '</strong>' : 'die Absenderadresse' ?>
@@ -195,15 +195,15 @@ page_header(['title' => $title . ' – ' . APP_NAME]);
             <?php elseif ($action === 'confirm' && in_array($result, ['active', 'already'], true)): ?>
                 <div class="newsletter-actions">
                     <a class="btn btn-primary btn-lg" href="<?= url('games.php') ?>">Jetzt spielen</a>
-                    <a class="btn btn-secondary btn-lg" href="<?= url('profile.php#newsletter') ?>">Profil öffnen</a>
+                    <a class="btn btn-secondary btn-lg" href="<?= url('settings.php#newsletter') ?>">Einstellungen öffnen</a>
                 </div>
             <?php elseif ($action === 'confirm' && in_array($result, ['expired', 'invalid'], true)): ?>
-                <a class="btn btn-primary btn-block btn-lg" href="<?= url('profile.php#newsletter') ?>">Neue Bestätigungsmail anfordern</a>
+                <a class="btn btn-primary btn-block btn-lg" href="<?= url('settings.php#newsletter') ?>">Neue Bestätigungsmail anfordern</a>
                 <p class="center mt-2 text-muted" style="font-size:.82rem;">
                     Falls du noch nicht angemeldet bist, führt dich der Link zuerst zur Anmeldung.
                 </p>
             <?php elseif ($action === 'confirm' && $result === 'unsubscribed'): ?>
-                <a class="btn btn-primary btn-block btn-lg" href="<?= url('profile.php#newsletter') ?>">Im Profil neu anmelden</a>
+                <a class="btn btn-primary btn-block btn-lg" href="<?= url('settings.php#newsletter') ?>">In den Einstellungen neu anmelden</a>
             <?php elseif ($action === 'unsubscribe' && in_array($result, ['active', 'pending'], true)): ?>
                 <form method="post" action="<?= url('newsletter.php?action=unsubscribe&token=' . rawurlencode($token)) ?>">
                     <?= csrf_field() ?>
@@ -212,10 +212,10 @@ page_header(['title' => $title . ' – ' . APP_NAME]);
                     <button type="submit" class="btn btn-danger btn-block btn-lg">Newsletter abbestellen</button>
                 </form>
                 <p class="center mt-2 text-muted" style="font-size:.82rem;">
-                    Du kannst dich jederzeit im Profil oder über den Abbestelllink in jeder Mail wieder abmelden.
+                    Du kannst dich jederzeit in den Einstellungen oder über den Abbestelllink in jeder Mail wieder abmelden.
                 </p>
             <?php elseif ($action === 'unsubscribe' && $result === 'unsubscribed'): ?>
-                <a class="btn btn-secondary btn-block btn-lg" href="<?= url('profile.php') ?>">Zum Profil</a>
+                <a class="btn btn-secondary btn-block btn-lg" href="<?= url('settings.php#newsletter') ?>">Zu den Einstellungen</a>
             <?php endif; ?>
 
             <p class="center mt-2 text-muted" style="font-size:.9rem;">

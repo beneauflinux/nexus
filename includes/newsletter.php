@@ -2,7 +2,7 @@
 /**
  * Newsletter: Double-Opt-in, Abmeldung und Versand
  * ============================================================================
- * Angemeldet wird ausschließlich im Profil – nicht bei der Registrierung.
+ * Angemeldet wird ausschließlich in den Einstellungen – nicht bei der Registrierung.
  * Nach dem Klick auf „Newsletter abonnieren“ geht eine Bestätigungsmail raus;
  * erst der Klick auf der Bestätigungsseite aktiviert das Abo (Double-Opt-in).
  * Jede Mail enthält unten einen Abbestelllink. Gespeichert wird der Token im
@@ -437,7 +437,7 @@ function newsletter_unsubscribe_headers(string $url, bool $bulk = false): array
 
 /**
  * Nach einem fehlgeschlagenen Mailversand den vorherigen Zustand erhalten.
- * Eine neu angelegte pending-Zeile wird entfernt, damit im Profil nach einem
+ * Eine neu angelegte pending-Zeile wird entfernt, damit in den Einstellungen nach einem
  * Reload kein falsches „Mail ist unterwegs“ stehen bleibt. War der Nutzer
  * vorher bereits abgemeldet oder wartete schon auf eine ältere Mail, werden
  * dessen Felder wiederhergestellt.
@@ -472,7 +472,7 @@ function newsletter_restore_failed_subscription(int $userId, ?array $previous): 
 }
 
 /**
- * Newsletter im Profil anfordern (Double-Opt-in).
+ * Newsletter in den Einstellungen anfordern (Double-Opt-in).
  *
  * @return array{ok:bool,status:string,message:string}
  */
@@ -824,7 +824,7 @@ function newsletter_unsubscribe_user(int $userId): bool
         // keinen erfolgreichen Abmeldungszustand vortäuschen.
         return newsletter_forget_email($userId, (string)$subscriber['email']);
     } catch (Throwable $e) {
-        error_log('[GamingPlatform] Newsletter im Profil abmelden: ' . $e->getMessage());
+        error_log('[GamingPlatform] Newsletter in den Einstellungen abmelden: ' . $e->getMessage());
         return false;
     }
 }
@@ -870,7 +870,7 @@ function newsletter_send_welcome(string $token): bool
     $replace = [
         '{{USERNAME}}'        => (string)$user['username'],
         '{{GAMES_URL}}'       => newsletter_absolute_url('games.php'),
-        '{{PROFILE_URL}}'     => newsletter_absolute_url('profile.php#newsletter'),
+        '{{PROFILE_URL}}'     => newsletter_absolute_url('settings.php#newsletter'),
         '{{UNSUBSCRIBE_URL}}' => $unsubscribeUrl,
         '{{PRIVACY_URL}}'     => newsletter_absolute_url('datenschutz.php'),
         '{{IMPRESSUM_URL}}'   => newsletter_absolute_url('impressum.php'),
@@ -885,7 +885,7 @@ function newsletter_send_welcome(string $token): bool
         . "- Aktionen, Events und Community-News\n"
         . "- Wichtige Hinweise, zum Beispiel zu Wartungsarbeiten\n\n"
         . "Jetzt spielen: {{GAMES_URL}}\n"
-        . "Profil und Newsletter verwalten: {{PROFILE_URL}}\n\n"
+        . "Konto und Newsletter verwalten: {{PROFILE_URL}}\n\n"
         . "Tipp: Speichere die Absenderadresse dieser Mail in deinen Kontakten, "
         . "damit die Newsletter nicht im Spam-Ordner landen.\n\n"
         . "Du kannst den Newsletter jederzeit abbestellen:\n{{UNSUBSCRIBE_URL}}\n\n"
@@ -1622,7 +1622,7 @@ function newsletter_send_test(int $adminId, string $subject, string $body): arra
     $subscriber = newsletter_subscriber($adminId);
     $unsubscribeUrl = $subscriber !== null && !empty($subscriber['token'])
         ? newsletter_unsubscribe_url((string)$subscriber['token'])
-        : newsletter_absolute_url('profile.php');
+        : newsletter_absolute_url('settings.php#newsletter');
 
     $content = newsletter_campaign_content($body, $unsubscribeUrl);
     // Die Testmail trägt dieselben Listen-Header wie eine Kampagne. Ohne Abo

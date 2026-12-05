@@ -117,7 +117,7 @@ function render_consent_modal(): void
 
                 <label class="checkbox-row consent-check">
                     <input type="checkbox" name="analytics_consent" value="1">
-                    <span><strong>Optional:</strong> Anonyme Nutzungsstatistik erlauben (Seitenaufrufe, Gerät, Browser, Bildschirmgröße, grobe Region). Jederzeit im Profil widerrufbar.</span>
+                    <span><strong>Optional:</strong> Anonyme Nutzungsstatistik erlauben (Seitenaufrufe, Gerät, Browser, Bildschirmgröße, grobe Region). Jederzeit in den Einstellungen widerrufbar.</span>
                 </label>
 
                 <button type="submit" class="btn btn-primary btn-block">Speichern &amp; weiter</button>

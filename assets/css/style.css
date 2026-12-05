@@ -1255,6 +1255,46 @@ select.input option { background: var(--surface); color: var(--text); }
   .profile-view .stats-grid { grid-template-columns: 1fr; }
 }
 
+/* Profil-Kopf: Bearbeiten- und Einstellungen-Button */
+.profile-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* Kosmetik-Editor auf der Profilseite */
+.profile-edit-backdrop .modal-box { width: min(760px, 100%); max-height: 88vh; overflow-y: auto; }
+.profile-edit-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.profile-edit-head .btn { flex: none; }
+.profile-edit-actions { margin-top: 20px; }
+.pe-section { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+.pe-section h4 { margin: 0 0 10px; font-size: .95rem; }
+.pe-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+.pe-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  min-width: 104px; max-width: 170px; padding: 10px 12px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
+  color: var(--text); font: inherit; cursor: pointer; text-align: center;
+  transition: border-color .15s, background .15s;
+}
+.pe-tile:hover { border-color: var(--border-strong); background: var(--surface-3); }
+.pe-tile.is-active { border-color: rgba(52, 211, 153, .55); background: rgba(52, 211, 153, .08); cursor: default; }
+.pe-preview { display: flex; align-items: center; justify-content: center; min-height: 46px; }
+.pe-name { font-size: .78rem; font-weight: 600; line-height: 1.25; }
+.pe-state { font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--success); }
+.pe-tile-none .pe-preview { font-size: 1.3rem; color: var(--muted); }
+.pe-avatar { min-width: 88px; }
+.pe-showcase-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pe-showcase-form select { max-width: 280px; }
+@media (max-width: 520px) {
+  .pe-tile { flex: 1 1 42%; max-width: none; }
+}
+
+/* Einstellungen */
+#username, #email, #newsletter { scroll-margin-top: calc(var(--nav-h) + 16px); }
+.settings-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
+.settings-head h1 { margin: 8px 0 4px; }
+.settings-head p { margin: 0; max-width: 640px; }
+@media (max-width: 640px) {
+  .settings-head { align-items: flex-start; }
+}
+
 /* ------------------------------------------------------------------ Footer */
 
 .footer {

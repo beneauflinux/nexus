@@ -8,7 +8,7 @@ Was dich erwartet:
 - Wichtige Hinweise, zum Beispiel zu Wartungsarbeiten
 
 Jetzt spielen: {{GAMES_URL}}
-Profil und Newsletter verwalten: {{PROFILE_URL}}
+Konto und Newsletter verwalten: {{PROFILE_URL}}
 
 Tipp: Speichere die Absenderadresse dieser Mail in deinen Kontakten,
 damit die Newsletter nicht im Spam-Ordner landen.
