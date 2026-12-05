@@ -576,6 +576,360 @@ HTML;
 }
 
 /**
+ * Browser: Mobiler Block-Blast-Drag.
+ *
+ * Setzt einen bekannten Gast-Spielstand mit einem 2×2-Stein, lädt das Spiel
+ * in einem 390×844-iframe und zieht den Stein an seiner unteren rechten
+ * Ankerzelle auf Brettzelle 9. Geprüft werden die berührte Ankerzelle, der
+ * Geist, der schwebende Block und der tatsächlich abgelegte Stein.
+ *
+ * @return array{ok?:bool,expected?:array,actual?:array,error?:string}|null
+ *         null = kein Browser gefunden
+ */
+function smoke_blockblast_drag(string $baseUrl, string $root): ?array
+{
+    $chrome = smoke_chrome();
+    if ($chrome === null) return null;
+
+    $harness = $root . '/_smoke-blockblast-drag.php';
+    $state = json_encode([
+        'v' => 1,
+        'started' => true,
+        'finished' => false,
+        'score' => 0,
+        'lines' => 0,
+        'streak' => 0,
+        'maxClear' => 0,
+        'piecesPlaced' => 0,
+        'duration' => 0,
+        'board' => array_fill(0, 64, null),
+        'pieces' => [
+            ['s' => 8, 'c' => 2, 'u' => false], // 2×2-Quadrat
+            ['s' => 0, 'c' => 0, 'u' => true],
+            ['s' => 0, 'c' => 0, 'u' => true],
+        ],
+    ], JSON_UNESCAPED_UNICODE);
+    $template = <<<'HTML'
+<?php
+// Temporäre Browserseite des Smoke-Tests (wird nach dem Lauf gelöscht).
+header('Content-Type: text/html; charset=utf-8');
+?>
+<!doctype html><html lang="de"><body>
+<pre id="out">{}</pre>
+<script>
+(function () {
+  var out = document.getElementById('out');
+  var state = __STATE__;
+  var done = false, running = false, ticks = 0, scrolled = false, resumed = false;
+  var f;
+
+  function finish(obj) { out.textContent = JSON.stringify(obj); done = true; }
+  function fail(msg) { finish({ error: msg }); }
+  function delay(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+
+  try {
+    localStorage.setItem('nexus_cookie_notice_v2', 'necessary');
+    localStorage.setItem('nxs_save_blockblast', JSON.stringify(state));
+  } catch (e) {
+    fail('localStorage nicht verfügbar: ' + e);
+    return;
+  }
+
+  f = document.createElement('iframe');
+  f.id = 'f';
+  f.src = '/games/block-blast/';
+  f.style.width = '390px';
+  f.style.height = '844px';
+  f.style.border = '0';
+  document.body.appendChild(f);
+
+  async function startDrag(w, d) {
+    try {
+      var board = d.getElementById('blast-board');
+      var hint = d.getElementById('blast-hint');
+      var slot = d.querySelector('#blast-tray .blast-slot[data-slot="0"]');
+      var minis = slot.querySelectorAll('.blast-mini');
+      var mini = minis[3];
+      var mr = mini.getBoundingClientRect();
+      var sx = mr.left + mr.width / 2;
+      var sy = mr.top + mr.height / 2;
+      var startAt = d.elementFromPoint(sx, sy);
+      var startOk = !!startAt && startAt.classList.contains('is-block') && slot.contains(startAt);
+      var before = {
+        boardDocTop: board.getBoundingClientRect().top + w.scrollY,
+        hintHeight: hint.getBoundingClientRect().height,
+        scrollY: w.scrollY
+      };
+
+      var pointer = function (type, x, y, buttons) {
+        return new w.PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 41,
+          pointerType: 'touch',
+          isPrimary: true,
+          clientX: x,
+          clientY: y,
+          buttons: buttons
+        });
+      };
+
+      (startAt || slot).dispatchEvent(pointer('pointerdown', sx, sy, 1));
+      await delay(60);
+
+      var afterDown = {
+        boardDocTop: board.getBoundingClientRect().top + w.scrollY,
+        hintHeight: hint.getBoundingClientRect().height,
+        scrollY: w.scrollY
+      };
+      var target = d.querySelector('#blast-board .blast-cell[data-idx="9"]');
+      var tr = target.getBoundingClientRect();
+      var targetCenter = { x: tr.left + tr.width / 2, y: tr.top + tr.height / 2 };
+      var fx = targetCenter.x;
+      var fy = targetCenter.y + 80;
+
+      d.dispatchEvent(pointer('pointermove', fx, fy, 1));
+      await delay(60);
+
+      var floating = d.querySelector('.blast-drag');
+      var anchorEls = floating ? floating.querySelectorAll('.blast-mini.is-block') : [];
+      var anchorMini = anchorEls.length ? anchorEls[anchorEls.length - 1] : null;
+      if (!floating || !anchorMini) {
+        d.dispatchEvent(pointer('pointercancel', fx, fy, 0));
+        fail('Kein schwebender Anker gefunden');
+        return;
+      }
+
+      // Den Zeiger um die sichtbare Abweichung korrigieren, statt die
+      // interne 24/27/12-Geometrie nachzurechnen.
+      var ar1 = anchorMini.getBoundingClientRect();
+      var ax1 = ar1.left + ar1.width / 2;
+      var ay1 = ar1.top + ar1.height / 2;
+      var fx2 = fx + (targetCenter.x - ax1);
+      var fy2 = fy + (targetCenter.y - ay1);
+      d.dispatchEvent(pointer('pointermove', fx2, fy2, 1));
+      await delay(60);
+
+      var floating2 = d.querySelector('.blast-drag');
+      var anchorEls2 = floating2 ? floating2.querySelectorAll('.blast-mini.is-block') : [];
+      var anchorMini2 = anchorEls2.length ? anchorEls2[anchorEls2.length - 1] : null;
+      if (!floating2 || !anchorMini2) {
+        d.dispatchEvent(pointer('pointercancel', fx2, fy2, 0));
+        fail('Schwebender Anker verschwand beim Zielen');
+        return;
+      }
+
+      var fr = floating2.getBoundingClientRect();
+      var ar2 = anchorMini2.getBoundingClientRect();
+      var ax = ar2.left + ar2.width / 2;
+      var ay = ar2.top + ar2.height / 2;
+      var atAnchor = d.elementFromPoint(ax, ay);
+      var ghost = [];
+      var bad = 0;
+      var ghostEls = d.querySelectorAll('#blast-board .is-ghost, #blast-board .is-ghost-bad');
+      for (var i = 0; i < ghostEls.length; i++) {
+        ghost.push(parseInt(ghostEls[i].dataset.idx, 10));
+        if (ghostEls[i].classList.contains('is-ghost-bad')) bad++;
+      }
+      ghost.sort(function (a, b) { return a - b; });
+
+      var expectedGhost = [0, 1, 8, 9];
+      var ghostOk = bad === 0 && ghost.length === expectedGhost.length;
+      for (var g = 0; ghostOk && g < expectedGhost.length; g++) {
+        if (ghost[g] !== expectedGhost[g]) ghostOk = false;
+      }
+      var anchorOk = !!atAnchor && atAnchor.dataset
+        && parseInt(atAnchor.dataset.idx, 10) === 9;
+      var aligned = Math.abs(ax - targetCenter.x) <= 1.5
+        && Math.abs(ay - targetCenter.y) <= 1.5;
+      var fingerOffset = +(fy2 - ay).toFixed(2);
+      var fingerAbove = fingerOffset >= 10;
+      var fingerVisible = fx2 >= 0 && fx2 <= w.innerWidth && fy2 >= 0 && fy2 <= w.innerHeight;
+      var boardStable = Math.abs(afterDown.boardDocTop - before.boardDocTop) <= 1;
+
+      var result = {
+        startAt: startAt ? startAt.className : null,
+        startOk: startOk,
+        targetCenter: [targetCenter.x, targetCenter.y],
+        floating: fr ? { left: fr.left, top: fr.top, width: fr.width, height: fr.height } : null,
+        floatingMini: ar2 ? { left: ar2.left, top: ar2.top, width: ar2.width, height: ar2.height } : null,
+        anchorCenter: [ax, ay],
+        finger: [fx2, fy2],
+        fingerOffset: fingerOffset,
+        fingerAbove: fingerAbove,
+        fingerVisible: fingerVisible,
+        atAnchor: atAnchor ? atAnchor.className : null,
+        ghost: ghost,
+        ghostOk: ghostOk,
+        anchorOk: anchorOk,
+        aligned: aligned,
+        boardStable: boardStable,
+        boardShift: +(afterDown.boardDocTop - before.boardDocTop).toFixed(2),
+        hintBefore: before.hintHeight,
+        hintAfter: afterDown.hintHeight,
+        scrollBefore: before.scrollY,
+        scrollAfter: afterDown.scrollY
+      };
+
+      d.dispatchEvent(pointer('pointerup', fx2, fy2, 0));
+      await delay(500);
+
+      var placed = [];
+      var filled = d.querySelectorAll('#blast-board .blast-cell');
+      for (var p = 0; p < filled.length; p++) {
+        if (/(^|\s)c\d+/.test(filled[p].className)) placed.push(p);
+      }
+      placed.sort(function (a, b) { return a - b; });
+      var expectedPlaced = [0, 1, 8, 9];
+      var placedOk = placed.length === expectedPlaced.length;
+      for (var q = 0; placedOk && q < expectedPlaced.length; q++) {
+        if (placed[q] !== expectedPlaced[q]) placedOk = false;
+      }
+      result.placed = placed;
+      result.placedOk = placedOk;
+      result.floatingAfter = !!d.querySelector('.blast-drag');
+      result.ghostAfter = d.querySelectorAll('#blast-board .is-ghost, #blast-board .is-ghost-bad').length;
+      result.ok = startOk && anchorOk && ghostOk && aligned && fingerAbove && fingerVisible
+        && placedOk && !result.floatingAfter && result.ghostAfter === 0 && boardStable;
+      finish(result);
+    } catch (e) {
+      fail('Drag-Ausnahme: ' + (e && e.message ? e.message : e));
+    }
+  }
+
+  function tick() {
+    if (done || running) return;
+    if (++ticks > 240) { fail('Timeout beim mobilen Block-Blast-Drag'); return; }
+    try {
+      var w = f.contentWindow;
+      var d = w && w.document;
+      if (!d) { setTimeout(tick, 100); return; }
+
+      if (!resumed) {
+        var modal = d.querySelector('.modal-box');
+        if (modal) {
+          var buttons = modal.querySelectorAll('button');
+          for (var i = 0; i < buttons.length; i++) {
+            if (buttons[i].textContent.indexOf('Fortsetzen') >= 0) {
+              buttons[i].click();
+              resumed = true;
+              setTimeout(tick, 100);
+              return;
+            }
+          }
+          setTimeout(tick, 100);
+          return;
+        }
+      }
+
+      var slot = d.querySelector('#blast-tray .blast-slot[data-slot="0"]');
+      if (!slot) { setTimeout(tick, 100); return; }
+
+      var mini = slot.querySelectorAll('.blast-mini')[3];
+      var target = d.querySelector('#blast-board .blast-cell[data-idx="9"]');
+      if (!mini || !target) { setTimeout(tick, 100); return; }
+
+      var usedSlots = d.querySelectorAll('#blast-tray .blast-slot.is-used').length;
+      var coloredBefore = 0;
+      var boardCells = d.querySelectorAll('#blast-board .blast-cell');
+      for (var b = 0; b < boardCells.length; b++) {
+        if (/(^|\s)c\d+/.test(boardCells[b].className)) coloredBefore++;
+      }
+      if (usedSlots !== 2 || coloredBefore !== 0) {
+        fail('Test-Spielstand nicht geladen: used=' + usedSlots + ', board=' + coloredBefore);
+        return;
+      }
+      if (!mini.classList.contains('is-block')) {
+        fail('Teststein wurde nicht geladen');
+        return;
+      }
+
+      if (!scrolled) {
+        var targetDocTop = target.getBoundingClientRect().top + w.scrollY;
+        var miniDocBottom = mini.getBoundingClientRect().bottom + w.scrollY;
+        var maxScroll = Math.max(0, d.documentElement.scrollHeight - w.innerHeight);
+        var scroll = Math.max(0, Math.min(maxScroll, targetDocTop - 120));
+        if (miniDocBottom - scroll > w.innerHeight - 16) {
+          scroll = Math.max(0, Math.min(maxScroll, miniDocBottom - w.innerHeight + 16));
+        }
+        d.documentElement.style.scrollBehavior = 'auto';
+        w.scrollTo(0, scroll);
+        scrolled = true;
+        setTimeout(tick, 150);
+        return;
+      }
+
+      var mr = mini.getBoundingClientRect();
+      var tr = target.getBoundingClientRect();
+      if (mr.top < 0 || mr.bottom > w.innerHeight || tr.top < 0 || tr.bottom > w.innerHeight) {
+        if (ticks > 200) { fail('Anker oder Zielzelle nicht sichtbar'); return; }
+        setTimeout(tick, 100);
+        return;
+      }
+      var sx = mr.left + mr.width / 2;
+      var sy = mr.top + mr.height / 2;
+      var at = d.elementFromPoint(sx, sy);
+      if (!at || !slot.contains(at) || !at.classList.contains('is-block')) {
+        if (ticks > 200) { fail('Anker-Mini ist nicht sichtbar/trefbar'); return; }
+        setTimeout(tick, 100);
+        return;
+      }
+
+      running = true;
+      startDrag(w, d);
+    } catch (e) {
+      fail('Harness-Ausnahme: ' + (e && e.message ? e.message : e));
+    }
+  }
+
+  setTimeout(tick, 100);
+})();
+</script></body></html>
+HTML;
+
+    $html = str_replace('__STATE__', $state, $template);
+    file_put_contents($harness, $html);
+    $profile = sys_get_temp_dir() . '/nx_smoke_bbdrag_' . bin2hex(random_bytes(4));
+
+    try {
+        $cmd = escapeshellarg($chrome)
+            . ' --headless=new --disable-gpu --no-first-run --no-default-browser-check'
+            . ' --user-data-dir=' . escapeshellarg($profile)
+            . ' --window-size=500,900 --virtual-time-budget=40000 --dump-dom '
+            . escapeshellarg($baseUrl . '/_smoke-blockblast-drag.php');
+        $dom = (string)@shell_exec($cmd . ' 2>&1');
+
+        if (!preg_match('~<pre id="out">(\{.*?\})</pre>~s', $dom, $m)) {
+            return ['error' => 'Browserseite lieferte kein Ergebnis'];
+        }
+        $data = json_decode($m[1], true);
+        if (!is_array($data)) return ['error' => 'Ergebnis nicht lesbar'];
+        if (isset($data['error'])) return ['error' => (string)$data['error']];
+        return [
+            'actual' => $data,
+            'expected' => [
+                'anchor' => [1, 1],
+                'target' => 9,
+                'ghost' => [0, 1, 8, 9],
+                'placed' => [0, 1, 8, 9],
+            ],
+        ];
+    } finally {
+        @unlink($harness);
+        if (is_dir($profile)) {
+            $items = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($profile, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::CHILD_FIRST
+            );
+            foreach ($items as $item) {
+                $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+            }
+            @rmdir($profile);
+        }
+    }
+}
+
+/**
  * Gast-Fortsetzen im echten Browser prüfen.
  *
  * Die Testseite lädt das Spiel in einem iframe, wartet auf den automatisch
@@ -1542,6 +1896,33 @@ try {
             ($bestActual['blockblast'] ?? null) === '100'
             && ($bestLocal['blockblast'] ?? null) === '999999',
             json_encode($bestBrowser));
+    }
+
+    echo "\nBlock Blast: mobiler Drag\n";
+    $bbDrag = smoke_blockblast_drag($baseUrl, APP_ROOT);
+    if ($bbDrag === null) {
+        skip('Block Blast: mobiler Drag trifft den berührten Anker', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+        skip('Block Blast: Geist und Abwurf folgen dem schwebenden Block', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+    } elseif (isset($bbDrag['error'])) {
+        check('Block Blast: mobiler Drag trifft den berührten Anker', false, (string)$bbDrag['error']);
+        check('Block Blast: Geist und Abwurf folgen dem schwebenden Block', false, (string)$bbDrag['error']);
+    } else {
+        $bbDragActual = $bbDrag['actual'] ?? [];
+        $bbDragExpected = $bbDrag['expected'] ?? [];
+        check('Block Blast: mobiler Drag trifft den berührten Anker',
+            ($bbDragActual['startOk'] ?? false) === true
+            && ($bbDragActual['anchorOk'] ?? false) === true
+            && ($bbDragActual['ghost'] ?? []) === ($bbDragExpected['ghost'] ?? []),
+            json_encode($bbDrag));
+        check('Block Blast: Geist und Abwurf folgen dem schwebenden Block',
+            ($bbDragActual['aligned'] ?? false) === true
+            && ($bbDragActual['fingerAbove'] ?? false) === true
+            && ($bbDragActual['fingerVisible'] ?? false) === true
+            && ($bbDragActual['placed'] ?? []) === ($bbDragExpected['placed'] ?? [])
+            && ($bbDragActual['floatingAfter'] ?? true) === false
+            && ($bbDragActual['ghostAfter'] ?? 1) === 0
+            && ($bbDragActual['boardStable'] ?? false) === true,
+            json_encode($bbDrag));
     }
 
     echo "\nDaily-Sudoku\n";
