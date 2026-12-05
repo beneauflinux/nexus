@@ -319,6 +319,32 @@ function store_static_item(string $key): ?array
     return $catalog[$key] ?? null;
 }
 
+/**
+ * Vorschau eines Kosmetik-Artikels für Shop und Profil-Editor.
+ *
+ * Alle Werte stammen aus dem Serverkatalog, nie aus einer Nutzereingabe.
+ */
+function store_cosmetic_preview(array $item): string
+{
+    $slot = (string)($item['slot'] ?? '');
+    if ($slot === 'avatar_color') {
+        return '<span class="avatar ' . e((string)($item['css_class'] ?? 'a1')) . ' shop-avatar-preview">N</span>';
+    }
+    if ($slot === 'avatar_frame') {
+        return '<span class="avatar a1 ' . e((string)($item['css_class'] ?? '')) . ' shop-avatar-preview">N</span>';
+    }
+    if ($slot === 'profile_theme') {
+        return '<span class="theme-preview ' . e((string)($item['css_class'] ?? '')) . '">Aa</span>';
+    }
+    if ($slot === 'name_effect') {
+        return '<span class="shop-name-preview ' . e((string)($item['css_class'] ?? '')) . '">Nexus</span>';
+    }
+    if ($slot === 'title') {
+        return '<span class="profile-title">' . e((string)($item['title_text'] ?? $item['name'])) . '</span>';
+    }
+    return '<span class="shop-item-icon" aria-hidden="true">' . e((string)($item['icon'] ?? '✨')) . '</span>';
+}
+
 /** Item-Schlüssel für ein Spiel bzw. dessen Boss-Modus. */
 function store_game_item_key(array $game, bool $boss = false): string
 {

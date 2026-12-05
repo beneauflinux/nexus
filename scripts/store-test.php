@@ -354,6 +354,20 @@ try {
     st_check('Titel im Profil-HTML', str_contains($profile, 'Nexus-Legende'));
     st_check('Namenseffekt im Profil-HTML', str_contains($profile, 'name-effect-prism'));
     st_check('Verfügbares Guthaben im Profil-HTML', str_contains($profile, 'Verfügbar'));
+    st_check('Profil-Editor zeigt gekaufte Kosmetik', str_contains($profile, 'id="profile-edit"')
+        && str_contains($profile, 'id="profile-edit-open"')
+        && str_contains($profile, 'Avatar-Rahmen')
+        && str_contains($profile, 'Nameneffekt')
+        && str_contains($profile, 'pe-tile is-active'));
+    st_check('Einstellungen sind vom Profil verlinkt', str_contains($profile, 'settings.php')
+        && str_contains($profile, 'Einstellungen'));
+    st_check('Profil-Editor zeigt keine ungekauften Extras',
+        !str_contains($profile, 'value="frame_neon"')
+        && !str_contains($profile, 'value="theme_sakura"'));
+    st_check('Einstellungsformulare sind nicht mehr im Profil',
+        !str_contains($profile, 'value="delete_account"')
+        && !str_contains($profile, 'value="newsletter"')
+        && !str_contains($profile, 'value="password"'));
     $shopHtml = $clientA->request('GET', '/shop.php?tab=hints')['body'];
     st_check('Shop zeigt Tipp-Pakete', str_contains($shopHtml, '1 Tipp') && str_contains($shopHtml, 'Tipp-Marken'));
     st_check('Lebenszeitpunkte bleiben nach Ausgaben unverändert', (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$a['id']]) === 10000);
@@ -1552,14 +1566,14 @@ try {
     $createdIds[] = $rename['id'];
     $clientRename = new StoreClient($baseUrl);
     st_check('Login Benutzername-Testkonto', $clientRename->login($rename['username'], $rename['password']), $clientRename->error());
-    $renameProfile = $clientRename->request('GET', '/profile.php')['body'];
+    $renameProfile = $clientRename->request('GET', '/settings.php')['body'];
     st_check('Profil zeigt kostenlose erste Änderung', str_contains($renameProfile, 'id="username"')
         && str_contains($renameProfile, 'Deine erste Änderung ist')
         && str_contains($renameProfile, 'Kostenlos ändern')
         && str_contains($renameProfile, '333 Punkte'));
 
     $newName1 = 'rn_' . bin2hex(random_bytes(8));
-    $wrongPassword = $clientRename->postForm('/profile.php', [
+    $wrongPassword = $clientRename->postForm('/settings.php', [
         'action' => 'username', 'new_username' => $newName1, 'current_password' => 'Falsch123!',
     ]);
     $renameRow = db_row('SELECT username, username_changes FROM users WHERE id = ?', [$rename['id']]);
@@ -1568,7 +1582,7 @@ try {
         && (string)$renameRow['username'] === $rename['username']
         && (int)$renameRow['username_changes'] === 0);
 
-    $duplicateName = $clientRename->postForm('/profile.php', [
+    $duplicateName = $clientRename->postForm('/settings.php', [
         'action' => 'username', 'new_username' => $a['username'], 'current_password' => $rename['password'],
     ]);
     $renameRow = db_row('SELECT username, username_changes FROM users WHERE id = ?', [$rename['id']]);
@@ -1577,7 +1591,7 @@ try {
         && (string)$renameRow['username'] === $rename['username']
         && (int)$renameRow['username_changes'] === 0);
 
-    $freeChange = $clientRename->postForm('/profile.php', [
+    $freeChange = $clientRename->postForm('/settings.php', [
         'action' => 'username', 'new_username' => $newName1, 'current_password' => $rename['password'],
     ]);
     $renameRow = db_row('SELECT username, username_changes FROM users WHERE id = ?', [$rename['id']]);
@@ -1586,14 +1600,14 @@ try {
         && (string)$renameRow['username'] === $newName1
         && (int)$renameRow['username_changes'] === 1
         && st_spent($rename['id']) === 0);
-    $renameProfile = $clientRename->request('GET', '/profile.php')['body'];
+    $renameProfile = $clientRename->request('GET', '/settings.php')['body'];
     st_check('Profil zeigt verbrauchte kostenlose Änderung',
         str_contains($renameProfile, 'kostenlose Änderung ist verbraucht')
         && str_contains($renameProfile, 'Für 333 Punkte ändern'));
 
     $newName2 = 'r2_' . bin2hex(random_bytes(8));
     $gapBeforeRename = st_ledger_gap($rename['id']);
-    $paidChange = $clientRename->postForm('/profile.php', [
+    $paidChange = $clientRename->postForm('/settings.php', [
         'action' => 'username', 'new_username' => $newName2, 'current_password' => $rename['password'],
     ]);
     $renameRow = db_row('SELECT username, username_changes FROM users WHERE id = ?', [$rename['id']]);
@@ -1615,7 +1629,7 @@ try {
     dbq('UPDATE user_stats SET points_spent = total_points WHERE user_id = ?', [$rename['id']]);
     $spentBeforePoor = st_spent($rename['id']);
     $newName3 = 'r3_' . bin2hex(random_bytes(8));
-    $poorChange = $clientRename->postForm('/profile.php', [
+    $poorChange = $clientRename->postForm('/settings.php', [
         'action' => 'username', 'new_username' => $newName3, 'current_password' => $rename['password'],
     ]);
     $renameRow = db_row('SELECT username, username_changes FROM users WHERE id = ?', [$rename['id']]);

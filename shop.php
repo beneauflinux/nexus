@@ -105,28 +105,6 @@ $groups = [
     'boss'  => array_filter($catalog, fn($i) => ($i['kind'] ?? '') === 'boss'),
 ];
 
-/** Vorschau eines Shop-Items (nur aus dem Serverkatalog). */
-function shop_preview(array $item): string
-{
-    $slot = (string)($item['slot'] ?? '');
-    if ($slot === 'avatar_color') {
-        return '<span class="avatar ' . e((string)($item['css_class'] ?? 'a1')) . ' shop-avatar-preview">N</span>';
-    }
-    if ($slot === 'avatar_frame') {
-        return '<span class="avatar a1 ' . e((string)($item['css_class'] ?? '')) . ' shop-avatar-preview">N</span>';
-    }
-    if ($slot === 'profile_theme') {
-        return '<span class="theme-preview ' . e((string)($item['css_class'] ?? '')) . '">Aa</span>';
-    }
-    if ($slot === 'name_effect') {
-        return '<span class="shop-name-preview ' . e((string)($item['css_class'] ?? '')) . '">Nexus</span>';
-    }
-    if ($slot === 'title') {
-        return '<span class="profile-title">' . e((string)($item['title_text'] ?? $item['name'])) . '</span>';
-    }
-    return '<span class="shop-item-icon" aria-hidden="true">' . e((string)($item['icon'] ?? '✨')) . '</span>';
-}
-
 function shop_is_equipped(array $item, array $equipped): bool
 {
     $slot = (string)($item['slot'] ?? '');
@@ -199,7 +177,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
           $tooPoor = !$isOwned && $balance < (int)($item['price'] ?? 0);
       ?>
       <article class="card shop-card <?= $isOwned ? 'is-owned' : '' ?>" id="item-<?= e($key) ?>">
-        <div class="shop-card-preview"><?= shop_preview($item) ?></div>
+        <div class="shop-card-preview"><?= store_cosmetic_preview($item) ?></div>
         <div class="shop-card-body">
           <div class="shop-card-head">
             <h3><?= e((string)$item['name']) ?></h3>

@@ -2332,8 +2332,6 @@ body.consent-open { overflow: hidden; }
 .profile-pin:hover { color: var(--text); border-color: var(--border-strong); }
 .profile-pin-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px 8px; }
 .profile-pin-row .profile-pin { margin: 0; }
-.profile-pin-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.profile-pin-form select { max-width: 220px; padding: 5px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font: inherit; font-size: .8rem; }
 
 .pinned-game { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; padding: 14px 18px; border: 1px solid rgba(139, 92, 246, .35); border-radius: var(--radius); background: linear-gradient(120deg, rgba(139, 92, 246, .14), rgba(34, 211, 238, .08)); }
 .pinned-game-icon { font-size: 1.9rem; line-height: 1; }

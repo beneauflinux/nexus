@@ -2818,6 +2818,17 @@ try {
         substr_count($profilePage, 'class="stat-card stat-record"') === 1
         && substr_count($profilePage, 'class="stat-record-row"') === 3,
         'Bilanz-Zeilen=' . substr_count($profilePage, 'class="stat-record-row"'));
+    check('Profil bietet Editor und Einstellungen an',
+        str_contains($profilePage, 'id="profile-edit-open"')
+        && str_contains($profilePage, 'id="profile-edit"')
+        && str_contains($profilePage, 'settings.php'));
+    $settingsPage = $clientA->request('GET', '/settings.php')['body'];
+    check('Einstellungen bündeln Konto, Passwort und Newsletter',
+        str_contains($settingsPage, 'id="username"')
+        && str_contains($settingsPage, 'id="email"')
+        && str_contains($settingsPage, 'id="newsletter"')
+        && str_contains($settingsPage, 'Passwort ändern'),
+        'Länge=' . strlen($settingsPage));
 
     echo "\nSpiele-Bibliothek\n";
     $gamesPage = $clientA->request('GET', '/games.php')['body'];
@@ -2986,7 +2997,7 @@ try {
     dbq('INSERT INTO login_attempts (ip, username) VALUES ("10.0.0.9", ?), ("10.0.0.9", ?), ("10.0.0.9", ?)',
         [mb_strtolower($nameB), ucfirst($nameB), $nameB . '@example.invalid']);
 
-    $deleted = $clientB->request('POST', '/profile.php', [
+    $deleted = $clientB->request('POST', '/settings.php', [
         'csrf_token'       => $clientB->csrf,
         'action'           => 'delete_account',
         'current_password' => SMOKE_PASSWORD,

@@ -96,7 +96,7 @@ page_header([
             </div>
             <div class="pinned-game-actions">
                 <a class="btn btn-primary btn-sm" href="<?= e(game_url((string)$showcaseGame['game_key'])) ?>">▶ Spielen</a>
-                <a class="btn btn-ghost btn-sm" href="<?= url('profile.php') ?>#showcase-game">Ändern</a>
+                <a class="btn btn-ghost btn-sm" href="<?= url('profile.php?edit=1') ?>#showcase-game">Ändern</a>
             </div>
         </div>
         <?php endif; ?>

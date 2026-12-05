@@ -11,9 +11,9 @@ NEXUS Arcade ist eine Browsergaming-Plattform mit vierzehn Spielen, täglicher C
 - **Fortschritt:** Punkte, XP, Level, globale, spielbezogene und Freundes-Ranglisten sowie persönliche Bestwerte.
 - **Shop & Premium:** Punkte-Shop für Kosmetik, Tipp-Marken und Premium-Spiele. Flattervogel schaltet ab Level 5 für 1.000 Punkte frei; ausgegebene Punkte senken nur das Shop-Guthaben, nicht Level oder Rang.
 - **Community:** Spielersuche, Freundschaftsanfragen, Profile und Einladungen zu 1v1-Partien.
-- **Konto & Profil:** E-Mail-Adresse nur mit aktuellem Passwort änderbar; ein bestehendes Newsletter-Abo wird dabei beendet und die alte Adresse aus Abo- und Kampagnendaten entfernt.
+- **Konto & Profil:** Profil mit Kosmetik-Editor für gekaufte Rahmen, Themes, Titel, Namenseffekte und Lieblingsspiel-Pin; Benutzername, E-Mail, Passwort, Newsletter und Privatsphäre liegen gebündelt unter „⚙️ Einstellungen“. E-Mail-Adresse nur mit aktuellem Passwort änderbar; ein bestehendes Newsletter-Abo wird dabei beendet und die alte Adresse aus Abo- und Kampagnendaten entfernt.
 - **Passwort-Reset:** Link per E-Mail, 60 Minuten gültig, einmal verwendbar; in der Datenbank steht nur der Token-Hash.
-- **Newsletter:** Double-Opt-in im Profil, dauerhaft eingereihte Willkommensmail mit Retry, Abbestelllink in jeder Mail, asynchroner Batch-Versand über einen Plesk-Cron-Worker.
+- **Newsletter:** Double-Opt-in in den Einstellungen, dauerhaft eingereihte Willkommensmail mit Retry, Abbestelllink in jeder Mail, asynchroner Batch-Versand über einen Plesk-Cron-Worker.
 - **Administration:** Nutzerverwaltung, Newsletter, Nutzungsanalyse, Shop-Einstellungen und System-Check (`check.php`, im Admin unter `/admin/check.php`).
 - **PWA:** Manifest und Service Worker für die Installation auf Android und iOS.
 - **Datenschutz:** optionale, widerrufbare Nutzungsanalyse nur mit Einwilligung.

@@ -39,13 +39,12 @@ if ($param !== '') {
 $isOwn = $me && (int)$me['id'] === (int)$profile['id'];
 $profile['cosmetics'] = store_equipped((int)$profile['id']);
 
-// ---- Eigene Bearbeitung: Avatar, Benutzername & Passwort ----
+// ---- Eigene Bearbeitung: Kosmetik ----
 $notice = $error = '';
-$usernameDraft = '';
-$newsletterMailFailed = false;
+$editOpen = $isOwn && (($_GET['edit'] ?? '') === '1');
 
-// Erfolgsmeldung nach einer Benutzername-Änderung: Der Redirect lädt den
-// Header mit dem neuen Namen neu, statt die alte current_user()-Kopie zu zeigen.
+// Meldung nach dem Ausrüsten: Der Redirect hält den Editor offen und zeigt
+// das Ergebnis dort an.
 $flash = $_SESSION['profile_flash'] ?? null;
 if (is_array($flash)) {
     unset($_SESSION['profile_flash']);
@@ -55,12 +54,13 @@ if (is_array($flash)) {
 
 if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
-    $action = $_POST['action'] ?? '';
+    $action = (string)($_POST['action'] ?? '');
+    $notice = $error = '';
 
     if ($action === 'avatar') {
-        $preset = $_POST['preset'] ?? '';
-        if (store_avatar_allowed((int)$me['id'], (string)$preset)) {
-            $avatarItem = store_avatar_item_for_value((string)$preset);
+        $preset = (string)($_POST['preset'] ?? '');
+        if (store_avatar_allowed((int)$me['id'], $preset)) {
+            $avatarItem = store_avatar_item_for_value($preset);
             $saved = true;
             if ($avatarItem !== null) {
                 $equipResult = store_equip_cosmetic($me, (string)$avatarItem['key']);
@@ -70,135 +70,35 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 dbq('UPDATE users SET avatar = ? WHERE id = ?', [$preset, $me['id']]);
                 dbq('DELETE FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_color"', [$me['id']]);
             }
-            if ($saved) {
-                $notice = 'Profilbild aktualisiert.';
-                // Profil-Daten neu laden
-                $profile['avatar'] = $preset;
-                $me['avatar'] = $preset;
-            }
+            if ($saved) $notice = 'Avatarfarbe aktualisiert.';
         } else {
             $error = 'Diese Profilbild-Farbe besitzt du noch nicht.';
         }
     } elseif ($action === 'showcase') {
         $result = store_set_showcase_game((int)$me['id'], (int)($_POST['game_id'] ?? 0));
-        if (!empty($result['ok'])) {
-            $notice = (string)($result['message'] ?? 'Lieblingsspiel gespeichert.');
-        } else {
-            $error = (string)($result['error'] ?? 'Lieblingsspiel konnte nicht gespeichert werden.');
-        }
-    } elseif ($action === 'username') {
-        $result = account_change_username(
-            (int)$me['id'],
-            (string)($_POST['new_username'] ?? ''),
-            (string)($_POST['current_password'] ?? '')
-        );
-        if (!empty($result['ok'])) {
-            $_SESSION['profile_flash'] = [
-                'type' => 'success',
-                'message' => (string)($result['message'] ?? 'Benutzername geändert.'),
-            ];
-            redirect('profile.php#username');
-        }
-        $error = (string)($result['message'] ?? 'Der Benutzername konnte nicht geändert werden.');
-        $usernameDraft = trim((string)($_POST['new_username'] ?? ''));
-    } elseif ($action === 'password') {
-        $current = $_POST['current_password'] ?? '';
-        $new = $_POST['new_password'] ?? '';
-        $new2 = $_POST['new_password_confirm'] ?? '';
-        $row = db_row('SELECT password_hash FROM users WHERE id = ?', [$me['id']]);
-
-        if (!$row || !password_verify($current, $row['password_hash'])) {
-            $error = 'Das aktuelle Passwort ist falsch.';
-        } elseif (strlen($new) < 8) {
-            $error = 'Das neue Passwort muss mindestens 8 Zeichen lang sein.';
-        } elseif ($new !== $new2) {
-            $error = 'Die neuen Passwörter stimmen nicht überein.';
-        } else {
-            dbq('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($new, PASSWORD_DEFAULT), $me['id']]);
-            $notice = 'Passwort erfolgreich geändert.';
-        }
-    } elseif ($action === 'email') {
-        $result = account_change_email(
-            (int)$me['id'],
-            (string)($_POST['new_email'] ?? ''),
-            (string)($_POST['current_password'] ?? '')
-        );
-        if ($result['ok']) {
-            $me['email'] = (string)($result['email'] ?? '');
-            $profile['email'] = $me['email'];
-            $notice = $result['message'];
-        } else {
-            $error = $result['message'];
-        }
-    } elseif ($action === 'delete_account') {
-        // Löschung auf eigenen Wunsch: sofort und endgültig, ohne Frist.
-        $current = $_POST['current_password'] ?? '';
-        $confirm = trim((string)($_POST['confirm'] ?? ''));
-        $row = db_row('SELECT password_hash FROM users WHERE id = ?', [$me['id']]);
-
-        if (!$row || !password_verify($current, $row['password_hash'])) {
-            $error = 'Das Passwort ist falsch – das Konto wurde nicht gelöscht.';
-        } elseif (mb_strtoupper($confirm) !== 'LÖSCHEN') {
-            $error = 'Bitte tippe zur Bestätigung LÖSCHEN in das Feld.';
-        } else {
-            $uid = (int)$me['id'];
-            $username = mb_strtolower((string)$me['username']);
-            $email = mb_strtolower((string)($me['email'] ?? ''));
-            // Erst abmelden (Session + Remember-Me-Token), dann alle Daten löschen.
-            logout_user();
-            // Räume, in denen der Account nur Gast war, verschwinden nicht per CASCADE:
-            // Sie gehörten dem Gegner und würden dort eine aktive Partie mit dem
-            // gelöschten Namen im Spielzustand hinterlassen. Deshalb vorher mit löschen.
-            dbq('DELETE FROM game_rooms WHERE id IN (SELECT room_id FROM game_participants WHERE user_id = ?)', [$uid]);
-            dbq('DELETE FROM users WHERE id = ?', [$uid]);
-            // Login-Versuche hängen am getippten Namen (auch E-Mail, jede Schreibweise).
-            dbq('DELETE FROM login_attempts WHERE LOWER(username) IN (?, ?)', [$username, $email]);
-            error_log('[GamingPlatform] Konto auf eigenen Wunsch gelöscht (user_id ' . $uid . ')');
-            redirect('login.php?deleted=1');
-        }
-    } elseif ($action === 'analytics') {
-        if (!consent_schema_ready()) {
-            $error = 'Die Datenbank-Migration für Einwilligungen fehlt. Bitte den Administrator informieren.';
-        } else {
-            $enabled = !empty($_POST['analytics_consent']) ? 1 : 0;
-            dbq(
-                'UPDATE users SET analytics_consent = ?, analytics_consent_at = CASE WHEN ? = 1 THEN NOW() ELSE NULL END
-                  WHERE id = ?',
-                [$enabled, $enabled, $me['id']]
-            );
-            if (!$enabled && analytics_schema_ready()) {
-                // Widerruf: noch nicht aggregierte Rohdaten sofort entfernen.
-                dbq('DELETE FROM analytics_pageviews WHERE user_id = ?', [$me['id']]);
-            }
-            $profile['analytics_consent'] = $enabled;
-            $me['analytics_consent'] = $enabled;
-            $notice = $enabled
-                ? 'Analyse-Tracking aktiviert. Vielen Dank – du hilfst uns, die Seite zu verbessern.'
-                : 'Analyse-Tracking deaktiviert. Es werden keine Nutzungsdaten mehr erfasst.';
-        }
-    } elseif ($action === 'newsletter') {
-        if (!newsletter_schema_ready()) {
-            $error = 'Die Newsletter-Migration fehlt. Bitte den Administrator informieren.';
-        } elseif (($_POST['newsletter_action'] ?? '') === 'unsubscribe') {
-            if (newsletter_unsubscribe_user((int)$me['id'])) {
-                $notice = 'Du hast den Newsletter abbestellt. Du erhältst keine Newsletter-Mails mehr.';
-            } else {
-                $error = 'Die Abmeldung konnte nicht gespeichert werden. Bitte versuche es später erneut.';
-            }
-        } else {
-            $result = newsletter_subscribe((int)$me['id'], (string)($_SERVER['REMOTE_ADDR'] ?? ''));
-            if ($result['ok']) {
-                $notice = $result['message'];
-            } else {
-                $error = $result['message'];
-                $newsletterMailFailed = ($result['status'] ?? '') === 'error';
-            }
-        }
+        if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Lieblingsspiel gespeichert.');
+        else $error = (string)($result['error'] ?? 'Lieblingsspiel konnte nicht gespeichert werden.');
+    } elseif ($action === 'cosmetic_equip') {
+        $result = store_equip_cosmetic($me, (string)($_POST['item'] ?? ''));
+        if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Ausgerüstet.');
+        else $error = (string)($result['error'] ?? 'Ausrüsten fehlgeschlagen.');
+    } elseif ($action === 'cosmetic_unequip') {
+        $result = store_unequip_cosmetic($me, (string)($_POST['slot'] ?? ''));
+        if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Entfernt.');
+        else $error = (string)($result['error'] ?? 'Entfernen fehlgeschlagen.');
+    } elseif (in_array($action, ['username', 'password', 'email', 'delete_account', 'analytics', 'newsletter'], true)) {
+        // Die Kontoeinstellungen sind auf eine eigene Seite umgezogen.
+        $error = 'Diese Einstellung findest du jetzt unter Einstellungen.';
+    } else {
+        $error = 'Unbekannte Aktion.';
     }
-}
 
-// ---- Newsletter-Status für das eigene Profil ----
-$newsletter = $isOwn ? newsletter_subscriber((int)$me['id']) : null;
+    $_SESSION['profile_flash'] = [
+        'type'    => $error === '' ? 'success' : 'error',
+        'message' => $error === '' ? $notice : $error,
+    ];
+    redirect('profile.php?edit=1');
+}
 
 // ---- Daten für das Profil ----
 [$lvl, $xpIn, $xpNeed, $xpPct] = level_from_xp((int)$profile['total_xp']);
@@ -215,9 +115,6 @@ if ($showcaseEquipped) {
     $showcaseGame = store_showcase_game((int)$profile['id']);
     if ($isOwn) $showcaseGameId = store_showcase_game_id((int)$profile['id']);
 }
-
-$usernameChange = $isOwn ? account_username_change_state((int)$me['id']) : null;
-$usernameBalance = $isOwn ? user_points_balance((int)$me['id']) : 0;
 
 $bests = [];
 foreach ($games as $g) {
@@ -276,14 +173,18 @@ $profileTitle = store_title_text((string)($profile['cosmetics']['title'] ?? ''))
 
 $profileClasses = trim('profile-view ' . ($themeClass !== '' ? 'has-theme ' . $themeClass : ''));
 
+// Editor-Meldungen erscheinen im offenen Editor, sonst oben auf der Seite.
+$alerts = '';
+if ($notice) $alerts .= '<div class="alert alert-success">✔ ' . e($notice) . '</div>';
+if ($error) $alerts .= '<div class="alert alert-error">⚠ ' . e($error) . '</div>';
+
 page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, 'nav' => 'profile']);
 ?>
 
 <main class="<?= e($profileClasses) ?>">
     <div class="container section">
 
-        <?php if ($notice): ?><div class="alert alert-success">✔ <?= e($notice) ?></div><?php endif; ?>
-        <?php if ($error): ?><div class="alert alert-error">⚠ <?= e($error) ?></div><?php endif; ?>
+        <?php if ($alerts !== '' && !$editOpen): ?><?= $alerts ?><?php endif; ?>
 
         <!-- Profil-Kopf -->
         <div class="card profile-card mb-3">
@@ -304,19 +205,6 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                         <a class="profile-pin" href="<?= e($showcaseGame ? game_url((string)$showcaseGame['game_key']) : url('games.php')) ?>">
                             📌 <?= e($showcaseGame['name'] ?? 'Lieblingsspiel') ?>
                         </a>
-                        <?php if ($isOwn): ?>
-                        <form class="profile-pin-form" method="post" action="<?= url('profile.php') ?>">
-                            <?= csrf_field() ?>
-                            <input type="hidden" name="action" value="showcase">
-                            <select name="game_id" id="showcase-game" aria-label="Lieblingsspiel wählen">
-                                <option value="0" <?= $showcaseGameId === 0 ? 'selected' : '' ?>>Automatisch: meistgespielt</option>
-                                <?php foreach ($games as $pickGame): ?>
-                                <option value="<?= (int)$pickGame['id'] ?>" <?= $showcaseGameId === (int)$pickGame['id'] ? 'selected' : '' ?>><?= e($pickGame['name']) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                            <button type="submit" class="btn btn-ghost btn-sm">Speichern</button>
-                        </form>
-                        <?php endif; ?>
                     </div>
                     <?php endif; ?>
                     <p class="ph-meta">
@@ -330,6 +218,12 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                     </div>
                     <div class="text-muted mt-1" style="font-size:.83rem;"><?= nf($xpIn) ?> / <?= nf($xpNeed) ?> XP bis Level <?= $lvl + 1 ?></div>
                 </div>
+                <?php if ($isOwn): ?>
+                <div class="profile-head-actions">
+                    <a class="btn btn-primary" id="profile-edit-open" href="<?= url('profile.php?edit=1') ?>" aria-haspopup="dialog" aria-controls="profile-edit">✏️ Profil bearbeiten</a>
+                    <a class="btn btn-ghost" href="<?= url('settings.php') ?>">⚙️ Einstellungen</a>
+                </div>
+                <?php endif; ?>
                 <?php if (!$isOwn && $me): ?>
                 <div id="friend-action-box">
                     <?php if ($relation === 'friends'): ?>
@@ -473,240 +367,159 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                     </div>
                 </div>
 
-                <?php if ($isOwn): ?>
-                <!-- Eigene Einstellungen -->
-                <div class="card mb-3">
-                    <div class="flex items-center gap-1" style="justify-content:space-between; flex-wrap:wrap; margin-bottom:14px;">
-                        <h3 style="margin:0;">🎨 Profilbild wählen</h3>
-                        <a class="btn btn-secondary btn-sm" href="<?= url('shop.php') ?>">Punkte-Shop</a>
-                    </div>
-                    <form method="post" action="<?= url('profile.php') ?>">
-                        <?= csrf_field() ?>
-                        <input type="hidden" name="action" value="avatar">
-                        <div class="flex gap-1 flex-wrap">
-                            <?php foreach (store_available_avatars((int)$profile['id']) as $p):
-                                $pv = $profile; $pv['avatar'] = $p; ?>
-                            <label style="cursor:pointer; position:relative;">
-                                <input type="radio" name="preset" value="<?= e($p) ?>" <?= $profile['avatar'] === $p ? 'checked' : '' ?> style="position:absolute; opacity:0; inset:0; cursor:pointer;">
-                                <?= avatar_html($pv, 46) ?>
-                            </label>
-                            <?php endforeach; ?>
-                        </div>
-                        <button type="submit" class="btn btn-secondary btn-sm mt-2">Speichern</button>
-                    </form>
+        <?php if ($isOwn):
+            // Nur eigene, tatsächlich gekaufte Kosmetik anbieten. Die freien
+            // Avatarfarben kommen zusätzlich aus store_available_avatars().
+            $ownedKeys = store_owned((int)$me['id']);
+            $ownedBySlot = [];
+            foreach (store_all_catalog() as $catalogItem) {
+                if (($catalogItem['kind'] ?? '') !== 'cosmetic') continue;
+                if (!isset($ownedKeys[(string)$catalogItem['key']])) continue;
+                $ownedBySlot[(string)($catalogItem['slot'] ?? '')][] = $catalogItem;
+            }
+            $avatarNames = [];
+            foreach (store_free_avatar_presets() as $presetIndex => $presetKey) {
+                $avatarNames[$presetKey] = 'Standard ' . ($presetIndex + 1);
+            }
+            foreach ($ownedBySlot['avatar_color'] ?? [] as $avatarItem) {
+                $avatarNames[(string)($avatarItem['avatar_value'] ?? '')] = (string)$avatarItem['name'];
+            }
+            $peSections = [
+                'avatar_frame'  => ['title' => 'Avatar-Rahmen', 'icon' => '🖼️', 'empty' => 'Kein Rahmen'],
+                'profile_theme' => ['title' => 'Profil-Theme', 'icon' => '🎨', 'empty' => 'Standard'],
+                'title'         => ['title' => 'Titel', 'icon' => '🏷️', 'empty' => 'Kein Titel'],
+                'name_effect'   => ['title' => 'Nameneffekt', 'icon' => '✨', 'empty' => 'Kein Effekt'],
+            ];
+            $ownsShowcase = isset($ownedKeys['showcase_pin']);
+            $hasOwnedExtras = $ownsShowcase || $ownedBySlot !== [];
+        ?>
+        <div class="modal-backdrop profile-edit-backdrop<?= $editOpen ? ' open' : '' ?>" id="profile-edit" role="dialog" aria-modal="true" aria-labelledby="profile-edit-title"<?= $editOpen ? '' : ' aria-hidden="true" inert' ?>>
+          <div class="modal-box profile-edit-box">
+            <div class="profile-edit-head">
+              <div>
+                <h3 id="profile-edit-title">✏️ Profil bearbeiten</h3>
+                <p class="text-muted" style="margin:4px 0 0; font-size:.88rem;">Wähle aus, was du aus deinen gekauften Kosmetik-Artikeln tragen möchtest.</p>
+              </div>
+              <a class="btn btn-ghost btn-sm" href="<?= url('profile.php') ?>" data-profile-edit-close aria-label="Schließen">✕</a>
+            </div>
+
+            <?= $alerts ?>
+
+            <section class="pe-section">
+              <h4>🎨 Avatarfarbe</h4>
+              <form method="post" action="<?= url('profile.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="avatar">
+                <div class="pe-grid">
+                  <?php foreach (store_available_avatars((int)$me['id']) as $preset):
+                      $pv = $profile;
+                      $pv['avatar'] = $preset;
+                      $active = $profile['avatar'] === $preset;
+                  ?>
+                  <button type="submit" name="preset" value="<?= e($preset) ?>" class="pe-tile pe-avatar<?= $active ? ' is-active' : '' ?>" aria-pressed="<?= $active ? 'true' : 'false' ?>">
+                    <?= avatar_html($pv, 46) ?>
+                    <span class="pe-name"><?= e($avatarNames[$preset] ?? $preset) ?></span>
+                    <?php if ($active): ?><span class="pe-state">✓ Aktiv</span><?php endif; ?>
+                  </button>
+                  <?php endforeach; ?>
                 </div>
+              </form>
+            </section>
 
-                <div class="card mb-3" id="username">
-                    <div class="flex items-center gap-1" style="justify-content:space-between; flex-wrap:wrap; margin-bottom:14px;">
-                        <h3 style="margin:0;">✏️ Benutzername</h3>
-                        <?php if (!empty($usernameChange['ready'])): ?>
-                            <span class="badge <?= $usernameChange['free'] ? 'badge-level' : 'badge-cat' ?>">
-                                <?= $usernameChange['free'] ? '1 Änderung kostenlos' : 'kostenpflichtig' ?>
-                            </span>
-                        <?php endif; ?>
-                    </div>
-                    <p class="text-muted" style="font-size:.85rem; margin-top:0;">
-                        Aktuell: <strong><?= e($me['username']) ?></strong>
-                    </p>
-
-                    <?php if (empty($usernameChange['ready'])): ?>
-                        <div class="alert alert-warning" style="margin-bottom:0;">
-                            Die Benutzername-Änderung ist noch nicht verfügbar, weil die Datenbank-Migration fehlt.
-                            Bitte den Administrator informieren.
-                        </div>
-                    <?php else: ?>
-                        <p class="text-muted" style="font-size:.85rem;">
-                            <?php if ($usernameChange['free']): ?>
-                                Deine erste Änderung ist <strong>kostenlos</strong>. Danach kostet jede weitere
-                                Änderung <strong><?= nf($usernameChange['price']) ?> Punkte</strong>.
-                            <?php else: ?>
-                                Deine kostenlose Änderung ist verbraucht. Jede weitere Änderung kostet
-                                <strong><?= nf($usernameChange['price']) ?> Punkte</strong>.
-                                Verfügbar: <strong><?= nf($usernameBalance) ?> Punkte</strong>.
-                            <?php endif; ?>
-                        </p>
-                        <?php if (!$usernameChange['free'] && $usernameBalance < $usernameChange['price']): ?>
-                            <div class="alert alert-warning" style="margin-bottom:14px;">
-                                Dir fehlen <strong><?= nf($usernameChange['price'] - $usernameBalance) ?> Punkte</strong>
-                                für die nächste Änderung. Sammle zuerst weitere Punkte.
-                            </div>
-                        <?php endif; ?>
-
-                        <form method="post" action="<?= url('profile.php') ?>">
-                            <?= csrf_field() ?>
-                            <input type="hidden" name="action" value="username">
-                            <div class="field">
-                                <label for="username-new">Neuer Benutzername</label>
-                                <input class="input" type="text" id="username-new" name="new_username"
-                                       maxlength="20" pattern="[A-Za-z0-9_]{3,20}" required
-                                       value="<?= e($usernameDraft) ?>" autocomplete="username"
-                                       placeholder="z. B. PixelHunter">
-                                <div class="form-hint">3–20 Zeichen, nur Buchstaben, Zahlen und _</div>
-                            </div>
-                            <div class="field">
-                                <label for="username-current-password">Aktuelles Passwort</label>
-                                <input class="input" type="password" id="username-current-password"
-                                       name="current_password" required autocomplete="current-password">
-                            </div>
-                            <button type="submit" class="btn btn-primary btn-sm">
-                                <?= $usernameChange['free']
-                                    ? 'Kostenlos ändern'
-                                    : 'Für ' . nf($usernameChange['price']) . ' Punkte ändern' ?>
-                            </button>
-                        </form>
-                    <?php endif; ?>
+            <?php foreach ($peSections as $slot => $section):
+                $items = $ownedBySlot[$slot] ?? [];
+                if (!$items) continue;
+                $current = (string)($profile['cosmetics'][$slot] ?? '');
+            ?>
+            <section class="pe-section">
+              <h4><?= $section['icon'] ?> <?= e($section['title']) ?></h4>
+              <div class="pe-grid">
+                <?php foreach ($items as $item): $key = (string)$item['key']; $active = $current === $key; ?>
+                  <?php if ($active): ?>
+                  <div class="pe-tile is-active" aria-current="true">
+                    <span class="pe-preview"><?= store_cosmetic_preview($item) ?></span>
+                    <span class="pe-name"><?= e((string)$item['name']) ?></span>
+                    <span class="pe-state">✓ Aktiv</span>
+                  </div>
+                  <?php else: ?>
+                  <form method="post" action="<?= url('profile.php') ?>">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="cosmetic_equip">
+                    <input type="hidden" name="item" value="<?= e($key) ?>">
+                    <button type="submit" class="pe-tile">
+                      <span class="pe-preview"><?= store_cosmetic_preview($item) ?></span>
+                      <span class="pe-name"><?= e((string)$item['name']) ?></span>
+                    </button>
+                  </form>
+                  <?php endif; ?>
+                <?php endforeach; ?>
+                <?php if ($current === ''): ?>
+                <div class="pe-tile pe-tile-none is-active" aria-current="true">
+                  <span class="pe-preview">∅</span>
+                  <span class="pe-name"><?= e($section['empty']) ?></span>
+                  <span class="pe-state">✓ Aktiv</span>
                 </div>
-
-                <?php if (consent_schema_ready()): ?>
-                <div class="card mb-3">
-                    <h3 style="margin-bottom:14px;">🛡️ Daten &amp; Privatsphäre</h3>
-                    <p class="text-muted" style="font-size:.85rem; margin-top:0;">
-                        Geburtsdatum: <strong><?= !empty($profile['birthdate']) ? e(date('d.m.Y', strtotime($profile['birthdate']))) : '–' ?></strong>
-                        <?php if (!empty($profile['birthdate'])): ?>· Volljährigkeit bestätigt<?php endif; ?>
-                    </p>
-                    <form method="post" action="<?= url('profile.php') ?>">
-                        <?= csrf_field() ?>
-                        <input type="hidden" name="action" value="analytics">
-                        <label class="checkbox-row consent-check" style="margin-bottom:12px;">
-                            <input type="checkbox" name="analytics_consent" value="1" <?= !empty($profile['analytics_consent']) ? 'checked' : '' ?>>
-                            <span><strong>Analyse-Tracking erlauben</strong> (freiwillig): anonyme Seitenaufrufe, Gerät, Browser, Bildschirmgröße und grobe Region. Keine Werbung, keine Weitergabe an Dritte. Jederzeit widerrufbar.</span>
-                        </label>
-                        <button type="submit" class="btn btn-secondary btn-sm">Einstellung speichern</button>
-                        <a class="btn btn-ghost btn-sm" href="<?= url('datenschutz.php') ?>">Datenschutz</a>
-                    </form>
-                </div>
+                <?php else: ?>
+                <form method="post" action="<?= url('profile.php') ?>">
+                  <?= csrf_field() ?>
+                  <input type="hidden" name="action" value="cosmetic_unequip">
+                  <input type="hidden" name="slot" value="<?= e($slot) ?>">
+                  <button type="submit" class="pe-tile pe-tile-none">
+                    <span class="pe-preview">∅</span>
+                    <span class="pe-name"><?= e($section['empty']) ?></span>
+                  </button>
+                </form>
                 <?php endif; ?>
+              </div>
+            </section>
+            <?php endforeach; ?>
 
-                <div class="card mb-3" id="email">
-                    <h3 style="margin-bottom:14px;">📧 E-Mail-Adresse</h3>
-                    <p class="text-muted" style="font-size:.85rem; margin-top:0;">
-                        Aktuell: <strong><?= e($me['email']) ?></strong>
-                    </p>
-                    <div class="alert alert-warning" style="margin-bottom:14px;">
-                        <strong>⚠ Wichtig beim Ändern:</strong>
-                        Ein bestehendes Newsletter-Abo wird beendet und die alte Adresse aus dem Newsletter entfernt.
-                        Du musst dich danach mit der neuen Adresse neu für den Newsletter anmelden.
-                    </div>
-                    <form method="post" action="<?= url('profile.php') ?>">
-                        <?= csrf_field() ?>
-                        <input type="hidden" name="action" value="email">
-                        <div class="field">
-                            <label for="email-new">Neue E-Mail-Adresse</label>
-                            <input class="input" type="email" id="email-new" name="new_email"
-                                   maxlength="190" required autocomplete="email">
-                        </div>
-                        <div class="field">
-                            <label for="email-current-password">Aktuelles Passwort</label>
-                            <input class="input" type="password" id="email-current-password"
-                                   name="current_password" required autocomplete="current-password">
-                        </div>
-                        <button type="submit" class="btn btn-primary btn-sm">E-Mail-Adresse ändern</button>
-                    </form>
-                </div>
+            <?php if ($ownsShowcase): ?>
+            <section class="pe-section">
+              <h4>📌 Lieblingsspiel</h4>
+              <?php if ($showcaseEquipped): ?>
+              <form method="post" action="<?= url('profile.php') ?>" class="pe-showcase-form">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="showcase">
+                <select class="input" id="showcase-game" name="game_id" aria-label="Lieblingsspiel wählen">
+                  <option value="0" <?= $showcaseGameId === 0 ? 'selected' : '' ?>>Automatisch: meistgespielt</option>
+                  <?php foreach ($games as $pickGame): ?>
+                  <option value="<?= (int)$pickGame['id'] ?>" <?= $showcaseGameId === (int)$pickGame['id'] ? 'selected' : '' ?>><?= e($pickGame['name']) ?></option>
+                  <?php endforeach; ?>
+                </select>
+                <button type="submit" class="btn btn-secondary btn-sm">Speichern</button>
+              </form>
+              <form method="post" action="<?= url('profile.php') ?>" class="mt-1">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="cosmetic_unequip">
+                <input type="hidden" name="slot" value="showcase">
+                <button type="submit" class="btn btn-ghost btn-sm">Pin entfernen</button>
+              </form>
+              <?php else: ?>
+              <form method="post" action="<?= url('profile.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="cosmetic_equip">
+                <input type="hidden" name="item" value="showcase_pin">
+                <button type="submit" class="btn btn-secondary btn-sm">📌 Pin anzeigen</button>
+              </form>
+              <?php endif; ?>
+            </section>
+            <?php endif; ?>
 
-                <?php if (newsletter_schema_ready()): ?>
-                <div class="card mb-3" id="newsletter">
-                    <div class="flex items-center gap-1" style="justify-content:space-between; flex-wrap:wrap; margin-bottom:8px;">
-                        <h3 style="margin:0;">📬 Newsletter</h3>
-                        <?php if ($newsletter && $newsletter['status'] === 'active'): ?>
-                            <span class="badge badge-level">✓ Aktiv</span>
-                        <?php elseif ($newsletter && $newsletter['status'] === 'pending'): ?>
-                            <span class="badge">⏳ Wartet auf Bestätigung</span>
-                        <?php else: ?>
-                            <span class="badge">Nicht abonniert</span>
-                        <?php endif; ?>
-                    </div>
+            <?php if (!$hasOwnedExtras): ?>
+            <p class="text-muted" style="font-size:.85rem; margin:16px 0 0;">
+              Noch keine gekauften Extras – Rahmen, Themes, Titel und Namenseffekte findest du im
+              <a href="<?= url('shop.php?tab=style') ?>">Punkte-Shop</a>.
+            </p>
+            <?php endif; ?>
 
-                    <?php if ($newsletter && $newsletter['status'] === 'active'): ?>
-                        <p class="text-muted" style="font-size:.85rem; margin-top:0;">
-                            Du bist mit <strong><?= e($newsletter['email']) ?></strong> für den Newsletter angemeldet.
-                            Du bekommst gelegentlich Neuigkeiten, neue Spiele und Aktionen per E-Mail.
-                            Jede Mail enthält unten einen Abbestelllink.
-                        </p>
-                        <form method="post" action="<?= url('profile.php') ?>" onsubmit="return confirm('Newsletter wirklich abbestellen?');">
-                            <?= csrf_field() ?>
-                            <input type="hidden" name="action" value="newsletter">
-                            <input type="hidden" name="newsletter_action" value="unsubscribe">
-                            <button type="submit" class="btn btn-ghost btn-sm">Newsletter abbestellen</button>
-                        </form>
-                    <?php elseif ($newsletter && $newsletter['status'] === 'pending'): ?>
-                        <?php if ($newsletterMailFailed): ?>
-                        <div class="alert alert-error" style="margin-bottom:12px;">
-                            <strong>Die Bestätigungsmail konnte nicht versendet werden.</strong>
-                            Deine Anmeldung ist gespeichert, aber noch nicht aktiv. Bitte prüfe die Mailkonfiguration
-                            oder versuche es später erneut.
-                        </div>
-                        <?php else: ?>
-                        <div class="alert alert-success" style="margin-bottom:12px;">
-                            Fast geschafft: Wir haben dir eine Bestätigungsmail an <strong><?= e($newsletter['email']) ?></strong> geschickt.
-                            <strong>Erst nach dem Klick auf den Link bist du angemeldet.</strong>
-                            Prüfe auch den Spam-Ordner.
-                        </div>
-                        <?php endif; ?>
-                        <div class="flex gap-1 flex-wrap">
-                            <form method="post" action="<?= url('profile.php') ?>">
-                                <?= csrf_field() ?>
-                                <input type="hidden" name="action" value="newsletter">
-                                <button type="submit" class="btn btn-secondary btn-sm">Bestätigungsmail erneut senden</button>
-                            </form>
-                            <form method="post" action="<?= url('profile.php') ?>">
-                                <?= csrf_field() ?>
-                                <input type="hidden" name="action" value="newsletter">
-                                <input type="hidden" name="newsletter_action" value="unsubscribe">
-                                <button type="submit" class="btn btn-ghost btn-sm">Anmeldung abbrechen</button>
-                            </form>
-                        </div>
-                    <?php else: ?>
-                        <p class="text-muted" style="font-size:.85rem; margin-top:0;">
-                            Du bekommst Neuigkeiten, neue Spiele und Aktionen per E-Mail. Die Anmeldung ist freiwillig
-                            und jederzeit im Profil oder über den Abbestelllink in jeder Mail kündbar.
-                        </p>
-                        <form method="post" action="<?= url('profile.php') ?>">
-                            <?= csrf_field() ?>
-                            <input type="hidden" name="action" value="newsletter">
-                            <button type="submit" class="btn btn-primary btn-sm">Newsletter abonnieren</button>
-                        </form>
-                        <p class="text-muted" style="font-size:.78rem; margin:10px 0 0;">
-                            Double-Opt-in: Du bekommst zuerst eine Bestätigungsmail. Erst nach dem Klick bist du angemeldet.
-                        </p>
-                    <?php endif; ?>
-                </div>
-                <?php endif; ?>
-
-                <div class="card mb-3">
-                    <h3 style="margin-bottom:14px;">🗑️ Konto löschen</h3>
-                    <p class="text-muted" style="font-size:.85rem; margin-top:0;">
-                        Löscht dein Konto <strong>sofort und endgültig</strong> – ohne Wartezeit und ohne 30-Tage-Frist.
-                        Punkte, Bestwerte, Erfolge, Freunde, Partien und Statistiken werden mitgelöscht.
-                        Das lässt sich nicht rückgängig machen.
-                    </p>
-                    <form method="post" action="<?= url('profile.php') ?>"
-                          onsubmit="return confirm('Konto wirklich sofort und endgültig löschen?');">
-                        <?= csrf_field() ?>
-                        <input type="hidden" name="action" value="delete_account">
-                        <div class="field"><label>Aktuelles Passwort</label>
-                            <input class="input" type="password" name="current_password" required autocomplete="current-password"></div>
-                        <div class="field"><label>Zur Bestätigung „LÖSCHEN“ eintippen</label>
-                            <input class="input" type="text" name="confirm" required autocomplete="off" placeholder="LÖSCHEN"></div>
-                        <button type="submit" class="btn btn-danger btn-sm">Konto endgültig löschen</button>
-                    </form>
-                </div>
-
-                <div class="card">
-                    <h3 style="margin-bottom:14px;">🔑 Passwort ändern</h3>
-                    <form method="post" action="<?= url('profile.php') ?>">
-                        <?= csrf_field() ?>
-                        <input type="hidden" name="action" value="password">
-                        <div class="field"><label>Aktuelles Passwort</label>
-                            <input class="input" type="password" name="current_password" required></div>
-                        <div class="field"><label>Neues Passwort (mind. 8 Zeichen)</label>
-                            <input class="input" type="password" name="new_password" minlength="8" required></div>
-                        <div class="field"><label>Neues Passwort bestätigen</label>
-                            <input class="input" type="password" name="new_password_confirm" minlength="8" required></div>
-                        <button type="submit" class="btn btn-primary btn-sm">Passwort ändern</button>
-                    </form>
-                </div>
-                <?php endif; ?>
+            <div class="modal-actions profile-edit-actions">
+              <a class="btn btn-ghost" href="<?= url('profile.php') ?>" data-profile-edit-close>Schließen</a>
+              <a class="btn btn-secondary" href="<?= url('shop.php?tab=style') ?>">🛍️ Zum Shop</a>
+            </div>
+          </div>
+        </div>
+        <?php endif; ?>
             </div>
         </div>
     </div>
@@ -748,6 +561,101 @@ document.getElementById('btn-challenge')?.addEventListener('click', async functi
         btn.disabled = false;
     }
 });
+</script>
+<?php endif; ?>
+
+<?php if ($isOwn): ?>
+<script>
+(function () {
+    const overlay = document.getElementById('profile-edit');
+    const openBtn = document.getElementById('profile-edit-open');
+    if (!overlay || !openBtn) return;
+    const box = overlay.querySelector('.profile-edit-box');
+    const scrollKey = 'profileEditScroll';
+
+    function focusables() {
+        return Array.from(overlay.querySelectorAll('a[href], button:not([disabled]), input:not([type="hidden"]):not([disabled]), select:not([disabled])'));
+    }
+
+    function setOpen(open) {
+        overlay.classList.toggle('open', open);
+        overlay.inert = !open;
+        if (open) overlay.removeAttribute('aria-hidden');
+        else overlay.setAttribute('aria-hidden', 'true');
+        document.body.style.overflow = open ? 'hidden' : '';
+        if (window.history && history.replaceState) {
+            history.replaceState(null, '', open ? '?edit=1' : location.pathname);
+        }
+        if (!open) openBtn.focus();
+    }
+
+    if (overlay.classList.contains('open')) {
+        document.body.style.overflow = 'hidden';
+        // Nach einem Ausrüsten leitet das Formular neu auf ?edit=1 um: Die
+        // Scrollposition des Dialogs wird deshalb kurz zwischengespeichert.
+        let hashTarget = null;
+        if (location.hash.length > 1) {
+            const candidate = document.getElementById(location.hash.slice(1));
+            if (candidate && overlay.contains(candidate)) hashTarget = candidate;
+        }
+        try {
+            const saved = sessionStorage.getItem(scrollKey);
+            sessionStorage.removeItem(scrollKey);
+            if (saved !== null && !hashTarget && box) box.scrollTop = parseInt(saved, 10) || 0;
+        } catch (e) {}
+        if (hashTarget && box) {
+            // Deep-Link (z. B. von games.php) direkt zum Lieblingsspiel führen.
+            const top = hashTarget.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 16;
+            box.scrollTop = Math.max(0, top);
+        }
+        // Auch beim serverseitig geöffneten Editor liegt der Fokus im Dialog.
+        const start = focusables()[0];
+        if (start) start.focus({ preventScroll: true });
+    }
+
+    openBtn.addEventListener('click', function (event) {
+        event.preventDefault();
+        setOpen(true);
+        const first = focusables()[0];
+        if (first) first.focus();
+    });
+    overlay.querySelectorAll('[data-profile-edit-close]').forEach(function (el) {
+        el.addEventListener('click', function (event) {
+            event.preventDefault();
+            setOpen(false);
+        });
+    });
+    overlay.addEventListener('click', function (event) {
+        if (event.target === overlay) setOpen(false);
+    });
+    overlay.querySelectorAll('form').forEach(function (form) {
+        form.addEventListener('submit', function () {
+            try { sessionStorage.setItem(scrollKey, String(box ? box.scrollTop : 0)); } catch (e) {}
+        });
+    });
+    document.addEventListener('keydown', function (event) {
+        if (!overlay.classList.contains('open')) return;
+        if (event.key === 'Escape') { setOpen(false); return; }
+        if (event.key !== 'Tab') return;
+        // Fokus im Dialog halten (aria-modal).
+        const list = focusables();
+        if (!list.length) return;
+        if (!overlay.contains(document.activeElement)) {
+            event.preventDefault();
+            (event.shiftKey ? list[list.length - 1] : list[0]).focus();
+            return;
+        }
+        const first = list[0];
+        const last = list[list.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+        }
+    });
+})();
 </script>
 <?php endif; ?>
 
