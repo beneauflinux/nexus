@@ -349,6 +349,17 @@ function nf($number): string
     return number_format((float)$number, 0, ',', '.');
 }
 
+/** Bilanz-Karte für Profil und Dashboard: Siege, Niederlagen und Unentschieden in einer Karte. */
+function stat_record_card(int $wins, int $losses, int $draws): string
+{
+    return '<div class="stat-card stat-record">'
+        . '<span class="stat-icon">🥇</span>'
+        . '<span class="stat-record-row"><strong>' . nf($wins) . '</strong><span>Siege</span></span>'
+        . '<span class="stat-record-row"><strong>' . nf($losses) . '</strong><span>Niederlagen</span></span>'
+        . '<span class="stat-record-row"><strong>' . nf($draws) . '</strong><span>Unentschieden</span></span>'
+        . '</div>';
+}
+
 /** Nur erlaubte Schwierigkeitsgrade durchlassen */
 function valid_difficulty(?string $d, bool $allowBoss = false): bool
 {

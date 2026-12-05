@@ -731,6 +731,16 @@ select.input option { background: var(--surface); color: var(--text); }
   gap: 16px;
 }
 
+/* Dashboard-Statistik: vier Karten bilden ab 760 px eine Zeile, darunter 2 + 2
+   und auf sehr schmalen Handys eine Spalte – nie eine einzelne Karte allein. */
+.stats-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 760px) {
+  .stats-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 379px) {
+  .stats-grid-4 { grid-template-columns: 1fr; }
+}
+
 .stat-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -750,6 +760,20 @@ select.input option { background: var(--surface); color: var(--text); }
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 .stat-card .stat-label { color: var(--muted); font-size: .82rem; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; }
+/* Bilanz-Karte für Profil und Dashboard: Siege, Niederlagen und Unentschieden
+   stehen als kompakte Liste in einer Karte und bleiben auch schmal lesbar. */
+.stat-card.stat-record { gap: 2px; }
+.stat-card .stat-record-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; min-width: 0; }
+.stat-card .stat-record-row strong {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(135deg, #fff, #c4b5fd);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.stat-card .stat-record-row span { color: var(--text-dim); font-size: .78rem; font-weight: 600; }
 
 /* Schach-Elo im Profil */
 .chess-elo-row {
@@ -1216,6 +1240,20 @@ select.input option { background: var(--surface); color: var(--text); }
 .profile-head .ph-info { flex: 1; min-width: 260px; }
 .profile-head .ph-info h1 { margin: 0 0 4px; font-size: 1.6rem; }
 .profile-head .ph-meta { color: var(--muted); font-size: .9rem; }
+
+/* Fünf Statistik-Karten: eine Zeile ab 960 px, darunter 3 + 2, auf Handys
+   2 + 2 mit der letzten Karte über die volle Breite – keine einzelne Karte. */
+.profile-view .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (min-width: 960px) {
+  .profile-view .stats-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (max-width: 639px) {
+  .profile-view .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .profile-view .stats-grid > .stat-card:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 379px) {
+  .profile-view .stats-grid { grid-template-columns: 1fr; }
+}
 
 /* ------------------------------------------------------------------ Footer */
 
@@ -2120,11 +2158,77 @@ body.consent-open { overflow: hidden; }
   font-weight: 700;
   letter-spacing: .02em;
 }
-.profile-head.theme-midnight { background: linear-gradient(135deg, rgba(30,41,59,.72), rgba(15,23,42,.25)); border-radius: var(--radius); padding: 16px; }
-.profile-head.theme-sunset { background: linear-gradient(135deg, rgba(124,45,18,.42), rgba(88,28,135,.24)); border-radius: var(--radius); padding: 16px; }
-.profile-head.theme-matrix { background: linear-gradient(135deg, rgba(6,78,59,.56), rgba(15,23,42,.2)); border-radius: var(--radius); padding: 16px; }
-.profile-head.theme-sakura { background: linear-gradient(135deg, rgba(131,24,67,.42), rgba(76,29,149,.22)); border-radius: var(--radius); padding: 16px; }
-.profile-head.theme-cosmos { background: radial-gradient(circle at 15% 20%, rgba(34,211,238,.2), transparent 35%), linear-gradient(135deg, rgba(49,46,129,.58), rgba(15,23,42,.2)); border-radius: var(--radius); padding: 16px; }
+/* Profil-Themes färben das ganze Profil statt eines kleinen Kastens im Kasten:
+   Der Verlauf liegt direkt auf der Kopfkarte und tönt zusätzlich alle Karten,
+   Statistikfelder und Elo-Boxen. Gesteuert wird alles über CSS-Variablen. */
+.profile-view {
+  --pt-card-a: rgba(139, 92, 246, 0);
+  --pt-card-b: rgba(34, 211, 238, 0);
+  --pt-head-a: rgba(30, 41, 59, 0);
+  --pt-head-b: rgba(15, 23, 42, 0);
+  --pt-glow: transparent;
+  --pt-line: var(--border);
+}
+.profile-view.theme-midnight {
+  --pt-card-a: rgba(51, 65, 85, .42);
+  --pt-card-b: rgba(49, 46, 129, .26);
+  --pt-head-a: rgba(51, 65, 85, .95);
+  --pt-head-b: rgba(49, 46, 129, .6);
+  --pt-glow: rgba(148, 163, 184, .18);
+  --pt-line: rgba(148, 163, 184, .28);
+}
+.profile-view.theme-sunset {
+  --pt-card-a: rgba(124, 45, 18, .38);
+  --pt-card-b: rgba(88, 28, 135, .26);
+  --pt-head-a: rgba(154, 52, 18, .75);
+  --pt-head-b: rgba(88, 28, 135, .6);
+  --pt-glow: rgba(251, 146, 60, .28);
+  --pt-line: rgba(251, 146, 60, .3);
+}
+.profile-view.theme-matrix {
+  --pt-card-a: rgba(6, 78, 59, .5);
+  --pt-card-b: rgba(15, 23, 42, .3);
+  --pt-head-a: rgba(6, 95, 70, .85);
+  --pt-head-b: rgba(15, 23, 42, .6);
+  --pt-glow: rgba(52, 211, 153, .25);
+  --pt-line: rgba(52, 211, 153, .3);
+}
+.profile-view.theme-sakura {
+  --pt-card-a: rgba(157, 23, 77, .36);
+  --pt-card-b: rgba(76, 29, 149, .26);
+  --pt-head-a: rgba(157, 23, 77, .72);
+  --pt-head-b: rgba(76, 29, 149, .62);
+  --pt-glow: rgba(244, 114, 182, .3);
+  --pt-line: rgba(244, 114, 182, .32);
+}
+.profile-view.theme-cosmos {
+  --pt-card-a: rgba(49, 46, 129, .5);
+  --pt-card-b: rgba(34, 211, 238, .1);
+  --pt-head-a: rgba(49, 46, 129, .85);
+  --pt-head-b: rgba(15, 23, 42, .55);
+  --pt-glow: rgba(34, 211, 238, .26);
+  --pt-line: rgba(34, 211, 238, .3);
+}
+.profile-view .card,
+.profile-view .stat-card {
+  border-color: var(--pt-line);
+  background: linear-gradient(150deg, var(--pt-card-a), var(--pt-card-b)), var(--surface);
+}
+/* Kopfkarte: kräftiger Verlauf plus weicher Lichtfleck, randlos bis zur Kante. */
+.profile-view .profile-card {
+  background:
+    radial-gradient(circle at 12% 15%, var(--pt-glow), transparent 45%),
+    linear-gradient(135deg, var(--pt-head-a), var(--pt-head-b)),
+    var(--surface);
+}
+.profile-view .chess-elo-item {
+  border-color: var(--pt-line);
+  background: linear-gradient(var(--pt-card-b), var(--pt-card-b)), var(--bg-soft);
+}
+/* Der kräftige Kopf-Verlauf braucht für Meta- und XP-Zeile mehr Kontrast;
+   ohne Theme bleibt die gewohnte, etwas dezentere Farbe. */
+.profile-view.has-theme .profile-card .ph-meta,
+.profile-view.has-theme .profile-card .text-muted { color: var(--text-dim); }
 
 .name-effect-glow { text-shadow: 0 0 12px rgba(34,211,238,.8); }
 .name-effect-gradient { background: var(--gradient-bright); -webkit-background-clip: text; background-clip: text; color: transparent; }

@@ -136,6 +136,11 @@ foreach (daily_games() as $key => $cfg) {
     $finished = $attempt && $attempt['finished_at'] !== null;
     $dailyGame = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$key]);
     $locked = $dailyGame !== null && !store_game_unlocked((int)$user['id'], $dailyGame);
+    $resultText = null;
+    if ($finished && $key === 'connect-four') {
+        $cfResult = daily_connect_four_result($attempt);
+        $resultText = $cfResult['label'] . ($cfResult['won'] ? ' · ' . daily_connect_four_time($cfResult) : '');
+    }
     $dailyItems[] = [
         'key'        => $key,
         'label'      => $cfg['label'],
@@ -148,6 +153,7 @@ foreach (daily_games() as $key => $cfg) {
         'score'      => $finished ? (int)$attempt['score_value'] : null,
         'score_text' => $finished ? daily_value($key, (int)$attempt['score_value']) : null,
         'score_label'=> (string)$cfg['score_label'],
+        'result_text'=> $resultText,
         'levels'     => (int)($cfg['levels'] ?? 0),
         'points'     => $finished ? (int)$attempt['points'] : null,
         'rank'       => $finished
@@ -215,7 +221,12 @@ page_header([
                         <strong><?= e($d['label']) ?> <span class="badge badge-<?= e($d['difficulty']) ?>"><?= e(difficulty_label($d['difficulty'])) ?></span></strong>
                         <span>
                             <?php if ($d['finished']): ?>
-                                Gewertet<?= $d['rank'] ? ' · Rang #' . nf($d['rank']) : '' ?><?= $d['assisted'] ? ' · Tipp-Hilfe' : '' ?> · <?= e($d['score_text']) ?> <?= e($d['score_label']) ?> · <?= nf($d['points']) ?> Punkte
+                                Gewertet<?= $d['rank'] ? ' · Rang #' . nf($d['rank']) : '' ?><?= $d['assisted'] ? ' · Tipp-Hilfe' : '' ?>
+                                <?php if ($d['result_text'] !== null): ?>
+                                    · <?= e($d['result_text']) ?>
+                                <?php else: ?>
+                                    · <?= e($d['score_text']) ?> <?= e($d['score_label']) ?> · <?= nf($d['points']) ?> Punkte
+                                <?php endif; ?>
                             <?php elseif ($d['locked']): ?>
                                 Premium-Spiel – zum Spielen freischalten
                             <?php elseif ($d['started']): ?>
@@ -230,7 +241,7 @@ page_header([
                             <span class="badge badge-ach">🔒 Premium<?= $d['unlock_price'] > 0 ? ' · ' . nf($d['unlock_price']) . ' 💠' : '' ?></span>
                             <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>?daily=1">Freischalten</a>
                         <?php elseif ($d['finished']): ?>
-                            <span class="daily-score"><?= e($d['score_text']) ?></span>
+                            <span class="daily-score"><?= e($d['result_text'] ?? $d['score_text']) ?></span>
                             <a class="btn btn-ghost btn-sm" href="<?= url('daily.php?game=' . urlencode($d['key'])) ?>">Rangliste</a>
                         <?php elseif ($d['started']): ?>
                             <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>?daily=1">Fortsetzen ▶</a>
@@ -295,12 +306,10 @@ page_header([
         </div>
 
         <!-- Statistik-Karten -->
-        <div class="stats-grid mb-3">
+        <div class="stats-grid stats-grid-4 mb-3">
             <div class="stat-card"><span class="stat-icon">💠</span><span class="stat-value"><?= nf($user['total_points']) ?></span><span class="stat-label">Gesamtpunkte</span></div>
             <div class="stat-card"><span class="stat-icon">🎯</span><span class="stat-value"><?= nf($user['games_played']) ?></span><span class="stat-label">Partien</span></div>
-            <div class="stat-card"><span class="stat-icon">🥇</span><span class="stat-value"><?= nf($user['wins']) ?></span><span class="stat-label">Siege</span></div>
-            <div class="stat-card"><span class="stat-icon">📉</span><span class="stat-value"><?= nf($user['losses']) ?></span><span class="stat-label">Niederlagen</span></div>
-            <div class="stat-card"><span class="stat-icon">🤝</span><span class="stat-value"><?= nf($user['draws']) ?></span><span class="stat-label">Unentschieden</span></div>
+            <?= stat_record_card((int)$user['wins'], (int)$user['losses'], (int)$user['draws']) ?>
             <div class="stat-card"><span class="stat-icon">⭐</span><span class="stat-value">Lv. <?= $lvl ?></span><span class="stat-label">Aktuelles Level</span></div>
         </div>
 

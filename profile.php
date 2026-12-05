@@ -269,23 +269,25 @@ if ($me && !$isOwn) {
     }
 }
 
+// Kosmetik einmal bestimmen: Das Profil-Theme gilt für die ganze Seite.
+$themeClass = store_cosmetic_class((string)($profile['cosmetics']['profile_theme'] ?? ''));
+$nameEffect = store_cosmetic_class((string)($profile['cosmetics']['name_effect'] ?? ''));
+$profileTitle = store_title_text((string)($profile['cosmetics']['title'] ?? ''));
+
+$profileClasses = trim('profile-view ' . ($themeClass !== '' ? 'has-theme ' . $themeClass : ''));
+
 page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, 'nav' => 'profile']);
 ?>
 
-<main>
+<main class="<?= e($profileClasses) ?>">
     <div class="container section">
 
         <?php if ($notice): ?><div class="alert alert-success">✔ <?= e($notice) ?></div><?php endif; ?>
         <?php if ($error): ?><div class="alert alert-error">⚠ <?= e($error) ?></div><?php endif; ?>
 
         <!-- Profil-Kopf -->
-        <div class="card mb-3">
-            <?php
-            $themeClass = store_cosmetic_class((string)($profile['cosmetics']['profile_theme'] ?? ''));
-            $nameEffect = store_cosmetic_class((string)($profile['cosmetics']['name_effect'] ?? ''));
-            $profileTitle = store_title_text((string)($profile['cosmetics']['title'] ?? ''));
-            ?>
-            <div class="profile-head <?= e($themeClass) ?>">
+        <div class="card profile-card mb-3">
+            <div class="profile-head">
                 <?= avatar_html($profile, 88) ?>
                 <div class="ph-info">
                     <h1 class="flex items-center gap-1">
@@ -350,9 +352,7 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
             <div class="stat-card"><span class="stat-icon">💠</span><span class="stat-value"><?= nf($profile['total_points']) ?></span><span class="stat-label">Punkte</span></div>
             <div class="stat-card"><span class="stat-icon">🛍️</span><span class="stat-value"><?= nf(max(0, (int)$profile['total_points'] - (int)$profile['points_spent'])) ?></span><span class="stat-label">Verfügbar</span></div>
             <div class="stat-card"><span class="stat-icon">🎯</span><span class="stat-value"><?= nf($profile['games_played']) ?></span><span class="stat-label">Partien</span></div>
-            <div class="stat-card"><span class="stat-icon">🥇</span><span class="stat-value"><?= nf($profile['wins']) ?></span><span class="stat-label">Siege</span></div>
-            <div class="stat-card"><span class="stat-icon">📉</span><span class="stat-value"><?= nf($profile['losses']) ?></span><span class="stat-label">Niederlagen</span></div>
-            <div class="stat-card"><span class="stat-icon">🤝</span><span class="stat-value"><?= nf($profile['draws']) ?></span><span class="stat-label">Unentschieden</span></div>
+            <?= stat_record_card((int)$profile['wins'], (int)$profile['losses'], (int)$profile['draws']) ?>
             <div class="stat-card"><span class="stat-icon">🏆</span><span class="stat-value"><?= count($unlockedMap) ?>/<?= count($allAch) ?></span><span class="stat-label">Achievements</span></div>
         </div>
 

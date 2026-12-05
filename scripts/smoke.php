@@ -2803,6 +2803,22 @@ try {
     check('Dashboard listet sechs Quests', substr_count($questPage, 'class="quest-item') === 6,
         'gefunden=' . substr_count($questPage, 'class="quest-item'));
 
+    // Profil und Dashboard teilen dieselbe Bilanz-Karte: Siege, Niederlagen und
+    // Unentschieden stehen zusammen in einer Karte statt in drei Einzelkarten.
+    check('Dashboard fasst Siege, Niederlagen und Unentschieden in einer Bilanz-Karte zusammen',
+        substr_count($questPage, 'class="stat-card stat-record"') === 1
+        && substr_count($questPage, 'class="stat-record-row"') === 3
+        && substr_count($questPage, 'class="stat-card"') === 3
+        && str_contains($questPage, '<span>Siege</span>')
+        && str_contains($questPage, '<span>Niederlagen</span>')
+        && str_contains($questPage, '<span>Unentschieden</span>'),
+        'Karten=' . substr_count($questPage, 'class="stat-card"') . ', Bilanz-Zeilen=' . substr_count($questPage, 'class="stat-record-row"'));
+    $profilePage = $clientA->request('GET', '/profile.php')['body'];
+    check('Profil zeigt dieselbe Bilanz-Karte',
+        substr_count($profilePage, 'class="stat-card stat-record"') === 1
+        && substr_count($profilePage, 'class="stat-record-row"') === 3,
+        'Bilanz-Zeilen=' . substr_count($profilePage, 'class="stat-record-row"'));
+
     echo "\nSpiele-Bibliothek\n";
     $gamesPage = $clientA->request('GET', '/games.php')['body'];
     preg_match_all('~data-plays="(\d+)"~', $gamesPage, $playsMatch);
