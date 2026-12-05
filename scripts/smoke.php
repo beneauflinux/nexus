@@ -2499,9 +2499,17 @@ try {
     echo "\nBlock Blast: echter Touch über CDP\n";
     $bbTouch = smoke_blockblast_touch($baseUrl);
     if ($bbTouch === null) {
-        skip('Block Blast: echter Touch hält den Zeiger gefangen', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
-        skip('Block Blast: touch-action:none verhindert Scrollen beim Touch-Drag', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
-        skip('Block Blast: echter Touch setzt den Block am Anker ab', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+        $bbMissing = 'kein Chromium gefunden (SMOKE_CHROME setzen)';
+        if (getenv('SMOKE_REQUIRE_BROWSER') === '1') {
+            // In CI darf der echte Touch-Pfad nicht stillschweigend ausfallen.
+            check('Block Blast: echter Touch hält den Zeiger gefangen', false, $bbMissing);
+            check('Block Blast: touch-action:none verhindert Scrollen beim Touch-Drag', false, $bbMissing);
+            check('Block Blast: echter Touch setzt den Block am Anker ab', false, $bbMissing);
+        } else {
+            skip('Block Blast: echter Touch hält den Zeiger gefangen', $bbMissing);
+            skip('Block Blast: touch-action:none verhindert Scrollen beim Touch-Drag', $bbMissing);
+            skip('Block Blast: echter Touch setzt den Block am Anker ab', $bbMissing);
+        }
     } elseif (isset($bbTouch['error'])) {
         check('Block Blast: echter Touch hält den Zeiger gefangen', false, (string)$bbTouch['error']);
         check('Block Blast: touch-action:none verhindert Scrollen beim Touch-Drag', false, (string)$bbTouch['error']);

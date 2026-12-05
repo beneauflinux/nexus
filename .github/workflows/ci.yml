@@ -102,6 +102,9 @@ jobs:
       - name: Ablauftests (Server + Smoke + Reversi + Admin-Login)
         env:
           NEXUS_TEST_DB: '1'
+          # Der echte Touch-Test braucht Chromium; ein fehlender Browser
+          # darf in CI nicht als erfolgreicher Skip durchgehen.
+          SMOKE_REQUIRE_BROWSER: '1'
         run: php scripts/test-all.php
 
       - name: Server-Log bei Abbruch
