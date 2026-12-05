@@ -33,6 +33,7 @@ if (!extension_loaded('pdo_mysql')) {
 require __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/lib/test-guard.php';
 require_once __DIR__ . '/lib/maze-solver.php';
+require_once __DIR__ . '/lib/chrome-cdp.php';
 
 // Keine Wegwerf-Konten in einer produktiven Datenbank anlegen – nur mit
 // ausdrücklicher Freigabe (NEXUS_TEST_DB=1) laufen lassen.
@@ -309,6 +310,123 @@ function smoke_chrome(): ?string
         if (is_file($path)) return $path;
     }
     return null;
+}
+
+/** Startet Chrome mit CDP-Port; gibt den Prozess-Handle zurück. */
+function smoke_cdp_start(string $chrome, int $port, string $profile, string $log)
+{
+    // Array-Form: unter Unix startet Chrome direkt statt über eine Shell.
+    // Nur so beendet proc_terminate() später den Browser und nicht nur die Shell.
+    $cmd = [
+        $chrome,
+        '--headless=new',
+        '--disable-gpu',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--remote-debugging-port=' . $port,
+        '--remote-allow-origins=*',
+        '--user-data-dir=' . $profile,
+        '--window-size=390,844',
+        'about:blank',
+    ];
+    $descriptors = [
+        0 => ['pipe', 'r'],
+        1 => ['file', $log, 'a'],
+        2 => ['file', $log, 'a'],
+    ];
+    $pipes = [];
+    $proc = @proc_open($cmd, $descriptors, $pipes);
+    if (!is_resource($proc)) {
+        throw new RuntimeException('Chrome konnte nicht gestartet werden.');
+    }
+    if (isset($pipes[0]) && is_resource($pipes[0])) fclose($pipes[0]);
+    return $proc;
+}
+
+/** Liefert die WebSocket-URL der ersten CDP-Page. */
+function smoke_cdp_page_target(int $port, string $log): string
+{
+    $deadline = microtime(true) + 15;
+    $created = false;
+
+    while (microtime(true) < $deadline) {
+        $ch = curl_init('http://127.0.0.1:' . $port . '/json/list');
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 1,
+            CURLOPT_TIMEOUT => 2,
+        ]);
+        $json = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        if ($code === 200 && is_string($json)) {
+            $targets = json_decode($json, true);
+            if (is_array($targets)) {
+                foreach ($targets as $target) {
+                    if (($target['type'] ?? '') === 'page' && !empty($target['webSocketDebuggerUrl'])) {
+                        return (string)$target['webSocketDebuggerUrl'];
+                    }
+                }
+            }
+        }
+
+        if (!$created && microtime(true) > $deadline - 10) {
+            $created = true;
+            $ch = curl_init('http://127.0.0.1:' . $port . '/json/new?about:blank');
+            curl_setopt_array($ch, [
+                CURLOPT_CUSTOMREQUEST => 'PUT',
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 1,
+                CURLOPT_TIMEOUT => 2,
+            ]);
+            curl_exec($ch);
+            curl_close($ch);
+        }
+        usleep(100000);
+    }
+
+    $tail = is_file($log) ? substr((string)file_get_contents($log), -1200) : '';
+    throw new RuntimeException('CDP-Endpunkt nicht erreichbar.' . ($tail !== '' ? ' ' . $tail : ''));
+}
+
+/** Beendet den Chrome-Prozess und räumt Profil/Log auf. */
+function smoke_cdp_stop($proc, string $profile, string $log): void
+{
+    if (is_resource($proc)) {
+        $status = proc_get_status($proc);
+        $pid = (int)($status['pid'] ?? 0);
+        if (PHP_OS_FAMILY === 'Windows' && $pid > 0 && !empty($status['running'])) {
+            @exec('taskkill /F /T /PID ' . $pid . ' 2>NUL');
+        } else {
+            @proc_terminate($proc, 15);
+            $deadline = microtime(true) + 2;
+            while (microtime(true) < $deadline) {
+                $status = proc_get_status($proc);
+                if (empty($status['running'])) break;
+                usleep(50000);
+            }
+            if (!empty($status['running'])) @proc_terminate($proc, 9);
+        }
+        @proc_close($proc);
+    }
+
+    if (is_dir($profile)) {
+        // Chrome gibt Dateihandles erst kurz nach dem Prozessende frei.
+        usleep(300000);
+        for ($attempt = 0; $attempt < 20; $attempt++) {
+            $items = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($profile, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::CHILD_FIRST
+            );
+            foreach ($items as $item) {
+                $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+            }
+            @rmdir($profile);
+            if (!is_dir($profile)) break;
+            usleep(100000);
+        }
+    }
+    @unlink($log);
 }
 
 /**
@@ -926,6 +1044,459 @@ HTML;
             }
             @rmdir($profile);
         }
+    }
+}
+
+/** Liefert einen freien lokalen TCP-Port für Chrome CDP. */
+function smoke_cdp_free_port(): int
+{
+    $server = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+    if (is_resource($server)) {
+        $name = (string)stream_socket_get_name($server, false);
+        fclose($server);
+        $pos = strrpos($name, ':');
+        if ($pos !== false) return (int)substr($name, $pos + 1);
+    }
+    return random_int(9300, 9900);
+}
+
+/**
+ * Browser: Echter mobiler Touch-Drag über das Chrome DevTools Protocol.
+ *
+ * Anders als smoke_blockblast_drag() werden hier echte Touch-Ereignisse
+ * (Input.dispatchTouchEvent) gesendet. Dadurch laufen Pointer-Capture und
+ * touch-action durch den nativen Browser-Input-Pfad. Geprüft werden
+ * Capture, Scroll-Stabilität sowie Anker, Geist und Abwurf.
+ *
+ * @return array{ok?:bool,expected?:array,actual?:array,error?:string}|null
+ *         null = kein Browser gefunden
+ */
+function smoke_blockblast_touch(string $baseUrl): ?array
+{
+    $chrome = smoke_chrome();
+    if ($chrome === null) return null;
+
+    $state = [
+        'v' => 1,
+        'started' => true,
+        'finished' => false,
+        'score' => 0,
+        'lines' => 0,
+        'streak' => 0,
+        'maxClear' => 0,
+        'piecesPlaced' => 0,
+        'duration' => 0,
+        'board' => array_fill(0, 64, null),
+        'pieces' => [
+            ['s' => 8, 'c' => 2, 'u' => false], // 2×2-Quadrat
+            ['s' => 0, 'c' => 0, 'u' => true],
+            ['s' => 0, 'c' => 0, 'u' => true],
+        ],
+    ];
+    $stateJson = json_encode($state, JSON_UNESCAPED_UNICODE);
+    $bootstrap = "(function(){try{localStorage.setItem('nexus_cookie_notice_v2','necessary');"
+        . "localStorage.setItem('nxs_save_blockblast',JSON.stringify(" . $stateJson . "));}catch(e){}})();";
+
+    $port = smoke_cdp_free_port();
+    $profile = sys_get_temp_dir() . '/nx_smoke_cdp_' . bin2hex(random_bytes(4));
+    $log = sys_get_temp_dir() . '/nx_smoke_cdp_' . bin2hex(random_bytes(4)) . '.log';
+    @mkdir($profile, 0700, true);
+    $proc = null;
+    $cdp = null;
+
+    try {
+        $proc = smoke_cdp_start($chrome, $port, $profile, $log);
+        $cdp = new ChromeCdp(smoke_cdp_page_target($port, $log));
+        $cdp->call('Page.enable');
+        $cdp->call('Runtime.enable');
+        $cdp->call('Emulation.setDeviceMetricsOverride', [
+            'width' => 390,
+            'height' => 844,
+            'deviceScaleFactor' => 1,
+            'mobile' => true,
+        ]);
+        $cdp->call('Emulation.setTouchEmulationEnabled', [
+            'enabled' => true,
+            'maxTouchPoints' => 5,
+        ]);
+        $cdp->call('Page.addScriptToEvaluateOnNewDocument', ['source' => $bootstrap]);
+        $cdp->navigate($baseUrl . '/games/block-blast/', '/games/block-blast/');
+
+        $ready = null;
+        $deadline = microtime(true) + 20;
+        while (microtime(true) < $deadline) {
+            try {
+                $probe = $cdp->evaluate(<<<'JS'
+(() => {
+  const resume = [...document.querySelectorAll('.modal-box button')]
+    .find((b) => b.textContent.includes('Fortsetzen'));
+  if (resume) { resume.click(); return { clicked: true }; }
+  const slot = document.querySelector('#blast-tray .blast-slot[data-slot="0"]');
+  const used = document.querySelectorAll('#blast-tray .blast-slot.is-used').length;
+  const board = [...document.querySelectorAll('#blast-board .blast-cell')]
+    .filter((el) => /(^|\s)c\d+/.test(el.className)).length;
+  return { clicked: false, slot: !!slot, used, board };
+})()
+JS
+                );
+            } catch (Throwable $e) {
+                usleep(100000);
+                continue;
+            }
+            if (is_array($probe)) {
+                if (!empty($probe['clicked'])) {
+                    usleep(200000);
+                    continue;
+                }
+                if (!empty($probe['slot']) && (int)($probe['used'] ?? 0) === 2
+                    && (int)($probe['board'] ?? -1) === 0) {
+                    $ready = $probe;
+                    break;
+                }
+            }
+            usleep(100000);
+        }
+        if ($ready === null) {
+            return ['error' => 'Test-Spielstand wurde nicht geladen.'];
+        }
+
+        $scrollInfo = $cdp->evaluate(<<<'JS'
+(() => {
+  const w = window, d = document;
+  d.documentElement.style.scrollBehavior = 'auto';
+  const slot = d.querySelector('#blast-tray .blast-slot[data-slot="0"]');
+  const mini = slot.querySelectorAll('.blast-mini')[3];
+  const target = d.querySelector('#blast-board .blast-cell[data-idx="9"]');
+  const targetTop = target.getBoundingClientRect().top + w.scrollY;
+  const miniBottom = mini.getBoundingClientRect().bottom + w.scrollY;
+  const maxScroll = Math.max(0, d.documentElement.scrollHeight - w.innerHeight);
+  let scroll = Math.max(0, Math.min(maxScroll, targetTop - 120));
+  if (miniBottom - scroll > w.innerHeight - 16) {
+    scroll = Math.max(0, Math.min(maxScroll, miniBottom - w.innerHeight + 16));
+  }
+  w.scrollTo(0, scroll);
+  return { scroll, maxScroll };
+})()
+JS
+        );
+        usleep(200000);
+
+        $layout = $cdp->evaluate(<<<'JS'
+(() => {
+  const w = window, d = document;
+  const slot = d.querySelector('#blast-tray .blast-slot[data-slot="0"]');
+  const mini = slot.querySelectorAll('.blast-mini')[3];
+  const target = d.querySelector('#blast-board .blast-cell[data-idx="9"]');
+  const mr = mini.getBoundingClientRect();
+  const tr = target.getBoundingClientRect();
+  const sx = mr.left + mr.width / 2, sy = mr.top + mr.height / 2;
+  const startEl = document.elementFromPoint(sx, sy);
+  return {
+    scrollY: w.scrollY,
+    inner: [w.innerWidth, w.innerHeight],
+    mini: { x: sx, y: sy, top: mr.top, bottom: mr.bottom, width: mr.width, height: mr.height },
+    target: { x: tr.left + tr.width / 2, y: tr.top + tr.height / 2, top: tr.top, bottom: tr.bottom, width: tr.width, height: tr.height },
+    startAt: startEl ? {
+      cls: startEl.className,
+      tag: startEl.tagName,
+      isBlock: startEl.classList.contains('is-block'),
+      inSlot0: slot.contains(startEl),
+      slot: startEl.closest('.blast-slot') ? startEl.closest('.blast-slot').dataset.slot : null
+    } : null,
+    miniVisible: mr.top >= 0 && mr.bottom <= w.innerHeight,
+    targetVisible: tr.top >= 0 && tr.bottom <= w.innerHeight,
+    slotTouchAction: getComputedStyle(slot).touchAction,
+    miniTouchAction: getComputedStyle(mini).touchAction
+  };
+})()
+JS
+        );
+        if (!is_array($scrollInfo)
+            || (int)($scrollInfo['maxScroll'] ?? 0) <= 0
+            || (int)($scrollInfo['scroll'] ?? 0) <= 0) {
+            return ['error' => 'Seite bietet keinen Scrollraum für den touch-action-Nachweis: ' . json_encode($scrollInfo)];
+        }
+        if (!is_array($layout)
+            || empty($layout['miniVisible'])
+            || empty($layout['targetVisible'])
+            || empty($layout['mini'])
+            || empty($layout['target'])) {
+            return ['error' => 'Tray oder Zielzelle ist im mobilen Viewport nicht sichtbar: ' . json_encode($layout)];
+        }
+
+        $cdp->evaluate(<<<'JS'
+(() => {
+  window.__touchProbe = { down: null, moves: [], up: null, cancel: null };
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    window.__touchProbe.down = {
+      id: e.pointerId, target: e.target.className, tag: e.target.tagName,
+      isBlock: e.target.classList.contains('is-block'),
+      slot: e.target.closest('.blast-slot') ? e.target.closest('.blast-slot').dataset.slot : null
+    };
+  }, true);
+  document.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'touch') return;
+    window.__touchProbe.moves.push({ id: e.pointerId, target: e.target.className, tag: e.target.tagName });
+  }, true);
+  document.addEventListener('pointerup', (e) => {
+    if (e.pointerType !== 'touch') return;
+    window.__touchProbe.up = { id: e.pointerId, target: e.target.className, tag: e.target.tagName };
+  }, true);
+  document.addEventListener('pointercancel', (e) => {
+    if (e.pointerType !== 'touch') return;
+    window.__touchProbe.cancel = { id: e.pointerId, target: e.target.className };
+  }, true);
+  return true;
+})()
+JS
+        );
+
+        $startX = (float)$layout['mini']['x'];
+        $startY = (float)$layout['mini']['y'];
+        $cdp->touch('touchStart', [['x' => $startX, 'y' => $startY, 'id' => 1]]);
+        usleep(150000);
+
+        $afterStart = $cdp->evaluate(<<<'JS'
+(() => {
+  const p = window.__touchProbe;
+  const slot = document.querySelector('#blast-tray .blast-slot[data-slot="0"]');
+  return {
+    down: p.down,
+    capture: !!(p.down && slot.hasPointerCapture(p.down.id)),
+    scrollY: window.scrollY,
+    hint: document.querySelector('#blast-hint').getBoundingClientRect().height,
+    selected: slot.className
+  };
+})()
+JS
+        );
+
+        $targetX = (float)$layout['target']['x'];
+        $targetY = (float)$layout['target']['y'];
+        $initialX = $targetX;
+        $initialY = $targetY + 80;
+        $cdp->touch('touchMove', [['x' => $initialX, 'y' => $initialY, 'id' => 1]]);
+        usleep(150000);
+
+        $float1 = $cdp->evaluate(<<<'JS'
+(() => {
+  const f = document.querySelector('.blast-drag');
+  if (!f) return null;
+  const minis = [...f.querySelectorAll('.blast-mini.is-block')];
+  const a = minis[minis.length - 1];
+  if (!a) return null;
+  const r = a.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+})()
+JS
+        );
+        if (!is_array($float1)) {
+            return ['error' => 'Kein schwebender Block nach echtem Touch-Move.'];
+        }
+
+        $fx2 = $initialX + ($targetX - (float)$float1['x']);
+        $fy2 = $initialY + ($targetY - (float)$float1['y']);
+        $cdp->touch('touchMove', [['x' => $fx2, 'y' => $fy2, 'id' => 1]]);
+        usleep(150000);
+
+        $final = $cdp->evaluate(<<<'JS'
+(() => {
+  const w = window, d = document;
+  const slot = d.querySelector('#blast-tray .blast-slot[data-slot="0"]');
+  const f = d.querySelector('.blast-drag');
+  if (!f) return { error: 'kein schwebender Block' };
+  const minis = [...f.querySelectorAll('.blast-mini.is-block')];
+  const a = minis[minis.length - 1];
+  if (!a) return { error: 'kein Anker-Mini' };
+  const ar = a.getBoundingClientRect();
+  const ax = ar.left + ar.width / 2, ay = ar.top + ar.height / 2;
+  const target = d.querySelector('#blast-board .blast-cell[data-idx="9"]');
+  const tr = target.getBoundingClientRect();
+  const tc = { x: tr.left + tr.width / 2, y: tr.top + tr.height / 2 };
+  const at = d.elementFromPoint(ax, ay);
+  const ghost = [...d.querySelectorAll('#blast-board .is-ghost, #blast-board .is-ghost-bad')]
+    .map((el) => ({ idx: parseInt(el.dataset.idx, 10), bad: el.classList.contains('is-ghost-bad') }));
+  const p = window.__touchProbe;
+  return {
+    floating: { left: f.getBoundingClientRect().left, top: f.getBoundingClientRect().top, width: f.getBoundingClientRect().width, height: f.getBoundingClientRect().height },
+    floatingMini: { left: ar.left, top: ar.top, width: ar.width, height: ar.height },
+    anchor: [ax, ay], target: [tc.x, tc.y],
+    atAnchor: at ? { cls: at.className, idx: at.dataset ? at.dataset.idx : null } : null,
+    ghost,
+    scrollY: w.scrollY,
+    capture: !!(p.down && slot.hasPointerCapture(p.down.id)),
+    moves: p.moves,
+    miniTouchAction: getComputedStyle(slot.querySelectorAll('.blast-mini')[3]).touchAction,
+    slotTouchAction: getComputedStyle(slot).touchAction
+  };
+})()
+JS
+        );
+        if (!is_array($final) || isset($final['error'])) {
+            return ['error' => 'Echter Touch-Drag lieferte keinen schwebenden Anker: ' . json_encode($final)];
+        }
+
+        $cdp->touch('touchEnd', []);
+        usleep(600000);
+
+        $after = $cdp->evaluate(<<<'JS'
+(() => {
+  const d = document;
+  const placed = [...d.querySelectorAll('#blast-board .blast-cell')]
+    .map((el, idx) => ({ idx, cls: el.className }))
+    .filter((x) => /(^|\s)c\d+/.test(x.cls))
+    .map((x) => x.idx);
+  const p = window.__touchProbe;
+  const slot = d.querySelector('#blast-tray .blast-slot[data-slot="0"]');
+  return {
+    placed,
+    floatingAfter: !!d.querySelector('.blast-drag'),
+    ghostAfter: d.querySelectorAll('#blast-board .is-ghost, #blast-board .is-ghost-bad').length,
+    scrollY: window.scrollY,
+    up: p.up,
+    cancel: p.cancel,
+    captureAfter: !!(p.down && slot.hasPointerCapture(p.down.id))
+  };
+})()
+JS
+        );
+
+        $anchor = $final['anchor'] ?? [];
+        $target = $final['target'] ?? [];
+        $ghost = [];
+        $ghostBad = 0;
+        foreach (($final['ghost'] ?? []) as $item) {
+            $ghost[] = (int)($item['idx'] ?? -1);
+            if (!empty($item['bad'])) $ghostBad++;
+        }
+        sort($ghost);
+        $expectedGhost = [0, 1, 8, 9];
+        $ghostOk = $ghostBad === 0 && $ghost === $expectedGhost;
+        $atAnchor = $final['atAnchor'] ?? [];
+        $anchorOk = isset($atAnchor['idx']) && (int)$atAnchor['idx'] === 9;
+        $aligned = count($anchor) === 2 && count($target) === 2
+            && abs((float)$anchor[0] - (float)$target[0]) <= 1.5
+            && abs((float)$anchor[1] - (float)$target[1]) <= 1.5;
+        $fingerOffset = count($anchor) === 2 ? $fy2 - (float)$anchor[1] : 0.0;
+        $fingerAbove = $fingerOffset >= 10;
+
+        $viewport = is_array($layout['inner'] ?? null) ? $layout['inner'] : [];
+        $viewportOk = count($viewport) === 2
+            && (int)$viewport[0] === 390
+            && (int)$viewport[1] === 844;
+        $fingerVisible = count($viewport) === 2
+            && $fx2 >= 0 && $fx2 <= (int)$viewport[0]
+            && $fy2 >= 0 && $fy2 <= (int)$viewport[1];
+
+        $scrollBefore = (int)($layout['scrollY'] ?? -1);
+        $scrollAfterStart = (int)($afterStart['scrollY'] ?? -2);
+        $scrollDuring = (int)($final['scrollY'] ?? -3);
+        $scrollAfter = (int)($after['scrollY'] ?? -4);
+        $maxScroll = (int)($scrollInfo['maxScroll'] ?? 0);
+        $requestedScroll = (int)($scrollInfo['scroll'] ?? 0);
+        $scrollSetupOk = $maxScroll > 0
+            && $requestedScroll > 0
+            && $requestedScroll <= $maxScroll
+            && $scrollBefore > 0
+            && $scrollBefore < $maxScroll
+            && abs($scrollBefore - $requestedScroll) <= 1;
+        $scrollStable = $scrollSetupOk
+            && $scrollAfterStart === $scrollBefore
+            && $scrollDuring === $scrollBefore
+            && $scrollAfter === $scrollBefore;
+        $touchAction = ($layout['slotTouchAction'] ?? '') === 'none'
+            && ($layout['miniTouchAction'] ?? '') === 'none';
+
+        $startAt = is_array($layout['startAt'] ?? null) ? $layout['startAt'] : [];
+        $down = is_array($afterStart['down'] ?? null) ? $afterStart['down'] : [];
+        $startOk = ($startAt['isBlock'] ?? false) === true
+            && ($startAt['inSlot0'] ?? false) === true
+            && (string)($startAt['slot'] ?? '') === '0'
+            && ($down['isBlock'] ?? false) === true
+            && (string)($down['slot'] ?? '') === '0';
+        $captureDown = !empty($afterStart['capture']);
+        $up = is_array($after['up'] ?? null) ? $after['up'] : [];
+        $pointerId = isset($down['id']) ? (int)$down['id'] : null;
+        $moves = is_array($final['moves'] ?? null) ? $final['moves'] : [];
+        $captureMoves = $pointerId !== null && $moves !== [];
+        foreach ($moves as $move) {
+            if ($pointerId === null
+                || (int)($move['id'] ?? -1) !== $pointerId
+                || !str_contains((string)($move['target'] ?? ''), 'blast-slot')) {
+                $captureMoves = false;
+                break;
+            }
+        }
+        $captureUp = $pointerId !== null
+            && (int)($up['id'] ?? -1) === $pointerId
+            && isset($up['target'])
+            && str_contains((string)$up['target'], 'blast-slot');
+
+        $placed = array_map('intval', $after['placed'] ?? []);
+        sort($placed);
+        $placedOk = $placed === $expectedGhost;
+        $ok = $startOk && $captureDown && $captureMoves && $captureUp
+            && $touchAction && $scrollSetupOk && $scrollStable
+            && $viewportOk && $anchorOk && $aligned
+            && $ghostOk && $placedOk && $fingerAbove && $fingerVisible
+            && empty($after['floatingAfter']) && (int)($after['ghostAfter'] ?? 1) === 0;
+
+        return [
+            'actual' => [
+                'startOk' => $startOk,
+                'captureDown' => $captureDown,
+                'captureMoves' => $captureMoves,
+                'captureUp' => $captureUp,
+                'slotTouchAction' => $layout['slotTouchAction'] ?? null,
+                'miniTouchAction' => $layout['miniTouchAction'] ?? null,
+                'scrollSetupOk' => $scrollSetupOk,
+                'maxScroll' => $maxScroll,
+                'requestedScroll' => $requestedScroll,
+                'scrollBefore' => $scrollBefore,
+                'scrollAfterStart' => $scrollAfterStart,
+                'scrollDuring' => $scrollDuring,
+                'scrollAfter' => $scrollAfter,
+                'scrollStable' => $scrollStable,
+                'viewport' => $viewport,
+                'viewportOk' => $viewportOk,
+                'pointerId' => $pointerId,
+                'anchor' => $anchor,
+                'target' => $target,
+                'anchorOk' => $anchorOk,
+                'aligned' => $aligned,
+                'fingerOffset' => $fingerOffset,
+                'fingerAbove' => $fingerAbove,
+                'fingerVisible' => $fingerVisible,
+                'atAnchor' => $atAnchor,
+                'ghost' => $ghost,
+                'ghostOk' => $ghostOk,
+                'placed' => $placed,
+                'placedOk' => $placedOk,
+                'floatingAfter' => !empty($after['floatingAfter']),
+                'ghostAfter' => (int)($after['ghostAfter'] ?? -1),
+                'up' => $after['up'] ?? null,
+                'cancel' => $after['cancel'] ?? null,
+                'captureAfter' => !empty($after['captureAfter']),
+                'moves' => $moves,
+                'ok' => $ok,
+            ],
+            'expected' => [
+                'anchor' => [1, 1],
+                'target' => 9,
+                'ghost' => $expectedGhost,
+                'placed' => $expectedGhost,
+            ],
+        ];
+    } catch (Throwable $e) {
+        return ['error' => $e->getMessage()];
+    } finally {
+        if ($cdp instanceof ChromeCdp) {
+            // Sauber herunterfahren, damit Chrome das Profil freigibt.
+            try { $cdp->call('Browser.close'); } catch (Throwable $e) { /* Prozess wird ohnehin beendet */ }
+            $cdp->close();
+        }
+        smoke_cdp_stop($proc, $profile, $log);
     }
 }
 
@@ -1923,6 +2494,43 @@ try {
             && ($bbDragActual['ghostAfter'] ?? 1) === 0
             && ($bbDragActual['boardStable'] ?? false) === true,
             json_encode($bbDrag));
+    }
+
+    echo "\nBlock Blast: echter Touch über CDP\n";
+    $bbTouch = smoke_blockblast_touch($baseUrl);
+    if ($bbTouch === null) {
+        skip('Block Blast: echter Touch hält den Zeiger gefangen', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+        skip('Block Blast: touch-action:none verhindert Scrollen beim Touch-Drag', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+        skip('Block Blast: echter Touch setzt den Block am Anker ab', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+    } elseif (isset($bbTouch['error'])) {
+        check('Block Blast: echter Touch hält den Zeiger gefangen', false, (string)$bbTouch['error']);
+        check('Block Blast: touch-action:none verhindert Scrollen beim Touch-Drag', false, (string)$bbTouch['error']);
+        check('Block Blast: echter Touch setzt den Block am Anker ab', false, (string)$bbTouch['error']);
+    } else {
+        $bbTouchActual = $bbTouch['actual'] ?? [];
+        check('Block Blast: echter Touch hält den Zeiger gefangen',
+            ($bbTouchActual['startOk'] ?? false) === true
+            && ($bbTouchActual['captureDown'] ?? false) === true
+            && ($bbTouchActual['captureMoves'] ?? false) === true
+            && ($bbTouchActual['captureUp'] ?? false) === true,
+            json_encode($bbTouch));
+        check('Block Blast: touch-action:none verhindert Scrollen beim Touch-Drag',
+            ($bbTouchActual['slotTouchAction'] ?? '') === 'none'
+            && ($bbTouchActual['miniTouchAction'] ?? '') === 'none'
+            && ($bbTouchActual['scrollSetupOk'] ?? false) === true
+            && ($bbTouchActual['scrollStable'] ?? false) === true
+            && ($bbTouchActual['viewportOk'] ?? false) === true,
+            json_encode($bbTouch));
+        check('Block Blast: echter Touch setzt den Block am Anker ab',
+            ($bbTouchActual['anchorOk'] ?? false) === true
+            && ($bbTouchActual['aligned'] ?? false) === true
+            && ($bbTouchActual['ghostOk'] ?? false) === true
+            && ($bbTouchActual['placedOk'] ?? false) === true
+            && ($bbTouchActual['fingerAbove'] ?? false) === true
+            && ($bbTouchActual['fingerVisible'] ?? false) === true
+            && ($bbTouchActual['floatingAfter'] ?? true) === false
+            && ($bbTouchActual['ghostAfter'] ?? 1) === 0,
+            json_encode($bbTouch));
     }
 
     echo "\nDaily-Sudoku\n";
