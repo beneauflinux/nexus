@@ -240,6 +240,14 @@
 
 .gp-blast .blast-mini.is-block { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); }
 
+/* Der Anker beim Ziehen ist die tatsächlich berührte Blockzelle. Die Minis
+   müssen dafür pointer-empfindlich sein; im schwebenden Klon bleibt das
+   Piece weiterhin komplett durchlässig. */
+.gp-blast .blast-slot:not(.is-used) .blast-mini.is-block {
+  pointer-events: auto;
+  touch-action: none;
+}
+
 .gp-blast .blast-tip {
   margin: 16px 0 0;
   font-size: .8rem;
@@ -338,5 +346,12 @@
   .gp-blast .blast-side { width: min(92vw, 460px); max-width: none; }
   .gp-blast .blast-tray { flex-direction: row; }
   .gp-blast .blast-slot { flex: 1; min-height: 74px; }
-  .gp-blast .blast-hint { width: 100%; margin-left: 0; }
+  .gp-blast .blast-hint {
+    width: 100%;
+    margin-left: 0;
+    /* Platz für den längeren Auswahlhinweis reservieren, damit das Brett
+       beim Anfassen nicht nach unten springt. */
+    min-height: 42px;
+    min-height: 2lh;
+  }
 }

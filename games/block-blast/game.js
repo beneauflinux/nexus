@@ -21,6 +21,8 @@
   const BEST_KEY = 'nxs_blockblast_best';
   const COMBO_STEP = 0.25;
   const COMBO_MAX = 5;
+  const DRAG_STEP = 27;  // 24px Kachel + 3px Abstand im schwebenden Block
+  const DRAG_LIFT = 76;  // Abstand des Blocks über dem Finger
 
   // ------------------------------------------------------------------ Formen
 
@@ -400,6 +402,18 @@
     const idx = parseInt(cell.dataset.idx, 10);
     if (!Number.isFinite(idx)) return null;
     return { idx: idx, r: Math.floor(idx / N), c: idx % N };
+  }
+
+  /**
+   * Zielzelle unter dem schwebenden Block. Der Block ist bewusst über den
+   * Finger gehoben, damit dieser das Ziel nicht verdeckt; Geist und Abwurf
+   * müssen deshalb derselben sichtbaren Position folgen wie der Block.
+   */
+  function cellFromFloating(drag) {
+    if (!drag.floating || drag.left === null || drag.top === null) return null;
+    const x = drag.left + drag.anchor[1] * DRAG_STEP + 12;
+    const y = drag.top + drag.anchor[0] * DRAG_STEP + 12;
+    return cellFromPoint(x, y);
   }
 
   /** Zelle aus einem Klick/Ereignis – bevorzugt das direkte Ziel. */
@@ -1002,6 +1016,9 @@
       startY: e.clientY,
       moved: false,
       floating: null,
+      left: null,
+      top: null,
+      target: null,
       anchor: anchorFromPointer(slot, slotEl, e.clientX, e.clientY),
     };
     try { slotEl.setPointerCapture(e.pointerId); } catch (err) { /* optional */ }
@@ -1022,22 +1039,26 @@
     }
 
     if (drag.floating) {
-      // Der Stein schwebt bewusst über dem Finger, damit die Zielzelle
-      // darunter sichtbar bleibt, und bleibt an den Rändern im Bild.
-      const STEP = 27; // 24px Kachel + 3px Abstand
-      const LIFT = 76;  // Abstand nach oben
-      const left = e.clientX - (drag.anchor[1] * STEP + 12);
-      const top = e.clientY - (drag.anchor[0] * STEP + 12) - LIFT;
+      // Der Stein schwebt bewusst über dem Finger, damit der Finger die
+      // Zielzelle nicht verdeckt, und bleibt an den Rändern im Bild.
+      const left = e.clientX - (drag.anchor[1] * DRAG_STEP + 12);
+      const top = e.clientY - (drag.anchor[0] * DRAG_STEP + 12) - DRAG_LIFT;
       const maxLeft = Math.max(4, window.innerWidth - drag.fw - 4);
       const maxTop = Math.max(4, window.innerHeight - drag.fh - 4);
-      drag.floating.style.left = Math.min(Math.max(4, left), maxLeft) + 'px';
-      drag.floating.style.top = Math.min(Math.max(4, top), maxTop) + 'px';
+      drag.left = Math.min(Math.max(4, left), maxLeft);
+      drag.top = Math.min(Math.max(4, top), maxTop);
+      drag.floating.style.left = drag.left + 'px';
+      drag.floating.style.top = drag.top + 'px';
     }
 
-    const cell = cellFromPoint(e.clientX, e.clientY);
+    const cell = cellFromFloating(drag);
     if (cell) {
-      showGhost(drag.slot, cell.r - drag.anchor[0], cell.c - drag.anchor[1]);
+      const r0 = cell.r - drag.anchor[0];
+      const c0 = cell.c - drag.anchor[1];
+      drag.target = [r0, c0];
+      showGhost(drag.slot, r0, c0);
     } else {
+      drag.target = null;
       clearGhost();
     }
   });
@@ -1050,9 +1071,9 @@
     if (drag.floating) drag.floating.remove();
     clearGhost();
 
-    if (drag.moved) {
-      const cell = cellFromPoint(e.clientX, e.clientY);
-      if (cell) tryPlace(drag.slot, cell.r - drag.anchor[0], cell.c - drag.anchor[1]);
+    if (drag.moved && drag.target) {
+      // Exakt dort ablegen, wo der schwebende Block zuletzt simuliert wurde.
+      tryPlace(drag.slot, drag.target[0], drag.target[1]);
     }
   });
 
