@@ -127,6 +127,59 @@ foreach (dbq('SELECT user_id, total_xp, level FROM user_stats ORDER BY user_id')
 dq_line('Level passt nicht zu den XP', $levelMismatch, $levelMismatch === 0,
     $mismatchIds ? ['IDs: ' . implode(', ', $mismatchIds)] : []);
 
+// ---------------------------------------------------- Punkte-Historie / Guthaben
+// Jede Buchung muss total_points - points_spent um exakt ihren delta-Wert
+// verändern. Weicht die Summe der Historie ab, wurde irgendwo direkt an
+// user_stats geschrieben (alte Buchungspfade, Admin-Eingriffe, Importe).
+dq_section('Punkte-Historie und Guthaben');
+
+$ledgerMismatch = (int)db_val(
+    'SELECT COUNT(*) FROM (
+        SELECT s.user_id
+          FROM user_stats s
+          LEFT JOIN point_transactions t ON t.user_id = s.user_id
+         GROUP BY s.user_id, s.total_points, s.points_spent
+        HAVING COALESCE(SUM(t.delta), 0) <> s.total_points - s.points_spent
+     ) AS ledger_mismatch'
+);
+$ledgerDetails = [];
+if ($ledgerMismatch > 0) {
+    $rows = dbq(
+        'SELECT x.user_id, u.username, x.total_points, x.points_spent, x.history
+           FROM (
+                SELECT s.user_id, s.total_points, s.points_spent,
+                       COALESCE(SUM(t.delta), 0) AS history
+                  FROM user_stats s
+                  LEFT JOIN point_transactions t ON t.user_id = s.user_id
+                 GROUP BY s.user_id, s.total_points, s.points_spent
+           ) x
+           LEFT JOIN users u ON u.id = x.user_id
+          WHERE x.history <> x.total_points - x.points_spent
+          ORDER BY ABS(x.history - (x.total_points - x.points_spent)) DESC, x.user_id
+          LIMIT 50'
+    )->fetchAll();
+    foreach ($rows as $row) {
+        $history = (int)$row['history'];
+        $points  = (int)$row['total_points'];
+        $spent   = (int)$row['points_spent'];
+        $ledgerDetails[] = sprintf(
+            'ID %d %s: Historie %d, total_points %d, points_spent %d, Abweichung %+d',
+            (int)$row['user_id'],
+            $row['username'] !== null ? (string)$row['username'] : '(ohne Konto)',
+            $history,
+            $points,
+            $spent,
+            $history - ($points - $spent)
+        );
+    }
+    if ($ledgerMismatch > count($rows)) {
+        $ledgerDetails[] = '… und ' . ($ledgerMismatch - count($rows)) . ' weitere Konten.';
+    }
+    $ledgerDetails[] = 'Erwartet: SUM(point_transactions.delta) = total_points - points_spent.';
+    $ledgerDetails[] = 'Es wurde nichts geändert; eine Korrektur braucht eine bewusste Entscheidung.';
+}
+dq_line('Konten mit abweichender Punkte-Historie', $ledgerMismatch, $ledgerMismatch === 0, $ledgerDetails);
+
 // ------------------------------------------------------------- Login-Sperren
 dq_section('Login-Versuche und alte Sperren');
 
