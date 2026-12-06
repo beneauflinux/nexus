@@ -2848,6 +2848,26 @@ try {
     check('Passwort bleibt bei falscher Eingabe unverändert',
         password_verify(SMOKE_PASSWORD, (string)db_val('SELECT password_hash FROM users WHERE id = ?', [$userA])));
 
+    $passwordMismatch = $settingsPost([
+        'action'               => 'password',
+        'current_password'     => SMOKE_PASSWORD,
+        'new_password'         => 'SmokeNeu123!',
+        'new_password_confirm' => 'SmokeAnders123!',
+    ]);
+    check('Passwortänderung mit abweichender Wiederholung abgelehnt',
+        str_contains($passwordMismatch['body'], 'Die neuen Passwörter stimmen nicht überein.')
+        && password_verify(SMOKE_PASSWORD, (string)db_val('SELECT password_hash FROM users WHERE id = ?', [$userA])));
+
+    $passwordTooShort = $settingsPost([
+        'action'               => 'password',
+        'current_password'     => SMOKE_PASSWORD,
+        'new_password'         => 'Kurz123',
+        'new_password_confirm' => 'Kurz123',
+    ]);
+    check('Zu kurzes Passwort abgelehnt',
+        str_contains($passwordTooShort['body'], 'Das neue Passwort muss mindestens 8 Zeichen lang sein.')
+        && password_verify(SMOKE_PASSWORD, (string)db_val('SELECT password_hash FROM users WHERE id = ?', [$userA])));
+
     $newPassword = 'SmokeNeu123!';
     $passwordChanged = $settingsPost([
         'action'               => 'password',
@@ -2914,6 +2934,16 @@ try {
     check('Ungültige E-Mail-Adresse abgelehnt',
         str_contains($emailInvalid['body'], 'Bitte gib eine gültige E-Mail-Adresse ein.')
         && db_val('SELECT email FROM users WHERE id = ?', [$userA]) === $nameA . '@example.invalid');
+
+    $emailTaken = $settingsPost([
+        'action'           => 'email',
+        'new_email'        => $nameB . '@example.invalid',
+        'current_password' => SMOKE_PASSWORD,
+    ]);
+    check('Bereits vergebene E-Mail-Adresse abgelehnt',
+        str_contains($emailTaken['body'], 'Diese E-Mail-Adresse wird bereits verwendet.')
+        && db_val('SELECT email FROM users WHERE id = ?', [$userA]) === $nameA . '@example.invalid'
+        && db_val('SELECT status FROM newsletter_subscribers WHERE user_id = ?', [$userA]) === 'pending');
 
     $emailChanged = $settingsPost([
         'action'           => 'email',
