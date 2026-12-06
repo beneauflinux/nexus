@@ -39,6 +39,9 @@ function meowdoku_config(string $difficulty): array
 /** Orthogonale Nachbarfelder in fester Reihenfolge. */
 function meowdoku_neighbors(int $idx, int $n): array
 {
+    static $cache = [];
+    if (isset($cache[$n][$idx])) return $cache[$n][$idx];
+
     $r = intdiv($idx, $n);
     $c = $idx % $n;
     $out = [];
@@ -46,7 +49,7 @@ function meowdoku_neighbors(int $idx, int $n): array
     if ($r < $n - 1) $out[] = $idx + $n;
     if ($c > 0)     $out[] = $idx - 1;
     if ($c < $n - 1) $out[] = $idx + 1;
-    return $out;
+    return $cache[$n][$idx] = $out;
 }
 
 /** Fisher-Yates mit dem deterministischen RNG. */
@@ -582,16 +585,26 @@ function meowdoku_fast_search(
  */
 function meowdoku_generate_hard_fast(int $seed, int $maxRestarts = 120, int $nodeLimit = 4000): ?array
 {
+    // Die 5.242 Kronenlayouts ändern sich nie. Zellindex und Layoutliste nur
+    // einmal aufbauen statt bei jedem der 200 Level einer Runde erneut.
+    static $index = null;
+    if ($index === null) {
+        $layouts = meowdoku_all_star_layouts(8);
+        $byCell = array_fill(0, 64, []);
+        $chosenKeys = [];
+        foreach ($layouts as $li => $cells) {
+            foreach ($cells as $cell) $byCell[$cell][] = $li;
+            $chosenKeys[implode(',', $cells)] = $li;
+        }
+        $index = ['layouts' => $layouts, 'byCell' => $byCell, 'chosenKeys' => $chosenKeys];
+    }
+
     $n = 8;
     $total = 64;
     $cap = 12;
-    $layouts = meowdoku_all_star_layouts($n);
-    $byCell = array_fill(0, $total, []);
-    $chosenKeys = [];
-    foreach ($layouts as $li => $cells) {
-        foreach ($cells as $cell) $byCell[$cell][] = $li;
-        $chosenKeys[implode(',', $cells)] = $li;
-    }
+    $layouts = $index['layouts'];
+    $byCell = $index['byCell'];
+    $chosenKeys = $index['chosenKeys'];
 
     $rng = $seed & 0xFFFFFFFF;
     for ($restart = 0; $restart < $maxRestarts; $restart++) {

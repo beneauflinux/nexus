@@ -103,15 +103,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 page_header(['title' => 'Registrieren – ' . APP_NAME, 'nav' => 'register']);
 ?>
 
-<main>
-    <div class="container section">
-        <div class="card form-card">
-            <h1 class="center">🚀 Account erstellen</h1>
-            <p class="center text-muted">Werde Teil der Community – sammle Punkte, level auf und tritt gegen Freunde an.</p>
+<main class="auth-page">
+    <div class="container">
+        <div class="auth-grid">
+            <?= auth_aside() ?>
+            <section class="auth-main">
+        <div class="form-card">
+            <h1>Account erstellen</h1>
+            <p class="auth-intro">Ein Konto für alle Spiele – mit Bestwerten, Spielständen und Ranglisten.</p>
 
             <?php if ($errors): ?>
             <div class="alert alert-error">
-                <?php foreach ($errors as $err): ?><div>⚠ <?= e($err) ?></div><?php endforeach; ?>
+                <?php foreach ($errors as $err): ?><div><?= icon('alert', 13) ?> <?= e($err) ?></div><?php endforeach; ?>
             </div>
             <?php endif; ?>
 
@@ -154,7 +157,7 @@ page_header(['title' => 'Registrieren – ' . APP_NAME, 'nav' => 'register']);
                     </label>
                     <label class="checkbox-row consent-check">
                         <input type="checkbox" name="terms" value="1" required>
-                        <span>Ich akzeptiere die <a href="<?= url('nutzungsbedingungen.php') ?>" target="_blank" rel="noopener">Nutzungsbedingungen</a> und die <a href="<?= url('datenschutz.php') ?>" target="_blank" rel="noopener">Datenschutzerklärung</a>.</span>
+                        <span><?= legal_consent_label_html() ?></span>
                     </label>
                     <label class="checkbox-row consent-check">
                         <input type="checkbox" name="analytics_consent" value="1">
@@ -168,6 +171,8 @@ page_header(['title' => 'Registrieren – ' . APP_NAME, 'nav' => 'register']);
             <p class="center mt-2 text-muted">
                 Bereits registriert? <a href="<?= url_with_redirect('login.php', $redirectPath) ?>">Jetzt anmelden</a>
             </p>
+        </div>
+            </section>
         </div>
     </div>
 </main>

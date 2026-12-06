@@ -32,19 +32,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 page_header(['title' => 'Passwort vergessen – ' . APP_NAME, 'nav' => 'login']);
 ?>
 
-<main>
-    <div class="container section">
-        <div class="card form-card">
-            <h1 class="center">🔑 Passwort vergessen</h1>
-            <p class="center text-muted">Gib deine E-Mail-Adresse ein – wir schicken dir einen Link zum Zurücksetzen.</p>
+<main class="auth-page">
+    <div class="container">
+        <div class="auth-grid">
+            <?= auth_aside() ?>
+            <section class="auth-main">
+        <div class="form-card">
+            <h1>Passwort vergessen</h1>
+            <p class="auth-intro">Gib deine E-Mail-Adresse ein – wir schicken dir einen Link zum Zurücksetzen.</p>
 
             <?php if ($error): ?>
-            <div class="alert alert-error">⚠ <?= e($error) ?></div>
+            <div class="alert alert-error"><?= icon('alert', 14) ?> <?= e($error) ?></div>
             <?php endif; ?>
 
             <?php if ($sent): ?>
             <div class="alert alert-success">
-                ✔ Wenn ein Konto mit dieser Adresse existiert, ist eine E-Mail unterwegs.
+                <?= icon('check', 14) ?> Wenn ein Konto mit dieser Adresse existiert, ist eine E-Mail unterwegs.
                 Der Link ist 60 Minuten gültig. Prüfe bitte auch den Spam-Ordner.
             </div>
             <?php else: ?>
@@ -62,6 +65,8 @@ page_header(['title' => 'Passwort vergessen – ' . APP_NAME, 'nav' => 'login'])
             <p class="center mt-2 text-muted">
                 <a href="<?= url('login.php') ?>">&larr; Zurück zum Login</a>
             </p>
+        </div>
+            </section>
         </div>
     </div>
 </main>

@@ -299,7 +299,7 @@ function admin_store_render_item_row(string $key, array $item, array $default, b
     ?>
     <tr>
         <td data-label="Artikel">
-            <strong><?= e((string)($item['icon'] ?? '')) ?> <?= e((string)($item['name'] ?? $key)) ?></strong>
+            <strong><?= e((string)($item['name'] ?? $key)) ?></strong>
             <span class="admin-store-key"><?= e($key) ?></span>
             <?php if ($custom): ?><span class="badge badge-ach">angepasst</span><?php endif; ?>
             <?php if (!$active): ?><span class="badge badge-cat">nicht im Verkauf</span><?php endif; ?>
@@ -336,7 +336,7 @@ function admin_store_render_item_row(string $key, array $item, array $default, b
             </form>
             <?php endif; ?>
             <span class="admin-store-hint">
-                Standard: <?= nf((int)($default['price'] ?? 0)) ?> 💠 · Level <?= (int)($default['min_level'] ?? 1) ?>
+                Standard: <?= nf((int)($default['price'] ?? 0)) ?> Punkte · Level <?= (int)($default['min_level'] ?? 1) ?>
             </span>
         </td>
     </tr>
@@ -352,7 +352,7 @@ function admin_store_render_service_row(string $key, array $item, array $default
     ?>
     <tr>
         <td data-label="Service">
-            <strong><?= e((string)($item['icon'] ?? '')) ?> <?= e((string)($item['name'] ?? $key)) ?></strong>
+            <strong><?= e((string)($item['name'] ?? $key)) ?></strong>
             <span class="admin-store-key"><?= e($key) ?></span>
             <?php if ($custom): ?><span class="badge badge-ach">angepasst</span><?php endif; ?>
             <br><span class="text-muted" style="font-size:.82rem;"><?= e((string)($item['description'] ?? '')) ?></span>
@@ -377,7 +377,7 @@ function admin_store_render_service_row(string $key, array $item, array $default
                 <button class="btn btn-ghost btn-sm" type="submit"<?= $disabled ?>>Standard</button>
             </form>
             <?php endif; ?>
-            <span class="admin-store-hint">Standard: <?= nf((int)($default['price'] ?? 0)) ?> 💠</span>
+            <span class="admin-store-hint">Standard: <?= nf((int)($default['price'] ?? 0)) ?> Punkte</span>
         </td>
     </tr>
     <?php
@@ -386,32 +386,26 @@ function admin_store_render_service_row(string $key, array $item, array $default
 page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' => 'admin']);
 ?>
 
+<main>
 <div class="container section">
     <div class="section-head">
-        <h1>🎛 Shop-Einstellungen</h1>
+        <h1>Shop-Einstellungen</h1>
         <p class="sub">Preise, Mindestlevel und Verkaufsstatus für Spiele, Bosse, Kosmetik und Tipp-Pakete sowie den Preis für Benutzername-Änderungen.</p>
     </div>
 
-    <div class="admin-subnav">
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/index.php') ?>">← Übersicht</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>">👥 Nutzer</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/newsletter.php') ?>">📧 Newsletter</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/analytics.php') ?>">📈 Analyse</a>
-        <span class="admin-subnav-active">🎛 Shop</span>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/check.php') ?>">🩺 System-Check</a>
-    </div>
+    <?= admin_subnav('store') ?>
 
     <?php if (!$hasOverrides): ?>
     <div class="alert alert-error">
-        ⚠ Die Tabelle <code>store_catalog_overrides</code> fehlt. Spiele lassen sich weiterhin bearbeiten;
+        <?= icon('alert', 14) ?> Die Tabelle <code>store_catalog_overrides</code> fehlt. Spiele lassen sich weiterhin bearbeiten;
         für Kosmetik, Tipp-Pakete und Konto-Services bitte <code>database/migrate-store_4-catalog-settings.sql</code> einspielen.
     </div>
     <?php endif; ?>
 
     <?php if ($ok !== ''): ?>
-    <div class="alert alert-success">✅ <?= e($ok) ?></div>
+    <div class="alert alert-success"><?= icon('check', 14) ?> <?= e($ok) ?></div>
     <?php elseif ($err !== ''): ?>
-    <div class="alert alert-error">⚠ <?= e($err) ?></div>
+    <div class="alert alert-error"><?= icon('alert', 14) ?> <?= e($err) ?></div>
     <?php endif; ?>
 
     <div class="alert alert-info">
@@ -422,7 +416,7 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
 
     <div class="card admin-store-card" id="games">
         <div class="admin-card-head">
-            <h2>🎮 Spiele &amp; Bosse</h2>
+            <h2><?= icon('gamepad', 16) ?> Spiele &amp; Bosse</h2>
             <span class="text-muted admin-store-caption">Gesperrt = kostenpflichtig · Preis/Level gelten beim Kauf</span>
         </div>
         <div class="table-scroll">
@@ -431,7 +425,7 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
                     <tr>
                         <th>Spiel</th>
                         <th>Gesperrt</th>
-                        <th>Preis 💠</th>
+                        <th>Preis</th>
                         <th>Level</th>
                         <th>Boss</th>
                         <th>Aktion</th>
@@ -448,7 +442,7 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
 
     <div class="card admin-store-card" id="kosmetik">
         <div class="admin-card-head">
-            <h2>🎨 Kosmetik</h2>
+            <h2><?= icon('spark', 16) ?> Kosmetik</h2>
             <span class="text-muted admin-store-caption">Jedes Item einzeln · Namen und Optik bleiben im Code</span>
         </div>
         <?php foreach ($slotLabels as $slot => $label): ?>
@@ -459,7 +453,7 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
                     <thead>
                         <tr>
                             <th>Artikel</th>
-                            <th>Preis 💠</th>
+                            <th>Preis</th>
                             <th>Level</th>
                             <th>Verkauf</th>
                             <th>Aktion</th>
@@ -483,7 +477,7 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
 
     <div class="card admin-store-card" id="tipps">
         <div class="admin-card-head">
-            <h2>💡 Tipp-Pakete</h2>
+            <h2><?= icon('bolt', 16) ?> Tipp-Pakete</h2>
             <span class="text-muted admin-store-caption">Verbrauchsgüter · bestehende Tipp-Marken bleiben erhalten</span>
         </div>
         <div class="table-scroll">
@@ -491,7 +485,7 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
                 <thead>
                     <tr>
                         <th>Artikel</th>
-                        <th>Preis 💠</th>
+                        <th>Preis</th>
                         <th>Level</th>
                         <th>Verkauf</th>
                         <th>Aktion</th>
@@ -514,7 +508,7 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
 
     <div class="card admin-store-card" id="services">
         <div class="admin-card-head">
-            <h2>👤 Benutzername &amp; Konto</h2>
+            <h2><?= icon('user', 16) ?> Benutzername &amp; Konto</h2>
             <span class="text-muted admin-store-caption">Preis ab der zweiten Änderung · kein Shop-Artikel</span>
         </div>
         <div class="table-scroll">
@@ -522,7 +516,7 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
                 <thead>
                     <tr>
                         <th>Service</th>
-                        <th>Preis 💠</th>
+                        <th>Preis</th>
                         <th>Aktion</th>
                     </tr>
                 </thead>
@@ -541,5 +535,6 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
         </div>
     </div>
 </div>
+</main>
 
 <?php page_footer(); ?>

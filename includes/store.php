@@ -38,13 +38,13 @@ function store_cosmetic_catalog(): array
         // ---------------------------------------------------- Avatar-Farben
         'avatar_polar' => [
             'key' => 'avatar_polar', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
-            'name' => 'Polarlicht', 'description' => 'Kühler Verlauf aus Violett und Türkis.',
+            'name' => 'Polarlicht', 'description' => 'Kühles Grün mit Türkisnote.',
             'price' => 200, 'min_level' => 5, 'avatar_value' => 'c1',
             'css_class' => 'c1', 'icon' => '🎨',
         ],
         'avatar_ember' => [
             'key' => 'avatar_ember', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
-            'name' => 'Glut', 'description' => 'Warmer Verlauf aus Rot und Orange.',
+            'name' => 'Glut', 'description' => 'Warmer Ton aus Rot und Orange.',
             'price' => 350, 'min_level' => 8, 'avatar_value' => 'c2',
             'css_class' => 'c2', 'icon' => '🔥',
         ],
@@ -56,19 +56,19 @@ function store_cosmetic_catalog(): array
         ],
         'avatar_candy' => [
             'key' => 'avatar_candy', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
-            'name' => 'Bonbon', 'description' => 'Süßer Verlauf aus Pink und Lila.',
+            'name' => 'Bonbon', 'description' => 'Sanftes Rosé mit warmer Note.',
             'price' => 800, 'min_level' => 16, 'avatar_value' => 'c4',
             'css_class' => 'c4', 'icon' => '🍬',
         ],
         'avatar_neon' => [
             'key' => 'avatar_neon', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
-            'name' => 'Neon', 'description' => 'Knalliger Verlauf aus Grün und Gelb.',
+            'name' => 'Neon', 'description' => 'Frisches Olivgrün mit Gelbnote.',
             'price' => 1100, 'min_level' => 20, 'avatar_value' => 'c5',
             'css_class' => 'c5', 'icon' => '⚡',
         ],
         'avatar_void' => [
             'key' => 'avatar_void', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
-            'name' => 'Obsidian', 'description' => 'Dunkler Verlauf aus Graphit und Violett.',
+            'name' => 'Obsidian', 'description' => 'Dunkles Graphit mit kühler Note.',
             'price' => 1500, 'min_level' => 25, 'avatar_value' => 'c6',
             'css_class' => 'c6', 'icon' => '🌑',
         ],
@@ -91,12 +91,12 @@ function store_cosmetic_catalog(): array
         ],
         'frame_neon' => [
             'key' => 'frame_neon', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
-            'name' => 'Neon-Rahmen', 'description' => 'Leuchtender Rahmen mit Cyanzauber.',
+            'name' => 'Neon-Rahmen', 'description' => 'Grüner Rahmen mit klarer Kontur.',
             'price' => 1200, 'min_level' => 18, 'css_class' => 'frame-neon', 'icon' => '💠',
         ],
         'frame_aurora' => [
             'key' => 'frame_aurora', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
-            'name' => 'Aurora-Rahmen', 'description' => 'Ein schimmernder Rahmen in allen Farben.',
+            'name' => 'Aurora-Rahmen', 'description' => 'Grüner Ring mit blauer Kontur.',
             'price' => 2000, 'min_level' => 26, 'css_class' => 'frame-aurora', 'icon' => '🌌',
         ],
 
@@ -118,7 +118,7 @@ function store_cosmetic_catalog(): array
         ],
         'theme_sakura' => [
             'key' => 'theme_sakura', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
-            'name' => 'Sakura', 'description' => 'Sanfte Blüten in Rosa und Lavendel.',
+            'name' => 'Sakura', 'description' => 'Sanfte Blüten in Rosé und warmem Grau.',
             'price' => 1200, 'min_level' => 18, 'css_class' => 'theme-sakura', 'icon' => '🌸',
         ],
         'theme_cosmos' => [
@@ -342,7 +342,13 @@ function store_cosmetic_preview(array $item): string
     if ($slot === 'title') {
         return '<span class="profile-title">' . e((string)($item['title_text'] ?? $item['name'])) . '</span>';
     }
-    return '<span class="shop-item-icon" aria-hidden="true">' . e((string)($item['icon'] ?? '✨')) . '</span>';
+    $fallback = match ((string)($item['kind'] ?? '')) {
+        'game' => 'gamepad',
+        'boss' => 'target',
+        'consumable' => 'bolt',
+        default => 'spark',
+    };
+    return '<span class="shop-item-icon" aria-hidden="true">' . icon($fallback, 26) . '</span>';
 }
 
 /** Item-Schlüssel für ein Spiel bzw. dessen Boss-Modus. */
@@ -878,33 +884,33 @@ function store_require_game_access(array $game): void
     <main>
       <div class="container section">
         <div class="card game-paywall">
-          <div class="game-paywall-icon"><?= game_icon((string)$game['cover_key']) ?></div>
-          <span class="badge badge-ach">🔒 Premium-Spiel</span>
+          <div class="game-paywall-icon" aria-hidden="true"><?= game_art((string)$game['cover_key']) ?></div>
+          <span class="badge badge-ach"><?= icon('lock', 11) ?> Premium-Spiel</span>
           <h1><?= e((string)$game['name']) ?></h1>
           <p class="text-muted"><?= e((string)$game['description']) ?></p>
           <?php if ($item): ?>
             <div class="paywall-price">
-              <strong><?= nf((int)$item['price']) ?> 💠</strong>
+              <strong><?= nf((int)$item['price']) ?> Punkte</strong>
               <span>ab Level <?= $requiredLevel ?></span>
             </div>
           <?php endif; ?>
           <?php if ($user): ?>
             <p class="text-muted" style="font-size:.9rem;">
-              Dein Guthaben: <strong><?= nf($balance) ?> 💠</strong>
+              Dein Guthaben: <strong><?= nf($balance) ?> Punkte</strong>
               · Dein Level: <strong><?= $level ?></strong>
             </p>
             <?php if (!$item): ?>
               <p class="text-muted">Dieses Premium-Spiel ist derzeit nicht im Shop verfügbar. Bitte versuche es später erneut.</p>
             <?php elseif ($levelMissing): ?>
               <p class="alert alert-warning game-paywall-note">
-                🔒 Du brauchst <strong>Level <?= $requiredLevel ?></strong>.
+                <?= icon('lock', 13) ?> Du brauchst <strong>Level <?= $requiredLevel ?></strong>.
                 Dir <?= ($requiredLevel - $level) === 1 ? 'fehlt' : 'fehlen' ?> noch <strong><?= $requiredLevel - $level ?> Level</strong> –
                 XP sammelst du in jeder gewerteten Runde, zum Beispiel in den
                 <a href="<?= url('games.php') ?>">freien Spielen</a>.
               </p>
             <?php elseif ($missingPoints > 0): ?>
               <p class="alert alert-info game-paywall-note">
-                💠 Dir <?= $missingPoints === 1 ? 'fehlt' : 'fehlen' ?> noch <strong><?= nf($missingPoints) ?> <?= $missingPoints === 1 ? 'Punkt' : 'Punkte' ?></strong> für die Freischaltung.
+                Dir <?= $missingPoints === 1 ? 'fehlt' : 'fehlen' ?> noch <strong><?= nf($missingPoints) ?> <?= $missingPoints === 1 ? 'Punkt' : 'Punkte' ?></strong> für die Freischaltung.
               </p>
             <?php endif; ?>
             <?php if ($item): ?>
@@ -916,7 +922,7 @@ function store_require_game_access(array $game): void
               <button class="btn btn-primary" type="submit" <?= $blocked ? 'disabled' : '' ?>>
                 <?= $levelMissing
                     ? 'Ab Level ' . $requiredLevel . ' freischalten'
-                    : ($missingPoints > 0 ? 'Zu wenig Punkte' : 'Für ' . nf((int)$item['price']) . ' 💠 freischalten') ?>
+                    : ($missingPoints > 0 ? 'Zu wenig Punkte' : 'Für ' . nf((int)$item['price']) . ' Punkte freischalten') ?>
               </button>
             </form>
             <?php endif; ?>

@@ -21,6 +21,7 @@
   const GAME_KEY = root.dataset.gameKey || 'maze';
   const P = window.Platform;
   const $ = (id) => document.getElementById(id);
+  const Result = window.GameResult;
   // Eine Runde umfasst 15 Level; das deckt auch die 15-Level-Achievements ab.
   const ROUND_LEVELS = 15;
 
@@ -435,7 +436,7 @@
    */
   function stepTo(idx) {
     if (!S.started || S.finished || S.completed) return false;
-    if (!$('mz-overlay').hidden) return false;
+    if (Result.isOpen()) return false;
 
     const size = S.n;
     const pr = Math.floor(S.player / size), pc = S.player % size;
@@ -456,7 +457,7 @@
 
   function slide(dir) {
     if (!S.started || S.finished || S.completed) return;
-    if (!$('mz-overlay').hidden) return;
+    if (Result.isOpen()) return;
 
     const d = DIRS[dir];
     if (!d) return;
@@ -568,7 +569,7 @@
 
     buildBoard();
     refresh();
-    $('mz-overlay').hidden = true;
+    Result.hide();
   }
 
   function nextLevel() {
@@ -594,7 +595,7 @@
   }
 
   function repeatStars(n) {
-    return '⭐'.repeat(n) + '☆'.repeat(3 - n);
+    return '★'.repeat(n) + '☆'.repeat(3 - n);
   }
 
   function completeLevel() {
@@ -619,75 +620,25 @@
       return;
     }
 
-    showOverlay({
-      icon: '🎨',
+    Result.show({
+      gameKey: GAME_KEY,
+      difficulty: S.difficulty,
+      tone: 'win',
+      kicker: 'Level geschafft',
       title: 'Level ' + completedLevel + ' bemalt!',
-      sub: 'Jeder Boden ist bemalt – weiter zum nächsten Labyrinth.',
-      stars: repeatStars(stars),
-      facts: [
-        ['Züge', String(S.levelMoves)],
-        ['Par', String(S.par)],
-        ['Zeit', P.formatTime(S.levelTime)],
+      subtitle: 'Jeder Boden ist bemalt – weiter zum nächsten Labyrinth.',
+      stats: [
+        { label: 'Sterne', value: repeatStars(stars) },
+        { label: 'Züge', value: S.levelMoves },
+        { label: 'Par', value: S.par },
+        { label: 'Zeit', value: P.formatTime(S.levelTime) },
       ],
       actions: [
-        {
-          label: 'Weiter ▶ Level ' + (completedLevel + 1),
-          cls: 'btn btn-primary',
-          onClick: () => {
-            $('mz-overlay').hidden = true;
-            nextLevel();
-          },
-        },
-        {
-          label: '🏁 Runde beenden',
-          cls: 'btn btn-ghost',
-          onClick: () => finishRound('manual'),
-        },
+        { label: 'Weiter – Level ' + (completedLevel + 1), variant: 'primary', onClick: nextLevel },
+        { label: 'Runde beenden', onClick: () => finishRound('manual') },
       ],
+      autoActions: false,
     });
-  }
-
-  // ------------------------------------------------------------------ Overlay
-
-  function showOverlay(opts) {
-    $('mz-ov-icon').textContent = opts.icon || '🎉';
-    $('mz-ov-title').textContent = opts.title || '';
-    $('mz-ov-sub').textContent = opts.sub || '';
-    $('mz-ov-stars').textContent = opts.stars || '';
-    $('mz-ov-stars').hidden = !opts.stars;
-
-    const facts = $('mz-ov-facts');
-    facts.innerHTML = '';
-    (opts.facts || []).forEach(([label, value]) => {
-      const wrap = document.createElement('div');
-      const strong = document.createElement('strong');
-      strong.textContent = value;
-      wrap.appendChild(strong);
-      wrap.appendChild(document.createTextNode(label));
-      facts.appendChild(wrap);
-    });
-    facts.hidden = !(opts.facts && opts.facts.length);
-
-    $('mz-ov-reward').hidden = true;
-
-    const actions = $('mz-ov-actions');
-    actions.innerHTML = '';
-    (opts.actions || []).forEach((a) => {
-      let el;
-      if (a.href) {
-        el = document.createElement('a');
-        el.href = a.href;
-      } else {
-        el = document.createElement('button');
-        el.type = 'button';
-        el.addEventListener('click', a.onClick);
-      }
-      el.className = a.cls || 'btn btn-primary';
-      el.textContent = a.label;
-      actions.appendChild(el);
-    });
-
-    $('mz-overlay').hidden = false;
   }
 
   // ------------------------------------------------------------------ Abschluss
@@ -721,46 +672,29 @@
       S.token = null;
     }
 
-    let reward = '';
-    if (awarded && awarded.points > 0) {
-      reward = '💠 <strong>+' + awarded.points + ' Punkte</strong> · +' + awarded.xp + ' XP';
-      if (awarded.personal_best) reward += '<br>🚀 Neuer persönlicher Rekord!';
-      if (awarded.level_up) reward += '<br>⭐ Level-Up! Level ' + awarded.level + '!';
-      (awarded.achievements || []).forEach((a) => {
-        reward += '<br>' + a.icon + ' <strong>' + a.name + '</strong>';
-      });
+    let note = '';
+    if (P.isGuest) {
+      note = Result.guestNote({ localSave: true });
+    } else if (!awarded) {
+      note = 'Die Wertung konnte nicht gespeichert werden.';
     }
 
-    showOverlay({
-      icon: S.solved > 0 ? '🏁' : '🎨',
+    Result.show({
+      gameKey: GAME_KEY,
+      difficulty: S.difficulty,
+      tone: 'neutral',
       title: 'Runde beendet',
-      sub: S.solved + ' Labyrinthe bemalt · ' + S.totalStars + ' Sterne',
-      stars: '',
-      facts: [
-        ['Level', String(S.solved)],
-        ['Sterne', String(S.totalStars)],
-        ['Züge', String(S.moves)],
-        ['Zeit', P.formatTime(S.duration)],
+      subtitle: S.solved + ' Labyrinthe bemalt · ' + S.totalStars + ' Sterne',
+      stats: [
+        { label: 'Level', value: S.solved },
+        { label: 'Sterne', value: S.totalStars },
+        { label: 'Züge', value: S.moves },
+        { label: 'Zeit', value: P.formatTime(S.duration) },
       ],
-      actions: [
-        {
-          label: '🔄 Neue Runde',
-          cls: 'btn btn-primary',
-          onClick: () => startRun(S.difficulty),
-        },
-        {
-          label: '📚 Zur Spieleübersicht',
-          cls: 'btn btn-ghost',
-          href: P.url('games.php'),
-        },
-      ],
+      rewardHtml: Result.rewardHtml(awarded),
+      note: note,
+      actions: [{ label: 'Neue Runde', variant: 'primary', onClick: () => startRun(S.difficulty) }],
     });
-
-    if (reward) {
-      const box = $('mz-ov-reward');
-      box.innerHTML = reward;
-      box.hidden = false;
-    }
   }
 
   // ------------------------------------------------------------------ Timer & Speichern
@@ -770,7 +704,7 @@
     if (!S.started || S.finished) return;
     S.timerId = setInterval(() => {
       if (!S.started || S.finished) return;
-      if (document.hidden || !$('mz-overlay').hidden) return;
+      if (document.hidden || Result.isOpen()) return;
       S.duration++;
       S.levelTime++;
       updateHud();
@@ -831,7 +765,7 @@
 
   function saveNow() {
     if (!S.started || S.finished || !S.wall) return;
-    if (!$('mz-overlay').hidden && !S.completed) return;
+    if (Result.isOpen() && !S.completed) return;
     P.saveGame(GAME_KEY, baseState()).catch(() => {});
   }
 
@@ -1031,7 +965,7 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (!$('mz-overlay').hidden) return;
+    if (Result.isOpen()) return;
     const dir = KEYMAP[e.key];
     if (dir === undefined) return;
     const tag = (e.target.tagName || '').toLowerCase();
@@ -1148,7 +1082,7 @@
         const lvl = (parseInt(state.solved, 10) || 0) + 1;
         const go = await P.confirm(
           'Dein gespeichertes Labyrinth (Level ' + lvl + ') wurde gefunden – fortsetzen?',
-          { title: 'Spielstand gefunden', okLabel: 'Fortsetzen ▶', cancelLabel: 'Neu beginnen' }
+          { title: 'Spielstand gefunden', okLabel: 'Fortsetzen', cancelLabel: 'Neu beginnen' }
         );
         if (go) {
           resumeRun(state);

@@ -7,10 +7,11 @@ require_once __DIR__ . '/includes/init.php';
 page_header(['title' => 'Nutzungsbedingungen – ' . APP_NAME]);
 ?>
 
+<main>
 <div class="container section legal-page">
     <div class="section-head">
-        <h1>📜 Nutzungsbedingungen</h1>
-        <p class="sub">Regeln für die Nutzung von <?= e(APP_NAME) ?> · Stand: 22.11.2026</p>
+        <h1>Nutzungsbedingungen</h1>
+        <p class="sub">Regeln für die Nutzung von <?= e(APP_NAME) ?> · Stand: 06.12.2026</p>
     </div>
     <div class="card legal-card">
         <h2>1. Geltungsbereich</h2>
@@ -18,8 +19,9 @@ page_header(['title' => 'Nutzungsbedingungen – ' . APP_NAME]);
             Diese Nutzungsbedingungen gelten für die Nutzung der Browser-Gaming-Plattform
             <?= e(APP_NAME) ?> unter <a href="https://duopen.de">duopen.de</a> sowie aller zugehörigen
             Funktionen (Spiele, Ranglisten, Freundschaften, 1v1-Partien, Profil). Mit der Registrierung
-            oder der Nutzung der Plattform erkennst du diese Bedingungen und die
-            <a href="<?= url('datenschutz.php') ?>">Datenschutzerklärung</a> an.
+            erkennst du diese Bedingungen und die
+            <a href="<?= url('datenschutz.php') ?>">Datenschutzerklärung</a> an. Für die Nutzung ohne
+            Konto gelten sie entsprechend; die jeweils geltende Fassung ist auf dieser Seite abrufbar.
         </p>
 
         <h2>2. Mindestalter und Registrierung</h2>
@@ -97,7 +99,7 @@ page_header(['title' => 'Nutzungsbedingungen – ' . APP_NAME]);
         <h2>9. Kündigung und Löschung des Accounts</h2>
         <p>
             Du kannst die Löschung deines Accounts jederzeit per E-Mail an
-            <a href="mailto:verifyrbacc2024real@gmail.com">verifyrbacc2024real@gmail.com</a> verlangen
+            <?= legal_contact_link() ?> verlangen
             oder sie selbst in den Einstellungen unter „Konto löschen“ auslösen.
             Diese Selbstlöschung wirkt <b>sofort und endgültig</b> – ohne Wartezeit und ohne Frist:
             Nach Bestätigung mit Passwort und dem Wort „LÖSCHEN“ wird der Account samt Punkten,
@@ -110,10 +112,12 @@ page_header(['title' => 'Nutzungsbedingungen – ' . APP_NAME]);
         <h2>10. Änderungen der Nutzungsbedingungen</h2>
         <p>
             Wir können diese Nutzungsbedingungen ändern, wenn sich die Plattform, rechtliche
-            Rahmenbedingungen oder Sicherheitsanforderungen ändern. Die aktuelle Fassung ist stets
-            auf dieser Seite abrufbar. Bei wesentlichen Änderungen weisen wir dich beim nächsten
-            Login darauf hin. Nutzt du die Plattform nach Inkrafttreten weiter, gelten die
-            aktualisierten Bedingungen.
+            Rahmenbedingungen oder Sicherheitsanforderungen ändern. Die jeweils geltende Fassung
+            veröffentlichen wir auf dieser Seite mit Datum; wesentliche Änderungen kündigen wir
+            vorab per E-Mail an. Soweit eine Änderung deine Zustimmung erfordert, gilt die bisherige
+            Fassung bis zu deiner Zustimmung weiter. Die weitere Nutzung allein gilt nicht als
+            Zustimmung. Stimmt du einer Änderung nicht zu, kannst du dein Konto jederzeit löschen
+            und die Nutzung beenden.
         </p>
 
         <h2>11. Schlussbestimmungen</h2>
@@ -126,11 +130,10 @@ page_header(['title' => 'Nutzungsbedingungen – ' . APP_NAME]);
         </p>
         <p>
             Kontakt:<br>
-            Arthur Ismaik<br>
-            Gera Str. 5, 80993 München<br>
-            <a href="mailto:verifyrbacc2024real@gmail.com">verifyrbacc2024real@gmail.com</a>
+            <?= legal_contact_block_html() ?>
         </p>
     </div>
 </div>
+</main>
 
 <?php page_footer(); ?>

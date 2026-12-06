@@ -260,7 +260,7 @@ function avatar_presets(): array
 }
 
 /** Avatar-HTML: Farbverlauf-Kreis mit Initiale */
-function avatar_html(?array $user, int $size = 40): string
+function avatar_html(?array $user, int $size = 40, string $extraClass = ''): string
 {
     $name    = $user['username'] ?? '?';
     $initial = mb_strtoupper(mb_substr($name, 0, 1, 'UTF-8'), 'UTF-8');
@@ -274,6 +274,7 @@ function avatar_html(?array $user, int $size = 40): string
         : '';
     $classes = 'avatar ' . e($preset);
     if ($frameClass !== '') $classes .= ' ' . e($frameClass);
+    if ($extraClass !== '') $classes .= ' ' . e($extraClass);
 
     $fs = (int)round($size * 0.42);
     return '<span class="' . $classes . '" style="width:' . $size . 'px;height:' . $size . 'px;font-size:' . $fs . 'px">' . e($initial) . '</span>';
@@ -353,7 +354,7 @@ function nf($number): string
 function stat_record_card(int $wins, int $losses, int $draws): string
 {
     return '<div class="stat-card stat-record">'
-        . '<span class="stat-icon">🥇</span>'
+        . '<span class="stat-icon">' . icon('trophy', 18) . '</span>'
         . '<span class="stat-record-row"><strong>' . nf($wins) . '</strong><span>Siege</span></span>'
         . '<span class="stat-record-row"><strong>' . nf($losses) . '</strong><span>Niederlagen</span></span>'
         . '<span class="stat-record-row"><strong>' . nf($draws) . '</strong><span>Unentschieden</span></span>'
@@ -418,13 +419,17 @@ function game_activity_sql(string $gameAlias = 'g', string $scoreAlias = 'gs'): 
         THEN GREATEST(1, COALESCE({$scoreAlias}.score_value, 1)) ELSE 1 END), 0)";
 }
 
-/** Spielkarte (wird auf Landingpage und Spiele-Seite verwendet) */
-function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?bool $hasSave = null): string
+/**
+ * Spielkarte für Startseite und Spiele-Bibliothek.
+ * $variant: 'default' oder 'featured' (breite Karte mit größerer Grafik).
+ */
+function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?bool $hasSave = null, string $variant = 'default'): string
 {
     $plays = (int)($stats['plays'] ?? 0);
     $achUser = current_user();
     $premium = !empty($game['is_premium']);
     $unlocked = !$premium || ($achUser && store_game_unlocked((int)$achUser['id'], $game));
+    $locked = $premium && !$unlocked;
     // Spiele mit mehreren Leveln pro Runde werden nach Leveln statt nur nach
     // Runden gezählt. Sonst wirkt eine 15-Level-Runde wie eine einzige Partie.
     $multiLevel = in_array((string)$game['game_key'], ['maze', 'blockfill', 'meowdoku'], true) && (int)($stats['units'] ?? 0) > 0;
@@ -434,36 +439,50 @@ function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?b
     $activityLabel = $isMeowdoku ? 'Rätsel' : ($multiLevel ? 'Level' : 'Partien');
     $activityTitle = $isMeowdoku ? 'Gelöste Rätsel aus allen Runden'
         : ($multiLevel ? 'Level aus allen Runden' : 'Abgeschlossene Partien');
+    $achGroup = $achUser ? game_achievement_progress((string)$game['game_key'], (int)$achUser['id']) : null;
+    if ($achGroup && (int)$achGroup['total'] <= 0) $achGroup = null;
+    $target = game_url((string)$game['game_key']);
+    $saved = (bool)($hasSave ?? false);
+    $buttonLabel = $locked ? 'Freischalten' : ($saved ? 'Weiter spielen' : 'Spielen');
+    $classes = 'game-card card-hover' . ($variant === 'featured' ? ' is-featured' : '');
+
     ob_start(); ?>
-    <article class="game-card card-hover">
-        <div class="game-cover cover-<?= e($game['cover_key']) ?>">
-            <span class="cover-icon"><?= game_icon($game['cover_key']) ?></span>
-        </div>
+    <article class="<?= e($classes) ?>">
+        <a class="game-cover cover-<?= e($game['cover_key']) ?>" href="<?= $target ?>" tabindex="-1" aria-hidden="true">
+            <?= game_art((string)$game['cover_key']) ?>
+            <?php if ($locked): ?>
+            <span class="game-cover-badge"><?= icon('lock', 11) ?> Premium</span>
+            <?php endif; ?>
+        </a>
         <div class="card-body">
+            <div class="card-meta">
+                <span class="cat"><?= e($game['category']) ?></span>
+                <span class="plays" title="<?= e($activityTitle) ?>"><?= nf($activity) ?> <?= $activityLabel ?></span>
+            </div>
+            <h3><a href="<?= $target ?>"><?= e($game['name']) ?></a></h3>
+            <p class="game-desc"><?= e($game['description']) ?></p>
+            <?php if ($locked || $achGroup): ?>
             <div class="card-tags">
-                <span class="badge badge-cat"><?= e($game['category']) ?></span>
-                <?php if ($premium && !$unlocked): ?>
-                <span class="badge badge-ach">🔒 Premium · <?= nf((int)($game['unlock_price'] ?? 0)) ?> 💠</span>
+                <?php if ($locked): ?>
+                <span class="badge badge-medium"><?= icon('lock', 11) ?> <?= nf((int)($game['unlock_price'] ?? 0)) ?> Punkte</span>
                 <span class="badge badge-level">ab Level <?= (int)($game['unlock_min_level'] ?? 1) ?></span>
-                <?php endif; ?>
-                <?php
-                $achGroup = game_achievement_progress((string)$game['game_key'], $achUser ? (int)$achUser['id'] : null);
-                if ($achGroup):
-                ?>
-                <span class="badge badge-ach" title="<?= $achUser ? 'Deine Erfolge in diesem Spiel – im Spiel aufklappbar' : 'Erfolge gibt es direkt im Spiel' ?>">
-                    🏆 <?= $achUser ? (int)$achGroup['unlocked'] . '/' . (int)$achGroup['total'] : (int)$achGroup['total'] ?> Erfolge
+                <?php elseif ($achGroup): ?>
+                <span class="badge badge-level" title="Deine Erfolge in diesem Spiel – im Spiel aufklappbar">
+                    <?= icon('trophy', 11) ?> <?= (int)$achGroup['unlocked'] ?>/<?= (int)$achGroup['total'] ?> Erfolge
                 </span>
                 <?php endif; ?>
-                <?php if ($myBest !== null): ?>
-                <span class="badge badge-level">Mein Bestwert: <?= e($myBest) ?></span>
-                <?php endif; ?>
             </div>
-            <h3><?= e($game['name']) ?></h3>
-            <p class="game-desc"><?= e($game['description']) ?></p>
+            <?php endif; ?>
             <div class="card-foot">
-                <span class="plays" title="<?= e($activityTitle) ?>">🎯 <?= nf($activity) ?> <?= $activityLabel ?></span>
-                <a class="btn btn-primary btn-sm" href="<?= game_url($game['game_key']) ?>">
-                    <?= ($premium && !$unlocked) ? 'Freischalten' : (($hasSave ?? false) ? 'Weiter spielen ▶' : 'Jetzt spielen') ?>
+                <?php if ($myBest !== null): ?>
+                <span class="best">Bestwert <strong><?= e($myBest) ?></strong></span>
+                <?php elseif ($saved): ?>
+                <span class="best">Spielstand gespeichert</span>
+                <?php else: ?>
+                <span class="best">Direkt im Browser</span>
+                <?php endif; ?>
+                <a class="btn <?= $variant === 'featured' ? 'btn-primary' : 'btn-ghost' ?> btn-sm" href="<?= $target ?>">
+                    <?= e($buttonLabel) ?> <?= icon('play', 14) ?>
                 </a>
             </div>
         </div>

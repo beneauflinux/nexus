@@ -165,19 +165,12 @@ page_header(['title' => ($adminCheck ? 'System-Check – Admin – ' : 'System-C
 <main>
     <div class="container section" style="max-width: 860px;">
         <?php if ($adminCheck): ?>
-        <div class="admin-subnav">
-            <a class="btn btn-ghost btn-sm" href="<?= url('admin/index.php') ?>">← Übersicht</a>
-            <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>">👥 Nutzer</a>
-            <a class="btn btn-ghost btn-sm" href="<?= url('admin/newsletter.php') ?>">📧 Newsletter</a>
-            <a class="btn btn-ghost btn-sm" href="<?= url('admin/analytics.php') ?>">📈 Analyse</a>
-            <a class="btn btn-ghost btn-sm" href="<?= url('admin/store.php') ?>">🎛 Shop</a>
-            <span class="admin-subnav-active">🩺 System-Check</span>
-        </div>
+        <?= admin_subnav('check') ?>
         <?php endif; ?>
 
         <div class="section-head">
             <div>
-                <h2>Installationsprüfung</h2>
+                <h1>System-Check</h1>
                 <p class="sub">Prüft Datenbank, Tabellen, PHP-Umgebung und Verzeichnisse</p>
             </div>
         </div>
@@ -197,10 +190,10 @@ page_header(['title' => ($adminCheck ? 'System-Check – Admin – ' : 'System-C
             foreach ($checks as $group => $items) {
                 echo '<div class="card mb-2"><h3 style="margin-bottom:12px;">' . e($group) . '</h3>';
                 foreach ($items as $c) {
-                    $icon = $c['ok'] ? '✔' : ($c['warn'] ? '⚠' : '✘');
+                    $stateIcon = $c['ok'] ? icon('check', 15) : ($c['warn'] ? icon('alert', 15) : icon('close', 15));
                     $color = $c['ok'] ? 'var(--success)' : ($c['warn'] ? 'var(--warning)' : 'var(--danger)');
                     echo '<div class="flex items-center gap-1 mb-1" style="padding:9px 12px; background:var(--bg-soft); border-radius:var(--radius-sm); border:1px solid var(--border);">'
-                       . '<strong style="color:' . $color . '; width:22px;">' . $icon . '</strong>'
+                       . '<strong style="color:' . $color . '; width:22px;">' . $stateIcon . '</strong>'
                        . '<div style="flex:1;"><strong>' . e($c['name']) . '</strong>'
                        . ($c['detail'] ? '<br><span class="text-muted" style="font-size:.82rem;">' . $c['detail'] . '</span>' : '')
                        . '</div></div>';
@@ -219,11 +212,11 @@ page_header(['title' => ($adminCheck ? 'System-Check – Admin – ' : 'System-C
             </p>
             <?php endif; ?>
             <?php if ($anyFail): ?>
-                <h3 style="color:var(--danger);">✘ Es gibt Probleme</h3>
+                <h3 style="color:var(--danger);">Es gibt Probleme</h3>
                 <p class="text-muted">Behebe die roten Punkte (database.sql importieren, config.php ausfüllen) und lade diese Seite neu.</p>
                 <a class="btn btn-secondary" href="<?= url($adminCheck ? 'admin/check.php' : 'check.php') ?>">Prüfung wiederholen</a>
             <?php else: ?>
-                <h3 style="color:var(--success);">🎉 Alles bereit!</h3>
+                <h3 style="color:var(--success);">Alles bereit</h3>
                 <p class="text-muted">Die Plattform ist vollständig installiert und einsatzbereit.
                 Der Check ist auch im Admin-Bereich unter "System-Check" verlinkt.</p>
                 <a class="btn btn-primary" href="<?= url('admin/index.php') ?>">Admin Panel</a>

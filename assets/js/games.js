@@ -16,8 +16,12 @@
   const empty = document.getElementById('games-empty');
   const sortBar = document.getElementById('games-sort');
   const slots = Array.prototype.slice.call(grid.querySelectorAll('.game-slot'));
-  let category = 'all';
+  let category = grid.getAttribute('data-initial-cat') || 'all';
   let sortMode = 'popular';
+
+  if (search && !search.value) {
+    search.value = grid.getAttribute('data-initial-q') || '';
+  }
 
   const num = function (slot, attr) {
     return parseInt(slot.getAttribute(attr) || '0', 10) || 0;
@@ -51,6 +55,14 @@
     });
 
     if (empty) empty.hidden = shown !== 0;
+  }
+
+  if (chips && category !== 'all') {
+    Array.prototype.forEach.call(chips.querySelectorAll('[data-cat]'), function (b) {
+      const on = b.getAttribute('data-cat') === category;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
   }
 
   if (chips) {

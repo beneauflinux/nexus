@@ -144,23 +144,23 @@ page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
 
 <main>
     <div class="container section settings-page">
-        <?php if ($notice): ?><div class="alert alert-success">✔ <?= e($notice) ?></div><?php endif; ?>
-        <?php if ($error): ?><div class="alert alert-error">⚠ <?= e($error) ?></div><?php endif; ?>
+        <?php if ($notice): ?><div class="alert alert-success"><?= icon('check', 15) ?> <?= e($notice) ?></div><?php endif; ?>
+        <?php if ($error): ?><div class="alert alert-error"><?= icon('alert', 15) ?> <?= e($error) ?></div><?php endif; ?>
 
         <div class="settings-head">
             <div>
-                <span class="badge badge-ach">⚙️ Konto</span>
+                <span class="settings-kicker">Konto</span>
                 <h1>Einstellungen</h1>
                 <p class="text-muted">Benutzername, E-Mail, Passwort, Newsletter und Privatsphäre – alles an einem Ort.</p>
             </div>
-            <a class="btn btn-ghost" href="<?= url('profile.php') ?>">← Zurück zum Profil</a>
+            <a class="btn btn-ghost" href="<?= url('profile.php') ?>"><?= icon('arrow-left', 15) ?> Zurück zum Profil</a>
         </div>
 
         <div class="grid-2">
             <div>
                 <div class="card mb-3" id="username">
-                    <div class="flex items-center gap-1" style="justify-content:space-between; flex-wrap:wrap; margin-bottom:14px;">
-                        <h3 style="margin:0;">✏️ Benutzername</h3>
+                    <div class="card-head">
+                        <h2>Benutzername</h2>
                         <?php if (!empty($usernameChange['ready'])): ?>
                             <span class="badge <?= $usernameChange['free'] ? 'badge-level' : 'badge-cat' ?>">
                                 <?= $usernameChange['free'] ? '1 Änderung kostenlos' : 'kostenpflichtig' ?>
@@ -220,12 +220,12 @@ page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
                 </div>
 
                 <div class="card mb-3" id="email">
-                    <h3 style="margin-bottom:14px;">📧 E-Mail-Adresse</h3>
+                    <div class="card-head"><h2>E-Mail-Adresse</h2></div>
                     <p class="text-muted" style="font-size:.85rem; margin-top:0;">
                         Aktuell: <strong><?= e($me['email']) ?></strong>
                     </p>
                     <div class="alert alert-warning" style="margin-bottom:14px;">
-                        <strong>⚠ Wichtig beim Ändern:</strong>
+                        <strong>Wichtig beim Ändern:</strong>
                         Ein bestehendes Newsletter-Abo wird beendet und die alte Adresse aus dem Newsletter entfernt.
                         Du musst dich danach mit der neuen Adresse neu für den Newsletter anmelden.
                     </div>
@@ -247,7 +247,7 @@ page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
                 </div>
 
                 <div class="card">
-                    <h3 style="margin-bottom:14px;">🔑 Passwort ändern</h3>
+                    <div class="card-head"><h2>Passwort ändern</h2></div>
                     <form method="post" action="<?= url('settings.php') ?>">
                         <?= csrf_field() ?>
                         <input type="hidden" name="action" value="password">
@@ -265,12 +265,12 @@ page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
             <div>
                 <?php if (newsletter_schema_ready()): ?>
                 <div class="card mb-3" id="newsletter">
-                    <div class="flex items-center gap-1" style="justify-content:space-between; flex-wrap:wrap; margin-bottom:8px;">
-                        <h3 style="margin:0;">📬 Newsletter</h3>
+                    <div class="card-head">
+                        <h2>Newsletter</h2>
                         <?php if ($newsletter && $newsletter['status'] === 'active'): ?>
-                            <span class="badge badge-level">✓ Aktiv</span>
+                            <span class="badge badge-level">Aktiv</span>
                         <?php elseif ($newsletter && $newsletter['status'] === 'pending'): ?>
-                            <span class="badge">⏳ Wartet auf Bestätigung</span>
+                            <span class="badge">Wartet auf Bestätigung</span>
                         <?php else: ?>
                             <span class="badge">Nicht abonniert</span>
                         <?php endif; ?>
@@ -334,7 +334,7 @@ page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
 
                 <?php if (consent_schema_ready()): ?>
                 <div class="card mb-3">
-                    <h3 style="margin-bottom:14px;">🛡️ Daten &amp; Privatsphäre</h3>
+                    <div class="card-head"><h2>Daten &amp; Privatsphäre</h2></div>
                     <p class="text-muted" style="font-size:.85rem; margin-top:0;">
                         Geburtsdatum: <strong><?= !empty($me['birthdate']) ? e(date('d.m.Y', strtotime($me['birthdate']))) : '–' ?></strong>
                         <?php if (!empty($me['birthdate'])): ?>· Volljährigkeit bestätigt<?php endif; ?>
@@ -353,7 +353,7 @@ page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
                 <?php endif; ?>
 
                 <div class="card">
-                    <h3 style="margin-bottom:14px;">🗑️ Konto löschen</h3>
+                    <div class="card-head"><h2>Konto löschen</h2></div>
                     <p class="text-muted" style="font-size:.85rem; margin-top:0;">
                         Löscht dein Konto <strong>sofort und endgültig</strong> – ohne Wartezeit und ohne 30-Tage-Frist.
                         Punkte, Bestwerte, Erfolge, Freunde, Partien und Statistiken werden mitgelöscht.

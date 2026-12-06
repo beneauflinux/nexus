@@ -83,7 +83,7 @@ function render_consent_modal(): void
     ?>
     <div class="consent-overlay" id="consent-overlay" role="dialog" aria-modal="true" aria-labelledby="consent-title">
         <div class="consent-modal">
-            <div class="consent-icon" aria-hidden="true">🛡️</div>
+            <div class="consent-icon" aria-hidden="true"><?= icon('shield', 20) ?></div>
             <h2 id="consent-title">Kurz bestätigen, dann geht's weiter</h2>
             <p class="consent-intro">
                 Für bestehende Accounts benötigen wir einmalig dein Geburtsdatum und deine Zustimmung
@@ -91,7 +91,7 @@ function render_consent_modal(): void
             </p>
 
             <?php if ($error !== ''): ?>
-            <div class="alert alert-error">⚠ <?= e($error) ?></div>
+            <div class="alert alert-error"><?= icon('alert', 15) ?> <?= e($error) ?></div>
             <?php endif; ?>
 
             <form method="post" action="<?= url('consent.php') ?>" class="consent-form">
@@ -112,7 +112,7 @@ function render_consent_modal(): void
 
                 <label class="checkbox-row consent-check">
                     <input type="checkbox" name="terms" value="1" required>
-                    <span>Ich akzeptiere die <a href="<?= url('nutzungsbedingungen.php') ?>" target="_blank" rel="noopener">Nutzungsbedingungen</a> und die <a href="<?= url('datenschutz.php') ?>" target="_blank" rel="noopener">Datenschutzerklärung</a>.</span>
+                    <span><?= legal_consent_label_html() ?></span>
                 </label>
 
                 <label class="checkbox-row consent-check">

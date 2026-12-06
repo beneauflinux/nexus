@@ -8,18 +8,17 @@ require_once __DIR__ . '/includes/init.php';
 page_header(['title' => 'Datenschutz – ' . APP_NAME]);
 ?>
 
+<main>
 <div class="container section legal-page">
     <div class="section-head">
-        <h1>🔒 Datenschutzerklärung</h1>
-        <p class="sub">Informationen zur Verarbeitung personenbezogener Daten (DSGVO) · Stand: 03.12.2026</p>
+        <h1>Datenschutzerklärung</h1>
+        <p class="sub">Informationen zur Verarbeitung personenbezogener Daten (DSGVO) · Stand: 06.12.2026</p>
     </div>
     <div class="card legal-card">
         <h2>1. Verantwortlicher</h2>
         <p>
-            Arthur Ismaik<br>
-            Gera Str. 5<br>
-            80993 München<br>
-            E-Mail: <a href="mailto:verifyrbacc2024real@gmail.com">verifyrbacc2024real@gmail.com</a>
+            <?= legal_operator_html() ?><br>
+            E-Mail: <?= legal_contact_link() ?>
         </p>
 
         <h2>2. Geltungsbereich und Mindestalter</h2>
@@ -108,20 +107,19 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
             verarbeitet die Daten ausschließlich zur Bereitstellung der Server-Infrastruktur.
         </p>
 
-        <h2>8. Google Fonts</h2>
+        <h2>8. Schriften</h2>
         <p>
-            Für die Schriften nutzt diese Seite Google Fonts (Google Ireland Limited, Gordon House,
-            Barrow Street, Dublin 4, Irland). Beim Aufruf wird deine IP-Adresse an Google übertragen;
-            dabei kann eine Übermittlung in die USA erfolgen. Google stützt sich auf das
-            EU-US Data Privacy Framework. Details:
-            <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google-Datenschutzerklärung</a>.
+            Die Schriften <strong>Inter</strong> und <strong>Manrope</strong> werden mit dieser Website
+            ausgeliefert und direkt vom eigenen Server geladen. Beim Aufruf der Seite wird keine
+            Verbindung zu Google Fonts oder einem anderen Schriftarten-Dienst hergestellt und es werden
+            keine IP-Adressen an Dritte übermittelt. Beide Schriften stehen unter der
+            SIL Open Font License.
         </p>
 
         <h2>9. Empfänger und Drittlandübermittlung</h2>
         <p>
             Wir geben personenbezogene Daten nicht zu Werbezwecken weiter. Empfänger sind ausschließlich
-            der Hosting-Anbieter (Auftragsverarbeiter) und – technisch bedingt beim Laden der Schriften –
-            Google. Der Newsletter wird über das bei unserem Hosting-Anbieter eingerichtete Postfach
+            der Hosting-Anbieter (Auftragsverarbeiter). Der Newsletter wird über das bei unserem Hosting-Anbieter eingerichtete Postfach
             <code>newsletter@duopen.de</code> versendet; eine Weitergabe an Werbenetzwerke findet nicht statt.
             Eine darüber hinausgehende Übermittlung erfolgt nur, wenn wir gesetzlich dazu
             verpflichtet sind oder du ausdrücklich eingewilligt hast.
@@ -160,7 +158,7 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
         <p>
             Für die Löschung kannst du direkt die Funktion in den Einstellungen nutzen (siehe Abschnitt 10).
             Wende dich für Auskunft, Berichtigung oder Löschung ansonsten einfach per E-Mail an
-            <a href="mailto:verifyrbacc2024real@gmail.com">verifyrbacc2024real@gmail.com</a>.
+            <?= legal_contact_link() ?>.
             Zuständige Aufsichtsbehörde ist das Bayerische Landesamt für Datenschutzaufsicht
             (BayLDA), Promenade 18, 91522 Ansbach.
         </p>
@@ -175,9 +173,10 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
         <p>
             Wir passen diese Datenschutzerklärung an, wenn sich die Datenverarbeitung oder die
             rechtlichen Rahmenbedingungen ändern. Es gilt die jeweils auf dieser Seite veröffentlichte
-            Fassung. Bei wesentlichen Änderungen informieren wir dich beim nächsten Login.
+            Fassung. Bei wesentlichen Änderungen informieren wir dich vorab per E-Mail oder auf dieser Seite.
         </p>
     </div>
 </div>
+</main>
 
 <?php page_footer(); ?>

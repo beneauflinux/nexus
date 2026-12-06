@@ -20,6 +20,7 @@
   const GAME_KEY = root.dataset.gameKey || 'blockfill';
   const P = window.Platform;
   const $ = (id) => document.getElementById(id);
+  const Result = window.GameResult;
   const MAX_ROUND_LEVELS = 200;
   const DAILY_LEVELS = 3;
 
@@ -417,12 +418,12 @@
     }
     if (S.badEnd) {
       box.hidden = false;
-      box.innerHTML = '⚠️ <strong>Das Ende liegt an einer Kreuzung.</strong> Die Linie muss in einer Sackgasse enden – nimm Züge zurück.';
+      box.innerHTML = '<strong>Das Ende liegt an einer Kreuzung.</strong> Die Linie muss in einer Sackgasse enden – nimm Züge zurück.';
       return;
     }
     if (S.deadEnd) {
       box.hidden = false;
-      box.innerHTML = '⚠️ <strong>Sackgasse!</strong> Von hier erreichst du nicht mehr alle Felder – nimm Züge zurück.';
+      box.innerHTML = '<strong>Sackgasse!</strong> Von hier erreichst du nicht mehr alle Felder – nimm Züge zurück.';
       return;
     }
     box.hidden = true;
@@ -631,7 +632,7 @@
       if (S.hintTimer) clearTimeout(S.hintTimer);
       S.hintTimer = setTimeout(() => { S.hintCell = -1; paintBoard(); }, 5000);
       saveSoon();
-      P.toast('💡 Der markierte Schritt gehört zu einer gültigen Lösung.', 'info');
+      P.toast('Der markierte Schritt gehört zu einer gültigen Lösung.', 'info');
     } finally {
       S.hintPending = false;
       updateHud();
@@ -664,7 +665,7 @@
     updateProgress();
     updateHud();
     updateMessage();
-    $('bf-overlay').hidden = true;
+    Result.hide();
   }
 
   /** Wartet auf das Session-Token (der Start läuft asynchron). */
@@ -746,89 +747,35 @@
       return;
     }
 
-    showOverlay({
-      icon: '⭐',
+    const actions = [{
+      label: 'Weiter – Level ' + (completedLevel + 1),
+      variant: 'primary',
+      onClick: nextLevel,
+    }];
+    if (!S.daily) {
+      actions.push({ label: 'Runde beenden', onClick: () => finishRound('manual') });
+    }
+
+    Result.show({
+      gameKey: GAME_KEY,
+      difficulty: S.difficulty,
+      tone: 'win',
+      kicker: 'Level geschafft',
       title: 'Level ' + completedLevel + ' gelöst!',
-      sub: 'Die Linie ist vollständig und endet in einer Sackgasse.',
-      stars: repeatStars(stars),
-      facts: [
-        ['Felder', String(S.cells.length)],
-        ['Züge', String(S.moves)],
-        ['Zeit', P.formatTime(S.levelTime)],
+      subtitle: 'Die Linie ist vollständig und endet in einer Sackgasse.',
+      stats: [
+        { label: 'Sterne', value: repeatStars(stars) },
+        { label: 'Felder', value: S.cells.length },
+        { label: 'Züge', value: S.moves },
+        { label: 'Zeit', value: P.formatTime(S.levelTime) },
       ],
-      actions: S.daily
-        ? [
-            {
-              label: 'Weiter ▶ Level ' + (completedLevel + 1),
-              cls: 'btn btn-primary',
-              onClick: () => {
-                $('bf-overlay').hidden = true;
-                nextLevel();
-              },
-            },
-          ]
-        : [
-            {
-              label: 'Weiter ▶ Level ' + (completedLevel + 1),
-              cls: 'btn btn-primary',
-              onClick: () => {
-                $('bf-overlay').hidden = true;
-                nextLevel();
-              },
-            },
-            {
-              label: '🏁 Runde beenden',
-              cls: 'btn btn-ghost',
-              onClick: () => finishRound('manual'),
-            },
-          ],
+      actions: actions,
+      autoActions: false,
     });
   }
 
   function repeatStars(n) {
-    return '⭐'.repeat(n) + '☆'.repeat(3 - n);
-  }
-
-  // ------------------------------------------------------------------ Overlay
-
-  function showOverlay(opts) {
-    $('bf-ov-icon').textContent = opts.icon || '🎉';
-    $('bf-ov-title').textContent = opts.title || '';
-    $('bf-ov-sub').textContent = opts.sub || '';
-    $('bf-ov-stars').textContent = opts.stars || '';
-    $('bf-ov-stars').hidden = !opts.stars;
-
-    const facts = $('bf-ov-facts');
-    facts.innerHTML = '';
-    (opts.facts || []).forEach(([label, value]) => {
-      const wrap = document.createElement('div');
-      const strong = document.createElement('strong');
-      strong.textContent = value;
-      wrap.appendChild(strong);
-      wrap.appendChild(document.createTextNode(label));
-      facts.appendChild(wrap);
-    });
-
-    $('bf-ov-reward').hidden = true;
-
-    const actions = $('bf-ov-actions');
-    actions.innerHTML = '';
-    (opts.actions || []).forEach((a) => {
-      let el;
-      if (a.href) {
-        el = document.createElement('a');
-        el.href = a.href;
-      } else {
-        el = document.createElement('button');
-        el.type = 'button';
-        el.addEventListener('click', a.onClick);
-      }
-      el.className = a.cls || 'btn btn-primary';
-      el.textContent = a.label;
-      actions.appendChild(el);
-    });
-
-    $('bf-overlay').hidden = false;
+    return '★'.repeat(n) + '☆'.repeat(3 - n);
   }
 
   // ------------------------------------------------------------------ Tägliche Challenge
@@ -900,16 +847,19 @@
       sub = 'Dein Versuch für heute ist bereits gestartet – ein Versuch pro Tag. Ohne Spielstand lässt er sich nicht fortsetzen.';
     }
 
-    showOverlay({
-      icon: '📅',
+    Result.show({
+      gameKey: GAME_KEY,
+      difficulty: S.difficulty,
+      daily: true,
+      tone: 'neutral',
+      kicker: 'Tages-Challenge',
       title: 'Tages-Challenge',
-      sub: sub,
-      stars: '',
-      facts: [],
-      actions: [
-        { label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php?game=blockfill') },
-        { label: '🧱 Normale Runde', cls: 'btn btn-ghost', onClick: () => { $('bf-overlay').hidden = true; startRun('medium'); } },
-      ],
+      subtitle: 'Heute für alle dieselben Level · ein Versuch pro Tag',
+      note: sub,
+      actions: [{
+        label: 'Normale Runde',
+        onClick: () => startRun('medium'),
+      }],
     });
   }
 
@@ -936,17 +886,13 @@
       S.token = null;
     }
 
-    let reward = '';
-    if (!S.serverLevels && !P.isGuest) {
-      reward = '⚠️ Diese Runde lief ohne Serverprüfung – keine Punkte.';
-    } else if (awarded && awarded.points > 0) {
-      reward = '💠 <strong>+' + awarded.points + ' Punkte</strong> · +' + awarded.xp + ' XP';
-      if (S.daily) reward += '<br>📅 Tages-Challenge gewertet – <a href="' + P.url('daily.php?game=blockfill') + '">zur Tagesrangliste</a>.';
-      if (awarded.personal_best) reward += '<br>🚀 Neuer persönlicher Rekord!';
-      if (awarded.level_up) reward += '<br>⭐ Level-Up! Level ' + awarded.level + '!';
-      (awarded.achievements || []).forEach((a) => {
-        reward += '<br>' + a.icon + ' <strong>' + a.name + '</strong>';
-      });
+    let note = '';
+    if (P.isGuest) {
+      note = Result.guestNote({ localSave: true });
+    } else if (!S.serverLevels) {
+      note = 'Diese Runde lief ohne Serverprüfung – keine Punkte.';
+    } else if (!awarded) {
+      note = 'Die Wertung konnte nicht gespeichert werden.';
     }
 
     const isDaily = S.daily;
@@ -957,50 +903,36 @@
       ? P.formatTime(serverTime)
       : P.formatTime(S.duration);
 
-    showOverlay({
-      icon: isDaily ? '📅' : (S.solved > 0 ? '🏁' : '🧱'),
+    const actions = isDaily
+      ? [{ label: 'Normale Runde', onClick: () => startRun(S.difficulty) }]
+      : [{ label: 'Neue Runde', variant: 'primary', onClick: () => startRun(S.difficulty) }];
+
+    Result.show({
+      gameKey: GAME_KEY,
+      difficulty: S.difficulty,
+      daily: isDaily,
+      dailyRank: true,
+      tone: isDaily ? 'win' : 'neutral',
       title: isDaily ? 'Tages-Challenge abgeschlossen' : 'Runde beendet',
-      sub: isDaily
+      subtitle: isDaily
         ? S.solved + ' / ' + S.dailyLevels + ' Level · Zeit ' + timeText
         : S.solved + ' Level geschafft · ' + S.totalStars + ' Sterne',
-      stars: '',
-      facts: isDaily
+      stats: isDaily
         ? [
-            ['Level', S.solved + ' / ' + S.dailyLevels],
-            ['Sterne', String(S.totalStars)],
-            ['Zeit', timeText],
+            { label: 'Level', value: S.solved + ' / ' + S.dailyLevels },
+            { label: 'Sterne', value: S.totalStars },
+            { label: 'Zeit', value: timeText },
           ]
         : [
-            ['Level', String(S.solved)],
-            ['Sterne', String(S.totalStars)],
-            ['Hinweise', String(S.hints)],
-            ['Zeit', P.formatTime(S.duration)],
+            { label: 'Level', value: S.solved },
+            { label: 'Sterne', value: S.totalStars },
+            { label: 'Hinweise', value: S.hints },
+            { label: 'Zeit', value: P.formatTime(S.duration) },
           ],
-      actions: isDaily
-        ? [
-            { label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php?game=blockfill') },
-            { label: '🧱 Normale Runde', cls: 'btn btn-ghost', onClick: () => startRun(S.difficulty) },
-            { label: '📚 Zur Spieleübersicht', cls: 'btn btn-ghost', href: P.url('games.php') },
-          ]
-        : [
-            {
-              label: '🔄 Neue Runde',
-              cls: 'btn btn-primary',
-              onClick: () => startRun(S.difficulty),
-            },
-            {
-              label: '📚 Zur Spieleübersicht',
-              cls: 'btn btn-ghost',
-              href: P.url('games.php'),
-            },
-          ],
+      rewardHtml: Result.rewardHtml(awarded),
+      note: note,
+      actions: actions,
     });
-
-    if (reward) {
-      const box = $('bf-ov-reward');
-      box.innerHTML = reward;
-      box.hidden = false;
-    }
   }
 
   // ------------------------------------------------------------------ Timer & Speichern
@@ -1010,7 +942,7 @@
     if (!S.started || S.finished) return;
     S.timerId = setInterval(() => {
       if (!S.started || S.finished) return;
-      if (document.hidden || !$('bf-overlay').hidden) return;
+      if (document.hidden || Result.isOpen()) return;
       S.duration++;
       S.levelTime++;
       updateHud();
@@ -1060,7 +992,7 @@
 
   function saveNow() {
     if (!S.started || S.finished || !S.cellSet) return;
-    if (!$('bf-overlay').hidden && !S.completed) return;
+    if (Result.isOpen() && !S.completed) return;
     P.saveGame(GAME_KEY, baseState()).catch(() => {});
   }
 
@@ -1312,7 +1244,7 @@
   const boardEl = $('bf-board');
 
   boardEl.addEventListener('pointerdown', (e) => {
-    if (S.finished || S.completed || !$('bf-overlay').hidden) return;
+    if (S.finished || S.completed || Result.isOpen()) return;
     const idx = cellFromPoint(e.clientX, e.clientY);
     if (idx < 0) return;
     S.drawing = true;
@@ -1349,7 +1281,7 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (!$('bf-overlay').hidden) return;
+    if (Result.isOpen()) return;
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
@@ -1428,7 +1360,7 @@
           : 'Dein gespeichertes Blockfill-Spiel (Level ' + lvl + ') wurde gefunden – fortsetzen?';
         const go = await P.confirm(
           prompt,
-          { title: 'Spielstand gefunden', okLabel: 'Fortsetzen ▶', cancelLabel: 'Neu beginnen' }
+          { title: 'Spielstand gefunden', okLabel: 'Fortsetzen', cancelLabel: 'Neu beginnen' }
         );
         if (go) {
           resumeRun(state);

@@ -35,12 +35,12 @@ set_exception_handler(function (Throwable $e): void {
     error_log('[GamingPlatform] Uncaught: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     http_response_code(500);
     if (APP_DEBUG) {
-        die('<pre style="color:#f66;background:#111;padding:20px">' . htmlspecialchars((string)$e, ENT_QUOTES, 'UTF-8') . '</pre>');
+        die('<pre style="color:#f87171;background:#101114;padding:20px">' . htmlspecialchars((string)$e, ENT_QUOTES, 'UTF-8') . '</pre>');
     }
     die('<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Fehler</title></head>'
-        . '<body style="background:#0b0d14;color:#e6e8f0;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0">'
-        . '<div style="text-align:center"><h1 style="color:#8b5cf6">Ups, ein Fehler ist aufgetreten</h1>'
-        . '<p>Bitte versuche es spÃ¤ter erneut.</p></div></body></html>');
+        . '<body style="background:#101114;color:#f2f3f5;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0">'
+        . '<div style="text-align:center"><h1 style="color:#36d399">Ups, ein Fehler ist aufgetreten</h1>'
+        . '<p>Bitte versuche es später erneut.</p></div></body></html>');
 });
 
 // ---------- Konfiguration laden ----------
@@ -69,6 +69,8 @@ if (is_string($baseOverride) && $baseOverride !== '') {
 require_once __DIR__ . '/database.php';
 require_once __DIR__ . '/migrations.php';
 require_once __DIR__ . '/functions.php';
+require_once __DIR__ . '/legal.php';
+require_once __DIR__ . '/ui.php';
 require_once __DIR__ . '/store.php';
 require_once __DIR__ . '/consent.php';
 require_once __DIR__ . '/auth.php';

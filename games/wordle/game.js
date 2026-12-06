@@ -23,6 +23,7 @@
     url: function (path) { return '/' + path; },
   };
   const $ = function (id) { return document.getElementById(id); };
+  const Result = window.GameResult;
 
   const LEN = 5;
   const MAX = 6;
@@ -296,61 +297,37 @@
 
   function showResult(res, awarded) {
     const solved = res.status === 'won';
-    $('wd-ov-title').textContent = solved
-      ? (S.daily ? 'Tagesrätsel gelöst' : 'Rätsel gelöst')
-      : 'Leider nicht gelöst';
+    const attempts = S.rows.length;
+    const subtitle = res.answer
+      ? 'Lösung: ' + res.answer
+      : (solved ? 'Rätsel gelöst.' : 'Leider nicht gelöst.');
 
-    const answer = $('wd-ov-answer');
-    answer.innerHTML = '';
-    if (res.answer) {
-      answer.appendChild(document.createTextNode('Lösung: '));
-      const strong = document.createElement('strong');
-      strong.textContent = res.answer;
-      answer.appendChild(strong);
-    }
-
-    let reward = '';
-    if (awarded && awarded.points > 0) {
-      reward = '💠 <strong>+' + awarded.points + ' Punkte</strong> · +' + awarded.xp + ' XP';
-      if (awarded.personal_best) reward += '<br>🚀 Neuer persönlicher Rekord!';
-      if (awarded.level_up) reward += '<br>⭐ Level-Up! Level ' + awarded.level + '!';
-      (awarded.achievements || []).forEach(function (a) {
-        reward += '<br>' + a.icon + ' <strong>' + a.name + '</strong>';
+    const actions = [];
+    if (!S.daily) {
+      actions.push({
+        label: 'Neue Runde',
+        variant: 'primary',
+        onClick: function () { startRun(false); },
       });
     }
 
-    const box = $('wd-ov-reward');
-    box.innerHTML = reward;
-    box.hidden = !reward;
-
-    const actions = $('wd-ov-actions');
-    actions.innerHTML = '';
-
-    if (S.daily) {
-      const board = document.createElement('a');
-      board.className = 'btn btn-primary';
-      board.href = P.url('daily.php?game=wordle');
-      board.textContent = '🏆 Tagesrangliste';
-      actions.appendChild(board);
-    } else {
-      const again = document.createElement('button');
-      again.type = 'button';
-      again.className = 'btn btn-primary';
-      again.textContent = '🔄 Neue Runde';
-      again.addEventListener('click', function () {
-        $('wd-overlay').hidden = true;
-        startRun(false);
-      });
-      actions.appendChild(again);
-    }
-
-    const back = document.createElement('a');
-    back.className = 'btn btn-ghost';
-    back.href = P.url('games.php');
-    back.textContent = '📚 Spieleübersicht';
-    actions.appendChild(back);
-
-    $('wd-overlay').hidden = false;
+    Result.show({
+      gameKey: 'wordle',
+      daily: S.daily,
+      dailyRank: true,
+      tone: solved ? 'win' : 'loss',
+      title: solved
+        ? (S.daily ? 'Tagesrätsel gelöst' : 'Rätsel gelöst')
+        : 'Leider nicht gelöst',
+      subtitle: subtitle,
+      stats: [
+        { label: 'Versuche', value: attempts + ' / ' + MAX },
+        { label: 'Modus', value: S.daily ? 'Tagesrätsel' : 'Frei' },
+      ],
+      rewardHtml: Result.rewardHtml(awarded),
+      note: (!P.isGuest && !awarded) ? 'Die Wertung konnte nicht gespeichert werden.' : '',
+      actions: actions,
+    });
   }
 
   // ---------------------------------------------------------------- Eingabe
@@ -362,13 +339,13 @@
   }
 
   document.addEventListener('keydown', function (ev) {
+    if (Result.isOpen()) return;
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const tag = (ev.target && ev.target.tagName ? ev.target.tagName : '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
     if (ev.key === 'Enter') { ev.preventDefault(); submitGuess(); return; }
     if (ev.key === 'Backspace') { ev.preventDefault(); backspace(); return; }
-    if (ev.key === 'Escape') { $('wd-overlay').hidden = true; return; }
     if (/^[a-zA-Z]$/.test(ev.key)) { ev.preventDefault(); typeLetter(ev.key.toLowerCase()); }
   });
 

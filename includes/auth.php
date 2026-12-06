@@ -142,9 +142,9 @@ function require_admin(): void
         }
         http_response_code(403);
         die('<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Kein Zugriff</title>'
-            . '<style>body{background:#0b0d14;color:#e6e8f0;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}'
-            . '.box{max-width:520px;text-align:center;padding:40px}h1{color:#8b5cf6}a{color:#22d3ee}</style></head>'
-            . '<body><div class="box"><h1>&#128274; Kein Zugriff</h1>'
+            . '<style>body{background:#101114;color:#f2f3f5;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}'
+            . '.box{max-width:520px;text-align:center;padding:40px;border:1px solid #2a2d35;border-radius:10px;background:#1d2026}h1{color:#36d399;margin-top:0}a{color:#58a6ff}</style></head>'
+            . '<body><div class="box"><h1>Kein Zugriff</h1>'
             . '<p>Dieser Bereich ist Administratoren vorbehalten.</p>'
             . '<p><a href="' . e(BASE_URL . '/index.php') . '">&larr; Zur Startseite</a></p></div></body></html>');
     }

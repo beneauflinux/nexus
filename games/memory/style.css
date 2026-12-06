@@ -69,7 +69,6 @@
   font-size: .82rem;
   font-weight: 700;
   letter-spacing: 1px;
-  text-transform: uppercase;
   color: var(--text-dim);
 }
 
@@ -118,8 +117,8 @@
 .gp-memory .gp-chip.is-active {
   background: var(--gradient);
   border-color: transparent;
-  color: #fff;
-  box-shadow: 0 4px 16px rgba(99, 102, 241, .4);
+  color: #08130e;
+  box-shadow: none;
 }
 
 .gp-memory .gp-chip:focus-visible {
@@ -274,7 +273,7 @@
   -webkit-user-select: none;
 }
 
-.gp-memory .gp-memory-grid[data-cols="4"] { --mem-cols: 4; max-width: 560px; }
+.gp-memory .gp-memory-grid[data-cols="4"] { --mem-cols: 4; max-width: 562px; }
 .gp-memory .gp-memory-grid[data-cols="6"] { --mem-cols: 6; max-width: 800px; }
 
 
@@ -292,11 +291,17 @@
 
 .gp-memory .gp-card {
   position: relative;
+  display: block;
+  width: 100%;
   aspect-ratio: 1 / 1;      /* quadratische Karten */
   container-type: inline-size; /* Symbol skaliert mit der Kartenbreite */
+  appearance: none;
+  -webkit-appearance: none;
   padding: 0;
   border: 0;
   background: none;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
   touch-action: manipulation; /* verhindert Double-Tap-Zoom auf Touch */
   -webkit-tap-highlight-color: transparent;
@@ -314,6 +319,7 @@
 
 .gp-memory .gp-card-inner {
   position: relative;
+  display: block;
   width: 100%;
   height: 100%;
 }
@@ -327,15 +333,12 @@
   transition: opacity .22s ease, transform .22s ease;
 }
 
-/* Rückseite: Netz-Logo mit Musterung und dezkiem Cyan-Glow (--accent-2),
-   passend zu den übrigen Akzenten der Seite. */
+/* Rückseite: ruhige Fläche mit Netz-Logo und einheitlicher Kante. */
 .gp-memory .gp-card-back {
-  border: 1px solid rgba(34, 211, 238, .26);
-  background:
-    repeating-linear-gradient(45deg, rgba(34, 211, 238, .06) 0 9px, transparent 9px 18px),
-    radial-gradient(120% 85% at 50% 0%, rgba(34, 211, 238, .12), transparent 72%),
-    linear-gradient(150deg, var(--surface-2), var(--surface-3));
-  box-shadow: inset 0 0 20px rgba(34, 211, 238, .10), var(--shadow-sm);
+  border: 1px solid rgba(88, 166, 255, .42);
+  background: var(--surface-2);
+  background-clip: padding-box;
+  box-shadow: none;
 }
 
 .gp-memory .gp-card-logo {
@@ -345,7 +348,7 @@
   line-height: 1;
   padding: .3em .38em;
   border-radius: 12px;
-  border: 1px solid rgba(34, 211, 238, .30);
+  border: 1px solid rgba(88, 166, 255, .30);
   background: var(--gradient);
   -webkit-background-clip: text;
   background-clip: text;
@@ -356,8 +359,9 @@
 .gp-memory .gp-card-front {
   opacity: 0;
   transform: scale(.82);
-  border: 1px solid rgba(139, 92, 246, .35);
-  background: linear-gradient(160deg, var(--surface-3), var(--surface-2));
+  border: 1px solid rgba(54, 211, 153, .42);
+  background: var(--surface-3);
+  background-clip: padding-box;
   font-size: clamp(1.3rem, 44cqw, 4rem);
   line-height: 1;
 }
@@ -413,157 +417,6 @@
   justify-content: center;
 }
 
-/* ------------------------------------------------------------- Ergebnis-Overlay */
-
-.gp-memory .gp-memory-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 500;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: rgba(5, 6, 10, .78);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity .25s ease;
-}
-
-.gp-memory .gp-memory-overlay.show {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.gp-memory .gp-memory-overlay-box {
-  width: min(480px, 100%);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  padding: 30px 26px;
-  text-align: center;
-  box-shadow: var(--shadow);
-  transform: translateY(12px) scale(.97);
-  transition: transform .25s ease;
-}
-
-.gp-memory .gp-memory-overlay.show .gp-memory-overlay-box {
-  transform: translateY(0) scale(1);
-}
-
-.gp-memory .gp-win-icon {
-  font-size: 3rem;
-  line-height: 1;
-  margin-bottom: 10px;
-}
-
-.gp-memory .gp-win-title {
-  font-family: var(--font-display);
-  font-size: 1.35rem;
-  letter-spacing: .5px;
-  margin-bottom: 18px;
-}
-
-/* Statistik-Kästchen im Overlay */
-.gp-memory .gp-win-stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-bottom: 18px;
-}
-
-.gp-memory .gp-win-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 12px 8px;
-  background: var(--bg-soft);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.gp-memory .gp-win-stat-label {
-  font-size: .68rem;
-  font-weight: 700;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.gp-memory .gp-win-stat-value {
-  font-family: var(--font-display);
-  font-size: 1.15rem;
-  font-weight: 800;
-  color: var(--text);
-}
-
-/* Belohnungs-Kasten (Punkte / XP / Level / Rekord) */
-.gp-memory .gp-win-reward {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
-  margin-bottom: 16px;
-  border: 1px solid rgba(139, 92, 246, .4);
-  border-radius: var(--radius);
-  background: linear-gradient(135deg, rgba(139, 92, 246, .14), rgba(34, 211, 238, .08));
-}
-
-.gp-memory .gp-win-points {
-  font-family: var(--font-display);
-  font-weight: 900;
-  font-size: 1.25rem;
-  background: var(--gradient);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.gp-memory .gp-win-badges {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-.gp-memory .gp-win-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  border: 1px solid var(--border-strong);
-  font-size: .8rem;
-  font-weight: 700;
-  color: var(--text-dim);
-}
-
-.gp-memory .gp-win-badge.gp-badge-success {
-  background: var(--success-soft);
-  border-color: rgba(52, 211, 153, .4);
-  color: #6ee7b7;
-}
-
-.gp-memory .gp-win-badge.gp-badge-accent {
-  background: var(--accent-soft);
-  border-color: rgba(139, 92, 246, .4);
-  color: #c4b5fd;
-}
-
-.gp-memory .gp-win-note {
-  margin: 0 0 18px;
-  font-size: .88rem;
-  color: var(--muted);
-}
-
-.gp-memory .gp-win-actions {
-  display: flex;
-  gap: 10px;
-  justify-content: center;
-  flex-wrap: wrap;
-}
-
 /* ------------------------------------------------------------- Responsive */
 
 @media (max-width: 620px) {
@@ -577,7 +430,6 @@
   .gp-memory .gp-memory-grid { --mem-gap: 8px; }
   /* Weniger Rand = breitere Karten auf dem Handy */
   .gp-memory .game-panel { padding: 16px 14px; }
-  .gp-memory .gp-memory-overlay-box { padding: 24px 18px; }
   .gp-memory .gp-setup-actions { flex-direction: column; align-items: stretch; text-align: center; }
 }
 

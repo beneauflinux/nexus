@@ -1,7 +1,7 @@
 /**
  * NEXUS Arcade – gemeinsame 1v1-Steuerung
  * ============================================================================
- * Lobby, Einladungen, Partie-Polling, Aufgabe, Revanche und Ergebnispanel sind
+ * Lobby, Einladungen, Partie-Polling, Aufgabe, Revanche und Ergebnis-Dialog sind
  * auf den 1v1-Seiten gleich; nur das Brett ist spielspezifisch.
  *
  * Die Spielseite liefert:
@@ -12,7 +12,7 @@
  *
  * `prefix` ist gleichzeitig ID- und Klassenpräfix der 1v1-Bausteine:
  *   rv-tab-ai, rv-mode-ai, rv-vs-lobby … rv-vs-rematch, rv-vs-board,
- *   rv-vs-row, rv-status, rv-result-title …
+ *   rv-vs-row, rv-status …
  * `root` ist der Spielcontainer (für die KI-Kopfzeile).
  *
  * Brett-Klicks bindet die Spielseite selbst und ruft `versus.move(arg)`;
@@ -33,6 +33,7 @@
   };
 
   const esc = P.escapeHtml || function (s) { return String(s); };
+  const Result = window.GameResult;
 
   window.Versus = { create: create };
 
@@ -56,10 +57,6 @@
       status: el('-vs-status'),
       resign: el('-vs-resign'),
       lobbyBtn: el('-vs-lobby-btn'),
-      result: el('-vs-result'),
-      resultTitle: el('-vs-result-title'),
-      resultPoints: el('-vs-result-points'),
-      rematch: el('-vs-rematch'),
     };
 
     const S = {
@@ -99,7 +96,6 @@
       els.tabVs.addEventListener('click', function () { setMode('vs'); });
       els.resign.addEventListener('click', onResign);
       els.lobbyBtn.addEventListener('click', backToLobby);
-      els.rematch.addEventListener('click', onRematch);
 
       document.addEventListener('click', function (e) {
         if (S.mode === 'vs') bindLobbyActions(e);
@@ -185,17 +181,17 @@
 
       let html = '';
       if (incoming.length) {
-        html += `<div class="${p}-vs-list-head">📥 Einladungen an dich</div>`;
+        html += `<div class="${p}-vs-list-head">Einladungen an dich</div>`;
         html += incoming.map(function (i) {
           return lobbyRow(i.from,
-            `<button class="btn btn-success btn-sm" data-inv="${i.invitation_id}" data-inv-act="accept">🎮 Annehmen &amp; spielen</button>
+            `<button class="btn btn-success btn-sm" data-inv="${i.invitation_id}" data-inv-act="accept">Annehmen &amp; spielen</button>
              <button class="btn btn-ghost btn-sm" data-inv="${i.invitation_id}" data-inv-act="decline">Ablehnen</button>`);
         }).join('');
       }
       if (friends.length) {
-        html += `<div class="${p}-vs-list-head">👥 Deine Freunde</div>`;
+        html += `<div class="${p}-vs-list-head">Deine Freunde</div>`;
         html += friends.map(function (f) {
-          return lobbyRow(f, `<button class="btn btn-primary btn-sm" data-challenge="${f.id}">🎮 Herausfordern</button>`);
+          return lobbyRow(f, `<button class="btn btn-primary btn-sm" data-challenge="${f.id}">Herausfordern</button>`);
         }).join('');
       } else if (!incoming.length) {
         html += '<p class="text-muted mb-0">Noch keine Freunde – <a href="friends.php">suche Spieler in der Freundesliste</a>.</p>';
@@ -203,9 +199,9 @@
       els.friends.innerHTML = html;
 
       els.outgoing.innerHTML = outgoing.length
-        ? `<div class="${p}-vs-list-head">📤 Warten auf Annahme</div>` + outgoing.map(function (c) {
+        ? `<div class="${p}-vs-list-head">Warten auf Annahme</div>` + outgoing.map(function (c) {
             return lobbyRow(c.to,
-              `<span class="text-muted" style="font-size:.8rem;">🎮 ${esc(c.game_name)}</span>
+              `<span class="text-muted" style="font-size:.8rem;">${esc(c.game_name)}</span>
                <button class="btn btn-ghost btn-sm" data-inv="${c.invitation_id}" data-inv-act="cancel">Abbrechen</button>`);
           }).join('')
         : '<p class="text-muted mb-0" style="font-size:.9rem;">Keine offenen Herausforderungen.</p>';
@@ -350,7 +346,7 @@
         showResult(m);
       }
       if (m.status === 'active' && previousStatus !== 'active') {
-        els.result.hidden = true;
+        Result.hide();
       }
     }
 
@@ -372,34 +368,39 @@
       let title;
       let cls;
       if (m.status === 'aborted') {
-        title = 'Partie abgelaufen ⌛';
+        title = 'Partie abgelaufen';
         cls = 'is-loss';
       } else if (!m.winner_user_id) {
-        title = 'Unentschieden 🤝';
+        title = 'Unentschieden';
         cls = 'is-draw';
       } else if (m.winner_user_id === P.user.id) {
-        title = 'Sieg! 🎉';
+        title = 'Sieg!';
         cls = 'is-win';
       } else {
-        title = 'Niederlage 😔';
+        title = 'Niederlage';
         cls = 'is-loss';
       }
 
-      els.resultTitle.className = p + '-result-title ' + cls;
-      els.resultTitle.textContent = title;
-      // Manche Spiele färben das ganze Panel (z. B. .ttt-result.win) statt nur den Titel.
-      if (cfg.resultClass) els.result.className = p + '-result ' + cfg.resultClass(m, cls);
-
       const myAward = (m.awards || {})[String(P.user.id)] || (m.awards || {})[P.user.id];
+      const opponent = m.my_symbol === 'X' ? (m.players.O || {}) : (m.players.X || {});
       if (myAward && (myAward.points || myAward.xp)) {
-        els.resultPoints.textContent = '+' + myAward.points + ' Punkte · +' + myAward.xp + ' XP';
-        els.resultPoints.classList.add('has-points');
         P.toast('1v1: +' + myAward.points + ' Punkte', 'success');
-      } else {
-        els.resultPoints.textContent = '';
-        els.resultPoints.classList.remove('has-points');
       }
-      els.result.hidden = false;
+
+      Result.show({
+        gameKey: cfg.gameKey,
+        tone: cls === 'is-win' ? 'win' : (cls === 'is-draw' ? 'draw' : 'loss'),
+        title: title,
+        subtitle: m.status === 'aborted'
+          ? 'Die Partie ist abgelaufen.'
+          : 'Freundschaftsspiel gegen ' + (opponent.username || 'deinen Gegner') + '.',
+        rewardHtml: Result.rewardHtml(myAward),
+        note: m.status !== 'aborted' && !myAward ? 'Für diese Partie wurden keine Punkte vergeben.' : '',
+        actions: [
+          { label: 'Revanche', variant: 'primary', onClick: onRematch },
+          { label: 'Zur Lobby', onClick: backToLobby },
+        ],
+      });
     }
 
     function move(arg) {
@@ -449,9 +450,7 @@
       if (!S.match) return;
       const opponentId = S.match.opponent_id;
       if (!opponentId) return;
-      els.rematch.disabled = true;
       const res = await P.post('/invites.php', { action: 'send', user_id: opponentId, game_key: cfg.gameKey });
-      els.rematch.disabled = false;
       if (res.ok) {
         P.toast(res.message || 'Revanche angefragt!', 'success');
         backToLobby();

@@ -25,6 +25,8 @@
     url: function (path) { return '/' + path; },
   };
   const $ = function (id) { return document.getElementById(id); };
+  const Result = window.GameResult;
+  const resultMount = root.querySelector('.stack-stage');
 
   const canvas = $('stack-canvas');
   if (!canvas) return;
@@ -316,7 +318,7 @@
     let note = '';
 
     if (P.isGuest) {
-      note = 'Gastmodus – keine Punkte. <a href="' + P.url('register.php') + '">Jetzt registrieren</a>, um zu werten.';
+      note = Result.guestNote({ localBest: true });
     } else if (!S.token) {
       note = 'Diese Runde lief ohne Serverprüfung – keine Punkte.';
     } else if (elapsed < MIN_SCORED_SECONDS) {
@@ -342,65 +344,32 @@
       narrow: 'Turm zu schmal',
       tall: 'Turm gebaut',
     };
-    $('stack-ov-title').textContent = titles[reason] || 'Turm beendet';
-
-    const facts = $('stack-ov-facts');
-    facts.innerHTML = '';
-    [
-      ['Blöcke', String(Math.max(0, S.level - 1))],
-      ['Perfekt', String(S.perfect)],
-      ['Wachstum', String(S.grows)],
-      ['Bestwert', String(S.best)],
-    ].forEach(function (pair) {
-      const wrap = document.createElement('div');
-      const strong = document.createElement('strong');
-      strong.textContent = pair[1];
-      wrap.appendChild(strong);
-      wrap.appendChild(document.createTextNode(pair[0]));
-      facts.appendChild(wrap);
-    });
-
-    let reward = '';
-    if (awarded && awarded.points > 0) {
-      reward = '💠 <strong>+' + awarded.points + ' Punkte</strong> · +' + awarded.xp + ' XP';
-      if (awarded.personal_best) reward += '<br>🚀 Neuer persönlicher Rekord!';
-      if (awarded.level_up) reward += '<br>⭐ Level-Up! Level ' + awarded.level + '!';
-      (awarded.achievements || []).forEach(function (a) {
-        reward += '<br>' + a.icon + ' <strong>' + a.name + '</strong>';
-      });
-    } else if (note) {
-      reward = note;
-    }
-
-    const box = $('stack-ov-reward');
-    box.innerHTML = reward;
-    box.hidden = !reward;
-
-    const actions = $('stack-ov-actions');
-    actions.innerHTML = '';
-
+    const actions = [];
     if (S.daily) {
-      const board = document.createElement('a');
-      board.className = 'btn btn-primary';
-      board.href = P.url('daily.php?game=stack');
-      board.textContent = '🏆 Tagesrangliste';
-      actions.appendChild(board);
+      // Tagesrangliste kommt als automatische Hauptaktion.
     } else {
-      const again = document.createElement('button');
-      again.type = 'button';
-      again.className = 'btn btn-primary';
-      again.textContent = '🔄 Neue Runde';
-      again.addEventListener('click', toIdle);
-      actions.appendChild(again);
+      actions.push({ label: 'Neue Runde', variant: 'primary', onClick: toIdle });
     }
 
-    const back = document.createElement('a');
-    back.className = 'btn btn-ghost';
-    back.href = P.url('games.php');
-    back.textContent = '📚 Zur Spieleübersicht';
-    actions.appendChild(back);
-
-    $('stack-overlay').hidden = false;
+    Result.show({
+      mount: resultMount,
+      gameKey: 'stack',
+      difficulty: S.difficulty,
+      daily: S.daily,
+      dailyRank: true,
+      tone: reason === 'tall' ? 'win' : 'loss',
+      title: titles[reason] || 'Turm beendet',
+      subtitle: 'Blöcke: ' + Math.max(0, S.level - 1),
+      stats: [
+        { label: 'Blöcke', value: Math.max(0, S.level - 1) },
+        { label: 'Perfekt', value: S.perfect },
+        { label: 'Wachstum', value: S.grows },
+        { label: 'Bestwert', value: S.best },
+      ],
+      rewardHtml: Result.rewardHtml(awarded),
+      note: note,
+      actions: actions,
+    });
   }
 
   // ---------------------------------------------------------------- Daily & Stufe
@@ -442,38 +411,21 @@
   }
 
   function showDailyNotice(message) {
-    $('stack-ov-title').textContent = 'Tages-Challenge';
-
-    const facts = $('stack-ov-facts');
-    facts.innerHTML = '';
-    const wrap = document.createElement('div');
-    const strong = document.createElement('strong');
-    strong.textContent = 'ein Versuch';
-    wrap.appendChild(strong);
-    wrap.appendChild(document.createTextNode('Heute'));
-    facts.appendChild(wrap);
-
-    const box = $('stack-ov-reward');
-    box.textContent = message || 'Dein heutiger Versuch ist bereits gewertet.';
-    box.hidden = false;
-
-    const actions = $('stack-ov-actions');
-    actions.innerHTML = '';
-
-    const board = document.createElement('a');
-    board.className = 'btn btn-primary';
-    board.href = P.url('daily.php?game=stack');
-    board.textContent = '🏆 Tagesrangliste';
-    actions.appendChild(board);
-
-    const free = document.createElement('button');
-    free.type = 'button';
-    free.className = 'btn btn-ghost';
-    free.textContent = '🔄 Normale Runde';
-    free.addEventListener('click', function () { S.daily = false; toIdle(); });
-    actions.appendChild(free);
-
-    $('stack-overlay').hidden = false;
+    Result.show({
+      mount: resultMount,
+      gameKey: 'stack',
+      difficulty: S.difficulty,
+      daily: true,
+      tone: 'neutral',
+      kicker: 'Tages-Challenge',
+      title: 'Tages-Challenge',
+      subtitle: 'Heute für alle derselben Turm · ein Versuch pro Tag',
+      note: message || 'Dein heutiger Versuch ist bereits gewertet.',
+      actions: [{
+        label: 'Normale Runde',
+        onClick: function () { S.daily = false; toIdle(); },
+      }],
+    });
   }
 
   // ---------------------------------------------------------------- Start
@@ -526,7 +478,7 @@
     if (S.phase === 'running' || S.phase === 'starting') return;
     S.phase = 'idle';
     S.token = null;
-    $('stack-overlay').hidden = true;
+    Result.hide();
     $('stack-start').disabled = false;
     resetRun();
     syncDiffButtons();
@@ -833,7 +785,7 @@
     ctx.font = '600 15px Inter, system-ui, sans-serif';
     ctx.fillText('Dein Turm', view.w / 2, 44);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 42px Orbitron, Inter, sans-serif';
+    ctx.font = '800 42px Manrope, Inter, sans-serif';
     ctx.fillText(String(Math.max(0, S.level - 1)), view.w / 2, 88);
 
     // Serie bis zur nächsten Plattform-Vergrößerung
@@ -849,7 +801,7 @@
       ctx.globalAlpha = Math.min(1, S.growMsg / 30);
       ctx.fillStyle = '#86efac';
       ctx.font = '800 17px Inter, system-ui, sans-serif';
-      ctx.fillText('🌱 Plattform größer', view.w / 2, 146);
+      ctx.fillText('Plattform größer', view.w / 2, 146);
       ctx.globalAlpha = 1;
     }
 
@@ -934,6 +886,7 @@
   $('stack-start').addEventListener('click', startRun);
 
   document.addEventListener('keydown', function (e) {
+    if (Result.isOpen()) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const key = e.key;
     if (key !== ' ' && key !== 'Spacebar' && key !== 'ArrowUp' && key !== 'w' && key !== 'W') return;

@@ -23,6 +23,7 @@
   const C = window.ChessCore;
   const UI = window.ChessUI;
   if (!C || !UI) return;
+  const Result = window.GameResult;
 
   const DIFF_ELO = { easy: 800, medium: 1500, hard: 2100 };
   const DIFF_LABEL = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer' };
@@ -246,9 +247,7 @@
     S.endReason = 'timeout';
     S.selected = -1;
     S.targets = [];
-    showResult('loss', { reason: 'timeout', result: '0-1', winner: 'b' });
-    render();
-    submitResult('loss', 'timeout');
+    finishGame({ reason: 'timeout', result: '0-1', winner: 'b' });
   }
 
   // ---------------------------------------------------------------- Züge
@@ -379,13 +378,27 @@
 
   // ---------------------------------------------------------------- Partieende
 
-  function showResult(outcome, st) {
-    const titles = { win: 'Sieg! 🎉', loss: 'Niederlage 😔', draw: 'Remis 🤝' };
-    el.result.className = 'chess-result ' + outcome;
-    el.resultTitle.textContent = titles[outcome] || 'Partie beendet';
-    el.resultText.textContent = (C.REASON_TEXT[st.reason] || '') +
-      (st.result ? ' · ' + st.result : '');
-    el.result.hidden = false;
+  function showChessResult(outcome, st, awarded, note) {
+    const titles = { win: 'Sieg!', loss: 'Niederlage', draw: 'Remis' };
+    const reasonText = (C.REASON_TEXT[st.reason] || '') + (st.result ? ' · ' + st.result : '');
+    const actions = [{ label: 'Neue Partie', variant: 'primary', onClick: newGame }];
+    if (S.mode === 'practice') {
+      actions.push({ label: 'Spieleübersicht', href: P.url('games.php') });
+    }
+    Result.show({
+      gameKey: 'chess',
+      tone: outcome === 'win' ? 'win' : (outcome === 'draw' ? 'draw' : 'loss'),
+      title: titles[outcome] || 'Partie beendet',
+      subtitle: reasonText || 'Partie beendet.',
+      stats: [
+        { label: 'Modus', value: S.mode === 'practice' ? 'Übungsspiel' : 'Gewertet' },
+        { label: 'Spielstärke', value: levelLabel() },
+      ],
+      rewardHtml: Result.rewardHtml(awarded),
+      note: note,
+      actions: actions,
+      autoActions: S.mode !== 'practice',
+    });
   }
 
   function finishGame(st) {
@@ -397,34 +410,30 @@
     S.targets = [];
     const outcome = st.winner === null ? 'draw' : (st.winner === PLAYER_COLOR ? 'win' : 'loss');
     if (outcome === 'win' && st.reason === 'checkmate') S.flags |= 8;
-    showResult(outcome, st);
     render();
-    submitResult(outcome, st.reason);
+    submitResult(outcome, st);
   }
 
-  function submitResult(outcome, reason) {
+  function submitResult(outcome, st) {
     if (S.submitted) return;
     S.submitted = true;
     S.clockRunning = false;
     renderClock();
 
     if (S.mode === 'practice') {
-      el.resultPoints.textContent = 'Übungsspiel – keine Punkte, kein Elo.';
-      el.resultPoints.classList.remove('has-points');
-      el.resultElo.textContent = '';
+      showChessResult(outcome, st, null, 'Übungsspiel – keine Punkte, kein Elo.');
       return;
     }
 
     if (P.isGuest || !S.token) {
-      el.resultPoints.textContent = P.isGuest
-        ? 'Gastmodus – melde dich an, um Punkte und Elo zu sammeln.'
-        : '';
-      el.resultPoints.classList.remove('has-points');
-      el.resultElo.textContent = '';
+      showChessResult(outcome, st, null, P.isGuest
+        ? 'Gastmodus – Ergebnisse und Elo werden nicht gespeichert.'
+        : 'Diese Partie lief ohne Serverprüfung – keine Punkte.');
       return;
     }
 
     const info = tcInfo();
+    const generation = S.generation;
     // Nur die Zugliste geht an den Server – Ausgang, Matt-Art und Sonderzüge
     // leitet er selbst aus dem Nachspielen ab.
     const moveList = S.game.moves.map(function (m) {
@@ -432,28 +441,29 @@
     });
     P.submitResult(S.token, {
       moves: moveList,
-      reason: reason || '',
+      reason: st.reason || '',
     }).then(function (a) {
-      if (!a) return;
-      el.resultPoints.textContent = '+' + a.points + ' Punkte · +' + a.xp + ' XP';
-      el.resultPoints.classList.add('has-points');
-
+      if (generation !== S.generation) return;
+      if (!a) {
+        showChessResult(outcome, st, null, 'Die Wertung konnte nicht gespeichert werden.');
+        return;
+      }
+      let note = '';
       if (a.elo) {
         const d = Number(a.elo.delta) || 0;
-        el.resultElo.textContent = a.elo.category_label + '-Elo: ' +
-          a.elo.before + ' → ' + a.elo.after + ' (' + (d > 0 ? '+' : '') + d + ')';
-        el.resultElo.className = 'chess-result-elo ' + (d > 0 ? 'up' : (d < 0 ? 'down' : ''));
+        note = a.elo.category_label + '-Elo: ' + a.elo.before + ' → ' + a.elo.after +
+          ' (' + (d > 0 ? '+' : '') + d + ')';
       } else {
-        el.resultElo.textContent = 'Elo nur im 1v1 – Bot-Partien geben Punkte und XP.';
-        el.resultElo.className = 'chess-result-elo';
+        note = 'Elo nur im 1v1 – Bot-Partien geben Punkte und XP.';
       }
 
       if (a.ratings) UI.updateRatings(a.ratings);
-      if (a.achievements && a.achievements.length) {
-        el.resultText.textContent += ' · 🏆 ' + a.achievements.map(function (x) { return x.name; }).join(', ');
-      }
       highlightRatingCategory(info.category);
-    }).catch(function () { /* still */ });
+      showChessResult(outcome, st, a, note);
+    }).catch(function () {
+      if (generation !== S.generation) return;
+      showChessResult(outcome, st, null, 'Die Wertung konnte nicht gespeichert werden.');
+    });
   }
 
   // ------------------------------------------------------------------ Aktionen
@@ -473,7 +483,7 @@
     S.token = null;
     S.engineFailed = false;
 
-    el.result.hidden = true;
+    Result.hide();
     el.promo.hidden = true;
     el.botLabel.textContent = levelLabel();
     el.playerBot.classList.remove('active');
@@ -483,8 +493,6 @@
     el.moveCount.textContent = '0';
     el.capturedMe.innerHTML = '';
     el.capturedBot.innerHTML = '';
-    el.resultElo.textContent = '';
-    el.resultElo.className = 'chess-result-elo';
 
     startClock();
     render();
@@ -516,12 +524,7 @@
     }
     // score ist aus Sicht der am Zug befindlichen Seite
     if (Math.abs(score) <= 60) {
-      S.over = true;
-      S.clockRunning = false;
-      S.endReason = 'draw';
-      showResult('draw', { reason: 'draw', result: '1/2-1/2', winner: null });
-      render();
-      submitResult('draw', 'draw');
+      finishGame({ reason: 'draw', result: '1/2-1/2', winner: null });
     } else {
       P.toast('Der Bot lehnt das Remis ab – die Stellung ist zu interessant!', 'error');
     }
@@ -531,13 +534,7 @@
     if (!S.game || S.over) return;
     const ok = await P.confirm('Wirklich aufgeben? Der Bot gewinnt damit.', { ok: 'Aufgeben', cancel: 'Weiterspielen' });
     if (!ok || S.over) return;
-    S.over = true;
-    S.thinking = false;
-    S.clockRunning = false;
-    S.endReason = 'resign';
-    showResult('loss', { reason: 'resign', result: '0-1', winner: 'b' });
-    render();
-    submitResult('loss', 'resign');
+    finishGame({ reason: 'resign', result: '0-1', winner: 'b' });
   }
 
   function onUndo() {
@@ -621,12 +618,6 @@
     el = {
       board: $('chess-board'),
       status: $('chess-status'),
-      result: $('chess-result'),
-      resultTitle: $('chess-result-title'),
-      resultText: $('chess-result-text'),
-      resultPoints: $('chess-result-points'),
-      resultElo: $('chess-result-elo'),
-      next: $('chess-next'),
       newBtn: $('chess-new'),
       undo: $('chess-undo'),
       draw: $('chess-draw'),
@@ -736,7 +727,6 @@
     render();
 
     el.newBtn.addEventListener('click', newGame);
-    el.next.addEventListener('click', newGame);
     el.undo.addEventListener('click', onUndo);
     el.resign.addEventListener('click', onResign);
     el.draw.addEventListener('click', onDrawOffer);

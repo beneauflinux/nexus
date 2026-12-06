@@ -23,6 +23,7 @@
   const C = window.ChessCore;
   const UI = window.ChessUI;
   if (!C || !UI) return;
+  const Result = window.GameResult;
 
   const GAME_KEY = 'chess';
   const MATCH_POLL_MS = 2500;
@@ -271,31 +272,31 @@
 
     let html = '';
     if (accepted.length) {
-      html += '<div class="chess-vs-list-head">♟️ Laufende Partie</div>';
+      html += '<div class="chess-vs-list-head">Laufende Partie</div>';
       html += accepted.map(function (c) {
         const meta = '<span class="chess-vs-tag">' + escapeHtml(settingsLabel(c.time_control, c.rated)) + '</span>';
         return lobbyRow(c.to,
-          '<button class="btn btn-primary btn-sm" data-resume="' + c.match_id + '">▶ Fortsetzen</button>',
+          '<button class="btn btn-primary btn-sm" data-resume="' + c.match_id + '">Fortsetzen</button>',
           meta,
           c.time_control ? c.time_control.category : cat);
       }).join('');
     }
     if (incoming.length) {
-      html += '<div class="chess-vs-list-head">📥 Einladungen an dich</div>';
+      html += '<div class="chess-vs-list-head">Einladungen an dich</div>';
       html += incoming.map(function (i) {
         const meta = '<span class="chess-vs-tag">' + escapeHtml(settingsLabel(i.time_control, i.rated)) + '</span>';
         return lobbyRow(i.from,
-          '<button class="btn btn-success btn-sm" data-inv="' + i.invitation_id + '" data-inv-act="accept">🎮 Annehmen</button>' +
+          '<button class="btn btn-success btn-sm" data-inv="' + i.invitation_id + '" data-inv-act="accept">Annehmen</button>' +
           '<button class="btn btn-ghost btn-sm" data-inv="' + i.invitation_id + '" data-inv-act="decline">Ablehnen</button>',
           meta,
           i.time_control ? i.time_control.category : cat);
       }).join('');
     }
     if (friends.length) {
-      html += '<div class="chess-vs-list-head">👥 Deine Freunde</div>';
+      html += '<div class="chess-vs-list-head">Deine Freunde</div>';
       html += friends.map(function (f) {
         return lobbyRow(f,
-          '<button class="btn btn-primary btn-sm" data-challenge="' + f.id + '">♟️ Herausfordern</button>',
+          '<button class="btn btn-primary btn-sm" data-challenge="' + f.id + '">Herausfordern</button>',
           '', cat);
       }).join('');
     } else if (!incoming.length) {
@@ -304,7 +305,7 @@
     el.friends.innerHTML = html;
 
     el.outgoing.innerHTML = outgoing.length
-      ? '<div class="chess-vs-list-head">📤 Warten auf Annahme</div>' + outgoing.map(function (c) {
+      ? '<div class="chess-vs-list-head">Warten auf Annahme</div>' + outgoing.map(function (c) {
           const meta = '<span class="chess-vs-tag">' + escapeHtml(settingsLabel(c.time_control, c.rated)) + '</span>';
           return lobbyRow(c.to,
             '<button class="btn btn-ghost btn-sm" data-inv="' + c.invitation_id + '" data-inv-act="cancel">Abbrechen</button>',
@@ -403,7 +404,7 @@
     if (P) P.currentMatchId = matchId;
     showPanel('match');
     stopTimers();
-    if (el.result) el.result.hidden = true;
+    Result.hide();
     startClockTimer();
     refreshMatch().then(startMatchPoll).catch(function () { startMatchPoll(); });
   }
@@ -545,7 +546,7 @@
 
     if (el.draw) {
       const mine = m.draw_offer && Number(m.draw_offer) === Number(P.user && P.user.id);
-      el.draw.textContent = mine ? '↩️ Remis zurückziehen' : '🤝 Remis anbieten';
+      el.draw.textContent = mine ? 'Remis zurückziehen' : 'Remis anbieten';
       el.draw.disabled = m.status !== 'active';
     }
     if (el.resign) el.resign.disabled = m.status !== 'active';
@@ -557,7 +558,7 @@
       stopMatchPoll();
     }
     if (m.status === 'active' && previousStatus && previousStatus !== 'active') {
-      if (el.result) el.result.hidden = true;
+      Result.hide();
     }
     if (m.status !== 'active') stopClockTimer();
   }
@@ -626,37 +627,45 @@
     else if (!winner) outcome = 'draw';
     else outcome = Number(winner) === Number(P.user && P.user.id) ? 'win' : 'loss';
 
-    const titles = { win: 'Sieg! 🎉', loss: 'Niederlage 😔', draw: 'Remis 🤝' };
-    el.result.className = 'chess-result ' + outcome;
-    el.resultTitle.textContent = titles[outcome];
-    el.resultText.textContent = m.status === 'aborted'
-      ? 'Die Partie wurde abgebrochen (keine Wertung).'
-      : (m.result_text || '') + (m.result ? ' · ' + m.result : '');
-
+    const titles = { win: 'Sieg!', loss: 'Niederlage', draw: 'Remis' };
     const myAward = (m.awards || {})[String(P.user && P.user.id)] || (m.awards || {})[P.user && P.user.id];
-    el.resultPoints.textContent = myAward && (myAward.points || myAward.xp)
-      ? '+' + myAward.points + ' Punkte · +' + myAward.xp + ' XP'
-      : '';
-    if (el.resultElo) {
+    let note = '';
+    if (m.status === 'aborted') {
+      note = 'Die Partie wurde abgebrochen (keine Wertung).';
+    } else {
       const eloMap = m.elo || {};
       const info = eloMap[String(P.user && P.user.id)] || eloMap[P.user && P.user.id];
-      if (m.status === 'aborted') {
-        el.resultElo.textContent = '';
-        el.resultElo.className = 'chess-result-elo';
-      } else if (info) {
+      if (info) {
         const d = Number(info.delta) || 0;
-        el.resultElo.textContent = info.category_label + '-Elo: ' +
-          info.before + ' → ' + info.after + ' (' + (d > 0 ? '+' : '') + d + ')';
-        el.resultElo.className = 'chess-result-elo ' + (d > 0 ? 'up' : (d < 0 ? 'down' : ''));
+        note = info.category_label + '-Elo: ' + info.before + ' → ' + info.after +
+          ' (' + (d > 0 ? '+' : '') + d + ')';
       } else if (m.rated === false) {
-        el.resultElo.textContent = 'Freundschaftsspiel – Elo unverändert.';
-        el.resultElo.className = 'chess-result-elo';
-      } else {
-        el.resultElo.textContent = '';
-        el.resultElo.className = 'chess-result-elo';
+        note = 'Freundschaftsspiel – Elo unverändert.';
       }
     }
-    el.result.hidden = false;
+
+    const myColor = m.my_color === 'w' ? 'Weiß' : 'Schwarz';
+    const opponent = (m.players && (m.my_color === 'w' ? m.players.b : m.players.w)) || {};
+    const tc = m.time_control || S.tc;
+    Result.show({
+      gameKey: GAME_KEY,
+      tone: outcome === 'win' ? 'win' : (outcome === 'draw' ? 'draw' : 'loss'),
+      title: titles[outcome],
+      subtitle: m.status === 'aborted'
+        ? 'Die Partie ist abgelaufen.'
+        : (m.result_text || '') + (m.result ? ' · ' + m.result : ''),
+      stats: [
+        { label: 'Gegner', value: opponent.username || 'Gegner' },
+        { label: 'Deine Farbe', value: myColor },
+        { label: 'Zeit', value: Math.round((Number(tc.base_seconds) || 0) / 60) + '+' + (Number(tc.increment_seconds) || 0) },
+      ],
+      rewardHtml: Result.rewardHtml(myAward),
+      note: note,
+      actions: [
+        { label: 'Revanche', variant: 'primary', onClick: onRematch },
+        { label: 'Zur Lobby', onClick: backToLobby },
+      ],
+    });
     if (myAward) P.toast('1v1: +' + myAward.points + ' Punkte', 'success');
   }
 
@@ -795,7 +804,6 @@
 
   async function onRematch() {
     if (!S.match || !S.match.opponent_id) return;
-    el.rematch.disabled = true;
     const tc = S.match.time_control;
     const res = await P.post('/invites.php', {
       action: 'send',
@@ -810,7 +818,6 @@
         increment_seconds: S.tc.inc,
       },
     });
-    el.rematch.disabled = false;
     if (res && res.ok) {
       P.toast(res.message || 'Revanche angefragt!', 'success');
       backToLobby();
@@ -841,16 +848,10 @@
       moveCount: $('chess-vs-move-count'),
       capturedMe: null,
       capturedOpp: null,
-      result: $('chess-vs-result'),
-      resultTitle: $('chess-vs-result-title'),
-      resultText: $('chess-vs-result-text'),
-      resultPoints: $('chess-vs-result-points'),
-      resultElo: $('chess-vs-result-elo'),
       draw: $('chess-vs-draw'),
       resign: $('chess-vs-resign'),
       flip: $('chess-vs-flip'),
       lobbyBtn: $('chess-vs-lobby-btn'),
-      rematch: $('chess-vs-rematch'),
       promo: $('chess-vs-promo'),
       promoOptions: $('chess-vs-promo-options'),
       timeGroup: $('chess-vs-time-group'),
@@ -870,7 +871,6 @@
     el.resign.addEventListener('click', onResign);
     el.draw.addEventListener('click', onDrawClick);
     el.lobbyBtn.addEventListener('click', backToLobby);
-    el.rematch.addEventListener('click', onRematch);
     el.flip.addEventListener('click', function () {
       S.flip = !S.flip;
       S.userFlipped = true;

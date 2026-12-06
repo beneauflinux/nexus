@@ -116,36 +116,36 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
 
 <main>
   <div class="container section">
-    <?php if ($notice): ?><div class="alert alert-success">✔ <?= e($notice) ?></div><?php endif; ?>
-    <?php if ($error): ?><div class="alert alert-error">⚠ <?= e($error) ?></div><?php endif; ?>
+    <?php if ($notice): ?><div class="alert alert-success"><?= icon('check', 15) ?> <?= e($notice) ?></div><?php endif; ?>
+    <?php if ($error): ?><div class="alert alert-error"><?= icon('alert', 15) ?> <?= e($error) ?></div><?php endif; ?>
 
     <div class="shop-hero">
       <div>
-        <span class="badge badge-ach">🛍️ Punkte-Shop</span>
+        <span class="shop-kicker">Punkte-Shop</span>
         <h1>Deine Punkte. Mehr Style. Mehr Spiel.</h1>
-        <p class="sub">Kaufe dauerhafte Customizations, Tipp-Pakete und Premium-Spiele. Rang und Level bleiben unberührt.</p>
+        <p class="sub">Dauerhafte Customizations, Tipp-Pakete und Premium-Spiele. Rang und Level bleiben unberührt.</p>
       </div>
       <div class="shop-wallet">
         <span class="shop-wallet-label">Verfügbar</span>
-        <strong>💠 <?= nf($balance) ?></strong>
-        <small>von <?= nf($lifetime) ?> gesammelten Punkten</small>
-        <small>💡 <?= nf($hintCount) ?> Tipp-Marken</small>
+        <strong><?= nf($balance) ?></strong>
+        <small>Punkte · <?= nf($lifetime) ?> gesammelt</small>
+        <small><?= nf($hintCount) ?> Tipp-Marken</small>
       </div>
     </div>
 
     <?php if ($level < 5): ?>
-    <div class="shop-level-note">🎯 Noch <strong><?= 5 - $level ?> Level</strong> bis zur ersten Premium-Avatarfarbe. Punkte sammelst du in jeder gewerteten Runde.</div>
+    <div class="shop-level-note"><?= icon('target', 15) ?> Noch <strong><?= 5 - $level ?> Level</strong> bis zur ersten Premium-Avatarfarbe. Punkte sammelst du in jeder gewerteten Runde.</div>
     <?php endif; ?>
 
     <nav class="shop-tabs" aria-label="Shop-Kategorien">
       <?php foreach ([
-          'style' => '🎨 Style',
-          'hints' => '💡 Tipps',
-          'games' => '🎮 Spiele',
-          'boss'  => '👹 Boss',
-      ] as $key => $label): ?>
+          'style' => ['Style', 'spark'],
+          'hints' => ['Tipps', 'bolt'],
+          'games' => ['Spiele', 'gamepad'],
+          'boss'  => ['Boss', 'target'],
+      ] as $key => [$label, $shopIcon]): ?>
       <a class="shop-tab <?= $tab === $key ? 'active' : '' ?>" href="<?= url('shop.php?tab=' . $key) ?>" <?= $tab === $key ? 'aria-current="page"' : '' ?>>
-        <?= $label ?>
+        <?= icon($shopIcon, 14) ?> <?= $label ?>
       </a>
       <?php endforeach; ?>
     </nav>
@@ -163,7 +163,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
     <?php $items = $groups[$tab]; ?>
     <?php if (!$items): ?>
       <div class="card center shop-empty">
-        <span class="shop-item-icon"><?= $tab === 'games' ? '🎮' : ($tab === 'boss' ? '👹' : '✨') ?></span>
+        <span class="shop-item-icon"><?= icon($tab === 'games' ? 'gamepad' : ($tab === 'boss' ? 'target' : 'spark'), 24) ?></span>
         <h2>Noch keine Inhalte in dieser Kategorie</h2>
         <p class="text-muted"><?= $tab === 'games' ? 'Neue Premium-Spiele erscheinen hier, sobald sie fertig sind.' : ($tab === 'boss' ? 'Boss-Modi werden nach und nach für ausgewählte Spiele freigeschaltet.' : 'Schau bald wieder vorbei.') ?></p>
       </div>
@@ -192,14 +192,14 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
           </div>
           <p class="text-muted shop-card-desc"><?= e((string)$item['description']) ?></p>
           <div class="shop-card-meta">
-            <span class="badge badge-<?= $locked ? 'hard' : 'cat' ?>"><?= $locked ? '🔒 ab Level ' . (int)$item['min_level'] : 'ab Level ' . (int)$item['min_level'] ?></span>
+            <span class="badge badge-<?= $locked ? 'hard' : 'cat' ?>"><?= $locked ? icon('lock', 10) . ' ' : '' ?>ab Level <?= (int)$item['min_level'] ?></span>
             <?php if (($item['kind'] ?? '') === 'consumable'): ?>
               <span class="text-muted">Bestand: <?= nf($hintCount) ?></span>
             <?php endif; ?>
           </div>
           <div class="shop-card-foot">
             <?php if (($item['kind'] ?? '') === 'consumable'): ?>
-              <strong><?= nf((int)$item['price']) ?> 💠</strong>
+              <strong><?= nf((int)$item['price']) ?> Punkte</strong>
               <form method="post" action="<?= url('shop.php') ?>">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="buy">
@@ -209,7 +209,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
                 </button>
               </form>
             <?php elseif (($item['kind'] ?? '') === 'game'): ?>
-              <strong><?= nf((int)$item['price']) ?> 💠</strong>
+              <strong><?= nf((int)$item['price']) ?> Punkte</strong>
               <?php if ($isOwned): ?>
                 <a class="btn btn-primary btn-sm" href="<?= e(game_url((string)$item['game_key'])) ?>">Spielen</a>
               <?php else: ?>
@@ -224,9 +224,9 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
                 </form>
               <?php endif; ?>
             <?php elseif (($item['kind'] ?? '') === 'boss'): ?>
-              <strong><?= nf((int)$item['price']) ?> 💠</strong>
+              <strong><?= nf((int)$item['price']) ?> Punkte</strong>
               <?php if ($isOwned): ?>
-                <a class="btn btn-primary btn-sm" href="<?= e(game_url((string)$item['game_key'])) ?>?boss=1">👹 Boss spielen</a>
+                <a class="btn btn-primary btn-sm" href="<?= e(game_url((string)$item['game_key'])) ?>?boss=1">Boss spielen</a>
               <?php else: ?>
                 <form method="post" action="<?= url('shop.php') ?>">
                   <?= csrf_field() ?>
@@ -238,7 +238,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
                 </form>
               <?php endif; ?>
             <?php else: ?>
-              <strong><?= nf((int)$item['price']) ?> 💠</strong>
+              <strong><?= nf((int)$item['price']) ?> Punkte</strong>
               <?php if ($isOwned): ?>
                 <?php if ($isEquipped): ?>
                   <form method="post" action="<?= url('shop.php') ?>">

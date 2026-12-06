@@ -9,50 +9,74 @@ page_header(['title' => 'Freunde – ' . APP_NAME, 'nav' => 'friends']);
 
 <main>
     <div class="container section">
-        <div class="section-head">
+        <div class="page-head">
             <div>
-                <h2>Freunde & Community</h2>
-                <p class="sub">Finde Spieler, schicke Anfragen und vergleiche euch im Freundes-Leaderboard</p>
+                <h1>Freunde</h1>
+                <p class="page-lede">Finde Spieler, schicke Anfragen und vergleiche euch im Freundes-Leaderboard.</p>
             </div>
-            <a class="link-more" href="<?= url('leaderboard.php?board=friends') ?>">👥 Freundes-Leaderboard →</a>
+            <div class="page-actions">
+                <a class="btn btn-ghost" href="<?= url('leaderboard.php?board=friends') ?>"><?= icon('users', 15) ?> Freundes-Rangliste</a>
+            </div>
         </div>
 
-        <!-- Spielersuche -->
         <div class="card mb-3">
-            <h3 style="margin-bottom:12px;">🔎 Spielersuche</h3>
-            <form id="search-form" class="flex gap-1 flex-wrap" autocomplete="off">
-                <input class="input" type="text" id="search-q" placeholder="Benutzername suchen…" style="max-width:320px;" minlength="2">
+            <div class="card-head">
+                <div>
+                    <h2>Spieler suchen</h2>
+                    <p class="card-sub">Benutzernamen eingeben, um Spieler zu finden und Anfragen zu schicken.</p>
+                </div>
+            </div>
+            <form id="search-form" class="friend-search" autocomplete="off">
+                <label class="games-search" for="search-q">
+                    <span class="sr-only">Spieler suchen</span>
+                    <?= icon('search', 14) ?>
+                    <input type="text" id="search-q" placeholder="Benutzername suchen…" minlength="2" aria-label="Spieler suchen">
+                </label>
                 <button class="btn btn-primary" type="submit">Suchen</button>
             </form>
             <div id="search-results" class="mt-2"></div>
         </div>
 
-        <!-- Spieleinladungen (1v1) -->
         <div class="card mb-3">
-            <h3 style="margin-bottom:14px;">🎮 Spieleinladungen <span id="invites-count" class="text-muted" style="font-weight:400; font-size:.9rem;"></span></h3>
-            <div id="invites-list"></div>
+            <div class="card-head">
+                <div>
+                    <h2>Spieleinladungen</h2>
+                    <p class="card-sub">1v1-Herausforderungen und laufende Einladungen.</p>
+                </div>
+                <span id="invites-count" class="text-muted"></span>
+            </div>
+            <div id="invites-list"><p class="text-muted mb-0">Wird geladen…</p></div>
             <div id="challenges-list" class="mt-2"></div>
         </div>
 
-        <div class="grid-2">
-            <!-- Freundesliste -->
+        <div class="friends-grid">
             <div class="card">
-                <h3 style="margin-bottom:14px;">👥 Meine Freunde <span id="friend-count" class="text-muted" style="font-weight:400; font-size:.9rem;"></span></h3>
-                <div id="friends-list"></div>
-                <a class="btn btn-ghost btn-sm mt-2" href="<?= url('leaderboard.php?board=friends') ?>">Freundes-Rangliste ansehen →</a>
+                <div class="card-head">
+                    <div>
+                        <h2>Meine Freunde</h2>
+                        <p class="card-sub">Eure gemeinsamen Partien und Ranglisten.</p>
+                    </div>
+                    <span id="friend-count" class="text-muted"></span>
+                </div>
+                <div id="friends-list"><p class="text-muted mb-0">Wird geladen…</p></div>
+                <a class="card-link mt-2" href="<?= url('leaderboard.php?board=friends') ?>">Freundes-Rangliste ansehen <?= icon('arrow-right', 13) ?></a>
             </div>
 
-            <div>
-                <!-- Eingehende Anfragen -->
-                <div class="card mb-3">
-                    <h3 style="margin-bottom:14px;">📬 Anfragen <span id="incoming-count" class="text-muted" style="font-weight:400; font-size:.9rem;"></span></h3>
-                    <div id="incoming-list"></div>
+            <div class="friends-rail">
+                <div class="card">
+                    <div class="card-head">
+                        <h2>Anfragen</h2>
+                        <span id="incoming-count" class="text-muted"></span>
+                    </div>
+                    <div id="incoming-list"><p class="text-muted mb-0">Wird geladen…</p></div>
                 </div>
 
-                <!-- Gesendete Anfragen -->
                 <div class="card">
-                    <h3 style="margin-bottom:14px;">📤 Gesendet <span id="outgoing-count" class="text-muted" style="font-weight:400; font-size:.9rem;"></span></h3>
-                    <div id="outgoing-list"></div>
+                    <div class="card-head">
+                        <h2>Gesendet</h2>
+                        <span id="outgoing-count" class="text-muted"></span>
+                    </div>
+                    <div id="outgoing-list"><p class="text-muted mb-0">Wird geladen…</p></div>
                 </div>
             </div>
         </div>
@@ -68,7 +92,7 @@ page_header(['title' => 'Freunde – ' . APP_NAME, 'nav' => 'friends']);
     function userRow(u, relation) {
         let action = '';
         if (relation === 'none')       action = `<button class="btn btn-secondary btn-sm" data-act="send" data-uid="${u.id}">+ Anfragen</button>`;
-        if (relation === 'friends')    action = `<button class="btn btn-primary btn-sm" data-act="challenge" data-uid="${u.id}" title="Zu Tic-Tac-Toe 1v1 herausfordern">🎮 1v1</button> <button class="btn btn-danger btn-sm" data-act="remove" data-uid="${u.id}">Entfernen</button>`;
+        if (relation === 'friends')    action = `<button class="btn btn-primary btn-sm" data-act="challenge" data-uid="${u.id}" title="Zu Tic-Tac-Toe 1v1 herausfordern">1v1</button> <button class="btn btn-danger btn-sm" data-act="remove" data-uid="${u.id}">Entfernen</button>`;
         if (relation === 'outgoing')   action = `<button class="btn btn-ghost btn-sm" data-act="cancel" data-uid="${u.id}">Zurückziehen</button>`;
         if (relation === 'incoming')   action = `<button class="btn btn-success btn-sm" data-act="accept" data-uid="${u.id}">Annehmen</button> <button class="btn btn-ghost btn-sm" data-act="decline" data-uid="${u.id}">Ablehnen</button>`;
 
@@ -123,11 +147,11 @@ page_header(['title' => 'Freunde – ' . APP_NAME, 'nav' => 'friends']);
                 ${avatarHtml(f)}
                 <span style="min-width:0;">
                     <strong>${esc(f.username)}</strong> fordert dich heraus<br>
-                    <span class="text-muted" style="font-size:.78rem;">🎮 ${esc(inv.game_name)} · Lv. ${f.level}</span>
+                    <span class="text-muted" style="font-size:.78rem;">${esc(inv.game_name)} · Lv. ${f.level}</span>
                 </span>
             </a>
             <div class="flex gap-1" style="flex-shrink:0;">
-                <button class="btn btn-success btn-sm" data-iact="invite-accept" data-iid="${inv.invitation_id}">🎮 Annehmen &amp; spielen</button>
+                <button class="btn btn-success btn-sm" data-iact="invite-accept" data-iid="${inv.invitation_id}">Annehmen &amp; spielen</button>
                 <button class="btn btn-ghost btn-sm" data-iact="invite-decline" data-iid="${inv.invitation_id}">Ablehnen</button>
             </div>
         </div>`;
@@ -141,7 +165,7 @@ page_header(['title' => 'Freunde – ' . APP_NAME, 'nav' => 'friends']);
                 ${avatarHtml(t)}
                 <span style="min-width:0;">
                     Deine Herausforderung an <strong>${esc(t.username)}</strong><br>
-                    <span class="text-muted" style="font-size:.78rem;">🎮 ${esc(c.game_name)} · wartet auf Annahme…</span>
+                    <span class="text-muted" style="font-size:.78rem;">${esc(c.game_name)} · wartet auf Annahme…</span>
                 </span>
             </a>
             <div class="flex gap-1" style="flex-shrink:0;">
@@ -170,10 +194,10 @@ page_header(['title' => 'Freunde – ' . APP_NAME, 'nav' => 'friends']);
             outHtml += `
             <div class="flex items-center gap-1 mb-1" style="padding:10px 12px; background:rgba(52,211,153,.08); border:1px solid rgba(52,211,153,.35); border-radius:var(--radius-sm);">
                 <span style="flex:1; min-width:0;"><strong>${esc(c.to.username)}</strong> hat angenommen!</span>
-                <a class="btn btn-success btn-sm" href="${encodeURI(c.url)}">Zum Spiel →</a>
+                <a class="btn btn-success btn-sm" href="${encodeURI(c.url)}">Zum Spiel</a>
             </div>`;
         });
-        inBox.innerHTML = outHtml || '<p class="text-muted mb-0">Keine offenen Spieleinladungen. Fordere Freunde mit 🎮 1v1 heraus!</p>';
+        inBox.innerHTML = outHtml || '<p class="text-muted mb-0">Keine offenen Spieleinladungen. Fordere Freunde mit 1v1 heraus.</p>';
 
         outBox.innerHTML = outgoing.length
             ? '<h4 class="text-muted" style="font-size:.8rem; margin:10px 0 6px;">GESSEND</h4>' + outgoing.map(challengeRow).join('')

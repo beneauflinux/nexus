@@ -16,12 +16,12 @@ page_header([
 <main>
   <div class="container game-shell gp-tictactoe">
     <?php if (!current_user()): ?>
-    <div class="guest-banner">🕵️ <strong>Gastmodus:</strong> Punkte werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
+    <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong> Punkte werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
     <?php endif; ?>
 
     <!-- Kopfzeile: Titel + HUD (Modus, Runde, Zug) -->
     <div class="game-topbar">
-      <h1>✖️⭕ Tic-Tac-Toe</h1>
+      <h1><span class="game-title-art" aria-hidden="true"><?= game_art("tic-tac-toe") ?></span> Tic-Tac-Toe</h1>
       <div class="hud">
         <div class="hud-item">
           <span class="hud-label">Modus</span>
@@ -40,8 +40,8 @@ page_header([
 
     <!-- Modus-Wahl -->
     <div class="ttt-modes" role="tablist" aria-label="Spielmodus">
-      <button type="button" class="ttt-mode-btn active" id="ttt-tab-ai" role="tab" aria-selected="true">🤖 Gegen Computer</button>
-      <button type="button" class="ttt-mode-btn" id="ttt-tab-vs" role="tab" aria-selected="false">👥 Gegen Freund (1v1)</button>
+      <button type="button" class="ttt-mode-btn active" id="ttt-tab-ai" role="tab" aria-selected="true">Gegen Computer</button>
+      <button type="button" class="ttt-mode-btn" id="ttt-tab-vs" role="tab" aria-selected="false"><?= icon('users', 14) ?> Gegen Freund (1v1)</button>
     </div>
 
     <div id="ttt-mode-ai">
@@ -66,21 +66,11 @@ page_header([
         </div>
 
         <div class="ttt-board-actions">
-          <button type="button" class="btn btn-ghost btn-sm" id="ttt-restart">🔄 Neu starten</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="ttt-restart"><?= icon("refresh", 13) ?> Neu starten</button>
         </div>
 
         <div class="ttt-legend" id="ttt-legend">Du: <b class="you">X</b> · KI: <b class="ki">O</b></div>
 
-        <!-- Inline-Ergebnispanel (wird am Rundenende eingeblendet) -->
-        <div class="ttt-result" id="ttt-result" hidden>
-          <div class="ttt-result-title" id="ttt-result-title">Sieg! 🎉</div>
-          <div class="ttt-result-points" id="ttt-result-points"></div>
-          <div class="ttt-result-actions">
-            <button type="button" class="btn btn-primary" id="ttt-next">Nächste Runde</button>
-            <button type="button" class="btn btn-ghost" id="ttt-choose-diff">Schwierigkeit wählen</button>
-            <a class="btn btn-ghost" href="<?= url('games.php') ?>">📚 Zur Spieleübersicht</a>
-          </div>
-        </div>
       </section>
 
       <!-- Seitenleiste: Sitzungsstatistik + Regeln -->
@@ -113,7 +103,7 @@ page_header([
             <li>Drei gleiche Zeichen in einer Reihe, Spalte oder Diagonale gewinnen.</li>
             <li>Du beginnst in Runde 1 – der Startspieler wechselt jede Runde.</li>
             <li><strong>Leicht:</strong> spielt zufällig. <strong>Mittel:</strong> taktisch, aber schlagbar. <strong>Schwer:</strong> perfekter Minimax – in 1 von 100 Runden patzt die KI aber komplett und spielt zufällig (Wurfrunde).</li>
-            <li><strong>1v1 gegen Freunde:</strong> Fordere Freunde über 🎮 heraus (Freundeliste, Profil oder Tab oben). Der Herausforderer spielt X und beginnt.</li>
+            <li><strong>1v1 gegen Freunde:</strong> Fordere Freunde über die Freundesliste, dein Profil oder den Tab oben heraus. Der Herausforderer spielt X und beginnt.</li>
             <li>Jede beendete Runde wird gewertet: Punkte, XP und Achievements gibt es über die Plattform.</li>
           </ul>
         </div>
@@ -127,7 +117,7 @@ page_header([
         <div id="ttt-vs-lobby">
           <div class="ttt-status is-player">Fordere einen Freund zu einer Partie heraus</div>
           <div id="ttt-vs-friends" class="ttt-vs-list"></div>
-          <h3 class="ttt-vs-sub">📤 Deine Herausforderungen</h3>
+          <h3 class="ttt-vs-sub"><?= icon('mail', 14) ?> Deine Herausforderungen</h3>
           <div id="ttt-vs-outgoing" class="ttt-vs-list"></div>
         </div>
 
@@ -150,18 +140,10 @@ page_header([
           </div>
 
           <div class="ttt-board-actions">
-            <button type="button" class="btn btn-ghost btn-sm" id="ttt-vs-resign">🏳️ Aufgeben</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="ttt-vs-lobby-btn">⬅ Zurück zur Auswahl</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="ttt-vs-resign">Aufgeben</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="ttt-vs-lobby-btn">Zurück zur Auswahl</button>
           </div>
 
-          <div class="ttt-result" id="ttt-vs-result" hidden>
-            <div class="ttt-result-title" id="ttt-vs-result-title"></div>
-            <div class="ttt-result-points" id="ttt-vs-result-points"></div>
-            <div class="ttt-result-actions">
-              <button type="button" class="btn btn-primary" id="ttt-vs-rematch">🔁 Revanche</button>
-              <a class="btn btn-ghost" href="<?= url('games.php') ?>">📚 Zur Spieleübersicht</a>
-            </div>
-          </div>
         </div>
       </section>
     </div>

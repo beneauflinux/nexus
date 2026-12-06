@@ -126,43 +126,41 @@ page_header([
 ?>
 <main>
   <div class="container section">
-    <div class="section-head">
+    <div class="page-head">
       <div>
-        <h2>Tägliche Challenge</h2>
-        <p class="sub">Ein Versuch pro Tag · <?= e($rule) ?> · ein abgebrochener Versuch verbraucht den Tag</p>
+        <h1>Tägliche Challenge</h1>
+        <p class="page-lede">Ein Versuch pro Tag · <?= e($rule) ?> · ein abgebrochener Versuch verbraucht den Tag.</p>
       </div>
-      <a class="btn btn-ghost btn-sm" href="<?= url('games.php') ?>">🎮 Alle Spiele</a>
+      <div class="page-actions">
+        <a class="btn btn-ghost" href="<?= url('games.php') ?>"><?= icon('gamepad', 15) ?> Alle Spiele</a>
+      </div>
     </div>
 
-    <div class="daily-stats">
-      <div class="daily-stat">
-        <span class="daily-stat-icon">🔥</span>
-        <span class="daily-stat-value"><?= nf($streak['current']) ?></span>
-        <span class="daily-stat-label">Tage Serie</span>
+    <section class="scoreline">
+      <div class="scoreline-item">
+        <span class="scoreline-value"><?= nf($streak['current']) ?></span>
+        <span class="scoreline-label">Tage Serie</span>
       </div>
-      <div class="daily-stat">
-        <span class="daily-stat-icon">🏅</span>
-        <span class="daily-stat-value"><?= nf($streak['longest']) ?></span>
-        <span class="daily-stat-label">Längste Serie</span>
+      <div class="scoreline-item">
+        <span class="scoreline-value"><?= nf($streak['longest']) ?></span>
+        <span class="scoreline-label">Längste Serie</span>
       </div>
-      <div class="daily-stat">
-        <span class="daily-stat-icon">⏳</span>
-        <span class="daily-stat-value" data-countdown data-ends-in="<?= $endsIn ?>"><?= e(format_remaining((int)$endsIn)) ?></span>
-        <span class="daily-stat-label">Zeit bis Mitternacht</span>
+      <div class="scoreline-item">
+        <span class="scoreline-value" data-countdown data-ends-in="<?= $endsIn ?>"><?= e(format_remaining((int)$endsIn)) ?></span>
+        <span class="scoreline-label">Zeit bis Mitternacht</span>
       </div>
-      <div class="daily-stat">
-        <span class="daily-stat-icon">📅</span>
-        <span class="daily-stat-value" style="font-size:1.05rem;"><?= date('d.m.Y', strtotime($date)) ?></span>
-        <span class="daily-stat-label">Heutige Challenge</span>
+      <div class="scoreline-item">
+        <span class="scoreline-value" style="font-size:1.15rem;"><?= date('d.m.Y', strtotime($date)) ?></span>
+        <span class="scoreline-label">Heutige Challenge</span>
       </div>
-    </div>
+    </section>
 
     <?php if (count($gameKeys) > 1): ?>
-    <div class="tabs">
+    <nav class="tabs" aria-label="Tages-Challenges">
       <?php foreach (daily_games() as $key => $g): ?>
-      <a class="tab <?= $key === $gameKey ? 'active' : '' ?>" href="<?= url('daily.php?game=' . urlencode($key)) ?>"><?= game_icon($key) ?> <?= e($g['label']) ?></a>
+      <a class="tab <?= $key === $gameKey ? 'active' : '' ?>" href="<?= url('daily.php?game=' . urlencode($key)) ?>" <?= $key === $gameKey ? 'aria-current="page"' : '' ?>><?= icon('target', 13) ?> <?= e($g['label']) ?></a>
       <?php endforeach; ?>
-    </div>
+    </nav>
     <?php endif; ?>
 
     <?php if (!$challenge || !$cfg): ?>
@@ -170,18 +168,18 @@ page_header([
     <?php else: ?>
     <?php if ($dailyNotice): ?>
       <div class="alert alert-success daily-unlock-success">
-        <span>✔ <?= e($dailyNotice) ?></span>
+        <span><?= icon('check', 15) ?> <?= e($dailyNotice) ?></span>
         <?php if ($unlocked && !$finished): ?>
-          <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1"><?= $attempt ? 'Fortsetzen ▶' : 'Jetzt spielen ▶' ?></a>
+          <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1"><?= $attempt ? 'Fortsetzen ' . icon('play', 12) : 'Jetzt spielen ' . icon('play', 12) ?></a>
         <?php endif; ?>
       </div>
     <?php endif; ?>
     <?php if ($dailyError): ?>
-      <div class="alert alert-error">⚠ <?= e($dailyError) ?></div>
+      <div class="alert alert-error"><?= icon('alert', 15) ?> <?= e($dailyError) ?></div>
     <?php endif; ?>
     <?php if (!$unlocked): ?>
       <div class="alert alert-info">
-        🔒 <strong>Premium-Spiel:</strong> Diese Tages-Challenge ist für alle sichtbar,
+        <?= icon('lock', 15) ?> <strong>Premium-Spiel:</strong> Diese Tages-Challenge ist für alle sichtbar,
         aber nur mit freigeschaltetem Spiel startbar.
         <a href="#daily-unlock">Preis &amp; Freischaltung</a>
       </div>
@@ -189,7 +187,7 @@ page_header([
     <div class="card daily-card mb-3">
       <div class="daily-head">
         <div>
-          <h3><?= game_icon($gameKey) ?> <?= e($cfg['label']) ?><?php if (!$unlocked): ?> <span class="badge badge-ach">🔒 Premium</span><?php endif; ?></h3>
+          <h2><?= e($cfg['label']) ?><?php if (!$unlocked): ?> <span class="badge badge-ach"><?= icon('lock', 11) ?> Premium</span><?php endif; ?></h2>
           <p>
             Schwierigkeit <span class="badge badge-<?= e($challenge['difficulty']) ?>"><?= e(difficulty_label($challenge['difficulty'])) ?></span>
             · <?= e($note) ?>
@@ -210,14 +208,14 @@ page_header([
             <?php endif; ?>
           <?php endif; ?>
           <?php if (!$unlocked): ?>
-            <span class="badge badge-ach">🔒 Premium<?= $unlockPrice > 0 ? ' · ' . nf($unlockPrice) . ' 💠' : '' ?></span>
+            <span class="badge badge-ach"><?= icon('lock', 11) ?> Premium<?= $unlockPrice > 0 ? ' · ' . nf($unlockPrice) . ' Punkte' : '' ?></span>
             <a class="btn btn-primary btn-sm" href="#daily-unlock">Freischalten</a>
           <?php elseif (!$finished && $attempt): ?>
             <span class="badge badge-medium">Versuch läuft</span>
-            <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1">Fortsetzen ▶</a>
+            <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1">Fortsetzen <?= icon('play', 12) ?></a>
           <?php elseif (!$finished): ?>
             <span class="badge badge-easy">Noch offen</span>
-            <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1">Jetzt spielen ▶</a>
+            <a class="btn btn-primary btn-sm" href="<?= game_url($gameKey) ?>?daily=1">Jetzt spielen <?= icon('play', 12) ?></a>
           <?php endif; ?>
         </div>
       </div>
@@ -225,13 +223,13 @@ page_header([
       <?php if (!$unlocked): ?>
       <div class="daily-unlock" id="daily-unlock">
         <div class="daily-unlock-head">
-          <h4>🔓 Tages-Challenge freischalten</h4>
+          <h3>Tages-Challenge freischalten</h3>
           <span class="badge badge-ach">Premium</span>
         </div>
         <div class="daily-unlock-stats">
           <div class="daily-unlock-stat">
             <span>Preis</span>
-            <strong><?= $unlockItem ? nf($displayPrice) . ' 💠' : '–' ?></strong>
+            <strong><?= $unlockItem ? nf($displayPrice) . ' P' : '–' ?></strong>
             <small>einmalig, dauerhaft</small>
           </div>
           <div class="daily-unlock-stat">
@@ -241,8 +239,8 @@ page_header([
           </div>
           <div class="daily-unlock-stat">
             <span>Dein Guthaben</span>
-            <strong><?= nf($userBalance) ?> 💠</strong>
-            <small><?= $unlockItem === null ? 'Derzeit nicht im Verkauf' : ($pointsMissing > 0 ? 'Es fehlen ' . nf($pointsMissing) . ' 💠' : 'Reicht für die Freischaltung') ?></small>
+            <strong><?= nf($userBalance) ?> Punkte</strong>
+            <small><?= $unlockItem === null ? 'Derzeit nicht im Verkauf' : ($pointsMissing > 0 ? 'Es fehlen ' . nf($pointsMissing) . ' Punkte' : 'Reicht für die Freischaltung') ?></small>
           </div>
         </div>
         <?php if (!$unlockItem): ?>
@@ -250,17 +248,17 @@ page_header([
           <button class="btn btn-primary" type="button" disabled>Derzeit nicht verfügbar</button>
         <?php elseif ($levelMissing > 0): ?>
           <p class="daily-unlock-note is-blocked">
-            🔒 Du brauchst <strong>Level <?= nf($requiredLevel) ?></strong>.
+            <?= icon('lock', 13) ?> Du brauchst <strong>Level <?= nf($requiredLevel) ?></strong>.
             Dir <?= $levelMissing === 1 ? 'fehlt' : 'fehlen' ?> noch <strong><?= nf($levelMissing) ?> Level</strong>.
             <a href="<?= url('games.php') ?>">Level sammeln</a>
           </p>
           <button class="btn btn-primary" type="button" disabled>Ab Level <?= nf($requiredLevel) ?> freischalten</button>
         <?php elseif ($pointsMissing > 0): ?>
           <p class="daily-unlock-note is-blocked">
-            💠 Dir <?= $pointsMissing === 1 ? 'fehlt' : 'fehlen' ?> noch <strong><?= nf($pointsMissing) ?> <?= $pointsMissing === 1 ? 'Punkt' : 'Punkte' ?></strong> für die Freischaltung.
+            Dir <?= $pointsMissing === 1 ? 'fehlt' : 'fehlen' ?> noch <strong><?= nf($pointsMissing) ?> <?= $pointsMissing === 1 ? 'Punkt' : 'Punkte' ?></strong> für die Freischaltung.
             <a href="<?= url('games.php') ?>">Punkte sammeln</a>
           </p>
-          <button class="btn btn-primary" type="button" disabled>Noch <?= nf($pointsMissing) ?> 💠 nötig</button>
+          <button class="btn btn-primary" type="button" disabled>Noch <?= nf($pointsMissing) ?> Punkte nötig</button>
         <?php elseif (!$canBuyDaily): ?>
           <p class="daily-unlock-note is-blocked">Dieses Premium-Spiel ist derzeit nicht im Shop verfügbar.</p>
           <button class="btn btn-primary" type="button" disabled>Derzeit nicht verfügbar</button>
@@ -271,7 +269,7 @@ page_header([
             <input type="hidden" name="action" value="buy_daily">
             <input type="hidden" name="game" value="<?= e($gameKey) ?>">
             <input type="hidden" name="item" value="<?= e((string)$unlockItem['key']) ?>">
-            <button class="btn btn-primary" type="submit">Für <?= nf($displayPrice) ?> 💠 freischalten</button>
+            <button class="btn btn-primary" type="submit">Für <?= nf($displayPrice) ?> Punkte freischalten</button>
           </form>
         <?php endif; ?>
       </div>
@@ -299,7 +297,7 @@ page_header([
             <?php if ($isConnectFour): ?>
             <tr><th>Rang</th><th>Spieler</th><th>Ergebnis</th><th>Zeit</th><th>Serie</th></tr>
             <?php else: ?>
-            <tr><th>Rang</th><th>Spieler</th><th><?= e($cfg['score_label']) ?></th><th>Punkte</th><th>Serie</th><th>Zeit</th></tr>
+            <tr><th>Rang</th><th>Spieler</th><th><?= e($cfg['score_label']) ?></th><th>Punkte</th><th>Serie</th><th>Uhrzeit</th></tr>
             <?php endif; ?>
           </thead>
           <tbody>
@@ -309,7 +307,7 @@ page_header([
               <?php foreach ($board as $i => $r): $pos = $i + 1; $isMe = (int)$r['user_id'] === (int)$user['id']; ?>
               <?php $rowConnectFour = $isConnectFour ? daily_connect_four_result($r) : null; ?>
               <tr class="<?= $isMe ? 'me-row' : ($pos <= 3 ? 'podium-row podium-' . $pos : '') ?>">
-                <td class="rank-cell rank-<?= $pos <= 3 ? $pos : '' ?>"><?= ['🥇', '🥈', '🥉'][$pos - 1] ?? '#' . $pos ?></td>
+                <td class="rank-cell rank-<?= $pos <= 3 ? $pos : '' ?>"><span>#<?= $pos ?></span></td>
                 <td>
                   <div class="lb-user">
                     <?= avatar_html(['username' => $r['username'], 'avatar' => $r['avatar']], 36) ?>
@@ -322,11 +320,11 @@ page_header([
                 <?php if ($isConnectFour && $rowConnectFour): ?>
                 <td><strong><?= e($rowConnectFour['label']) ?></strong></td>
                 <td class="text-muted"><?= e(daily_connect_four_time($rowConnectFour)) ?></td>
-                <td title="Längste Serie">🔥 <?= nf($r['longest_streak']) ?></td>
+                <td title="Längste Serie"><?= nf($r['longest_streak']) ?></td>
                 <?php else: ?>
-                <td><strong style="color:var(--accent-2)"><?= daily_value($gameKey, (int)$r['score_value']) ?></strong></td>
+                <td><strong class="is-score"><?= daily_value($gameKey, (int)$r['score_value']) ?></strong></td>
                 <td><?= nf($r['points']) ?></td>
-                <td title="Längste Serie">🔥 <?= nf($r['longest_streak']) ?></td>
+                <td title="Längste Serie"><?= nf($r['longest_streak']) ?></td>
                 <td class="text-muted"><?= date('H:i', strtotime($r['finished_at'])) ?></td>
                 <?php endif; ?>
               </tr>
@@ -343,13 +341,18 @@ page_header([
     </div>
 
     <?php if ($finished && $myRank > count($board)): ?>
-    <div class="card mt-2 flex items-center gap-2 flex-wrap">
-      <strong>📍 Deine Position: #<?= nf($myRank) ?></strong>
-      <?php if ($isConnectFour && $myConnectFour): ?>
-      <span class="text-muted">mit <?= e($myConnectFour['label']) ?><?= $myConnectFour['won'] ? ' in ' . e(daily_connect_four_time($myConnectFour)) : '' ?></span>
-      <?php else: ?>
-      <span class="text-muted">mit <?= daily_value($gameKey, (int)$attempt['score_value']) ?> <?= e($cfg['score_label']) ?> und <?= nf($attempt['points']) ?> Punkten</span>
-      <?php endif; ?>
+    <div class="lb-own">
+      <span class="lb-own-rank">#<?= nf($myRank) ?></span>
+      <div>
+        <strong>Deine Position</strong>
+        <span>
+          <?php if ($isConnectFour && $myConnectFour): ?>
+          mit <?= e($myConnectFour['label']) ?><?= $myConnectFour['won'] ? ' in ' . e(daily_connect_four_time($myConnectFour)) : '' ?>
+          <?php else: ?>
+          mit <?= daily_value($gameKey, (int)$attempt['score_value']) ?> <?= e($cfg['score_label']) ?> und <?= nf($attempt['points']) ?> Punkten
+          <?php endif; ?>
+        </span>
+      </div>
     </div>
     <?php endif; ?>
     <?php endif; ?>

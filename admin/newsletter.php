@@ -62,25 +62,19 @@ $sendToken = newsletter_send_token();
 page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
 ?>
 
+<main>
 <div class="container section">
     <div class="section-head">
-        <h1>📧 Newsletter</h1>
+        <h1>Newsletter</h1>
         <p class="sub">Nachrichten an alle aktiven Abonnenten – mit Abbestelllink in jeder Mail.</p>
     </div>
 
-    <div class="admin-subnav">
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/index.php') ?>">← Übersicht</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>">👥 Nutzer</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/analytics.php') ?>">📈 Analyse</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/store.php') ?>">🎛 Shop</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/check.php') ?>">🩺 System-Check</a>
-        <span class="admin-subnav-active">📧 Newsletter</span>
-    </div>
+    <?= admin_subnav('newsletter') ?>
 
     <?php if ($notice !== ''): ?>
-    <div class="alert alert-success">✅ <?= e($notice) ?></div>
+    <div class="alert alert-success"><?= icon('check', 14) ?> <?= e($notice) ?></div>
     <?php elseif ($error !== ''): ?>
-    <div class="alert alert-error">⚠ <?= e($error) ?></div>
+    <div class="alert alert-error"><?= icon('alert', 14) ?> <?= e($error) ?></div>
     <?php endif; ?>
 
     <?php if (!$ready): ?>
@@ -95,7 +89,7 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
     <?php else: ?>
         <?php if ($worker['stale']): ?>
         <div class="alert alert-error">
-            <strong>⚠ Die Newsletter-Warteschlange wird nicht abgearbeitet.</strong>
+            <strong><?= icon('alert', 14) ?> Die Newsletter-Warteschlange wird nicht abgearbeitet.</strong>
             <?= nf($worker['pending_work']) ?> Mail(s) warten in der Warteschlange.
             <?php if ($worker['last_activity'] !== null): ?>
                 Letzte Mailaktivität: <strong><?= e(date('d.m.Y H:i:s', strtotime((string)$worker['last_activity']))) ?></strong>
@@ -123,21 +117,22 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
         </div>
         <?php endif; ?>
 
-        <div class="stats-grid admin-stats" style="margin-bottom:1.25rem;">
-            <div class="stat-card"><span class="stat-icon">📬</span><span class="stat-value"><?= nf($stats['active']) ?></span><span class="stat-label">Aktiv</span></div>
-            <div class="stat-card"><span class="stat-icon">⏳</span><span class="stat-value"><?= nf($stats['pending']) ?></span><span class="stat-label">Wartet auf Bestätigung</span></div>
-            <div class="stat-card"><span class="stat-icon">🚫</span><span class="stat-value"><?= nf($stats['unsubscribed']) ?></span><span class="stat-label">Abgemeldet</span></div>
-            <div class="stat-card"><span class="stat-icon">👥</span><span class="stat-value"><?= nf($stats['total']) ?></span><span class="stat-label">Gesamt</span></div>
+        <div class="stats-grid" style="margin-bottom:1.25rem;">
+            <div class="stat-card"><span class="stat-icon"><?= icon('mail', 18) ?></span><span class="stat-value"><?= nf($stats['active']) ?></span><span class="stat-label">Aktiv</span></div>
+            <div class="stat-card"><span class="stat-icon"><?= icon('clock', 18) ?></span><span class="stat-value"><?= nf($stats['pending']) ?></span><span class="stat-label">Wartet auf Bestätigung</span></div>
+            <div class="stat-card"><span class="stat-icon"><?= icon('close', 18) ?></span><span class="stat-value"><?= nf($stats['unsubscribed']) ?></span><span class="stat-label">Abgemeldet</span></div>
+            <div class="stat-card"><span class="stat-icon"><?= icon('users', 18) ?></span><span class="stat-value"><?= nf($stats['total']) ?></span><span class="stat-label">Gesamt</span></div>
         </div>
 
-        <div class="stats-grid admin-stats" style="margin-bottom:1.25rem;">
-            <div class="stat-card"><span class="stat-icon">⏱️</span><span class="stat-value"><?= nf($queue['queued_campaigns']) ?></span><span class="stat-label">Kampagnen in Warteschlange</span></div>
-            <div class="stat-card"><span class="stat-icon">📨</span><span class="stat-value"><?= nf($queue['pending_emails']) ?></span><span class="stat-label">Mails wartend</span></div>
-            <div class="stat-card"><span class="stat-icon">👋</span><span class="stat-value"><?= nf($stats['welcome_pending']) ?></span><span class="stat-label">Willkommensmails offen</span></div>
-            <div class="stat-card"><span class="stat-icon">⚠️</span><span class="stat-value"><?= nf($stats['welcome_failed']) ?></span><span class="stat-label">Willkommensmails fehlgeschlagen</span></div>
+        <div class="stats-grid" style="margin-bottom:1.25rem;">
+            <div class="stat-card"><span class="stat-icon"><?= icon('clock', 18) ?></span><span class="stat-value"><?= nf($queue['queued_campaigns']) ?></span><span class="stat-label">Kampagnen in Warteschlange</span></div>
+            <div class="stat-card"><span class="stat-icon"><?= icon('mail', 18) ?></span><span class="stat-value"><?= nf($queue['pending_emails']) ?></span><span class="stat-label">Mails wartend</span></div>
+            <div class="stat-card"><span class="stat-icon"><?= icon('user', 18) ?></span><span class="stat-value"><?= nf($stats['welcome_pending']) ?></span><span class="stat-label">Willkommensmails offen</span></div>
+            <div class="stat-card"><span class="stat-icon"><?= icon('alert', 18) ?></span><span class="stat-value"><?= nf($stats['welcome_failed']) ?></span><span class="stat-label">Willkommensmails fehlgeschlagen</span></div>
         </div>
 
-        <div class="alert" style="background:rgba(34,211,238,.10); border:1px solid rgba(34,211,238,.28);">
+        <div class="alert alert-info">
+            <?= icon('info', 16) ?>
             <strong>Asynchroner Versand:</strong> Kampagnen und Willkommensmails werden nicht im Browser,
             sondern vom Worker in Batches verschickt. In Plesk unter <em>Geplante Aufgaben</em> jede Minute
             <code>/opt/plesk/php/8.3/bin/php scripts/newsletter-worker.php</code> ausführen.
@@ -158,7 +153,8 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
             </p>
 
             <?php if ($stats['active'] === 0): ?>
-            <div class="alert" style="background:rgba(139,92,246,.12); border:1px solid rgba(139,92,246,.3);">
+            <div class="alert alert-warning">
+                <?= icon('alert', 16) ?>
                 Es gibt noch keine aktiven Abonnenten. Du kannst den Text trotzdem als Testmail an dich senden.
             </div>
             <?php endif; ?>
@@ -180,7 +176,7 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
 
                 <div class="flex gap-1 flex-wrap" style="align-items:center;">
                     <button type="submit" name="action" value="send_test" class="btn btn-secondary btn-sm"<?= $mailReady ? '' : ' disabled' ?>>
-                        ✉️ Testmail an mich senden
+                        <?= icon('mail', 14) ?> Testmail an mich senden
                     </button>
                 </div>
 
@@ -193,7 +189,7 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
                 </label>
 
                 <button type="submit" name="action" value="send" class="btn btn-primary"<?= $mailReady ? '' : ' disabled' ?>>
-                    📤 Newsletter in die Warteschlange stellen
+                    <?= icon('mail', 14) ?> Newsletter in die Warteschlange stellen
                 </button>
                 <?php if (!$mailReady): ?>
                 <p class="form-hint" style="margin-top:10px;">
@@ -320,5 +316,6 @@ page_header(['title' => 'Newsletter – Admin', 'nav' => 'admin']);
         </div>
     <?php endif; ?>
 </div>
+</main>
 
 <?php page_footer(); ?>

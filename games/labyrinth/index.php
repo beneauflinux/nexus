@@ -18,12 +18,12 @@ page_header([
        data-game-key="<?= e($gameKey) ?>">
 
     <?php if (!current_user()): ?>
-    <div class="guest-banner">🕵️ <strong>Gastmodus:</strong> Punkte und Spielstände werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
+    <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong> Punkte und Spielstände werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
     <?php endif; ?>
 
     <div class="game-topbar">
       <div>
-        <h1>🎨 <span class="grad">Labyrinth malen</span></h1>
+        <h1><span class="game-title-art" aria-hidden="true"><?= game_art("maze") ?></span> Labyrinth malen</h1>
         <p class="maze-sub">Eine Bewegung läuft <strong>immer bis zur nächsten Wand</strong> – anhalten ist nicht möglich. Bemale jeden Boden des Labyrinths. Übermalen ist erlaubt, doch jede Extrarunde kostet Sterne.</p>
       </div>
       <div class="hud">
@@ -34,8 +34,8 @@ page_header([
     </div>
 
     <div class="maze-toolbar">
-      <button type="button" id="mz-undo" class="btn btn-ghost btn-sm" disabled>↩ Rückgängig</button>
-      <button type="button" id="mz-restart" class="btn btn-ghost btn-sm">🔄 Level neu</button>
+      <button type="button" id="mz-undo" class="btn btn-ghost btn-sm" disabled>Rückgängig</button>
+      <button type="button" id="mz-restart" class="btn btn-ghost btn-sm"><?= icon("refresh", 13) ?> Level neu</button>
       <div class="maze-diff-wrap">
         <span>Schwierigkeit</span>
         <div class="diff-group" id="mz-diff-group" role="group" aria-label="Schwierigkeitsgrad wählen">
@@ -44,7 +44,7 @@ page_header([
           <button type="button" class="diff-btn" data-diff="hard" aria-pressed="false">Schwer</button>
         </div>
       </div>
-      <button type="button" id="mz-finish" class="btn btn-secondary btn-sm" disabled>🏁 Runde beenden</button>
+      <button type="button" id="mz-finish" class="btn btn-secondary btn-sm" disabled><?= icon("check", 13) ?> Runde beenden</button>
     </div>
 
     <div class="maze-stage">
@@ -65,7 +65,7 @@ page_header([
           <button type="button" data-dir="0" aria-label="Nach oben">▲</button>
           <button type="button" data-dir="2" aria-label="Nach links">◀</button>
           <button type="button" data-dir="1" aria-label="Nach unten">▼</button>
-          <button type="button" data-dir="3" aria-label="Nach rechts">▶</button>
+          <button type="button" data-dir="3" aria-label="Nach rechts"><?= icon("play", 12) ?></button>
         </div>
       </div>
 
@@ -78,26 +78,13 @@ page_header([
           <li><span class="maze-swatch maze-swatch-player"></span><span>Steckst du fest? <strong>Tippe ein bemaltes Nachbarfeld an</strong> – so läufst du Schritt für Schritt zurück und kommst an jedes Restfeld.</span></li>
           <li><span>Jedes Level wird frisch erzeugt und bleibt durch den Rückweg immer lösbar.</span></li>
         </ul>
-        <p class="maze-tip">💡 <strong>Tipp:</strong> Pfeiltasten, WASD, Wischen oder das Steuerkreuz rutschen bis zur Wand. Mit <strong>Shift + Pfeil</strong> (oder Antippen eines bemalten Nachbarfelds) gehst du einen einzelnen Schritt. Eine Runde umfasst 15 Labyrinthe – oben steht die aktuelle Levelnummer.</p>
+        <p class="maze-tip"><?= icon("info", 13) ?> <strong>Tipp:</strong> Pfeiltasten, WASD, Wischen oder das Steuerkreuz rutschen bis zur Wand. Mit <strong>Shift + Pfeil</strong> (oder Antippen eines bemalten Nachbarfelds) gehst du einen einzelnen Schritt. Eine Runde umfasst 15 Labyrinthe – oben steht die aktuelle Levelnummer.</p>
         <div class="maze-starinfo">
-          <span>⭐⭐⭐ fast ohne Umwege</span>
-          <span>⭐⭐ mit kleinen Umwegen</span>
-          <span>⭐ mit Neustarts oder vielen Extrarunden</span>
+          <span>★★★ fast ohne Umwege</span>
+          <span>★★ mit kleinen Umwegen</span>
+          <span>★ mit Neustarts oder vielen Extrarunden</span>
         </div>
       </aside>
-    </div>
-
-    <!-- Overlay: Level geschafft / Runde beendet -->
-    <div class="maze-overlay" id="mz-overlay" hidden>
-      <div class="maze-modal" role="dialog" aria-modal="true" aria-labelledby="mz-ov-title">
-        <div class="maze-ov-icon" id="mz-ov-icon" aria-hidden="true">🎉</div>
-        <h2 id="mz-ov-title">Level geschafft!</h2>
-        <p class="maze-ov-sub" id="mz-ov-sub"></p>
-        <div class="maze-ov-stars" id="mz-ov-stars" aria-label="Sterne"></div>
-        <div class="maze-ov-facts" id="mz-ov-facts"></div>
-        <div class="alert alert-success" id="mz-ov-reward" hidden></div>
-        <div class="maze-ov-actions" id="mz-ov-actions"></div>
-      </div>
     </div>
 
   </div>

@@ -299,7 +299,7 @@ function achievement_strip(?string $gameKey = null, ?int $userId = null): string
     <div class="container ach-strip-wrap">
         <details class="ach-strip">
             <summary class="ach-strip-head">
-                <span class="ach-strip-trophy" aria-hidden="true">🏆</span>
+                <span class="ach-strip-trophy" aria-hidden="true"><?= icon('trophy', 16) ?></span>
                 <span class="ach-strip-count"><?= $isGuest ? $total : $done . '/' . $total ?></span>
                 <span class="ach-strip-label">Erfolge in <?= e($group['name']) ?></span>
                 <span class="ach-strip-bar" aria-hidden="true"><span style="width:<?= $pct ?>%"></span></span>
@@ -308,12 +308,12 @@ function achievement_strip(?string $gameKey = null, ?int $userId = null): string
             <ul class="ach-strip-list">
                 <?php foreach ($group['items'] as $item): $has = !empty($item['unlocked']); ?>
                 <li class="ach-strip-item <?= $has ? 'done' : 'open' ?>">
-                    <span class="ach-strip-emoji" aria-hidden="true"><?= $has ? $item['icon'] : '🔒' ?></span>
+                    <span class="ach-strip-emoji" aria-hidden="true"><?= $has ? icon('trophy', 15) : icon('lock', 14) ?></span>
                     <span class="ach-strip-text">
                         <strong><?= e($item['name']) ?></strong>
                         <span><?= e($item['description']) ?></span>
                     </span>
-                    <span class="ach-strip-meta"><?= $has ? '✔' : '+' . (int)$item['xp_reward'] . ' XP' ?></span>
+                    <span class="ach-strip-meta"><?= $has ? icon('check', 13) . ' geschafft' : '+' . (int)$item['xp_reward'] . ' XP' ?></span>
                 </li>
                 <?php endforeach; ?>
             </ul>

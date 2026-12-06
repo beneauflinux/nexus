@@ -17,7 +17,7 @@ page_header([
   <div class="container game-shell gp-wordle" id="wordle-root" data-game-key="<?= e($gameKey) ?>">
 
     <?php if (!current_user()): ?>
-    <div class="guest-banner">🕵️ <strong>Gastmodus:</strong>
+    <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong>
       <span class="gb-long">Wörtle braucht ein Konto, damit dein Tagesversuch gezählt wird. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a>.</span>
       <span class="gb-short"><a href="<?= url('register.php') ?>">Registrieren</a> und mitspielen.</span>
     </div>
@@ -25,21 +25,21 @@ page_header([
 
     <div class="daily-banner" id="wd-daily-banner" hidden>
       <div class="daily-banner-main">
-        <span class="daily-banner-icon">📅</span>
+        <span class="daily-banner-icon"><?= icon('calendar', 18) ?></span>
         <div>
           <strong>Tagesrätsel</strong>
           <span class="daily-banner-sub">Heute für alle dasselbe Wort · ein Versuch pro Tag</span>
         </div>
       </div>
       <div class="daily-banner-meta">
-        <span>🔥 <strong id="wd-daily-streak">0</strong> Tage Serie</span>
+        <span><?= icon('flame', 13) ?> <strong id="wd-daily-streak">0</strong> Tage Serie</span>
         <span>Neuer Tag in <strong id="wd-daily-countdown" data-countdown data-ends-in="0">–</strong></span>
       </div>
     </div>
 
     <div class="game-topbar">
       <div>
-        <h1>🅰️ <span class="grad"><?= e($game['name']) ?></span></h1>
+        <h1><span class="game-title-art" aria-hidden="true"><?= game_art("wordle") ?></span> <?= e($game['name']) ?></h1>
         <p class="wd-sub">Sechs Versuche, ein Wort mit fünf Buchstaben. Grün heißt richtige Stelle, gelb heißt im Wort enthalten.</p>
       </div>
       <div class="hud">
@@ -49,9 +49,9 @@ page_header([
     </div>
 
     <div class="wd-toolbar">
-      <button type="button" class="btn btn-primary btn-sm" id="wd-start">▶ Runde starten</button>
-      <button type="button" class="btn btn-ghost btn-sm" id="wd-daily">📅 Tagesrätsel</button>
-      <button type="button" class="btn btn-ghost btn-sm" id="wd-restart" hidden>🔄 Neue Runde</button>
+      <button type="button" class="btn btn-primary btn-sm" id="wd-start"><?= icon("play", 12) ?> Runde starten</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="wd-daily"><?= icon('calendar', 14) ?> Tagesrätsel</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="wd-restart" hidden><?= icon("refresh", 13) ?> Neue Runde</button>
       <span class="wd-hint">Buchstaben tippen, <kbd>Enter</kbd> prüft das Wort.</span>
     </div>
 
@@ -66,15 +66,6 @@ page_header([
       </ul>
     </div>
 
-    <div class="wd-overlay" id="wd-overlay" hidden>
-      <div class="wd-modal" role="dialog" aria-modal="true" aria-labelledby="wd-ov-title">
-        <h2 id="wd-ov-title">Rätsel gelöst</h2>
-        <p class="wd-answer" id="wd-ov-answer"></p>
-        <div class="alert alert-success" id="wd-ov-reward" hidden></div>
-        <div class="wd-ov-actions" id="wd-ov-actions"></div>
-      </div>
-    </div>
-
     <aside class="wd-side">
       <h2 class="wd-side-title">So funktioniert's</h2>
       <ul class="wd-rules">
@@ -84,7 +75,7 @@ page_header([
         <li><span>Mehr Versuche übrig heißt mehr Punkte: gelöst in 1 bis 6 Versuchen zählt 60 bis 20 Punkte.</span></li>
         <li><span>Beim Tagesrätsel spielen alle dasselbe Wort – ein Versuch pro Tag, Rangliste nach wenigsten Versuchen.</span></li>
       </ul>
-      <p class="wd-tip">💡 Die Lösung liegt nur auf dem Server; jede Vermutung wird dort gegen das Wort geprüft.</p>
+      <p class="wd-tip"><?= icon("info", 13) ?> Die Lösung liegt nur auf dem Server; jede Vermutung wird dort gegen das Wort geprüft.</p>
     </aside>
 
   </div>

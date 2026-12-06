@@ -20,25 +20,26 @@ page_header([
     'nav'   => 'games',
 ]);
 ?>
+  <main>
   <div class="container game-shell gp-meowdoku" id="meowdoku-root"
        data-game-key="<?= e($gameKey) ?>"
        data-region-palette="<?= (int)$regionPalette ?>"
        data-daily-levels="<?= (int)$dailyLevels ?>">
 
     <?php if (!current_user()): ?>
-    <div class="guest-banner">🕵️ <strong>Gastmodus:</strong> Rätsel und Spielstand bleiben lokal auf diesem Gerät; Punkte und Ranglisten gibt es nur mit Konto. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
+    <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong> Rätsel und Spielstand bleiben lokal auf diesem Gerät; Punkte und Ranglisten gibt es nur mit Konto. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
     <?php endif; ?>
 
     <div class="daily-banner" id="mk-daily-banner" hidden>
       <div class="daily-banner-main">
-        <span class="daily-banner-icon">📅</span>
+        <span class="daily-banner-icon"><?= icon('calendar', 18) ?></span>
         <div>
           <strong>Tages-Challenge</strong>
           <span class="daily-banner-sub">Ein Versuch pro Tag · <?= (int)$dailyLevels ?> Rätsel · schnellste Serverzeit gewinnt</span>
         </div>
       </div>
       <div class="daily-banner-meta">
-        <span>🔥 <strong id="mk-daily-streak">0</strong> Tage Serie</span>
+        <span><?= icon('flame', 13) ?> <strong id="mk-daily-streak">0</strong> Tage Serie</span>
         <span>Rätsel <strong id="mk-daily-level">1</strong>/<strong id="mk-daily-levels"><?= (int)$dailyLevels ?></strong></span>
         <span>Endet in <strong id="mk-daily-countdown" data-countdown data-ends-in="0">–</strong></span>
         <span class="badge badge-medium" id="mk-daily-diff">Mittel</span>
@@ -47,7 +48,7 @@ page_header([
 
     <div class="game-topbar">
       <div>
-        <h1><span class="mk-title-crown" aria-hidden="true">👑</span> <span class="grad">Kronendoku</span></h1>
+        <h1><span class="game-title-art" aria-hidden="true"><?= game_art("meowdoku") ?></span> Kronendoku</h1>
         <p class="mk-sub">Setze genau <strong>eine Krone</strong> in jede Reihe, jede Spalte und jede Farbregion. Zwei Kronen dürfen sich nie berühren – auch nicht diagonal. Reine Deduktion, kein Raten.</p>
       </div>
       <div class="hud">
@@ -64,8 +65,8 @@ page_header([
         <button type="button" class="diff-btn active" data-diff="medium" aria-pressed="true">Mittel</button>
         <button type="button" class="diff-btn" data-diff="hard" aria-pressed="false">Schwer</button>
       </div>
-      <button type="button" id="mk-reset" class="btn btn-ghost btn-sm">🔄 Rätsel neu</button>
-      <button type="button" id="mk-finish" class="btn btn-primary btn-sm" disabled>🏁 Runde beenden</button>
+      <button type="button" id="mk-reset" class="btn btn-ghost btn-sm"><?= icon("refresh", 13) ?> Rätsel neu</button>
+      <button type="button" id="mk-finish" class="btn btn-primary btn-sm" disabled><?= icon("check", 13) ?> Runde beenden</button>
     </div>
 
     <div class="mk-message" id="mk-message" hidden></div>
@@ -93,7 +94,7 @@ page_header([
           <li><span class="mk-legend mk-legend-region" aria-hidden="true"></span><span>Jede <strong>Farbregion</strong> enthält genau eine Krone.</span></li>
           <li><span class="mk-legend mk-legend-row" aria-hidden="true"></span><span>Jede <strong>Reihe</strong> und jede <strong>Spalte</strong> enthält genau eine Krone.</span></li>
           <li><span class="mk-legend mk-legend-touch" aria-hidden="true">✕</span><span>Keine zwei Kronen <strong>berühren</strong> sich – auch nicht diagonal.</span></li>
-          <li><span class="mk-legend mk-legend-crown" aria-hidden="true">👑</span><span>Einmal tippen setzt <strong>✕</strong> oder entfernt es; doppelt tippen setzt die <strong>Krone</strong>. Einmal auf eine Krone tippen entfernt sie.</span></li>
+          <li><span class="mk-legend mk-legend-crown" aria-hidden="true"><?= icon('crown', 16) ?></span><span>Einmal tippen setzt <strong>✕</strong> oder entfernt es; doppelt tippen setzt die <strong>Krone</strong>. Einmal auf eine Krone tippen entfernt sie.</span></li>
           <li><span class="mk-legend mk-legend-heart" aria-hidden="true">♥</span><span>Drei <strong>Herzen</strong> pro Rätsel. Eine regelwidrige Krone kostet ein Herz; bei null beginnt das Rätsel neu.</span></li>
         </ul>
 
@@ -106,7 +107,7 @@ page_header([
           </div>
         </div>
 
-        <p class="mk-tip">💡 <strong>Tipp:</strong> Streiche Felder mit ✕, die durch eine Krone ausgeschlossen sind. Einmal tippen setzt oder entfernt ✕, doppelt tippen setzt eine Krone; eine Krone verschwindet mit einem Tipp. Mit den Pfeiltasten und Enter geht es auch ohne Maus.</p>
+        <p class="mk-tip"><?= icon("info", 13) ?> <strong>Tipp:</strong> Streiche Felder mit ✕, die durch eine Krone ausgeschlossen sind. Einmal tippen setzt oder entfernt ✕, doppelt tippen setzt eine Krone; eine Krone verschwindet mit einem Tipp. Mit den Pfeiltasten und Enter geht es auch ohne Maus.</p>
         <div class="mk-starinfo">
           <span>★★★ ohne Herzverlust</span>
           <span>★★ mit einem Fehler</span>
@@ -115,17 +116,6 @@ page_header([
       </aside>
     </div>
 
-    <div class="mk-overlay" id="mk-overlay" hidden>
-      <div class="mk-modal" role="dialog" aria-modal="true" aria-labelledby="mk-ov-title">
-        <div class="mk-ov-icon" id="mk-ov-icon" aria-hidden="true">👑</div>
-        <h2 id="mk-ov-title">Rätsel gelöst!</h2>
-        <p class="mk-ov-sub" id="mk-ov-sub"></p>
-        <div class="mk-ov-stars" id="mk-ov-stars" aria-label="Sterne"></div>
-        <div class="mk-ov-facts" id="mk-ov-facts"></div>
-        <div class="alert alert-success" id="mk-ov-reward" hidden></div>
-        <div class="mk-ov-actions" id="mk-ov-actions"></div>
-      </div>
-    </div>
-
   </div>
+  </main>
 <?php page_footer(); ?>
