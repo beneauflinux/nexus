@@ -2830,6 +2830,104 @@ try {
         && str_contains($settingsPage, 'Passwort ändern'),
         'Länge=' . strlen($settingsPage));
 
+    echo "\nEinstellungen: Konto-Aktionen\n";
+    $settingsPost = function (array $fields) use ($clientA): array {
+        return $clientA->request('POST', '/settings.php', $fields + [
+            'csrf_token' => $clientA->csrf,
+        ]);
+    };
+
+    $wrongPassword = $settingsPost([
+        'action'               => 'password',
+        'current_password'     => 'Falsch123!',
+        'new_password'         => 'SmokeNeu123!',
+        'new_password_confirm' => 'SmokeNeu123!',
+    ]);
+    check('Passwortänderung mit falschem Passwort abgelehnt',
+        str_contains($wrongPassword['body'], 'Das aktuelle Passwort ist falsch.'));
+    check('Passwort bleibt bei falscher Eingabe unverändert',
+        password_verify(SMOKE_PASSWORD, (string)db_val('SELECT password_hash FROM users WHERE id = ?', [$userA])));
+
+    $newPassword = 'SmokeNeu123!';
+    $passwordChanged = $settingsPost([
+        'action'               => 'password',
+        'current_password'     => SMOKE_PASSWORD,
+        'new_password'         => $newPassword,
+        'new_password_confirm' => $newPassword,
+    ]);
+    check('Passwortänderung über die Einstellungen bestätigt',
+        str_contains($passwordChanged['body'], 'Passwort erfolgreich geändert.'));
+    check('Neues Passwort wird gespeichert',
+        password_verify($newPassword, (string)db_val('SELECT password_hash FROM users WHERE id = ?', [$userA])));
+
+    $passwordRestored = $settingsPost([
+        'action'               => 'password',
+        'current_password'     => $newPassword,
+        'new_password'         => SMOKE_PASSWORD,
+        'new_password_confirm' => SMOKE_PASSWORD,
+    ]);
+    check('Passwort lässt sich wieder zurücksetzen',
+        str_contains($passwordRestored['body'], 'Passwort erfolgreich geändert.')
+        && password_verify(SMOKE_PASSWORD, (string)db_val('SELECT password_hash FROM users WHERE id = ?', [$userA])));
+
+    $subscribed = $settingsPost(['action' => 'newsletter']);
+    check('Newsletter-Anmeldung startet das Double-Opt-in',
+        str_contains($subscribed['body'], 'Fast geschafft')
+        && str_contains($subscribed['body'], $nameA . '@example.invalid'));
+    check('Newsletter-Anmeldung wartet auf Bestätigung',
+        db_val('SELECT status FROM newsletter_subscribers WHERE user_id = ?', [$userA]) === 'pending');
+
+    $pendingSettings = $clientA->request('GET', '/settings.php')['body'];
+    check('Einstellungen zeigen die wartende Bestätigung',
+        str_contains($pendingSettings, 'Wartet auf Bestätigung')
+        && str_contains($pendingSettings, 'Bestätigungsmail erneut senden'));
+
+    $unsubscribed = $settingsPost(['action' => 'newsletter', 'newsletter_action' => 'unsubscribe']);
+    check('Newsletter-Abmeldung über die Einstellungen bestätigt',
+        str_contains($unsubscribed['body'], 'Du hast den Newsletter abbestellt.'));
+    check('Abgemeldetes Abo behält keine E-Mail-Adresse',
+        db_val('SELECT status FROM newsletter_subscribers WHERE user_id = ?', [$userA]) === 'unsubscribed'
+        && (string)db_val('SELECT email FROM newsletter_subscribers WHERE user_id = ?', [$userA]) === '');
+
+    $resubscribed = $settingsPost(['action' => 'newsletter']);
+    check('Erneute Newsletter-Anmeldung nach Abmeldung möglich',
+        str_contains($resubscribed['body'], 'Fast geschafft')
+        && db_val('SELECT status FROM newsletter_subscribers WHERE user_id = ?', [$userA]) === 'pending');
+
+    $newEmail = $nameA . '@example.org';
+    $emailWrongPassword = $settingsPost([
+        'action'           => 'email',
+        'new_email'        => $newEmail,
+        'current_password' => 'Falsch123!',
+    ]);
+    check('E-Mail-Änderung mit falschem Passwort abgelehnt',
+        str_contains($emailWrongPassword['body'], 'Das aktuelle Passwort ist falsch.'));
+    check('E-Mail und Abo bleiben bei falschem Passwort unverändert',
+        db_val('SELECT email FROM users WHERE id = ?', [$userA]) === $nameA . '@example.invalid'
+        && db_val('SELECT status FROM newsletter_subscribers WHERE user_id = ?', [$userA]) === 'pending');
+
+    $emailInvalid = $settingsPost([
+        'action'           => 'email',
+        'new_email'        => 'keine-mail',
+        'current_password' => SMOKE_PASSWORD,
+    ]);
+    check('Ungültige E-Mail-Adresse abgelehnt',
+        str_contains($emailInvalid['body'], 'Bitte gib eine gültige E-Mail-Adresse ein.')
+        && db_val('SELECT email FROM users WHERE id = ?', [$userA]) === $nameA . '@example.invalid');
+
+    $emailChanged = $settingsPost([
+        'action'           => 'email',
+        'new_email'        => $newEmail,
+        'current_password' => SMOKE_PASSWORD,
+    ]);
+    check('E-Mail-Adresse über die Einstellungen geändert',
+        str_contains($emailChanged['body'], 'E-Mail-Adresse geändert.')
+        && db_val('SELECT email FROM users WHERE id = ?', [$userA]) === $newEmail);
+    check('E-Mail-Änderung beendet das Newsletter-Abo',
+        str_contains($emailChanged['body'], 'Dein Newsletter-Abo wurde beendet')
+        && db_val('SELECT status FROM newsletter_subscribers WHERE user_id = ?', [$userA]) === 'unsubscribed'
+        && (string)db_val('SELECT email FROM newsletter_subscribers WHERE user_id = ?', [$userA]) === '');
+
     echo "\nSpiele-Bibliothek\n";
     $gamesPage = $clientA->request('GET', '/games.php')['body'];
     preg_match_all('~data-plays="(\d+)"~', $gamesPage, $playsMatch);

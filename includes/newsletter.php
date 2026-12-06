@@ -384,6 +384,13 @@ function newsletter_mail_ready(): bool
     if (is_callable($GLOBALS['nexus_mail_transport'] ?? null)) {
         return true;
     }
+    // Der HTTP-Testserver überspringt den SMTP-Versand per Dry-Run. Dann ist
+    // der Kanal simuliert und die Abläufe lassen sich ohne echte Zugangsdaten
+    // prüfen; im Livebetrieb ist die Variable nie gesetzt.
+    $dryRun = getenv('NEXUS_MAIL_DRY_RUN');
+    if ($dryRun === '1' || $dryRun === 'true') {
+        return true;
+    }
     if (!nexus_mail_configured('newsletter')) {
         return false;
     }
