@@ -73,18 +73,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 page_header(['title' => 'Login – ' . APP_NAME, 'nav' => 'login']);
 ?>
 
-<main>
-    <div class="container section">
-        <div class="card form-card">
-            <h1 class="center">👋 Willkommen zurück</h1>
-            <p class="center text-muted">Melde dich an, um Punkte zu sammeln und gegen Freunde anzutreten.</p>
+<main class="auth-page">
+    <div class="container">
+        <div class="auth-grid">
+            <?= auth_aside() ?>
+            <section class="auth-main">
+        <div class="form-card">
+            <h1>Willkommen zurück</h1>
+            <p class="auth-intro">Melde dich an, um deine Bestwerte, Spielstände und Ranglisten zu sehen.</p>
 
             <?php if ($error): ?>
-            <div class="alert alert-error">⚠ <?= e($error) ?></div>
+            <div class="alert alert-error"><?= icon('alert', 14) ?> <?= e($error) ?></div>
             <?php endif; ?>
 
             <?php if ($notice): ?>
-            <div class="alert alert-success">✔ <?= e($notice) ?></div>
+            <div class="alert alert-success"><?= icon('check', 14) ?> <?= e($notice) ?></div>
             <?php endif; ?>
 
             <form method="post" action="<?= e(url_with_redirect('login.php', $redirectPath)) ?>">
@@ -111,6 +114,8 @@ page_header(['title' => 'Login – ' . APP_NAME, 'nav' => 'login']);
             <p class="center mt-2 text-muted">
                 Noch kein Account? <a href="<?= url_with_redirect('register.php', $redirectPath) ?>">Jetzt registrieren</a>
             </p>
+        </div>
+            </section>
         </div>
     </div>
 </main>

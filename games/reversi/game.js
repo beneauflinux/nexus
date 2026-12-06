@@ -23,7 +23,7 @@
   const MIN_ROUND_MS = 5200; // Server verlangt mindestens 5 s Rundenzeit
 
   const DIFF_LABELS = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer' };
-  const RESULT_TITLES = { win: 'Sieg! 🎉', draw: 'Unentschieden 🤝', loss: 'Niederlage 😔' };
+  const RESULT_TITLES = { win: 'Sieg!', draw: 'Unentschieden', loss: 'Niederlage' };
 
   // Stellungsgewichte wie in der Server-KI (Ecken stark, Felder daneben schwach).
   const WEIGHTS = [
@@ -47,6 +47,7 @@
     toast: function () {},
     confirm: async function () { return false; },
   };
+  const Result = window.GameResult;
 
   // ------------------------------------------------------------ Spielzustand
 
@@ -287,10 +288,13 @@
 
     const token = S.token;
     S.token = null;
-    if (token) submitVerifiedRound(token, myRound);
+    if (token) submitVerifiedRound(token, myRound, outcome);
+    else showReversiResult(outcome, null, Platform.isGuest
+      ? Result.guestNote()
+      : 'Diese Runde lief ohne Serverprüfung – keine Punkte.');
   }
 
-  async function submitVerifiedRound(token, myRound) {
+  async function submitVerifiedRound(token, myRound, outcome) {
     const elapsed = Date.now() - S.roundStartedAt;
     if (elapsed < MIN_ROUND_MS) {
       await new Promise(function (resolve) { setTimeout(resolve, MIN_ROUND_MS - elapsed); });
@@ -301,13 +305,7 @@
     try { awarded = await Platform.submitResult(token, {}); } catch (e) { awarded = null; }
     if (myRound !== S.roundSeq) return;
 
-    if (awarded && typeof awarded.points === 'number') {
-      els.resultPoints.textContent = '+' + awarded.points + ' Punkte'
-        + (awarded.xp ? ' · +' + awarded.xp + ' XP' : '');
-      els.resultPoints.classList.add('has-points');
-    } else {
-      els.resultPoints.textContent = 'Punkte konnten nicht gespeichert werden.';
-    }
+    showReversiResult(outcome, awarded, awarded ? '' : 'Die Wertung konnte nicht gespeichert werden.');
   }
 
   // ------------------------------------------------------------ DOM & Rendering
@@ -328,11 +326,6 @@
       symYou: root.querySelector('#rv-sym-you'),
       symAi: root.querySelector('#rv-sym-ai'),
       restart: root.querySelector('#rv-restart'),
-      result: root.querySelector('#rv-result'),
-      resultTitle: root.querySelector('#rv-result-title'),
-      resultPoints: root.querySelector('#rv-result-points'),
-      next: root.querySelector('#rv-next'),
-      chooseDiff: root.querySelector('#rv-choose-diff'),
       statWin: root.querySelector('#rv-stat-win'),
       statDraw: root.querySelector('#rv-stat-draw'),
       statLoss: root.querySelector('#rv-stat-loss'),
@@ -361,13 +354,7 @@
       if (btn) setDifficulty(btn.dataset.diff);
     });
 
-    els.next.addEventListener('click', beginRound);
     els.restart.addEventListener('click', beginRound);
-    els.chooseDiff.addEventListener('click', function () {
-      els.diffGroup.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      const active = els.diffGroup.querySelector('.diff-btn.active') || els.diffGroup.querySelector('.diff-btn');
-      if (active) active.focus({ preventScroll: true });
-    });
   }
 
   /** Einzelnes Feld aus S.board neu zeichnen. */
@@ -488,11 +475,33 @@
     renderStats();
     renderTurn();
 
-    els.result.hidden = false;
-    els.resultTitle.textContent = RESULT_TITLES[outcome] || 'Runde beendet';
-    els.resultTitle.className = 'rv-result-title is-' + outcome;
-    els.resultPoints.textContent = '';
-    els.resultPoints.classList.remove('has-points');
+  }
+
+  function showReversiResult(outcome, awarded, note) {
+    Result.show({
+      gameKey: GAME_KEY,
+      difficulty: S.difficulty,
+      tone: outcome === 'win' ? 'win' : (outcome === 'draw' ? 'draw' : 'loss'),
+      title: RESULT_TITLES[outcome] || 'Runde beendet',
+      subtitle: 'Gegen den Computer.',
+      stats: [
+        { label: 'Modus', value: 'Gegen Computer' },
+        { label: 'Stufe', value: DIFF_LABELS[S.difficulty] || 'Mittel' },
+      ],
+      rewardHtml: Result.rewardHtml(awarded),
+      note: note,
+      actions: [
+        { label: 'Nächste Runde', variant: 'primary', onClick: beginRound },
+        {
+          label: 'Schwierigkeit wählen',
+          onClick: function () {
+            els.diffGroup.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const active = els.diffGroup.querySelector('.diff-btn.active') || els.diffGroup.querySelector('.diff-btn');
+            if (active) active.focus({ preventScroll: true });
+          },
+        },
+      ],
+    });
   }
 
   // ------------------------------------------------------------ Rundenablauf
@@ -532,7 +541,7 @@
     S.token = null;
 
     clearBoard();
-    els.result.hidden = true;
+    Result.hide();
     els.hudRound.textContent = String(S.roundNumber);
 
     if (Platform.isGuest) startLocalRound(myRound);
@@ -638,10 +647,9 @@
       ? 'draw'
       : (result === S.playerSymbol ? 'win' : 'loss');
     endRound(outcome);
-
-    if (Platform.isGuest) {
-      els.resultPoints.textContent = 'Gastmodus – Punkte werden nicht gespeichert.';
-    }
+    showReversiResult(outcome, null, Platform.isGuest
+      ? Result.guestNote()
+      : 'Diese Runde lief ohne Serverprüfung – keine Punkte.');
   }
 
   if (document.readyState === 'loading') {

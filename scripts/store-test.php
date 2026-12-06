@@ -579,11 +579,11 @@ try {
         str_contains($premiumDailyLockedPage, 'Premium-Spiel:')
         && str_contains($premiumDailyLockedPage, 'id="daily-unlock"')
         && str_contains($premiumDailyLockedPage, 'name="action" value="buy_daily"')
-        && str_contains($premiumDailyLockedPage, '100 💠')
+        && str_contains($premiumDailyLockedPage, '100 Punkte')
         && str_contains($premiumDailyLockedPage, 'Mindestlevel')
         && str_contains($premiumDailyLockedPage, 'Dein Level: 1')
         && str_contains($premiumDailyLockedPage, 'Dein Guthaben')
-        && str_contains($premiumDailyLockedPage, '5.000 💠')
+        && str_contains($premiumDailyLockedPage, '5.000 Punkte')
         && !str_contains($premiumDailyLockedPage, 'Jetzt spielen'));
     $premiumDash = $clientB->request('GET', '/dashboard.php')['body'];
     st_check('Dashboard zeigt Premium-Daily mit Daily-Freischaltung',
@@ -809,7 +809,7 @@ try {
         (int)$flappyDailyPage['code'] === 200
         && str_contains($flappyDailyPage['body'], 'Flattervogel')
         && str_contains($flappyDailyPage['body'], 'id="daily-unlock"')
-        && str_contains($flappyDailyPage['body'], '1.000 💠')
+        && str_contains($flappyDailyPage['body'], '1.000 Punkte')
         && str_contains($flappyDailyPage['body'], 'Dein Level: 1')
         && str_contains($flappyDailyPage['body'], 'Ab Level 5 freischalten')
         && preg_match('~<button[^>]*disabled[^>]*>\s*Ab Level 5~s', $flappyDailyPage['body']) === 1
@@ -824,11 +824,11 @@ try {
     st_check('Daily-Kaufkarte zeigt Preis, Level und Guthaben',
         str_contains($flowDaily, 'id="daily-unlock"')
         && str_contains($flowDaily, 'name="action" value="buy_daily"')
-        && str_contains($flowDaily, '1.000 💠')
+        && str_contains($flowDaily, '1.000 Punkte')
         && str_contains($flowDaily, 'Dein Level: 5')
         && str_contains($flowDaily, 'Dein Guthaben')
-        && str_contains($flowDaily, '5.000 💠')
-        && str_contains($flowDaily, 'Für 1.000 💠 freischalten'));
+        && str_contains($flowDaily, '5.000 Punkte')
+        && str_contains($flowDaily, 'Für 1.000 Punkte freischalten'));
     $flowDash = $clientFlow->request('GET', '/dashboard.php')['body'];
     st_check('Dashboard-Freischalten behält den Daily-Kontext',
         preg_match('~Flattervogel.{0,900}?games/flappy/\?daily=1~su', $flowDash) === 1);
@@ -867,7 +867,7 @@ try {
         && str_contains($directDaily['body'], 'name="action" value="buy_daily"')
         && str_contains($directDaily['body'], 'Dein Level: 5')
         && str_contains($directDaily['body'], 'Dein Guthaben')
-        && str_contains($directDaily['body'], 'Für 1.000 💠 freischalten'));
+        && str_contains($directDaily['body'], 'Für 1.000 Punkte freischalten'));
 
     $directNoCsrf = $clientDirect->postForm('/daily.php?game=flappy', [
         'action' => 'buy_daily',
@@ -1041,10 +1041,10 @@ try {
     $lowDailyPage = $clientC->request('GET', '/daily.php?game=flappy')['body'];
     st_check('Daily-Kaufkarte sperrt unter Level 5 mit sichtbarem Grund',
         str_contains($lowDailyPage, 'id="daily-unlock"')
-        && str_contains($lowDailyPage, '1.000 💠')
+        && str_contains($lowDailyPage, '1.000 Punkte')
         && str_contains($lowDailyPage, 'Dein Level: 4')
         && str_contains($lowDailyPage, 'Dein Guthaben')
-        && str_contains($lowDailyPage, '5.000 💠')
+        && str_contains($lowDailyPage, '5.000 Punkte')
         && str_contains($lowDailyPage, 'Ab Level 5 freischalten')
         && preg_match('~<button[^>]*disabled[^>]*>\s*Ab Level 5~s', $lowDailyPage) === 1
         && !str_contains($lowDailyPage, 'name="action" value="buy_daily"'));
@@ -1086,9 +1086,9 @@ try {
         str_contains($poorDailyPage, 'id="daily-unlock"')
         && str_contains($poorDailyPage, 'Dein Level: 5')
         && str_contains($poorDailyPage, 'Dein Guthaben')
-        && str_contains($poorDailyPage, '500 💠')
+        && str_contains($poorDailyPage, '500 Punkte')
         && str_contains($poorDailyPage, 'Dir fehlen noch <strong>500 Punkte</strong>')
-        && str_contains($poorDailyPage, 'Noch 500 💠 nötig')
+        && str_contains($poorDailyPage, 'Noch 500 Punkte nötig')
         && !str_contains($poorDailyPage, 'name="action" value="buy_daily"'));
     $poorBuy = store_buy_entitlement(st_fetch($c['id']), $flappyKey);
     st_check('Kauf mit zu wenig Punkten wird abgelehnt', empty($poorBuy['ok'])

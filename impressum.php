@@ -1,43 +1,27 @@
 <?php
 /**
- * Impressum (Pflichtangaben nach § 5 DDG).
- * Die Angaben unten sind vollständig – bei Änderungen (Adresse, E-Mail,
- * Verantwortlicher) hier direkt anpassen.
+ * Impressum – Anbieterangaben und Kontakt.
+ * Die Daten stammen aus includes/legal.php und werden auch von den
+ * Nutzungsbedingungen und der Datenschutzerklärung verwendet.
  */
 require_once __DIR__ . '/includes/init.php';
 
 page_header(['title' => 'Impressum – ' . APP_NAME]);
 ?>
 
+<main>
 <div class="container section legal-page">
     <div class="section-head">
-        <h1>📜 Impressum</h1>
-        <p class="sub">Angaben gemäß § 5 DDG (Digitale-Dienste-Gesetz)</p>
+        <h1>Impressum</h1>
+        <p class="sub">Wer diese Website betreibt und wie du uns erreichst</p>
     </div>
 
     <div class="card legal-card">
         <h2>Anbieter</h2>
-        <p>
-            Arthur Ismaik<br>
-            Gera Str. 5<br>
-            80993 München<br>
-            Deutschland
-        </p>
+        <p><?= legal_operator_html() ?></p>
 
         <h2>Kontakt</h2>
-        <p>
-            E-Mail: <a href="mailto:verifyrbacc2024real@gmail.com">verifyrbacc2024real@gmail.com</a><br>
-        </p>
-
-
-        <h2>Verantwortlich für den Inhalt</h2>
-        <p>
-            Verantwortlich i. S. d. § 18 Abs. 2 MStV:<br>
-            Arthur Ismaik<br>
-            Gera Str. 5<br>
-            80993 München<br>
-            Deutschland
-        </p>
+        <p>E-Mail: <?= legal_contact_link() ?></p>
 
         <h2>Haftung für Inhalte</h2>
         <p>
@@ -63,5 +47,6 @@ page_header(['title' => 'Impressum – ' . APP_NAME]);
         </p>
     </div>
 </div>
+</main>
 
 <?php page_footer(); ?>

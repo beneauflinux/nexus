@@ -82,33 +82,27 @@ $users = dbq(
 page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
 ?>
 
+<main>
 <div class="container section">
     <div class="section-head">
-        <h1>👥 Nutzerverwaltung</h1>
+        <h1>Nutzerverwaltung</h1>
         <p class="sub"><?= nf($total) ?> Nutzer gefunden – Rollen verwalten und Accounts sperren.</p>
     </div>
 
-    <div class="admin-subnav">
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/index.php') ?>">← Übersicht</a>
-        <span class="admin-subnav-active">👥 Nutzer</span>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/newsletter.php') ?>">📧 Newsletter</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/analytics.php') ?>">📈 Analyse</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/store.php') ?>">🎛 Shop</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/check.php') ?>">🩺 System-Check</a>
-    </div>
+    <?= admin_subnav('users') ?>
 
     <div style="display:flex; gap:.75rem; flex-wrap:wrap; align-items:center; margin-bottom:1rem;">
         <form method="get" action="<?= url('admin/users.php') ?>" class="flex gap-1" style="margin-left:auto;">
             <input class="input" type="search" name="q" value="<?= e($q) ?>" placeholder="Name oder E-Mail suchen…" style="max-width:280px;">
             <button class="btn btn-primary btn-sm" type="submit">Suchen</button>
-            <?php if ($q !== ''): ?><a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>">✕</a><?php endif; ?>
+            <?php if ($q !== ''): ?><a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>"><?= icon('close', 12) ?></a><?php endif; ?>
         </form>
     </div>
 
     <?php if (!empty($_GET['ok'])): ?>
-    <div class="alert alert-success">✅ <?= e($_GET['ok']) ?></div>
+    <div class="alert alert-success"><?= icon('check', 14) ?> <?= e($_GET['ok']) ?></div>
     <?php elseif (!empty($_GET['err'])): ?>
-    <div class="alert alert-error">⚠ <?= e($_GET['err']) ?></div>
+    <div class="alert alert-error"><?= icon('alert', 14) ?> <?= e($_GET['err']) ?></div>
     <?php endif; ?>
 
     <?php if (!$users): ?>
@@ -125,10 +119,10 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
                 <tr>
                     <td><a class="admin-user-link" href="<?= url('profile.php?u=' . urlencode($u['username'])) ?>"><?= avatar_html($u, 28) ?> <?= e($u['username']) ?></a></td>
                     <td class="admin-email"><?= e($u['email']) ?></td>
-                    <td><span class="badge role-<?= e($u['role'] ?? 'user') ?>"><?= ($u['role'] ?? 'user') === 'admin' ? '🛡 Admin' : '👤 User' ?></span></td>
+                    <td><span class="badge role-<?= e($u['role'] ?? 'user') ?>"><?= ($u['role'] ?? 'user') === 'admin' ? icon('shield', 11) . ' Admin' : icon('user', 11) . ' User' ?></span></td>
                     <td><span class="badge <?= $u['is_active'] ? 'badge-easy' : 'badge-hard' ?>"><?= $u['is_active'] ? 'Aktiv' : 'Gesperrt' ?></span></td>
                     <td><?= (int)($u['level'] ?? 1) ?></td>
-                    <td>💠 <?= nf($u['total_points'] ?? 0) ?></td>
+                    <td><?= nf($u['total_points'] ?? 0) ?></td>
                     <td><?= e(date('d.m.Y', strtotime($u['created_at']))) ?></td>
                     <td><?= e(time_ago($u['last_seen'])) ?></td>
                     <td>
@@ -143,7 +137,7 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
                                 <input type="hidden" name="back" value="<?= e($back) ?>">
                                 <input type="hidden" name="role" value="<?= ($u['role'] ?? 'user') === 'admin' ? 'user' : 'admin' ?>">
                                 <button class="btn btn-ghost btn-sm" type="submit" title="Rolle wechseln">
-                                    <?= ($u['role'] ?? 'user') === 'admin' ? '⬇ zu User' : '⬆ zu Admin' ?>
+                                    <?= ($u['role'] ?? 'user') === 'admin' ? 'zu User' : 'zu Admin' ?>
                                 </button>
                             </form>
                             <form method="post" action="<?= url('admin/users.php') ?>">
@@ -153,7 +147,7 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
                                 <input type="hidden" name="back" value="<?= e($back) ?>">
                                 <input type="hidden" name="active" value="<?= $u['is_active'] ? '0' : '1' ?>">
                                 <button class="btn <?= $u['is_active'] ? 'btn-danger' : 'btn-primary' ?> btn-sm" type="submit">
-                                    <?= $u['is_active'] ? '🔒 Sperren' : '🔓 Entsperren' ?>
+                                    <?= $u['is_active'] ? icon('lock', 12) . ' Sperren' : icon('check', 12) . ' Entsperren' ?>
                                 </button>
                             </form>
                         </div>
@@ -179,5 +173,6 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
     <?php endif; ?>
     <?php endif; ?>
 </div>
+</main>
 
 <?php page_footer(); ?>

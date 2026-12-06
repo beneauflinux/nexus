@@ -21,7 +21,6 @@
 .gp-tictactoe .ttt-side h2 {
   font-family: var(--font-display);
   font-size: 0.95rem;
-  text-transform: uppercase;
   letter-spacing: 1px;
   margin: 0 0 14px;
   display: flex;
@@ -51,7 +50,6 @@
 .gp-tictactoe .ttt-diff-label {
   font-size: 0.78rem;
   font-weight: 700;
-  text-transform: uppercase;
   letter-spacing: 1px;
   color: var(--muted);
 }
@@ -137,7 +135,7 @@
 
 .gp-tictactoe .ttt-cell:hover:not(.filled) {
   background: var(--surface-3);
-  border-color: rgba(139, 92, 246, 0.5);
+  border-color: rgba(54, 211, 153, 0.5);
 }
 
 .gp-tictactoe .ttt-cell:focus-visible {
@@ -157,7 +155,7 @@
 .gp-tictactoe .ttt-board:not(.ttt-locked)[data-turn="X"] .ttt-cell:not(.filled):hover::after {
   content: 'X';
   opacity: 0.22;
-  color: #c4b5fd;
+  color: var(--blue);
 }
 
 .gp-tictactoe .ttt-board:not(.ttt-locked)[data-turn="O"] .ttt-cell:not(.filled):hover::after {
@@ -178,12 +176,12 @@
   background-clip: text;
   -webkit-text-fill-color: transparent;
   color: transparent;
-  filter: drop-shadow(0 4px 14px rgba(139, 92, 246, 0.35));
+  filter: drop-shadow(0 4px 14px rgba(54, 211, 153, 0.35));
 }
 
 .gp-tictactoe .ttt-mark-o {
   color: var(--accent-2);
-  text-shadow: 0 0 18px rgba(34, 211, 238, 0.4);
+  text-shadow: 0 0 18px rgba(88, 166, 255, 0.4);
 }
 
 /* Gewinnlinie hervorheben, übrige Zellen abdunkeln */
@@ -218,52 +216,8 @@
   margin-top: 10px;
 }
 
-.gp-tictactoe .ttt-legend b.you { color: #c4b5fd; }
+.gp-tictactoe .ttt-legend b.you { color: var(--blue); }
 .gp-tictactoe .ttt-legend b.ki  { color: var(--accent-2); }
-
-/* ---------------------------------------------------------- Ergebnispanel */
-
-.gp-tictactoe .ttt-result {
-  margin-top: 18px;
-  padding: 20px 22px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border-strong);
-  background: var(--surface-2);
-  text-align: center;
-  animation: ttt-fade-up 0.3s ease both;
-}
-
-.gp-tictactoe .ttt-result.win  { border-color: rgba(52, 211, 153, 0.4);  background: var(--success-soft); }
-.gp-tictactoe .ttt-result.loss { border-color: rgba(248, 113, 113, 0.4); background: var(--danger-soft); }
-.gp-tictactoe .ttt-result.draw { border-color: rgba(251, 191, 36, 0.35); background: var(--warning-soft); }
-
-.gp-tictactoe .ttt-result-title {
-  font-family: var(--font-display);
-  font-size: 1.5rem;
-  font-weight: 800;
-  margin-bottom: 6px;
-}
-
-.gp-tictactoe .ttt-result.win  .ttt-result-title { color: var(--success); }
-.gp-tictactoe .ttt-result.loss .ttt-result-title { color: var(--danger); }
-.gp-tictactoe .ttt-result.draw .ttt-result-title { color: var(--warning); }
-
-.gp-tictactoe .ttt-result-points {
-  color: var(--text-dim);
-  font-size: 0.92rem;
-  font-weight: 600;
-  margin-bottom: 16px;
-  min-height: 1.4em;
-}
-
-.gp-tictactoe .ttt-result-points.has-points { color: var(--success); }
-
-.gp-tictactoe .ttt-result-actions {
-  display: flex;
-  justify-content: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
 
 /* ------------------------------------------------------------ Statistiken */
 
@@ -304,7 +258,6 @@
 .gp-tictactoe .ttt-stat-label {
   font-size: 0.72rem;
   font-weight: 700;
-  text-transform: uppercase;
   letter-spacing: 0.8px;
   color: var(--muted);
 }
@@ -363,8 +316,8 @@
 
 .gp-tictactoe .ttt-mode-btn.active {
   background: var(--gradient);
-  color: #fff;
-  box-shadow: 0 4px 16px rgba(139, 92, 246, 0.35);
+  color: #08130e;
+  box-shadow: none;
 }
 
 /* --------------------------------------------------------------- 1v1-Lobby */
@@ -378,7 +331,6 @@
 .gp-tictactoe .ttt-vs-list-head {
   font-size: 0.78rem;
   font-weight: 700;
-  text-transform: uppercase;
   letter-spacing: 1px;
   color: var(--muted);
   margin-bottom: 2px;
@@ -387,7 +339,6 @@
 .gp-tictactoe .ttt-vs-sub {
   font-family: var(--font-display);
   font-size: 0.9rem;
-  text-transform: uppercase;
   letter-spacing: 1px;
   color: var(--muted);
   margin: 4px 0 12px;
@@ -458,8 +409,8 @@
 }
 
 .gp-tictactoe .ttt-vs-player.active {
-  border-color: rgba(139, 92, 246, 0.55);
-  box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.35), 0 0 22px rgba(139, 92, 246, 0.25);
+  border-color: rgba(54, 211, 153, 0.55);
+  box-shadow: 0 0 0 1px rgba(54, 211, 153, 0.35), 0 0 22px rgba(54, 211, 153, 0.25);
   transform: translateY(-1px);
 }
 
@@ -495,18 +446,17 @@
 
 .gp-tictactoe .ttt-vs-sym.sx {
   background: var(--accent-soft);
-  color: #c4b5fd;
+  color: var(--blue);
 }
 
 .gp-tictactoe .ttt-vs-sym.so {
-  background: rgba(34, 211, 238, 0.12);
+  background: rgba(88, 166, 255, 0.12);
   color: var(--accent-2);
 }
 
 .gp-tictactoe .ttt-vs-sep {
   font-size: 0.78rem;
   font-weight: 700;
-  text-transform: uppercase;
   letter-spacing: 1px;
   color: var(--muted);
 }
@@ -537,8 +487,8 @@
 }
 
 @keyframes ttt-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(139, 92, 246, 0); }
-  40%      { box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.45); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(54, 211, 153, 0); }
+  40%      { box-shadow: 0 0 0 4px rgba(54, 211, 153, 0.45); }
 }
 
 @keyframes ttt-fade-up {
@@ -554,8 +504,6 @@
 
 @media (max-width: 480px) {
   .gp-tictactoe .ttt-diff-wrap { justify-content: center; }
-  .gp-tictactoe .ttt-result-actions .btn { width: 100%; }
-  .gp-tictactoe .ttt-result { padding: 16px; }
   .gp-tictactoe .ttt-vs-row { flex-direction: column; align-items: stretch; }
   .gp-tictactoe .ttt-vs-row-actions { justify-content: stretch; }
   .gp-tictactoe .ttt-vs-row-actions .btn { flex: 1; }

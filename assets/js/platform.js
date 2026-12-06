@@ -109,14 +109,14 @@
       Platform.toast('+' + a.points + ' Punkte  ·  +' + a.xp + ' XP', 'success');
     }
     if (a.personal_best) {
-      Platform.toast('🚀 Neuer persönlicher Rekord!', 'achievement');
+      Platform.toast('Neuer persönlicher Rekord!', 'achievement');
     }
     if (a.level_up) {
-      Platform.toast('⭐ Level-Up! Du bist jetzt Level ' + a.level + '!', 'achievement');
+      Platform.toast('Level-Up! Du bist jetzt Level ' + a.level + '!', 'achievement');
     }
     (a.achievements || []).forEach(function (ach, i) {
       setTimeout(function () {
-        Platform.toast(ach.icon + ' Achievement freigeschaltet: ' + ach.name, 'achievement');
+        Platform.toast('Achievement freigeschaltet: ' + ach.name, 'achievement');
       }, 600 + i * 700);
     });
     return a;
@@ -366,7 +366,7 @@
 
     // Beim Wechsel zurück auf Desktop darf kein ausgeblendetes, aber als
     // geöffnet markiertes Menü zurückbleiben.
-    const navBreakpoint = window.matchMedia('(max-width: 1200px)');
+    const navBreakpoint = window.matchMedia('(max-width: 1024px)');
     function syncNavBreakpoint() {
       if (!navBreakpoint.matches && navLinks.classList.contains('open')) setNavOpen(false);
     }
@@ -395,8 +395,8 @@
         return;
       }
       if (e.key === 'Tab') {
-        const focusables = [navToggle].concat(Array.from(navLinks.querySelectorAll('a')))
-          .filter(function (el) { return el.offsetParent !== null; });
+        const focusables = [navToggle].concat(Array.from(navLinks.querySelectorAll('a, button, input, select, textarea, [tabindex]:not([tabindex="-1"])')))
+          .filter(function (el) { return !el.disabled && el.offsetParent !== null; });
         if (!focusables.length) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
@@ -408,6 +408,30 @@
           first.focus();
         }
       }
+    });
+  });
+
+  // ---------------------------------------------------------------- Konto-Menü
+  // <details> funktioniert auch ohne JS; hier nur Außenklick/Escape/Linkwahl.
+  onReady(function () {
+    const menu = document.querySelector('.account-menu');
+    if (!menu) return;
+    function closeMenu(returnFocus) {
+      if (!menu.open) return;
+      menu.open = false;
+      if (returnFocus) {
+        const summary = menu.querySelector('summary');
+        if (summary) summary.focus();
+      }
+    }
+    document.addEventListener('click', function (e) {
+      if (menu.open && !menu.contains(e.target)) closeMenu(false);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && menu.open) closeMenu(true);
+    });
+    menu.addEventListener('click', function (e) {
+      if (e.target.closest('a')) closeMenu(false);
     });
   });
 
@@ -452,8 +476,8 @@
       if (String(Platform.currentMatchId) === String(m.match_id)) return;
       seenMatchBanners.add(m.match_id);
       const b = ensureMatchBanner();
-      b.innerHTML = '<span>🎮 Deine Partie gegen <b>' + escapeHtml(m.opponent_name) + '</b> läuft!</span>' +
-        '<a class="btn btn-primary btn-sm" href="' + encodeURI(m.url) + '">Zum Spiel →</a>';
+      b.innerHTML = '<span>Deine Partie gegen <b>' + escapeHtml(m.opponent_name) + '</b> läuft!</span>' +
+        '<a class="btn btn-primary btn-sm" href="' + encodeURI(m.url) + '">Zum Spiel</a>';
       b.hidden = false;
     });
 
@@ -513,7 +537,7 @@
     const text = document.createElement('span');
     text.className = 'cookie-notice-text';
     text.innerHTML =
-      '🍪 <strong>Notwendig:</strong> Anmelde-Session und optional „Angemeldet bleiben“. ' +
+      '<strong>Notwendig:</strong> Anmelde-Session und optional „Angemeldet bleiben“. ' +
       'Die <strong>anonyme Nutzungsstatistik</strong> (Seitenaufrufe, Gerät, Browser, Bildschirmgröße, ' +
       'grobe Region aus Zeitzone/Sprache – keine IP, keine Werbung, keine Drittanbieter) ist freiwillig. ' +
       'Mehr in der <a href="' + escapeHtml(base + '/datenschutz.php') + '">Datenschutzerklärung</a> und den ' +
@@ -618,7 +642,7 @@
   window.addEventListener('appinstalled', function () {
     hideInstallBanner();
     try { localStorage.setItem(INSTALL_KEY, String(Date.now())); } catch (e) {}
-    Platform.toast('🎮 NEXUS Arcade wurde installiert!', 'success');
+    Platform.toast('NEXUS Arcade wurde installiert!', 'success');
   });
 
   function hideInstallBanner() {

@@ -19,12 +19,12 @@ page_header([
   <div class="container game-shell gp-sudoku">
 
     <?php if (!current_user()): ?>
-    <div class="guest-banner">🕵️ <strong>Gastmodus:</strong> Punkte und Spielstände werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
+    <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong> Punkte und Spielstände werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
     <?php endif; ?>
 
     <div class="game-topbar">
       <div>
-        <h1>🔢 Sudoku</h1>
+        <h1><span class="game-title-art" aria-hidden="true"><?= game_art("sudoku") ?></span> Sudoku</h1>
         <p class="text-muted mb-0" style="font-size:.9rem;">Fülle das Gitter so, dass in jeder Zeile, Spalte und jedem 3×3-Block jede Zahl 1–9 genau einmal vorkommt.</p>
       </div>
     </div>
@@ -41,22 +41,22 @@ page_header([
         <!-- Schwierigkeit + Aktionen -->
         <div class="gp-toolbar">
           <div class="difficulty-picker" id="diff-picker" role="group" aria-label="Schwierigkeit">
-            <button type="button" class="diff-btn active" data-diff="easy">🟢 Leicht</button>
-            <button type="button" class="diff-btn" data-diff="medium">🟡 Mittel</button>
-            <button type="button" class="diff-btn" data-diff="hard">🔴 Schwer</button>
+            <button type="button" class="diff-btn active" data-diff="easy">Leicht</button>
+            <button type="button" class="diff-btn" data-diff="medium">Mittel</button>
+            <button type="button" class="diff-btn" data-diff="hard">Schwer</button>
             <?php if (!empty($game['boss_enabled']) || $bossOwned): ?>
               <?php if ($bossOwned): ?>
-              <button type="button" class="diff-btn" data-diff="boss">👹 Boss</button>
+              <button type="button" class="diff-btn" data-diff="boss">Boss</button>
               <?php else: ?>
-              <a class="diff-btn" href="<?= url('shop.php?tab=boss') ?>" title="Boss-Modus im Shop freischalten">🔒 Boss</a>
+              <a class="diff-btn" href="<?= url('shop.php?tab=boss') ?>" title="Boss-Modus im Shop freischalten"><?= icon("lock", 11) ?> Boss</a>
               <?php endif; ?>
             <?php endif; ?>
           </div>
           <div class="gp-toolbar-actions">
-            <button type="button" id="btn-new" class="btn btn-secondary btn-sm">🔄 Neues Rätsel</button>
-            <button type="button" id="btn-pause" class="btn btn-ghost btn-sm">⏸ Pause</button>
-            <button type="button" id="btn-notes" class="btn btn-ghost btn-sm" aria-pressed="false">✏️ Notizen</button>
-            <button type="button" id="btn-hint" class="btn btn-ghost btn-sm" data-marks="<?= (int)$hintMarks ?>"><span>💡 Hinweis (<span id="hint-left">3</span>)</span></button>
+            <button type="button" id="btn-new" class="btn btn-secondary btn-sm"><?= icon("refresh", 13) ?> Neues Rätsel</button>
+            <button type="button" id="btn-pause" class="btn btn-ghost btn-sm"><?= icon("pause", 13) ?> Pause</button>
+            <button type="button" id="btn-notes" class="btn btn-ghost btn-sm" aria-pressed="false">Notizen</button>
+            <button type="button" id="btn-hint" class="btn btn-ghost btn-sm" data-marks="<?= (int)$hintMarks ?>"><span><?= icon("info", 13) ?> Hinweis (<span id="hint-left">3</span>)</span></button>
           </div>
         </div>
 
@@ -67,10 +67,10 @@ page_header([
           <!-- Pause-Overlay -->
           <div class="gp-pause" id="pause-overlay" hidden>
             <div class="gp-pause-box">
-              <div style="font-size:3rem;">⏸</div>
+              <div style="font-size:3rem;"><?= icon("pause", 40) ?></div>
               <h3>Pausiert</h3>
               <p class="text-muted">Der Timer steht – dein Spielstand ist sicher.</p>
-              <button type="button" id="btn-resume" class="btn btn-primary">▶ Weiter spielen</button>
+              <button type="button" id="btn-resume" class="btn btn-primary"><?= icon("play", 12) ?> Weiter spielen</button>
             </div>
           </div>
         </div>
@@ -96,25 +96,6 @@ page_header([
         </p>
       </div>
     </section>
-
-    <!-- Ergebnis-Overlay -->
-    <div class="gp-result" id="result-overlay" hidden>
-      <div class="gp-result-box">
-        <div style="font-size:3rem;">🎉</div>
-        <h2>Rätsel gelöst!</h2>
-        <div class="stats-grid" style="grid-template-columns:repeat(3, 1fr);">
-          <div class="stat-card"><span class="stat-label">Zeit</span><span class="stat-value" id="res-time">0:00</span></div>
-          <div class="stat-card"><span class="stat-label">Fehler</span><span class="stat-value" id="res-errors">0</span></div>
-          <div class="stat-card"><span class="stat-label">Hinweise</span><span class="stat-value" id="res-hints">0</span></div>
-        </div>
-        <div id="res-reward" class="alert alert-success mt-2" hidden></div>
-        <div class="flex gap-1 mt-2" style="justify-content:center;">
-          <button type="button" id="btn-again" class="btn btn-primary">🔁 Neues Spiel</button>
-          <button type="button" id="btn-change-diff" class="btn btn-ghost">Schwierigkeit wählen</button>
-          <a class="btn btn-ghost" href="<?= url('games.php') ?>">📚 Zur Spieleübersicht</a>
-        </div>
-      </div>
-    </div>
 
   </div>
 </main>

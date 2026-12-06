@@ -19,6 +19,7 @@
   const P = window.Platform;
   if (!P) return;
   const $ = function (id) { return document.getElementById(id); };
+  const Result = window.GameResult;
   const GAME_KEY = root.dataset.gameKey || 'meowdoku';
   const HEARTS_MAX = 3;
   const MAX_LEVELS = 200;
@@ -67,9 +68,7 @@
     loadSeq: 0,
     saveTimerId: null,
     gen: 0,
-    lastFocus: null,
     lastAward: null,
-    inertEls: [],
     tapTimerId: null,
     tapCell: -1,
     tapFirstWasCrown: false,
@@ -821,7 +820,7 @@
       el.className = 'mk-cell rg-' + (S.regionColors[S.regions[i]] || 0) + S.edgeClasses[i]
         + (state === 'crown' ? ' is-crown' : '')
         + (state === 'mark' ? ' is-mark' : '');
-      if (glyph) glyph.textContent = state === 'crown' ? '👑' : (state === 'mark' ? '✕' : '');
+      if (glyph) glyph.textContent = state === 'crown' ? '♛' : (state === 'mark' ? '✕' : '');
       const r = Math.floor(i / S.n) + 1;
       const c = (i % S.n) + 1;
       const region = (S.regions[i] || 0) + 1;
@@ -950,8 +949,7 @@
     S.timerId = setInterval(function () {
       if (!S.started || S.finished) return;
       if (document.hidden) return;
-      const overlay = $('mk-overlay');
-      if (overlay && !overlay.hidden) return;
+      if (Result.isOpen()) return;
       S.elapsed++;
       const timeEl = $('mk-time');
       if (timeEl) timeEl.textContent = P.formatTime(S.elapsed);
@@ -1057,12 +1055,15 @@
       if (S.daily) {
         setMessage(error);
         S.started = false;
-        showOverlay({
-          icon: '⚠️', title: 'Rätsel nicht verfügbar', sub: error, stars: '', facts: [],
-          actions: [
-            { label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php?game=meowdoku') },
-            { label: '📚 Alle Spiele', cls: 'btn btn-ghost', href: P.url('games.php') },
-          ],
+        Result.show({
+          gameKey: GAME_KEY,
+          difficulty: S.difficulty,
+          daily: true,
+          tone: 'neutral',
+          kicker: 'Hinweis',
+          title: 'Rätsel nicht verfügbar',
+          subtitle: 'Die Tages-Challenge konnte nicht geladen werden.',
+          note: error,
         });
         return false;
       }
@@ -1397,10 +1398,10 @@
     let reward = '';
     const award = S.lastAward;
     if (award && parseInt(award.points, 10) > 0) {
-      reward = '💠 <strong>+' + (parseInt(award.points, 10) || 0) + ' Punkte</strong>'
+      reward = '<strong>+' + (parseInt(award.points, 10) || 0) + ' Punkte</strong>'
         + ' · +' + (parseInt(award.xp, 10) || 0) + ' XP';
       if (award.level_up) {
-        reward += '<br>⭐ Level-Up! Level ' + (parseInt(award.level, 10) || 0) + '!';
+        reward += '<br>Level-Up! Level ' + (parseInt(award.level, 10) || 0) + '!';
       }
     }
     // Wie Blockfill: Das letzte Tagesrätsel wird ohne Extraklick gewertet.
@@ -1412,31 +1413,31 @@
     }
     setTimeout(function () {
       if (epoch !== S.gen || S.finished) return;
-      showOverlay({
-        icon: '👑',
+      Result.show({
+        gameKey: GAME_KEY,
+        difficulty: S.difficulty,
+        tone: 'win',
+        kicker: 'Rätsel gelöst',
         title: 'Rätsel gelöst!',
-        sub: 'Rätsel ' + S.level + ' · ' + S.levelStars + (S.levelStars === 1 ? ' Stern' : ' Sterne'),
-        stars: '★'.repeat(S.levelStars) + '☆'.repeat(3 - S.levelStars),
-        facts: [
-          ['Zeit', P.formatTime(S.elapsed)],
-          ['Herzen', String(S.hearts)],
-          ['Rätsel', S.solved + (S.daily ? ' / ' + S.dailyLevels : '')],
+        subtitle: 'Rätsel ' + S.level + ' · ' + S.levelStars + (S.levelStars === 1 ? ' Stern' : ' Sterne'),
+        stats: [
+          { label: 'Sterne', value: '★'.repeat(S.levelStars) + '☆'.repeat(3 - S.levelStars) },
+          { label: 'Zeit', value: P.formatTime(S.elapsed) },
+          { label: 'Herzen', value: S.hearts },
+          { label: 'Rätsel', value: S.solved + (S.daily ? ' / ' + S.dailyLevels : '') },
         ],
-        reward: reward,
+        rewardHtml: reward,
         actions: [
-          {
-            label: 'Weiter ▶ Rätsel ' + (S.level + 1),
-            cls: 'btn btn-primary',
-            onClick: nextLevel,
-          },
-          { label: '🏁 Runde beenden', cls: 'btn btn-ghost', onClick: finishRound },
+          { label: 'Weiter – Rätsel ' + (S.level + 1), variant: 'primary', onClick: nextLevel },
+          ...(S.daily ? [] : [{ label: 'Runde beenden', onClick: finishRound }]),
         ],
+        autoActions: false,
       });
     }, 280);
   }
 
   function nextLevel() {
-    hideOverlay();
+    Result.hide();
     if (S.daily && S.solved >= S.dailyLevels) {
       finishRound();
       return;
@@ -1469,16 +1470,19 @@
       if (!awarded) {
         S.finished = false;
         startTimer();
-        showOverlay({
-          icon: '⚠️',
+        Result.show({
+          gameKey: GAME_KEY,
+          difficulty: S.difficulty,
+          tone: 'neutral',
+          kicker: 'Hinweis',
           title: 'Wertung nicht gesendet',
-          sub: 'Die Verbindung zum Server war nicht verfügbar. Deine Runde ist noch offen.',
-          stars: '',
-          facts: [],
+          subtitle: 'Die Runde ist noch offen.',
+          note: 'Die Verbindung zum Server war nicht verfügbar. Deine Runde ist noch offen.',
           actions: [
-            { label: 'Erneut versuchen', cls: 'btn btn-primary', onClick: finishRound },
-            { label: '📚 Alle Spiele', cls: 'btn btn-ghost', href: P.url('games.php') },
+            { label: 'Erneut versuchen', variant: 'primary', onClick: finishRound },
+            { label: 'Spieleübersicht', href: P.url('games.php') },
           ],
+          autoActions: false,
         });
         return;
       }
@@ -1500,7 +1504,7 @@
       ? P.formatTime(dailyTime)
       : P.formatTime(S.elapsed);
 
-    let reward = '';
+    let rewardAward = null;
     if (awarded) {
       // run_points enthält auch die bereits pro Rätsel gutgeschriebenen
       // Beträge; points ist nur der Rest, der beim Abschluss dazukommt.
@@ -1510,151 +1514,50 @@
       const runXp = awarded.run_xp !== undefined
         ? (parseInt(awarded.run_xp, 10) || 0)
         : (parseInt(awarded.xp, 10) || 0);
-      if (runPoints > 0) {
-        reward += '💠 <strong>+' + runPoints + ' Punkte</strong> · +' + runXp + ' XP';
-      }
-      if (awarded.personal_best) reward += '<br>🚀 Neuer persönlicher Rekord!';
-      if (awarded.level_up) reward += '<br>⭐ Level-Up! Level ' + awarded.level + '!';
-      (awarded.achievements || []).forEach(function (a) {
-        reward += '<br>' + escapeHtml(a.icon || '🏆') + ' <strong>' + escapeHtml(a.name) + '</strong>';
-      });
-      if (S.daily) {
-        const dr = awarded.daily_result;
-        if (dr && dr.score_value > 0) {
-          reward += '<br>📅 Tages-Challenge gewertet: ' + P.formatTime(Number(dr.score_value) || 0);
-        }
-      }
-    } else if (P.isGuest) {
-      reward = '🕵️ Gastmodus: Diese Runde wird nicht gespeichert und nicht gewertet.';
-    } else if (!S.serverLevels) {
-      reward = '⚠️ Diese Runde lief ohne Serverprüfung – keine Punkte.';
+      rewardAward = Object.assign({}, awarded, { points: runPoints, xp: runXp });
     }
+
+    let note = '';
+    if (P.isGuest) note = Result.guestNote({ localSave: true });
+    else if (!S.serverLevels) note = 'Diese Runde lief ohne Serverprüfung – keine Punkte.';
 
     const actions = [];
     if (S.daily) {
-      actions.push({ label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php?game=meowdoku') });
       actions.push({
-        label: '👑 Normale Runde', cls: 'btn btn-ghost',
+        label: 'Normale Runde',
         onClick: function () {
-          hideOverlay();
           S.finished = false;
           startRun(S.difficulty, false).then(focusBoard);
         },
       });
     } else {
       actions.push({
-        label: '🔄 Neue Runde', cls: 'btn btn-primary',
+        label: 'Neue Runde', variant: 'primary',
         onClick: function () {
-          hideOverlay();
           S.finished = false;
           startRun(S.difficulty, false).then(focusBoard);
         },
       });
     }
-    actions.push({ label: '📚 Alle Spiele', cls: 'btn btn-ghost', href: P.url('games.php') });
 
     const starLabel = S.stars === 1 ? 'Stern' : 'Sterne';
-    showOverlay({
-      icon: S.daily ? '📅' : '🏁',
+    Result.show({
+      gameKey: GAME_KEY,
+      difficulty: S.difficulty,
+      daily: S.daily,
+      dailyRank: true,
+      tone: S.daily ? 'win' : 'neutral',
       title: S.daily ? 'Tages-Challenge abgeschlossen' : 'Runde beendet',
-      sub: S.solved + (S.daily ? ' / ' + S.dailyLevels : '') + ' Rätsel · ' + S.stars + ' ' + starLabel,
-      stars: '',
-      facts: [
-        ['Rätsel', S.solved + (S.daily ? ' / ' + S.dailyLevels : '')],
-        ['Sterne', String(S.stars)],
-        ['Zeit', timeText],
+      subtitle: S.solved + (S.daily ? ' / ' + S.dailyLevels : '') + ' Rätsel · ' + S.stars + ' ' + starLabel,
+      stats: [
+        { label: 'Rätsel', value: S.solved + (S.daily ? ' / ' + S.dailyLevels : '') },
+        { label: 'Sterne', value: S.stars },
+        { label: 'Zeit', value: timeText },
       ],
-      reward: reward,
+      rewardHtml: Result.rewardHtml(rewardAward),
+      note: note,
       actions: actions,
     });
-  }
-
-  // ------------------------------------------------------------------ Overlay
-
-  function showOverlay(opts) {
-    opts = opts || {};
-    const overlay = $('mk-overlay');
-    if (overlay.hidden) S.lastFocus = document.activeElement;
-    $('mk-ov-icon').textContent = opts.icon || '👑';
-    $('mk-ov-title').textContent = opts.title || '';
-    $('mk-ov-sub').textContent = opts.sub || '';
-    const stars = $('mk-ov-stars');
-    stars.textContent = opts.stars || '';
-    stars.hidden = !opts.stars;
-
-    const facts = $('mk-ov-facts');
-    facts.innerHTML = '';
-    (opts.facts || []).forEach(function (pair) {
-      const wrap = document.createElement('div');
-      const strong = document.createElement('strong');
-      strong.textContent = pair[1];
-      wrap.appendChild(strong);
-      wrap.appendChild(document.createTextNode(pair[0]));
-      facts.appendChild(wrap);
-    });
-
-    const reward = $('mk-ov-reward');
-    reward.hidden = !opts.reward;
-    reward.innerHTML = opts.reward || '';
-
-    const actions = $('mk-ov-actions');
-    actions.innerHTML = '';
-    (opts.actions || []).forEach(function (a) {
-      let el;
-      if (a.href) {
-        el = document.createElement('a');
-        el.href = a.href;
-      } else {
-        el = document.createElement('button');
-        el.type = 'button';
-        el.addEventListener('click', a.onClick);
-      }
-      el.className = a.cls || 'btn btn-primary';
-      el.textContent = a.label;
-      actions.appendChild(el);
-    });
-
-    overlay.hidden = false;
-    setBackgroundInert(true);
-    setTimeout(function () {
-      if (overlay.hidden) return;
-      const focusables = actions.querySelectorAll('button, a[href]');
-      if (focusables.length) focusables[0].focus();
-    }, 0);
-  }
-
-  function setBackgroundInert(on) {
-    if (on) {
-      if (S.inertEls.length) return;
-      const root = $('meowdoku-root');
-      const candidates = [];
-      if (root) {
-        for (let i = 0; i < root.children.length; i++) {
-          if (root.children[i].id !== 'mk-overlay') candidates.push(root.children[i]);
-        }
-      }
-      document.querySelectorAll('header, footer').forEach(function (el) { candidates.push(el); });
-      candidates.forEach(function (el) {
-        if (el && !el.inert) { el.inert = true; S.inertEls.push(el); }
-      });
-      return;
-    }
-    S.inertEls.forEach(function (el) { if (el) el.inert = false; });
-    S.inertEls = [];
-  }
-
-  function hideOverlay() {
-    const overlay = $('mk-overlay');
-    overlay.hidden = true;
-    setBackgroundInert(false);
-    const target = S.lastFocus;
-    S.lastFocus = null;
-    if (target && document.contains(target) && !target.disabled) {
-      target.focus();
-    } else {
-      focusBoard();
-    }
-    startTimer();
   }
 
   function focusBoard() {
@@ -1684,16 +1587,19 @@
       sub = 'Dein Versuch für heute ist bereits gestartet. Setze ihn über den Spielstand fort – ein Neustart ist nicht möglich.';
     }
 
-    showOverlay({
-      icon: '📅',
+    Result.show({
+      gameKey: GAME_KEY,
+      difficulty: S.difficulty,
+      daily: true,
+      tone: 'neutral',
+      kicker: 'Tages-Challenge',
       title: 'Tages-Challenge',
-      sub: sub,
-      stars: '',
-      facts: [],
-      actions: [
-        { label: '🏆 Tagesrangliste', cls: 'btn btn-primary', href: P.url('daily.php?game=meowdoku') },
-        { label: '👑 Normale Runde', cls: 'btn btn-ghost', onClick: function () { hideOverlay(); startRun('medium', false).then(focusBoard); } },
-      ],
+      subtitle: 'Ein Versuch pro Tag · ' + S.dailyLevels + ' Rätsel',
+      note: sub,
+      actions: [{
+        label: 'Normale Runde',
+        onClick: function () { startRun('medium', false).then(focusBoard); },
+      }],
     });
   }
 
@@ -1940,26 +1846,6 @@
       });
     }
 
-    // Fokus im Ergebnisdialog halten – die Seite dahinter bleibt tabbar.
-    document.addEventListener('keydown', function (e) {
-      const overlay = $('mk-overlay');
-      if (!overlay || overlay.hidden || e.key !== 'Tab') return;
-      const focusables = overlay.querySelectorAll('button, a[href]');
-      if (!focusables.length) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const active = document.activeElement;
-      if (e.shiftKey) {
-        if (active === first || !overlay.contains(active)) {
-          e.preventDefault();
-          last.focus();
-        }
-      } else if (active === last || !overlay.contains(active)) {
-        e.preventDefault();
-        first.focus();
-      }
-    });
-
     const reset = $('mk-reset');
     if (reset) reset.addEventListener('click', resetLevel);
 
@@ -2023,7 +1909,7 @@
           + ' – Rätsel ' + (parseInt(saved.level, 10) || 1) + ' – wurde gefunden. Fortsetzen?';
         const go = await P.confirm(prompt, {
           title: 'Spielstand gefunden',
-          okLabel: 'Fortsetzen ▶',
+          okLabel: 'Fortsetzen',
           cancelLabel: 'Neu beginnen',
         });
         if (initEpoch !== S.gen) return;
@@ -2038,7 +1924,7 @@
     if (resumed) {
       // Nach der bewussten "Fortsetzen"-Entscheidung ist der Brettfokus
       // hilfreich; beim bloßen Seitenaufruf bleibt der Fokus oben.
-      if ($('mk-overlay').hidden) focusBoard();
+      if (!Result.isOpen()) focusBoard();
       return;
     }
 

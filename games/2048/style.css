@@ -80,20 +80,12 @@
 .gp-tile.t16    { background: #f59563; color: #fff; }
 .gp-tile.t32    { background: #f67c5f; color: #fff; }
 .gp-tile.t64    { background: #f65e3b; color: #fff; }
-.gp-tile.t128   { background: #edcf72; color: #fff; box-shadow: 0 0 18px rgba(237, 207, 114, .35); }
-.gp-tile.t256   { background: #edcc61; color: #fff; box-shadow: 0 0 20px rgba(237, 204, 97, .4); }
-.gp-tile.t512   { background: #edc850; color: #fff; box-shadow: 0 0 22px rgba(237, 200, 80, .45); }
-.gp-tile.t1024  { background: #edc53f; color: #fff; box-shadow: 0 0 24px rgba(237, 197, 63, .5); }
-.gp-tile.t2048  {
-  background: linear-gradient(135deg, #edc22e, #f59e0b);
-  color: #fff;
-  box-shadow: 0 0 30px rgba(237, 194, 46, .65);
-}
-.gp-tile.t8192  {
-  background: linear-gradient(135deg, #8b5cf6, #22d3ee);
-  color: #fff;
-  box-shadow: 0 0 34px rgba(139, 92, 246, .6);
-}
+.gp-tile.t128   { background: #edcf72; color: #fff; }
+.gp-tile.t256   { background: #edcc61; color: #fff; }
+.gp-tile.t512   { background: #edc850; color: #fff; }
+.gp-tile.t1024  { background: #edc53f; color: #fff; }
+.gp-tile.t2048  { background: #edc22e; color: #fff; }
+.gp-tile.t8192  { background: var(--green); color: #08130e; }
 
 /* Schriftgrößen */
 .gp-tile { font-size: clamp(20px, 7vw, 34px); }
@@ -152,32 +144,6 @@
 .gp-dpad button:nth-child(2) { grid-area: left; }
 .gp-dpad button:nth-child(3) { grid-area: down; }
 .gp-dpad button:nth-child(4) { grid-area: right; }
-
-/* ---------------------------------------------------------------- Overlay */
-
-.gp-result {
-  position: fixed;
-  inset: 0;
-  z-index: 800;
-  background: rgba(5, 6, 10, 0.78);
-  backdrop-filter: blur(6px);
-  display: grid;
-  place-items: center;
-  padding: 20px;
-}
-
-.gp-result-box {
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  padding: 30px;
-  width: min(440px, 100%);
-  text-align: center;
-  box-shadow: var(--shadow);
-}
-
-.gp-result-box .stat-card { align-items: center; }
-.gp-result-box .stat-value { font-size: 1.15rem; }
 
 /* ---------------------------------------------------------------- Responsive */
 

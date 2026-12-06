@@ -40,8 +40,8 @@ if ($board === 'friends' && (!$user || !$friendIds)) {
 $sortCols = [
     'level'  => 'Level',
     'points' => 'Punkte',
-    'flappy' => '🐤 Flappy',
-    'streak' => '🔥 Tages-Serie',
+    'flappy' => 'Flappy',
+    'streak' => 'Tages-Serie',
     'games'  => 'Partien',
     'wins'   => 'Siege',
 ];
@@ -307,53 +307,61 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
 
 <main>
     <div class="container section">
-        <div class="section-head">
+        <div class="page-head">
             <div>
-                <h2>Ranglisten</h2>
-                <p class="sub">Wer hat die Nase vorn? – Alle Werte live aus der Datenbank</p>
+                <h1>Ranglisten</h1>
+                <p class="page-lede">Alle Werte live aus der Datenbank – nach Punkten, Level, Partien und Tages-Serie sortierbar.</p>
+            </div>
+            <div class="page-actions">
+                <a class="btn btn-ghost" href="<?= url('games.php') ?>"><?= icon('gamepad', 15) ?> Spiele</a>
             </div>
         </div>
 
-        <!-- Board-Tabs -->
-        <div class="tabs">
-            <a class="tab <?= $board === 'global' ? 'active' : '' ?>" href="<?= url('leaderboard.php?board=global') ?>">🌍 Global</a>
-            <a class="tab <?= $board === 'game' ? 'active' : '' ?>" href="<?= url('leaderboard.php?board=game') ?>">🎮 Pro Spiel</a>
+        <nav class="tabs" aria-label="Ranglisten">
+            <a class="tab <?= $board === 'global' ? 'active' : '' ?>" href="<?= url('leaderboard.php?board=global') ?>" <?= $board === 'global' ? 'aria-current="page"' : '' ?>><?= icon('trophy', 14) ?> Global</a>
+            <a class="tab <?= $board === 'game' ? 'active' : '' ?>" href="<?= url('leaderboard.php?board=game') ?>" <?= $board === 'game' ? 'aria-current="page"' : '' ?>><?= icon('gamepad', 14) ?> Pro Spiel</a>
             <?php if ($user): ?>
-            <a class="tab <?= $board === 'friends' ? 'active' : '' ?>" href="<?= url('leaderboard.php?board=friends') ?>">👥 Freunde</a>
+            <a class="tab <?= $board === 'friends' ? 'active' : '' ?>" href="<?= url('leaderboard.php?board=friends') ?>" <?= $board === 'friends' ? 'aria-current="page"' : '' ?>><?= icon('users', 14) ?> Freunde</a>
             <?php endif; ?>
-        </div>
+        </nav>
 
         <?php if ($board === 'game'): ?>
         <!-- Spiel- und Schwierigkeitsfilter -->
-        <form method="get" action="<?= url('leaderboard.php') ?>" class="flex gap-1 flex-wrap mb-2">
+        <form method="get" action="<?= url('leaderboard.php') ?>" class="filter-bar mb-2">
             <input type="hidden" name="board" value="game">
-            <select class="input" name="game" style="max-width:230px;" onchange="this.form.submit()">
+            <label class="filter-field"><span>Spiel</span>
+            <select class="input" name="game" onchange="this.form.submit()">
                 <?php foreach (dbq('SELECT game_key, name FROM games WHERE is_active = 1 ORDER BY sort_order')->fetchAll() as $gopt): ?>
                 <option value="<?= e($gopt['game_key']) ?>" <?= $gameKey === $gopt['game_key'] ? 'selected' : '' ?>><?= e($gopt['name']) ?></option>
                 <?php endforeach; ?>
             </select>
-            <select class="input" name="difficulty" style="max-width:200px;" onchange="this.form.submit()">
+            </label>
+            <label class="filter-field"><span>Schwierigkeit</span>
+            <select class="input" name="difficulty" onchange="this.form.submit()">
                 <option value="">Alle Schwierigkeiten</option>
                 <option value="easy"   <?= $difficulty === 'easy'   ? 'selected' : '' ?>>Leicht</option>
                 <option value="medium" <?= $difficulty === 'medium' ? 'selected' : '' ?>>Mittel</option>
                 <option value="hard"   <?= $difficulty === 'hard'   ? 'selected' : '' ?>>Schwer</option>
                 <?php if ($allowBoss): ?>
-                <option value="boss"   <?= $difficulty === 'boss'   ? 'selected' : '' ?>>👹 Boss</option>
+                <option value="boss"   <?= $difficulty === 'boss'   ? 'selected' : '' ?>>Boss</option>
                 <?php endif; ?>
             </select>
+            </label>
         </form>
         <?php if (($game['game_key'] ?? '') === 'sudoku'): ?>
-        <p class="text-muted" style="font-size:.82rem;margin:-8px 0 14px;">💡 Läufe mit gekauften Sudoku-Tipps werden hier nicht als unassisted Bestwert gewertet.</p>
+        <p class="lb-note"><?= icon('info', 13) ?> Läufe mit gekauften Sudoku-Tipps werden hier nicht als unassisted Bestwert gewertet.</p>
         <?php endif; ?>
         <?php endif; ?>
 
         <?php if ($board === 'friends' && !$friendIds): ?>
-            <div class="card center text-muted">
-                Du hast noch keine Freunde auf der Plattform. <a href="<?= url('friends.php') ?>">Finde Spieler →</a>
+            <div class="empty-state">
+                <p>Du hast noch keine Freunde auf der Plattform.</p>
+                <a class="btn btn-primary btn-sm" href="<?= url('friends.php') ?>">Spieler finden</a>
             </div>
         <?php elseif (!$rows): ?>
-            <div class="card center text-muted">
-                Noch keine Einträge in dieser Rangliste – <a href="<?= url('games.php') ?>">sei der erste auf dem Board!</a>
+            <div class="empty-state">
+                <p>Noch keine Einträge in dieser Rangliste.</p>
+                <a class="btn btn-primary btn-sm" href="<?= url('games.php') ?>">Jetzt spielen</a>
             </div>
         <?php else: ?>
         <div class="card" style="padding:0; overflow:hidden;">
@@ -370,7 +378,7 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                     $renderRow = function (array $r, int $pos, bool $isMe) use ($fmtValue, $board, $columns) { ?>
                         <tr class="<?= $isMe ? 'me-row' : ($pos <= 3 ? 'podium-row podium-' . $pos : '') ?>">
                             <td class="rank-cell rank-<?= $pos <= 3 ? $pos : '' ?>">
-                                <?= ['🥇', '🥈', '🥉'][$pos - 1] ?? '#' . $pos ?>
+                                <span>#<?= $pos ?></span>
                             </td>
                             <td>
                                 <div class="lb-user">
@@ -383,7 +391,7 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                             </td>
                             <?php if ($board === 'game'): ?>
                                 <td>
-                                    <strong style="color:var(--accent-2)"><?= $fmtValue($r['best']) ?></strong><?= !empty($r['flappy_diff']) ? ' <span class="lb-diff">' . e(difficulty_label($r['flappy_diff'])) . '</span>' : '' ?>
+                                    <strong class="is-score"><?= $fmtValue($r['best']) ?></strong><?= !empty($r['flappy_diff']) ? ' <span class="lb-diff">' . e(difficulty_label($r['flappy_diff'])) . '</span>' : '' ?>
                                 </td>
                                 <td><?= nf($r['rounds']) ?></td>
                                 <td>Lv. <?= (int)$r['level'] ?></td>
@@ -392,10 +400,10 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                                 <td><strong><?= nf($r['total_points']) ?></strong></td>
                                 <td>
                                     <?php if ((int)($r['flappy_best'] ?? 0) > 0): ?>
-                                        🐤 <?= nf($r['flappy_best']) ?><?= !empty($r['flappy_diff']) ? ' <span class="lb-diff">' . e(difficulty_label($r['flappy_diff'])) . '</span>' : '' ?>
+                                        <?= nf($r['flappy_best']) ?><?= !empty($r['flappy_diff']) ? ' <span class="lb-diff">' . e(difficulty_label($r['flappy_diff'])) . '</span>' : '' ?>
                                     <?php else: ?>–<?php endif; ?>
                                 </td>
-                                <td><?= (int)($r['streak'] ?? 0) > 0 ? '🔥 ' . nf($r['streak']) : '–' ?></td>
+                                <td><?= (int)($r['streak'] ?? 0) > 0 ? nf($r['streak']) : '–' ?></td>
                                 <td><?= nf($r['games_played']) ?></td>
                                 <td><?= nf($r['wins']) ?></td>
                             <?php endif; ?>
@@ -410,7 +418,7 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
 
                     // Eigene Zeile anhängen, falls nicht in Top 100
                     if ($user && $ownRow && $ownRank > 100) {
-                        echo '<tr><td colspan="8" style="padding:6px; text-align:center; color:var(--muted);">⋯</td></tr>';
+                        echo '<tr><td colspan="8" class="lb-gap">…</td></tr>';
                         $renderRow($ownRow, $ownRank, true);
                     }
                     ?>
@@ -421,13 +429,18 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
         <?php endif; ?>
 
         <?php if ($user && $ownRank): ?>
-        <div class="card mt-2 flex items-center gap-2 flex-wrap">
-            <strong>📍 Deine Position: #<?= nf($ownRank) ?></strong>
-            <?php if ($board === 'game'): ?>
-                <span class="text-muted">in <?= e($game['name']) ?><?= valid_difficulty($difficulty, $allowBoss) ? ' (' . difficulty_label($difficulty) . ')' : '' ?></span>
-            <?php else: ?>
-                <span class="text-muted">mit <?= nf($user['total_points']) ?> Punkten<?= $sortKey !== 'points' ? ' · sortiert nach ' . e($sortCols[$sortKey]) : '' ?></span>
-            <?php endif; ?>
+        <div class="lb-own">
+            <span class="lb-own-rank">#<?= nf($ownRank) ?></span>
+            <div>
+                <strong>Deine Position</strong>
+                <span>
+                    <?php if ($board === 'game'): ?>
+                        in <?= e($game['name']) ?><?= valid_difficulty($difficulty, $allowBoss) ? ' (' . difficulty_label($difficulty) . ')' : '' ?>
+                    <?php else: ?>
+                        mit <?= nf($user['total_points']) ?> Punkten<?= $sortKey !== 'points' ? ' · sortiert nach ' . e($sortCols[$sortKey]) : '' ?>
+                    <?php endif; ?>
+                </span>
+            </div>
         </div>
         <?php endif; ?>
     </div>

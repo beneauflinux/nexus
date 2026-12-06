@@ -40,11 +40,11 @@ page_header([
 <main>
   <div class="container game-shell gp-chess">
     <?php if (!current_user()): ?>
-    <div class="guest-banner">🕵️ <strong>Gastmodus:</strong> Punkte, Elo und Erfolge werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
+    <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong> Punkte, Elo und Erfolge werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
     <?php endif; ?>
 
     <div class="game-topbar">
-      <h1>♟️ Schach</h1>
+      <h1><span class="game-title-art" aria-hidden="true"><?= game_art("chess") ?></span> Schach</h1>
       <div class="hud">
         <div class="hud-item">
           <span class="hud-label">Gegner</span>
@@ -64,7 +64,7 @@ page_header([
     <?php if ($myRatings && !empty($myRatings['provisional'])): ?>
     <div class="chess-selfassess" id="chess-selfassess">
       <div class="chess-ratings-head">
-        <span>♟️ Deine Spielstärke</span>
+        <span>Deine Spielstärke</span>
         <span class="chess-ratings-note">Einmalig, gilt für Bullet, Blitz und Schnellschach</span>
       </div>
       <p class="chess-selfassess-text">
@@ -83,7 +83,7 @@ page_header([
     <?php if ($myRatings && empty($myRatings['provisional'])): ?>
     <div class="chess-ratings" id="chess-ratings" aria-label="Dein Schach-Elo">
       <div class="chess-ratings-head">
-        <span>♟️ Dein Schach-Elo</span>
+        <span>Dein Schach-Elo</span>
         <span class="chess-ratings-note">Gesamt = Durchschnitt der drei Zeitmodi</span>
       </div>
       <div class="chess-ratings-grid">
@@ -103,8 +103,8 @@ page_header([
     <?php endif; ?>
 
     <div class="chess-modes" role="tablist" aria-label="Spielmodus">
-      <button type="button" class="chess-mode-btn active" id="chess-tab-ai" role="tab" aria-selected="true">🤖 Gegen Bot</button>
-      <button type="button" class="chess-mode-btn" id="chess-tab-vs" role="tab" aria-selected="false">👥 Gegen Freund (1v1)</button>
+      <button type="button" class="chess-mode-btn active" id="chess-tab-ai" role="tab" aria-selected="true">Gegen Bot</button>
+      <button type="button" class="chess-mode-btn" id="chess-tab-vs" role="tab" aria-selected="false"><?= icon('users', 14) ?> Gegen Freund (1v1)</button>
     </div>
 
     <!-- ============================================================ BOT-MODUS -->
@@ -115,8 +115,8 @@ page_header([
             <div class="chess-setup-row">
               <span class="chess-setup-label">Spielart</span>
               <div class="chess-seg" id="chess-bot-mode" role="group" aria-label="Spielart">
-                <button type="button" class="chess-seg-btn active" data-bot-mode="rated">⚔️ Gewertet</button>
-                <button type="button" class="chess-seg-btn" data-bot-mode="practice">🧪 Übungsspiel</button>
+                <button type="button" class="chess-seg-btn active" data-bot-mode="rated"><?= icon('shield', 14) ?> Gewertet</button>
+                <button type="button" class="chess-seg-btn" data-bot-mode="practice">Übungsspiel</button>
               </div>
             </div>
             <div class="chess-setup-row">
@@ -143,11 +143,11 @@ page_header([
               <button type="button" class="btn btn-ghost btn-sm" id="chess-bot-apply">Übernehmen</button>
             </div>
             <p class="chess-time-note" id="chess-bot-time-note">Blitz · 5+3 · Punkte, kein Elo</p>
-            <p class="chess-practice-note" id="chess-practice-note" hidden>🧪 <strong>Übungsspiel:</strong> kein Zeitlimit, Züge zurücknehmen erlaubt – ohne Punkte und ohne Elo.</p>
+            <p class="chess-practice-note" id="chess-practice-note" hidden><strong>Übungsspiel:</strong> kein Zeitlimit, Züge zurücknehmen erlaubt – ohne Punkte und ohne Elo.</p>
             <div class="chess-setup-row">
               <span class="chess-setup-label">Advanced</span>
               <button type="button" class="chess-advanced-toggle" id="chess-advanced-toggle" aria-expanded="false">
-                🎚️ Bot-Elo selbst einstellen
+                Bot-Elo selbst einstellen
               </button>
             </div>
             <div class="chess-advanced" id="chess-advanced" hidden>
@@ -169,7 +169,7 @@ page_header([
           </div>
 
           <div class="chess-player" id="chess-player-bot">
-            <span class="chess-player-avatar">🤖</span>
+            <span class="chess-player-avatar"><?= icon('target', 18) ?></span>
             <span class="chess-player-meta">
               <strong>Stockfish</strong>
               <span class="text-muted" id="chess-bot-label">Mittel · 1400 Elo</span>
@@ -190,7 +190,7 @@ page_header([
           </div>
 
           <div class="chess-player is-me" id="chess-player-me">
-            <span class="chess-player-avatar"><?= current_user() ? e(mb_strtoupper(mb_substr(current_user()['username'], 0, 1))) : '🙂' ?></span>
+            <span class="chess-player-avatar"><?= current_user() ? e(mb_strtoupper(mb_substr(current_user()['username'], 0, 1))) : 'Gast' ?></span>
             <span class="chess-player-meta">
               <strong><?= current_user() ? e(current_user()['username']) : 'Gast' ?></strong>
               <span class="text-muted" id="chess-me-label">Weiß · Du beginnst</span>
@@ -202,23 +202,13 @@ page_header([
           <div class="chess-status" id="chess-status" aria-live="polite">Weiß ist am Zug – du beginnst.</div>
 
           <div class="chess-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="chess-new">🔄 Neue Partie</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="chess-undo" hidden>↩️ Zug zurück</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="chess-draw">🤝 Remis anbieten</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="chess-resign">🏳️ Aufgeben</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="chess-flip">🔃 Drehen</button>
+            <button type="button" class="btn btn-primary btn-sm" id="chess-new"><?= icon("refresh", 13) ?> Neue Partie</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="chess-undo" hidden>Zug zurück</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="chess-draw"><?= icon('users', 14) ?> Remis anbieten</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="chess-resign">Aufgeben</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="chess-flip">Drehen</button>
           </div>
 
-          <div class="chess-result" id="chess-result" hidden>
-            <div class="chess-result-title" id="chess-result-title">Sieg! 🎉</div>
-            <div class="chess-result-text" id="chess-result-text"></div>
-            <div class="chess-result-points" id="chess-result-points"></div>
-            <div class="chess-result-elo" id="chess-result-elo"></div>
-            <div class="chess-result-actions">
-              <button type="button" class="btn btn-primary" id="chess-next">Neue Partie</button>
-              <a class="btn btn-ghost" href="<?= url('games.php') ?>">📚 Zur Spieleübersicht</a>
-            </div>
-          </div>
         </section>
 
         <aside class="chess-side">
@@ -269,15 +259,15 @@ page_header([
             </div>
             <div class="chess-vs-setting-row">
               <div class="chess-seg" id="chess-vs-rated-mode" role="group" aria-label="Partieart">
-                <button type="button" class="chess-seg-btn active" data-vs-rated="1" aria-pressed="true">⚔️ Gewertet</button>
-                <button type="button" class="chess-seg-btn" data-vs-rated="0" aria-pressed="false">🤝 Freundschaftsspiel</button>
+                <button type="button" class="chess-seg-btn active" data-vs-rated="1" aria-pressed="true"><?= icon('shield', 14) ?> Gewertet</button>
+                <button type="button" class="chess-seg-btn" data-vs-rated="0" aria-pressed="false"><?= icon('users', 14) ?> Freundschaftsspiel</button>
               </div>
               <span class="chess-time-note" id="chess-vs-time-note">Blitz · 5+3 · gewertet</span>
             </div>
           </div>
 
           <div id="chess-vs-friends" class="chess-vs-list"></div>
-          <h3 class="chess-vs-sub">📤 Deine Herausforderungen</h3>
+          <h3 class="chess-vs-sub"><?= icon('mail', 14) ?> Deine Herausforderungen</h3>
           <div id="chess-vs-outgoing" class="chess-vs-list"></div>
         </div>
 
@@ -306,10 +296,10 @@ page_header([
           <div class="chess-status" id="chess-vs-status" aria-live="polite"></div>
 
           <div class="chess-actions">
-            <button type="button" class="btn btn-ghost btn-sm" id="chess-vs-draw">🤝 Remis anbieten</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="chess-vs-resign">🏳️ Aufgeben</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="chess-vs-flip">🔃 Drehen</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="chess-vs-lobby-btn">⬅ Zurück zur Auswahl</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="chess-vs-draw"><?= icon('users', 14) ?> Remis anbieten</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="chess-vs-resign">Aufgeben</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="chess-vs-flip">Drehen</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="chess-vs-lobby-btn">Zurück zur Auswahl</button>
           </div>
 
           <details class="chess-vs-moves" open>
@@ -318,16 +308,6 @@ page_header([
             <p class="chess-moves-empty" id="chess-vs-moves-empty">Noch keine Züge.</p>
           </details>
 
-          <div class="chess-result" id="chess-vs-result" hidden>
-            <div class="chess-result-title" id="chess-vs-result-title"></div>
-            <div class="chess-result-text" id="chess-vs-result-text"></div>
-            <div class="chess-result-points" id="chess-vs-result-points"></div>
-            <div class="chess-result-elo" id="chess-vs-result-elo"></div>
-            <div class="chess-result-actions">
-              <button type="button" class="btn btn-primary" id="chess-vs-rematch">🔁 Revanche</button>
-              <a class="btn btn-ghost" href="<?= url('games.php') ?>">📚 Zur Spieleübersicht</a>
-            </div>
-          </div>
         </div>
       </section>
     </div>

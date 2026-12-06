@@ -20,19 +20,19 @@ page_header([
        data-game-key="<?= e($gameKey) ?>">
 
     <?php if (!current_user()): ?>
-    <div class="guest-banner">🕵️ <strong>Gastmodus:</strong> Punkte und Spielstände werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
+    <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong> Punkte und Spielstände werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
     <?php endif; ?>
 
     <div class="daily-banner" id="bf-daily-banner" hidden>
       <div class="daily-banner-main">
-        <span class="daily-banner-icon">📅</span>
+        <span class="daily-banner-icon"><?= icon('calendar', 18) ?></span>
         <div>
           <strong>Tages-Challenge</strong>
           <span class="daily-banner-sub">Ein Versuch pro Tag · <?= $dailyLevels ?> Level · Wertung nach dem letzten Level</span>
         </div>
       </div>
       <div class="daily-banner-meta">
-        <span>🔥 <strong id="bf-daily-streak">0</strong> Tage Serie</span>
+        <span><?= icon('flame', 13) ?> <strong id="bf-daily-streak">0</strong> Tage Serie</span>
         <span>Level <strong id="bf-daily-level">1</strong>/<strong id="bf-daily-levels"><?= $dailyLevels ?></strong></span>
         <span>Endet in <strong id="bf-daily-countdown" data-countdown data-ends-in="0">–</strong></span>
         <span class="badge badge-medium" id="bf-daily-diff">Mittel</span>
@@ -41,7 +41,7 @@ page_header([
 
     <div class="game-topbar">
       <div>
-        <h1>🧱 <span class="grad">Blockfill</span></h1>
+        <h1><span class="game-title-art" aria-hidden="true"><?= game_art("blockfill") ?></span> Blockfill</h1>
         <p class="bf-sub">Zeichne <strong>eine durchgängige Linie</strong> vom Start durch jedes graue Feld – ohne Kreuzung. Die Linie muss in einer Sackgasse enden. Jedes Level wird frisch erzeugt und ist garantiert lösbar.</p>
       </div>
       <div class="hud">
@@ -51,9 +51,9 @@ page_header([
     </div>
 
     <div class="bf-toolbar">
-      <button type="button" id="bf-undo" class="btn btn-ghost btn-sm" disabled>↩ Rückgängig</button>
-      <button type="button" id="bf-hint" class="btn btn-secondary btn-sm">💡 Hinweis</button>
-      <button type="button" id="bf-reset" class="btn btn-ghost btn-sm">🔄 Level neu</button>
+      <button type="button" id="bf-undo" class="btn btn-ghost btn-sm" disabled>Rückgängig</button>
+      <button type="button" id="bf-hint" class="btn btn-secondary btn-sm"><?= icon("info", 13) ?> Hinweis</button>
+      <button type="button" id="bf-reset" class="btn btn-ghost btn-sm"><?= icon("refresh", 13) ?> Level neu</button>
       <div class="bf-diff-wrap">
         <span>Schwierigkeit</span>
         <div class="diff-group" id="bf-diff-group" role="group" aria-label="Schwierigkeitsgrad wählen">
@@ -62,7 +62,7 @@ page_header([
           <button type="button" class="diff-btn" data-diff="hard" aria-pressed="false">Schwer</button>
         </div>
       </div>
-      <button type="button" id="bf-finish" class="btn btn-ghost btn-sm" disabled>🏁 Runde beenden</button>
+      <button type="button" id="bf-finish" class="btn btn-ghost btn-sm" disabled><?= icon("check", 13) ?> Runde beenden</button>
     </div>
 
     <div class="bf-message" id="bf-message" hidden></div>
@@ -90,26 +90,13 @@ page_header([
           <li><span class="bf-legend bf-legend-finish"></span><span>Beende die Linie in einer <strong>Sackgasse</strong> (ein Feld mit nur einem Nachbarn).</span></li>
           <li><span>Keine Kreuzung, kein doppeltes Feld. Tippe ein früheres Feld an, um dorthin zurückzuspringen.</span></li>
         </ul>
-        <p class="bf-tip">💡 <strong>Tipp:</strong> Auf dem Handy ziehst du die Linie einfach mit dem Finger über die Felder – auch schnell, übersprungene Felder werden nachgezogen. Rückwärts über die eigene Linie = ein Schritt zurück.</p>
+        <p class="bf-tip"><?= icon("info", 13) ?> <strong>Tipp:</strong> Auf dem Handy ziehst du die Linie einfach mit dem Finger über die Felder – auch schnell, übersprungene Felder werden nachgezogen. Rückwärts über die eigene Linie = ein Schritt zurück.</p>
         <div class="bf-starinfo">
-          <span>⭐⭐⭐ ohne Hinweis</span>
-          <span>⭐⭐ mit höchstens 2 Hinweisen</span>
-          <span>⭐ sonst</span>
+          <span>★★★ ohne Hinweis</span>
+          <span>★★ mit höchstens 2 Hinweisen</span>
+          <span>★ sonst</span>
         </div>
       </aside>
-    </div>
-
-    <!-- Overlay: Level geschafft / Runde beendet -->
-    <div class="bf-overlay" id="bf-overlay" hidden>
-      <div class="bf-modal" role="dialog" aria-modal="true" aria-labelledby="bf-ov-title">
-        <div class="bf-ov-icon" id="bf-ov-icon" aria-hidden="true">🎉</div>
-        <h2 id="bf-ov-title">Level geschafft!</h2>
-        <p class="bf-ov-sub" id="bf-ov-sub"></p>
-        <div class="bf-ov-stars" id="bf-ov-stars" aria-label="Sterne"></div>
-        <div class="bf-ov-facts" id="bf-ov-facts"></div>
-        <div class="alert alert-success" id="bf-ov-reward" hidden></div>
-        <div class="bf-ov-actions" id="bf-ov-actions"></div>
-      </div>
     </div>
 
   </div>

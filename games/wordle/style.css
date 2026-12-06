@@ -1,7 +1,7 @@
 /* ==========================================================================
    NEXUS Arcade – Wörtle
    --------------------------------------------------------------------------
-   Spielfeld (6 × 5), Bildschirmtastatur, Ergebnis-Overlay.
+   Spielfeld (6 × 5), Bildschirmtastatur, gemeinsamer Result-Hub.
    Farben folgen den Plattform-Variablen; die Bedeutung steht zusätzlich als
    Text in der Legende und im aria-label jeder Kachel.
    ========================================================================== */
@@ -151,52 +151,6 @@
 .wd-swatch.wd-g { background: var(--wd-g); }
 .wd-swatch.wd-y { background: var(--wd-y); }
 .wd-swatch.wd-x { background: var(--wd-x); }
-
-/* ---------------------------------------------------------------- Overlay */
-
-.wd-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: rgba(4, 7, 15, .72);
-  backdrop-filter: blur(3px);
-}
-
-.wd-overlay[hidden] { display: none; }
-
-.wd-modal {
-  width: min(420px, 100%);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  padding: 22px;
-  text-align: center;
-}
-
-.wd-modal h2 { margin: 0 0 8px; font-size: 1.25rem; }
-
-.wd-answer {
-  margin: 0 0 12px;
-  color: var(--text-dim);
-  font-size: .92rem;
-}
-
-.wd-answer strong {
-  color: var(--text);
-  letter-spacing: .18em;
-  text-transform: uppercase;
-}
-
-.wd-ov-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 14px;
-}
 
 /* ---------------------------------------------------------------- Seite */
 

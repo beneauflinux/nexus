@@ -16,6 +16,7 @@
   const GAME_KEY = root.dataset.gameKey || 'blockblast';
   const P = window.Platform;
   const $ = (id) => document.getElementById(id);
+  const Result = window.GameResult;
   const N = 8;
   const COLORS = 8;
   const BEST_KEY = 'nxs_blockblast_best';
@@ -302,7 +303,7 @@
 
     const badge = $('blast-combo-badge');
     badge.hidden = S.streak < 2;
-    if (S.streak >= 2) badge.textContent = '🔥 Combo ' + combo;
+    if (S.streak >= 2) badge.textContent = 'Combo ' + combo;
   }
 
   function updateHint() {
@@ -773,40 +774,31 @@
 
     if (awarded) applyBest(awarded.best);
 
-    let reward = '';
-    if (awarded && awarded.points > 0) {
-      reward = '💠 <strong>+' + awarded.points + ' Punkte</strong> · +' + awarded.xp + ' XP';
-      if (awarded.personal_best) reward += '<br>🚀 Neuer persönlicher Rekord!';
-      if (awarded.level_up) reward += '<br>⭐ Level-Up! Level ' + awarded.level + '!';
-      (awarded.achievements || []).forEach((a) => {
-        reward += '<br>' + a.icon + ' <strong>' + a.name + '</strong>';
-      });
+    let note = '';
+    if (P.isGuest) {
+      note = Result.guestNote({ localBest: true });
+    } else if (!token) {
+      note = 'Diese Runde lief ohne Serverprüfung – keine Punkte.';
+    } else if (!awarded) {
+      note = 'Die Wertung konnte nicht gespeichert werden.';
     }
 
-    showOverlay({
-      icon: reason === 'gameover' ? '💥' : '🏁',
+    Result.show({
+      gameKey: GAME_KEY,
+      tone: reason === 'gameover' ? 'loss' : 'neutral',
       title: reason === 'gameover' ? 'Kein Platz mehr!' : 'Runde beendet',
-      sub: reason === 'gameover'
+      subtitle: reason === 'gameover'
         ? 'Keiner deiner Blöcke passt mehr aufs Feld.'
-        : 'Deine Punkte wurden gespeichert.',
-      score: fmt(S.score),
-      facts: [
-        ['Reihen', fmt(S.lines)],
-        ['Bester Zug', S.maxClear + ' Reihe' + (S.maxClear === 1 ? '' : 'n')],
-        ['Blöcke', fmt(S.piecesPlaced)],
-        ['Zeit', P.formatTime(S.duration)],
+        : 'Deine Runde ist abgeschlossen.',
+      stats: [
+        { label: 'Score', value: fmt(S.score) },
+        { label: 'Reihen', value: fmt(S.lines) },
+        { label: 'Zeit', value: P.formatTime(S.duration) },
       ],
-      actions: [
-        { label: '🔄 Neues Spiel', cls: 'btn btn-primary', onClick: () => startGame() },
-        { label: '📚 Zur Spieleübersicht', cls: 'btn btn-ghost', href: P.url('games.php') },
-      ],
+      rewardHtml: Result.rewardHtml(awarded),
+      note: note,
+      actions: [{ label: 'Neues Spiel', variant: 'primary', onClick: () => startGame() }],
     });
-
-    if (reward) {
-      const box = $('blast-ov-reward');
-      box.innerHTML = reward;
-      box.hidden = false;
-    }
   }
 
   async function startGame() {
@@ -830,8 +822,7 @@
     S.busy = true;
     S.token = null;
 
-    $('blast-overlay').hidden = true;
-    $('blast-ov-reward').hidden = true;
+    Result.hide();
 
     renderBoard();
     renderTray();
@@ -896,8 +887,7 @@
     S.busy = false;
     S.token = token;
 
-    $('blast-overlay').hidden = true;
-    $('blast-ov-reward').hidden = true;
+    Result.hide();
 
     applyServerState(res);
     startTimer();
@@ -910,7 +900,7 @@
   function startTimer() {
     stopTimer();
     S.timerId = setInterval(() => {
-      if (!S.started || S.finished || document.hidden || !$('blast-overlay').hidden) return;
+      if (!S.started || S.finished || document.hidden || Result.isOpen()) return;
       S.duration++;
       if (S.duration % 15 === 0) saveNow();
     }, 1000);
@@ -952,47 +942,6 @@
       pieces: S.pieces.map((p) => ({ s: p.shape, c: p.color, u: p.used })),
     };
     P.saveGame(GAME_KEY, state).catch(() => {});
-  }
-
-  // ------------------------------------------------------------------ Overlay
-
-  function showOverlay(opts) {
-    $('blast-ov-icon').textContent = opts.icon || '💥';
-    $('blast-ov-title').textContent = opts.title || '';
-    $('blast-ov-sub').textContent = opts.sub || '';
-    $('blast-ov-score').textContent = opts.score || '0';
-
-    const facts = $('blast-ov-facts');
-    facts.innerHTML = '';
-    (opts.facts || []).forEach(([label, value]) => {
-      const wrap = document.createElement('div');
-      const strong = document.createElement('strong');
-      strong.textContent = value;
-      wrap.appendChild(strong);
-      wrap.appendChild(document.createTextNode(label));
-      facts.appendChild(wrap);
-    });
-
-    $('blast-ov-reward').hidden = true;
-
-    const actions = $('blast-ov-actions');
-    actions.innerHTML = '';
-    (opts.actions || []).forEach((a) => {
-      let el;
-      if (a.href) {
-        el = document.createElement('a');
-        el.href = a.href;
-      } else {
-        el = document.createElement('button');
-        el.type = 'button';
-        el.addEventListener('click', a.onClick);
-      }
-      el.className = a.cls || 'btn btn-primary';
-      el.textContent = a.label;
-      actions.appendChild(el);
-    });
-
-    $('blast-overlay').hidden = false;
   }
 
   // ------------------------------------------------------------------ Events
@@ -1155,6 +1104,7 @@
   });
 
   document.addEventListener('keydown', (e) => {
+    if (Result.isOpen()) return;
     if (e.key === 'Escape') {
       S.selected = -1;
       updateSlotClasses();
@@ -1223,8 +1173,7 @@
     S.selected = -1;
     S.busy = false;
 
-    $('blast-overlay').hidden = true;
-    $('blast-ov-reward').hidden = true;
+    Result.hide();
 
     renderBoard();
 
@@ -1257,7 +1206,7 @@
       if (state && state.v === 2 && state.token && !P.isGuest) {
         const go = await P.confirm(
           'Dein gespeichertes Block-Blast-Spiel wurde gefunden – fortsetzen?',
-          { title: 'Spielstand gefunden', okLabel: 'Fortsetzen ▶', cancelLabel: 'Neues Spiel' }
+          { title: 'Spielstand gefunden', okLabel: 'Fortsetzen', cancelLabel: 'Neues Spiel' }
         );
         if (go) {
           resumed = await resumeServer(state.token);
@@ -1268,7 +1217,7 @@
         if (P.isGuest) {
           const go = await P.confirm(
             'Dein gespeichertes Block-Blast-Spiel (Score: ' + fmt(state.score) + ') wurde gefunden – fortsetzen?',
-            { title: 'Spielstand gefunden', okLabel: 'Fortsetzen ▶', cancelLabel: 'Neues Spiel' }
+            { title: 'Spielstand gefunden', okLabel: 'Fortsetzen', cancelLabel: 'Neues Spiel' }
           );
           if (go) {
             restore(state);

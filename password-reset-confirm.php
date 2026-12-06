@@ -52,12 +52,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 page_header(['title' => 'Neues Passwort – ' . APP_NAME, 'nav' => 'login']);
 ?>
 
-<main>
-    <div class="container section">
-        <div class="card form-card">
+<main class="auth-page">
+    <div class="container">
+        <div class="auth-grid">
+            <?= auth_aside() ?>
+            <section class="auth-main">
+        <div class="form-card">
             <?php if ($invalid): ?>
-            <h1 class="center">Link ungültig</h1>
-            <p class="center text-muted">
+            <h1>Link ungültig</h1>
+            <p class="auth-intro">
                 Dieser Link ist abgelaufen, wurde bereits verwendet oder ist nicht gültig.
                 Fordere einfach einen neuen Link an.
             </p>
@@ -66,13 +69,13 @@ page_header(['title' => 'Neues Passwort – ' . APP_NAME, 'nav' => 'login']);
                 <a href="<?= url('login.php') ?>">&larr; Zurück zum Login</a>
             </p>
             <?php else: ?>
-            <h1 class="center">Neues Passwort setzen</h1>
-            <p class="center text-muted">
+            <h1>Neues Passwort setzen</h1>
+            <p class="auth-intro">
                 Für das Konto <strong><?= e($row['username']) ?></strong>. Wähle ein neues Passwort mit mindestens 8 Zeichen.
             </p>
 
             <?php if ($error): ?>
-            <div class="alert alert-error">⚠ <?= e($error) ?></div>
+            <div class="alert alert-error"><?= icon('alert', 14) ?> <?= e($error) ?></div>
             <?php endif; ?>
 
             <form method="post" action="<?= url('password-reset-confirm.php') ?>">
@@ -92,6 +95,8 @@ page_header(['title' => 'Neues Passwort – ' . APP_NAME, 'nav' => 'login']);
                 <button type="submit" class="btn btn-primary btn-block btn-lg">Passwort speichern</button>
             </form>
             <?php endif; ?>
+        </div>
+            </section>
         </div>
     </div>
 </main>

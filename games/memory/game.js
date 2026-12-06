@@ -23,8 +23,8 @@
     },
     space: {
       label: 'Weltraum',
-      icon: '🚀',
-      symbols: ['🚀', '🪐', '⭐', '🌙', '☄️', '🛸', '🌍', '🔭', '🌠', '🌌', '☀️', '🛰️', '🌚', '🌝', '💫', '⚡', '🔮', '🌞'],
+      icon: '★',
+      symbols: ['🚀', '🪐', '★', '🌙', '☄️', '🛸', '🌍', '🔭', '🌠', '🌌', '☀️', '🛰️', '🌚', '🌝', '💫', '⚡', '🔮', '🌞'],
     },
     food: {
       label: 'Essen',
@@ -58,6 +58,7 @@
       return m + ':' + ss;
     },
   };
+  const Result = window.GameResult;
 
   /* ------------------------------------------------------------ Spielzustand */
 
@@ -112,16 +113,6 @@
       hudPairs:   document.getElementById('gpHudPairs'),
       hudPairFill: document.getElementById('gpHudPairFill'),
       hudMode:    document.getElementById('gpHudMode'),
-      overlay:    document.getElementById('gpMemOverlay'),
-      winTime:    document.getElementById('gpWinTime'),
-      winMoves:   document.getElementById('gpWinMoves'),
-      winPairs:   document.getElementById('gpWinPairs'),
-      winReward:  document.getElementById('gpWinReward'),
-      winPoints:  document.getElementById('gpWinPoints'),
-      winBadges:  document.getElementById('gpWinBadges'),
-      winNote:    document.getElementById('gpWinNote'),
-      playAgain:  document.getElementById('gpPlayAgain'),
-      backToSetup: document.getElementById('gpBackToSetup'),
     };
     if (!el.grid || !el.setup || !el.game) return;
 
@@ -147,8 +138,6 @@
     // Buttons
     el.startBtn.addEventListener('click', startRound);
     el.changeBtn.addEventListener('click', abortToSetup);
-    el.playAgain.addEventListener('click', startRound);
-    el.backToSetup.addEventListener('click', abortToSetup);
   }
 
   /** Aktiven Chip innerhalb einer Chip-Gruppe markieren. */
@@ -189,8 +178,7 @@
     renderGrid();
     updateHud();
 
-    el.overlay.classList.remove('show');
-    el.overlay.hidden = true;
+    Result.hide();
     el.setup.hidden = true;
     el.game.hidden = false;
     running = true;
@@ -205,8 +193,7 @@
   /** Runde verwerfen und zurück zum Setup. */
   function abortToSetup() {
     resetRoundState();
-    el.overlay.classList.remove('show');
-    el.overlay.hidden = true;
+    Result.hide();
     el.game.hidden = true;
     el.setup.hidden = false;
   }
@@ -405,7 +392,7 @@
     }
 
     // Modus: ausführlich in der Seitenspalte, kurz in der einzeiligen HUD-Leiste.
-    const modeFull = set.icon + ' ' + set.label + ' · ' + diff.label;
+    const modeFull = set.label + ' · ' + diff.label;
     const modeShort = diff.label;
     const full = el.hudMode.querySelector('.gp-mode-full');
     const short = el.hudMode.querySelector('.gp-mode-short');
@@ -418,11 +405,11 @@
     }
   }
 
-  /* ------------------------------------------------------------ Sieg & Ergebnis */
+  /* ------------------------------------------------------------ Sieg & Result-Hub */
 
   /**
    * Runde gelöst: Timer stoppen, Ergebnis GENAU EINMAL einreichen
-   * (falls ein Token existiert) und das Ergebnis-Overlay zeigen.
+   * (falls ein Token existiert) und den gemeinsamen Result-Hub zeigen.
    */
   async function finish() {
     if (!running) return;
@@ -443,46 +430,37 @@
       });
     }
 
-    showWinOverlay(awarded, hadToken);
+    showMemoryResult(awarded, hadToken);
   }
 
-  /** Befüllt und öffnet das Ergebnis-Overlay. */
-  function showWinOverlay(awarded, hadToken) {
-    el.winTime.textContent = P.formatTime(elapsed);
-    el.winMoves.textContent = String(moves);
-    el.winPairs.textContent = matched + '/' + pairs;
-
-    // Belohnungsbereich: nur bei erfolgreich gewerteter Runde
-    el.winReward.hidden = !awarded;
-    el.winBadges.innerHTML = '';
-    if (awarded) {
-      el.winPoints.textContent = '+' + awarded.points + ' Punkte · +' + awarded.xp + ' XP';
-
-      const badges = [];
-      if (awarded.level_up) badges.push({ cls: 'gp-badge-accent', text: '⭐ Level ' + awarded.level });
-      if (awarded.personal_best) badges.push({ cls: 'gp-badge-success', text: '🏆 Neuer Rekord' });
-      (awarded.achievements || []).forEach((a) => {
-        badges.push({ cls: 'gp-badge-accent', text: (a.icon ? a.icon + ' ' : '') + a.name });
-      });
-      badges.forEach((b) => {
-        const span = document.createElement('span');
-        span.className = 'gp-win-badge ' + b.cls;
-        span.textContent = b.text;
-        el.winBadges.appendChild(span);
-      });
-
-      el.winNote.textContent = 'Ergebnis wurde gespeichert.';
-    } else if (hadToken) {
-      el.winNote.textContent = 'Punkte konnten leider nicht gespeichert werden.';
-    } else {
-      el.winNote.textContent = P.isGuest
-        ? 'Gastmodus: Ergebnisse werden nicht gespeichert.'
-        : 'Ungewertete Runde – keine Punkte vergeben.';
+  /** Befüllt und öffnet den gemeinsamen Result-Hub. */
+  function showMemoryResult(awarded, hadToken) {
+    let note = '';
+    if (P.isGuest) {
+      note = Result.guestNote();
+    } else if (hadToken && !awarded) {
+      note = 'Die Wertung konnte nicht gespeichert werden.';
+    } else if (!hadToken) {
+      note = 'Ungewertete Runde – keine Punkte vergeben.';
     }
 
-    // Overlay einblenden
-    el.overlay.hidden = false;
-    requestAnimationFrame(() => el.overlay.classList.add('show'));
-    el.playAgain.focus();
+    Result.show({
+      gameKey: GAME_KEY,
+      difficulty: settings.diff,
+      tone: 'win',
+      title: 'Alle Paare gefunden!',
+      subtitle: SETS[settings.set].label + ' · ' + DIFFS[settings.diff].label,
+      stats: [
+        { label: 'Zeit', value: P.formatTime(elapsed) },
+        { label: 'Züge', value: moves },
+        { label: 'Paare', value: matched + '/' + pairs },
+      ],
+      rewardHtml: Result.rewardHtml(awarded),
+      note: note,
+      actions: [
+        { label: 'Nochmal spielen', variant: 'primary', onClick: startRound },
+        { label: 'Einstellungen ändern', onClick: abortToSetup },
+      ],
+    });
   }
 })();

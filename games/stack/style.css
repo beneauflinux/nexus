@@ -122,67 +122,6 @@
   color: var(--text-muted, #9aa3b2);
 }
 
-/* ------------------------------------------------------------------ Overlay */
-
-.gp-stack .stack-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 120;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 20px;
-  overflow-y: auto;
-  background: rgba(6, 9, 16, .72);
-  backdrop-filter: blur(3px);
-}
-
-.gp-stack .stack-modal {
-  width: min(100%, 400px);
-  margin: auto;
-  padding: 24px;
-  text-align: center;
-  background: var(--surface, #12141d);
-  border: 1px solid var(--border, rgba(255, 255, 255, .12));
-  border-radius: var(--radius-lg, 18px);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
-}
-
-.gp-stack .stack-modal h2 {
-  margin: 0 0 14px;
-  font-size: 1.25rem;
-}
-
-.gp-stack .stack-ov-facts {
-  display: flex;
-  justify-content: center;
-  gap: 24px;
-  margin-bottom: 16px;
-}
-
-.gp-stack .stack-ov-facts div {
-  display: grid;
-  gap: 2px;
-  font-size: 0.75rem;
-  color: var(--text-muted, #9aa3b2);
-  text-transform: uppercase;
-  letter-spacing: .04em;
-}
-
-.gp-stack .stack-ov-facts strong {
-  font-size: 1.5rem;
-  color: var(--text, #e6e8f0);
-  letter-spacing: 0;
-}
-
-.gp-stack .stack-ov-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 16px;
-}
-
 /* ------------------------------------------------------------------ Handy */
 
 @media (max-width: 899px) {

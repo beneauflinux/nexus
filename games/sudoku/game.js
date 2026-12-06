@@ -1,7 +1,7 @@
 /**
  * NEXUS Arcade – Sudoku
  * Vollständige Spiellogik: Generator mit eindeutiger Lösung, Notizen, Hinweise,
- * Timer, Pause, Auto-Speichern (Plattform-API) und Ergebnis-Overlay.
+ * Timer, Pause, Auto-Speichern (Plattform-API) und gemeinsamen Result-Hub.
  */
 (function () {
     'use strict';
@@ -12,6 +12,7 @@
     const GAME_KEY = 'sudoku';
     const $ = (id) => document.getElementById(id);
     const P = window.Platform;
+    const Result = window.GameResult;
     // Tages-Challenge: gleiches Rätsel für alle, ein Versuch pro Tag.
     const DAILY = !P.isGuest && new URLSearchParams(location.search).get('daily') === '1';
 
@@ -195,8 +196,8 @@
         $('hud-hints').textContent = freeHints;
         $('btn-hint').disabled = S.finished || S.hintPending;
         $('btn-hint').innerHTML = freeHints > 0
-            ? '<span>💡 Hinweis (<span id="hint-left">' + freeHints + '</span>)</span>'
-            : (S.hintMarks > 0 ? '💡 Tipp (' + S.hintMarks + ')' : '💡 Tipp kaufen');
+            ? '<span>Hinweis (<span id="hint-left">' + freeHints + '</span>)</span>'
+            : (S.hintMarks > 0 ? 'Tipp (' + S.hintMarks + ')' : 'Tipp kaufen');
         // Während ein Hinweis läuft, darf keine neue Runde den Request überholen.
         document.querySelectorAll('#diff-picker .diff-btn').forEach(b => {
             b.disabled = S.hintPending;
@@ -345,7 +346,7 @@
             if (idx === -1) return;
             value = S.solution[idx];
             S.hintsUsed++;
-            P.toast('💡 Hinweis eingesetzt (' + (3 - S.hintsUsed) + ' übrig)', 'info');
+            P.toast('Hinweis eingesetzt (' + (3 - S.hintsUsed) + ' übrig)', 'info');
 
             S.board[idx] = value;
             S.notes[idx] = 0;
@@ -401,9 +402,9 @@
 
             applyServerHintMeta(res);
             if (res.paid) {
-                P.toast('💡 Tipp eingesetzt · ' + S.hintMarks + ' Marken übrig', 'info');
+                P.toast('Tipp eingesetzt · ' + S.hintMarks + ' Marken übrig', 'info');
             } else {
-                P.toast('💡 Hinweis eingesetzt (' + Math.max(0, 3 - S.hintsUsed) + ' übrig)', 'info');
+                P.toast('Hinweis eingesetzt (' + Math.max(0, 3 - S.hintsUsed) + ' übrig)', 'info');
             }
         } catch (e) {
             P.toast('Tipp nicht verfügbar. Bitte versuche es erneut.', 'error');
@@ -443,7 +444,7 @@
         if (S.finished) return;
         S.paused = p;
         $('pause-overlay').hidden = !p;
-        $('btn-pause').textContent = p ? '▶ Weiter' : '⏸ Pause';
+        $('btn-pause').textContent = p ? 'Weiter' : 'Pause';
         render();
     }
 
@@ -526,9 +527,9 @@
             b.classList.toggle('active', b.dataset.diff === diff));
 
         stopTimer();
-        $('result-overlay').hidden = true;
+        Result.hide();
         $('pause-overlay').hidden = true;
-        $('btn-pause').textContent = '⏸ Pause';
+        $('btn-pause').textContent = 'Pause';
 
         // Angemeldet: Rätsel kommt vom Server (eindeutige Lösung), damit die
         // Lösung serverseitig geprüft werden kann. Gäste spielen lokal.
@@ -609,23 +610,42 @@
             S.token = null;
         }
 
-        $('res-time').textContent = P.formatTime(S.time);
-        $('res-errors').textContent = S.errors;
-        $('res-hints').textContent = S.hintsUsed + S.paidHints;
-
-        const reward = $('res-reward');
-        if (awarded && awarded.points > 0) {
-            let html = '💠 <strong>+' + awarded.points + ' Punkte</strong> · +' + awarded.xp + ' XP';
-            if (awarded.personal_best) html += '<br>🚀 Neuer persönlicher Rekord!';
-            if (awarded.level_up) html += '<br>⭐ Level-Up! Du bist jetzt Level ' + awarded.level + '!';
-            (awarded.achievements || []).forEach(a => { html += '<br>' + a.icon + ' Achievement: <strong>' + a.name + '</strong>'; });
-            reward.innerHTML = html;
-            reward.hidden = false;
-        } else {
-            reward.hidden = true;
+        let note = '';
+        if (P.isGuest) {
+            note = Result.guestNote({ localSave: true });
+        } else if (!awarded) {
+            note = 'Die Wertung konnte nicht gespeichert werden.';
         }
 
-        $('result-overlay').hidden = false;
+        const actions = [];
+        if (!DAILY) {
+            actions.push({ label: 'Neues Spiel', variant: 'primary', onClick: () => newGame(S.diff) });
+            actions.push({
+                label: 'Schwierigkeit wählen',
+                onClick: () => {
+                    const picker = document.querySelector('#diff-picker .diff-btn.active') || document.querySelector('#diff-picker .diff-btn');
+                    if (picker) picker.focus();
+                },
+            });
+        }
+
+        Result.show({
+            gameKey: GAME_KEY,
+            difficulty: S.diff,
+            daily: DAILY,
+            dailyRank: true,
+            tone: 'win',
+            title: 'Rätsel gelöst!',
+            subtitle: 'Zeit ' + P.formatTime(S.time) + ' · ' + S.errors + ' Fehler · ' + (S.hintsUsed + S.paidHints) + ' Hinweise',
+            stats: [
+                { label: 'Zeit', value: P.formatTime(S.time) },
+                { label: 'Fehler', value: S.errors },
+                { label: 'Hinweise', value: S.hintsUsed + S.paidHints },
+            ],
+            rewardHtml: Result.rewardHtml(awarded),
+            note: note,
+            actions: actions,
+        });
         render();
     }
 
@@ -637,12 +657,6 @@
         btn.addEventListener('click', () => newGame(btn.dataset.diff)));
 
     $('btn-new').addEventListener('click', () => newGame(S.diff));
-    $('btn-again').addEventListener('click', () => newGame(S.diff));
-    $('btn-change-diff').addEventListener('click', () => {
-        $('result-overlay').hidden = true;
-        document.querySelector('#diff-picker .diff-btn').focus();
-    });
-
     $('btn-pause').addEventListener('click', () => setPaused(!S.paused));
     $('btn-resume').addEventListener('click', () => setPaused(false));
     $('btn-hint').addEventListener('click', useHint);
@@ -652,7 +666,7 @@
         S.noteMode = !S.noteMode;
         notesBtn.classList.toggle('active', S.noteMode);
         notesBtn.setAttribute('aria-pressed', S.noteMode ? 'true' : 'false');
-        notesBtn.innerHTML = S.noteMode ? '✏️ Notizen: AN' : '✏️ Notizen';
+        notesBtn.innerHTML = S.noteMode ? 'Notizen: AN' : 'Notizen';
     });
 
     root.querySelectorAll('#numpad .gp-num').forEach(btn => {
@@ -663,6 +677,7 @@
 
     document.addEventListener('keydown', (e) => {
         if (root.offsetParent === null) return;             // Seite nicht sichtbar
+        if (Result.isOpen()) return;                        // Result-Hub offen
         if (S.finished || S.paused) return;
         const tag = (e.target.tagName || '').toLowerCase();
         if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
@@ -701,7 +716,7 @@
                 } else if (hasProgress) {
                     const go = await P.confirm(
                         'Dein gespeichertes Sudoku (' + (state.difficulty || 'easy') + ') wurde gefunden – möchtest du fortsetzen?',
-                        { title: 'Spielstand gefunden', okLabel: 'Fortsetzen ▶', cancelLabel: 'Neues Rätsel' }
+                        { title: 'Spielstand gefunden', okLabel: 'Fortsetzen', cancelLabel: 'Neues Rätsel' }
                     );
                     if (go) {
                         restoreState(state);

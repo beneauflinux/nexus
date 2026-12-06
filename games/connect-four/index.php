@@ -16,12 +16,12 @@ page_header([
 <main>
   <div class="container game-shell gp-connectfour">
     <?php if (!current_user()): ?>
-    <div class="guest-banner">🕵️ <strong>Gastmodus:</strong> Punkte werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
+    <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong> Punkte werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
     <?php endif; ?>
 
     <!-- Kopfzeile: Titel + HUD (Modus, Runde, Zug) -->
     <div class="game-topbar">
-      <h1>🔴🟡 Vier gewinnt</h1>
+      <h1><span class="game-title-art" aria-hidden="true"><?= game_art("connect-four") ?></span> Vier gewinnt</h1>
       <div class="hud">
         <div class="hud-item">
           <span class="hud-label">Modus</span>
@@ -40,8 +40,8 @@ page_header([
 
     <!-- Modus-Wahl -->
     <div class="cf-modes" role="tablist" aria-label="Spielmodus">
-      <button type="button" class="cf-mode-btn active" id="cf-tab-ai" role="tab" aria-selected="true">🤖 Gegen Computer</button>
-      <button type="button" class="cf-mode-btn" id="cf-tab-vs" role="tab" aria-selected="false">👥 Gegen Freund (1v1)</button>
+      <button type="button" class="cf-mode-btn active" id="cf-tab-ai" role="tab" aria-selected="true">Gegen Computer</button>
+      <button type="button" class="cf-mode-btn" id="cf-tab-vs" role="tab" aria-selected="false"><?= icon('users', 14) ?> Gegen Freund (1v1)</button>
     </div>
 
     <div id="cf-mode-ai">
@@ -58,7 +58,7 @@ page_header([
         </div>
 
         <div class="cf-daily-banner" id="cf-daily-banner" hidden>
-          🔥 <strong>Tages-Challenge</strong> – ein Versuch pro Tag, die Stufe ist vorgegeben.
+          <?= icon('flame', 14) ?> <strong>Tages-Challenge</strong> – ein Versuch pro Tag, die Stufe ist vorgegeben.
           <a href="<?= url('daily.php?game=connect-four') ?>">Zur Tagesrangliste</a>
         </div>
 
@@ -78,22 +78,11 @@ page_header([
         </div>
 
         <div class="cf-board-actions">
-          <button type="button" class="btn btn-ghost btn-sm" id="cf-restart">🔄 Neu starten</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="cf-restart"><?= icon("refresh", 13) ?> Neu starten</button>
         </div>
 
         <div class="cf-legend" id="cf-legend">Du: <b class="you">X</b> · KI: <b class="ki">O</b></div>
 
-        <!-- Inline-Ergebnispanel (wird am Rundenende eingeblendet) -->
-        <div class="cf-result" id="cf-result" hidden>
-          <div class="cf-result-title" id="cf-result-title">Sieg! 🎉</div>
-          <div class="cf-result-points" id="cf-result-points"></div>
-          <div class="cf-result-actions">
-            <button type="button" class="btn btn-primary" id="cf-next">Nächste Runde</button>
-            <button type="button" class="btn btn-ghost" id="cf-choose-diff">Schwierigkeit wählen</button>
-            <a class="btn btn-ghost" id="cf-daily-link" href="<?= url('daily.php?game=connect-four') ?>" hidden>🏆 Tagesrangliste</a>
-            <a class="btn btn-ghost" href="<?= url('games.php') ?>">📚 Zur Spieleübersicht</a>
-          </div>
-        </div>
       </section>
 
       <!-- Seitenleiste: Sitzungsstatistik + Regeln -->
@@ -127,7 +116,7 @@ page_header([
             <li>Steine fallen immer auf das tiefste freie Feld der gewählten Spalte.</li>
             <li>Du spielst <strong>X</strong> (gelb) und beginnst – die KI antwortet mit <strong>O</strong> (rot).</li>
             <li><strong>Leicht:</strong> patzt oft. <strong>Mittel:</strong> rechnet vier Züge voraus. <strong>Schwer:</strong> rechnet sieben Züge voraus und gewinnt, wenn es möglich ist.</li>
-            <li><strong>1v1 gegen Freunde:</strong> fordere Freunde über 🎮 heraus (Freundesliste, Profil oder Tab oben). Der Herausforderer spielt X und beginnt.</li>
+            <li><strong>1v1 gegen Freunde:</strong> fordere Freunde über die Freundesliste, dein Profil oder den Tab oben heraus. Der Herausforderer spielt X und beginnt.</li>
             <li>Brett voll, aber niemand vier in einer Reihe? Dann ist Remis.</li>
             <li>Jede beendete Runde wird serverseitig geprüft und gewertet.</li>
           </ul>
@@ -142,7 +131,7 @@ page_header([
         <div id="cf-vs-lobby">
           <div class="cf-status is-player">Fordere einen Freund zu einer Partie heraus</div>
           <div id="cf-vs-friends" class="cf-vs-list"></div>
-          <h3 class="cf-vs-sub">📤 Deine Herausforderungen</h3>
+          <h3 class="cf-vs-sub"><?= icon('mail', 14) ?> Deine Herausforderungen</h3>
           <div id="cf-vs-outgoing" class="cf-vs-list"></div>
         </div>
 
@@ -171,18 +160,10 @@ page_header([
           </div>
 
           <div class="cf-board-actions">
-            <button type="button" class="btn btn-ghost btn-sm" id="cf-vs-resign">🏳️ Aufgeben</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="cf-vs-lobby-btn">⬅ Zurück zur Auswahl</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="cf-vs-resign">Aufgeben</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="cf-vs-lobby-btn">Zurück zur Auswahl</button>
           </div>
 
-          <div class="cf-result" id="cf-vs-result" hidden>
-            <div class="cf-result-title" id="cf-vs-result-title"></div>
-            <div class="cf-result-points" id="cf-vs-result-points"></div>
-            <div class="cf-result-actions">
-              <button type="button" class="btn btn-primary" id="cf-vs-rematch">🔁 Revanche</button>
-              <a class="btn btn-ghost" href="<?= url('games.php') ?>">📚 Zur Spieleübersicht</a>
-            </div>
-          </div>
         </div>
       </section>
     </div>

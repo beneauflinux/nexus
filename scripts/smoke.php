@@ -1401,10 +1401,12 @@ JS
             && $scrollBefore > 0
             && $scrollBefore < $maxScroll
             && abs($scrollBefore - $requestedScroll) <= 1;
+        // Scrollpositionen werden vom Browser auf ganze CSS-Pixel gerundet;
+        // ein Pixel Nachlauf nach dem Loslassen ist kein Scrollen des Inhalts.
         $scrollStable = $scrollSetupOk
-            && $scrollAfterStart === $scrollBefore
-            && $scrollDuring === $scrollBefore
-            && $scrollAfter === $scrollBefore;
+            && abs($scrollAfterStart - $scrollBefore) <= 1
+            && abs($scrollDuring - $scrollBefore) <= 1
+            && abs($scrollAfter - $scrollBefore) <= 1;
         $touchAction = ($layout['slotTouchAction'] ?? '') === 'none'
             && ($layout['miniTouchAction'] ?? '') === 'none';
 
@@ -1758,6 +1760,7 @@ $userA = 0;
 $userB = 0;
 $userQ = 0;
 $userCfWin = 0;
+$userConsent = 0;
 $oldLoginName = '';
 $freshLoginName = '';
 
@@ -1772,6 +1775,65 @@ try {
     $clientB = new SmokeClient($baseUrl);
     check('Login ' . $nameA, $clientA->login($nameA, SMOKE_PASSWORD), $clientA->error());
     check('Login ' . $nameB, $clientB->login($nameB, SMOKE_PASSWORD), $clientB->error());
+
+    echo "\nRechtsseiten\n";
+    $impressumPage = $clientA->request('GET', '/impressum.php');
+    $impressumBody = $impressumPage['body'];
+    check('Impressum erreichbar', $impressumPage['code'] === 200, 'HTTP ' . $impressumPage['code']);
+    check('Impressum nennt Betreiber und Anschrift',
+        str_contains($impressumBody, 'Arthur Ismaik')
+        && str_contains($impressumBody, 'Gera Str. 5')
+        && str_contains($impressumBody, '80993 München'));
+    check('Impressum nennt die Kontaktadresse',
+        str_contains($impressumBody, 'mailto:' . LEGAL_EMAIL)
+        && str_contains($impressumBody, LEGAL_EMAIL));
+    check('Impressum ohne alte Gmail-Adresse', !str_contains($impressumBody, 'gmail.com'));
+    check('Impressum ohne falsche Rechtsgrundlage',
+        !str_contains($impressumBody, '§ 5 DDG')
+        && !str_contains($impressumBody, 'Verantwortlich für den Inhalt'));
+
+    $termsPage = $clientA->request('GET', '/nutzungsbedingungen.php');
+    check('Nutzungsbedingungen erreichbar', $termsPage['code'] === 200, 'HTTP ' . $termsPage['code']);
+    $termsText = (string)preg_replace('/\s+/', ' ', $termsPage['body']);
+    check('Nutzungsbedingungen nennen die Kontaktadresse',
+        str_contains($termsText, LEGAL_EMAIL) && !str_contains($termsText, 'gmail.com'));
+    check('§ 1 regelt die Nutzung ohne Konto statt Zustimmung durch Nutzung',
+        str_contains($termsText, 'Für die Nutzung ohne Konto gelten sie entsprechend')
+        && !str_contains($termsText, 'oder der Nutzung'));
+    check('§ 10 schließt Zustimmung durch Weiternutzung aus',
+        str_contains($termsText, 'Die weitere Nutzung allein gilt nicht als Zustimmung')
+        && !str_contains($termsText, 'nach Inkrafttreten weiter'));
+
+    $privacyPage = $clientA->request('GET', '/datenschutz.php');
+    check('Datenschutz erreichbar', $privacyPage['code'] === 200, 'HTTP ' . $privacyPage['code']);
+    check('Datenschutz nennt Verantwortlichen und Kontaktadresse',
+        str_contains($privacyPage['body'], 'Gera Str. 5')
+        && str_contains($privacyPage['body'], LEGAL_EMAIL)
+        && !str_contains($privacyPage['body'], 'gmail.com'));
+
+    $registerPage = (new SmokeClient($baseUrl))->request('GET', '/register.php')['body'];
+    check('Registrierung nutzt den gemeinsamen Einwilligungstext',
+        substr_count($registerPage, 'Ich akzeptiere die <a') === 1
+        && str_contains($registerPage, 'nutzungsbedingungen.php')
+        && str_contains($registerPage, 'datenschutz.php'));
+
+    check('Bestandsnutzer-Popup nutzt denselben Einwilligungstext',
+        str_contains((string)file_get_contents(APP_ROOT . '/includes/consent.php'), 'legal_consent_label_html()'));
+
+    $consentName = 'sm_' . $suffix . 'c';
+    $userConsent = smoke_user($consentName);
+    dbq('UPDATE users SET birthdate = NULL, terms_accepted_at = NULL WHERE id = ?', [$userConsent]);
+    $clientConsent = new SmokeClient($baseUrl);
+    $clientConsent->login($consentName, SMOKE_PASSWORD);
+    $consentPage = $clientConsent->request('GET', '/dashboard.php')['body'];
+    check('Bestandsnutzer-Popup rendert den gemeinsamen Einwilligungstext',
+        str_contains($consentPage, 'id="consent-overlay"')
+        && substr_count($consentPage, 'Ich akzeptiere die <a') === 1,
+        'Länge=' . strlen($consentPage));
+
+    check('Rechtsdaten zentral in includes/legal.php',
+        is_file(APP_ROOT . '/includes/legal.php')
+        && preg_match("~^require_once __DIR__ \\. '/legal\\.php';~m", (string)file_get_contents(APP_ROOT . '/includes/init.php')) === 1);
 
     echo "\nWertung (Wörtle)\n";
     $pointsBefore = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userA]);
@@ -2031,20 +2093,27 @@ try {
     );
     check('Schnellster Sieg erhält Rang 1', $cfWinAttempt && daily_rank('connect-four', daily_today(), $cfWinAttempt) === 1);
 
+    // Der gemeinsame Result-Hub baut den Daily-Link zentral aus gameKey.
+    $resultHubSource = (string)@file_get_contents(APP_ROOT . '/assets/js/game-result.js');
     $dailyGameLinks = [
         'stack' => 'games/stack/game.js',
         'wordle' => 'games/wordle/game.js',
         'blockfill' => 'games/blockfill/game.js',
         'meowdoku' => 'games/meowdoku/game.js',
         'flappy' => 'games/flappy/game.js',
-        'connect-four' => 'games/connect-four/index.php',
+        'connect-four' => 'games/connect-four/game.js',
     ];
     $missingDailyLinks = [];
+    if (!str_contains($resultHubSource, 'daily.php?game=')) $missingDailyLinks[] = 'result-hub';
     foreach ($dailyGameLinks as $linkKey => $linkFile) {
         $source = (string)@file_get_contents(APP_ROOT . '/' . $linkFile);
-        if (!str_contains($source, 'daily.php?game=' . $linkKey)) $missingDailyLinks[] = $linkKey;
+        $keyPattern = '/gameKey\s*:\s*(?:GAME_KEY|["\']' . preg_quote($linkKey, '/') . '["\'])/';
+        if (!preg_match($keyPattern, $source)
+            || (!str_contains($source, 'Result.show') && !str_contains($source, 'GameResult.show'))) {
+            $missingDailyLinks[] = $linkKey;
+        }
     }
-    check('Daily-Rangliste verlinkt das jeweilige Spiel', $missingDailyLinks === [], implode(',', $missingDailyLinks));
+    check('Daily-Link wird zentral gebaut und je Spiel verdrahtet', $missingDailyLinks === [], implode(',', $missingDailyLinks));
 
     echo "\nTages-Challenge (Flattervogel)\n";
     $flappyGame = db_row('SELECT id, is_premium, unlock_price FROM games WHERE game_key = "flappy"');
@@ -2792,7 +2861,7 @@ try {
     check('Wochenziel bleibt bei zu wenig Siegen gesperrt', (quest_claim($userQ, 'w_wins')['ok'] ?? true) === false);
 
     $questPage = $clientA->request('GET', '/dashboard.php')['body'];
-    check('Dashboard zeigt die Quest-Karte', str_contains($questPage, '🎯 Quests'));
+    check('Dashboard zeigt die Quest-Karte', str_contains($questPage, 'id="quests"') && str_contains($questPage, '>Quests<'));
     check('Navigation zeigt den Tagesziel-Zähler', preg_match('~class="nav-quest[^"]*"[^>]*>.*?\d/3~su', $questPage) === 1);
     check('Startseite ist nur noch über das Logo verlinkt',
         preg_match('~>\s*Home\s*</a>~u', $questPage) === 0
@@ -2805,19 +2874,15 @@ try {
 
     // Profil und Dashboard teilen dieselbe Bilanz-Karte: Siege, Niederlagen und
     // Unentschieden stehen zusammen in einer Karte statt in drei Einzelkarten.
-    check('Dashboard fasst Siege, Niederlagen und Unentschieden in einer Bilanz-Karte zusammen',
-        substr_count($questPage, 'class="stat-card stat-record"') === 1
-        && substr_count($questPage, 'class="stat-record-row"') === 3
-        && substr_count($questPage, 'class="stat-card"') === 3
-        && str_contains($questPage, '<span>Siege</span>')
-        && str_contains($questPage, '<span>Niederlagen</span>')
-        && str_contains($questPage, '<span>Unentschieden</span>'),
-        'Karten=' . substr_count($questPage, 'class="stat-card"') . ', Bilanz-Zeilen=' . substr_count($questPage, 'class="stat-record-row"'));
+    check('Dashboard zeigt Siege, Niederlagen und Unentschieden',
+        str_contains($questPage, '<span class="scoreline-label">Siege</span>')
+        && preg_match('~\d+ S / \d+ N / \d+ U~u', $questPage) === 1,
+        'Scoreline=' . substr_count($questPage, 'scoreline-item'));
     $profilePage = $clientA->request('GET', '/profile.php')['body'];
-    check('Profil zeigt dieselbe Bilanz-Karte',
-        substr_count($profilePage, 'class="stat-card stat-record"') === 1
-        && substr_count($profilePage, 'class="stat-record-row"') === 3,
-        'Bilanz-Zeilen=' . substr_count($profilePage, 'class="stat-record-row"'));
+    check('Profil zeigt dieselbe Sieg-Niederlage-Bilanz',
+        str_contains($profilePage, '<span class="scoreline-label">Siege</span>')
+        && preg_match('~\d+ S / \d+ N / \d+ U~u', $profilePage) === 1,
+        'Scoreline=' . substr_count($profilePage, 'scoreline-item'));
     check('Profil bietet Editor und Einstellungen an',
         str_contains($profilePage, 'id="profile-edit-open"')
         && str_contains($profilePage, 'id="profile-edit"')
@@ -3146,6 +3211,7 @@ try {
     if ($userB > 0) dbq('DELETE FROM users WHERE id = ?', [$userB]);
     if ($userQ > 0) dbq('DELETE FROM users WHERE id = ?', [$userQ]);
     if ($userCfWin > 0) dbq('DELETE FROM users WHERE id = ?', [$userCfWin]);
+    if ($userConsent > 0) dbq('DELETE FROM users WHERE id = ?', [$userConsent]);
     dbq('DELETE FROM login_attempts WHERE ip = "10.0.0.9"');
     if ($oldLoginName !== '') dbq('DELETE FROM login_attempts WHERE username = ?', [$oldLoginName]);
     if ($freshLoginName !== '') dbq('DELETE FROM login_attempts WHERE username = ?', [$freshLoginName]);

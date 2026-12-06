@@ -23,6 +23,8 @@
   };
   const $ = function (id) { return document.getElementById(id); };
   const DAILY = !P.isGuest && new URLSearchParams(location.search).get('daily') === '1';
+  const Result = window.GameResult;
+  const resultMount = document.querySelector('.flappy-stage');
 
   const canvas = $('flappy-canvas');
   if (!canvas) return;
@@ -248,7 +250,7 @@
     let note = '';
 
     if (P.isGuest) {
-      note = 'Gastmodus – keine Punkte. <a href="' + P.url('register.php') + '">Jetzt registrieren</a>, um zu werten.';
+      note = Result.guestNote({ localBest: true });
     } else if (!S.token) {
       note = 'Diese Runde lief ohne Serverprüfung – keine Punkte.';
     } else if (elapsed < MIN_SCORED_SECONDS) {
@@ -269,61 +271,29 @@
   }
 
   function showResult(awarded, note) {
-    $('flappy-ov-title').textContent = S.daily ? 'Tages-Challenge beendet' : 'Runde beendet';
-
-    const facts = $('flappy-ov-facts');
-    facts.innerHTML = '';
     const bestFact = 'Bestwert · ' + (DIFF_LABELS[S.difficulty] || 'Normal');
-    [['Röhren', String(S.score)], [bestFact, String(S.best)]].forEach(function (pair) {
-      const wrap = document.createElement('div');
-      const strong = document.createElement('strong');
-      strong.textContent = pair[1];
-      wrap.appendChild(strong);
-      wrap.appendChild(document.createTextNode(pair[0]));
-      facts.appendChild(wrap);
+    const actions = [];
+    if (!S.daily) {
+      actions.push({ label: 'Neue Runde', variant: 'primary', onClick: toIdle });
+    }
+
+    Result.show({
+      mount: resultMount,
+      gameKey: 'flappy',
+      difficulty: S.difficulty,
+      daily: S.daily,
+      dailyRank: true,
+      tone: awarded && awarded.personal_best ? 'win' : 'neutral',
+      title: S.daily ? 'Tages-Challenge beendet' : 'Runde beendet',
+      subtitle: 'Röhren: ' + S.score,
+      stats: [
+        { label: 'Röhren', value: S.score },
+        { label: bestFact, value: S.best },
+      ],
+      rewardHtml: Result.rewardHtml(awarded),
+      note: note,
+      actions: actions,
     });
-
-    let reward = '';
-    if (awarded && awarded.points > 0) {
-      reward = '💠 <strong>+' + awarded.points + ' Punkte</strong> · +' + awarded.xp + ' XP';
-      if (awarded.personal_best) reward += '<br>🚀 Neuer persönlicher Rekord!';
-      if (awarded.level_up) reward += '<br>⭐ Level-Up! Level ' + awarded.level + '!';
-      (awarded.achievements || []).forEach(function (a) {
-        reward += '<br>' + a.icon + ' <strong>' + a.name + '</strong>';
-      });
-    } else if (note) {
-      reward = note;
-    }
-
-    const box = $('flappy-ov-reward');
-    box.innerHTML = reward;
-    box.hidden = !reward;
-
-    const actions = $('flappy-ov-actions');
-    actions.innerHTML = '';
-
-    if (S.daily) {
-      const board = document.createElement('a');
-      board.className = 'btn btn-primary';
-      board.href = P.url('daily.php?game=flappy');
-      board.textContent = '🏆 Tagesrangliste';
-      actions.appendChild(board);
-    } else {
-      const again = document.createElement('button');
-      again.type = 'button';
-      again.className = 'btn btn-primary';
-      again.textContent = '🔄 Neue Runde';
-      again.addEventListener('click', toIdle);
-      actions.appendChild(again);
-    }
-
-    const back = document.createElement('a');
-    back.className = 'btn btn-ghost';
-    back.href = P.url('games.php');
-    back.textContent = '📚 Zur Spieleübersicht';
-    actions.appendChild(back);
-
-    $('flappy-overlay').hidden = false;
   }
 
   // ---------------------------------------------------------------- Stufe
@@ -396,7 +366,7 @@
     if (S.phase === 'running' || S.phase === 'starting') return;
     S.phase = 'idle';
     S.token = null;
-    $('flappy-overlay').hidden = true;
+    Result.hide();
     $('flappy-start').disabled = false;
     resetRun();
     syncDiffButtons();
@@ -532,7 +502,7 @@
 
     // Punktestand
     ctx.fillStyle = 'rgba(255, 255, 255, .92)';
-    ctx.font = '800 30px Orbitron, Inter, sans-serif';
+    ctx.font = '800 30px Manrope, Inter, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(String(S.score), cx, 56);
 
@@ -612,6 +582,7 @@
   $('flappy-start').addEventListener('click', startRun);
 
   document.addEventListener('keydown', function (e) {
+    if (Result.isOpen()) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const key = e.key;
     if (key !== ' ' && key !== 'Spacebar' && key !== 'ArrowUp' && key !== 'w' && key !== 'W') return;

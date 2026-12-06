@@ -1,7 +1,7 @@
 /**
  * NEXUS Arcade – Tic-Tac-Toe 1v1 (gegen Freunde)
  * ============================================================================
- * Lobby, Einladungen, Polling, Aufgabe, Revanche und Ergebnispanel kommen aus
+ * Lobby, Einladungen, Polling, Aufgabe, Revanche und Ergebnis-Dialog kommen aus
  * assets/js/versus.js; diese Datei zeichnet nur das 3×3-Brett.
  *
  * Der KI-Modus (game.js) bleibt unangetastet – hier wird nur der Modus
@@ -70,9 +70,6 @@
     invalidMessage: 'Dieses Feld ist schon belegt.',
     isLegal: function (m, idx) {
       return String(m.board || '').charAt(idx) === '.';
-    },
-    resultClass: function (m, cls) {
-      return cls.replace(/^is-/, ''); // .ttt-result.win / .draw / .loss
     },
     renderBoard: renderBoard,
   });

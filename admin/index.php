@@ -63,24 +63,18 @@ $an = analytics_summary(30);
 page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
 ?>
 
+<main>
 <div class="container section">
     <div class="section-head">
-        <h1>🛡 Admin-Bereich</h1>
+        <h1>Admin-Bereich</h1>
         <p class="sub">Übersicht über Nutzer, Spiele und Partien – nur für dich sichtbar.</p>
     </div>
 
-    <div class="admin-subnav">
-        <span class="admin-subnav-active">📊 Übersicht</span>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>">👥 Nutzer</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/newsletter.php') ?>">📧 Newsletter</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/analytics.php') ?>">📈 Analyse</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/store.php') ?>">🎛 Shop</a>
-        <?php if (is_admin()): ?><a class="btn btn-ghost btn-sm" href="<?= url('admin/check.php') ?>">🩺 System-Check</a><?php endif; ?>
-    </div>
+    <?= admin_subnav('index') ?>
 
     <?php if ($pendingMigrations): ?>
     <div class="alert alert-error mb-2">
-        <strong>⚠ <?= count($pendingMigrations) ?> Migration(en) ausstehend:</strong>
+        <strong><?= icon('alert', 14) ?> <?= count($pendingMigrations) ?> Migration(en) ausstehend:</strong>
         <?= e(implode(', ', $pendingMigrations)) ?>
         <br><span style="font-size:.88rem;">Auf dem Server im Projektordner <code>php scripts/migrate.php</code> ausführen.
         Vorher prüfen mit <code>--dry-run</code>, Details unter <a href="<?= url('admin/check.php') ?>">System-Check</a>.</span>
@@ -88,17 +82,17 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
     <?php endif; ?>
 
     <div class="stats-grid admin-stats">
-        <div class="stat-card"><span class="stat-icon">👥</span><span class="stat-value"><?= nf($stats['users']) ?></span><span class="stat-label">Nutzer</span></div>
-        <div class="stat-card"><span class="stat-icon">🆕</span><span class="stat-value"><?= nf($stats['new7']) ?></span><span class="stat-label">Neu (7 Tage)</span></div>
-        <div class="stat-card"><span class="stat-icon">🟢</span><span class="stat-value"><?= nf($stats['online']) ?></span><span class="stat-label">Online jetzt</span></div>
-        <div class="stat-card"><span class="stat-icon">🎮</span><span class="stat-value"><?= nf($stats['sessions']) ?></span><span class="stat-label">Spielstarts</span></div>
-        <div class="stat-card"><span class="stat-icon">🏆</span><span class="stat-value"><?= nf($stats['scores']) ?></span><span class="stat-label">Ergebnisse</span></div>
-        <div class="stat-card"><span class="stat-icon">⚔️</span><span class="stat-value"><?= nf($stats['matches']) ?></span><span class="stat-label">1v1-Partien</span></div>
+        <div class="stat-card"><span class="stat-icon"><?= icon('users', 18) ?></span><span class="stat-value"><?= nf($stats['users']) ?></span><span class="stat-label">Nutzer</span></div>
+        <div class="stat-card"><span class="stat-icon"><?= icon('spark', 18) ?></span><span class="stat-value"><?= nf($stats['new7']) ?></span><span class="stat-label">Neu (7 Tage)</span></div>
+        <div class="stat-card"><span class="stat-icon"><?= icon('bolt', 18) ?></span><span class="stat-value"><?= nf($stats['online']) ?></span><span class="stat-label">Online jetzt</span></div>
+        <div class="stat-card"><span class="stat-icon"><?= icon('gamepad', 18) ?></span><span class="stat-value"><?= nf($stats['sessions']) ?></span><span class="stat-label">Spielstarts</span></div>
+        <div class="stat-card"><span class="stat-icon"><?= icon('trophy', 18) ?></span><span class="stat-value"><?= nf($stats['scores']) ?></span><span class="stat-label">Ergebnisse</span></div>
+        <div class="stat-card"><span class="stat-icon"><?= icon('target', 18) ?></span><span class="stat-value"><?= nf($stats['matches']) ?></span><span class="stat-label">1v1-Partien</span></div>
     </div>
 
     <div class="card" style="margin-top:1rem;">
         <div class="admin-card-head">
-            <h2>🚀 Live-Abgleich <span class="text-muted" style="font-size:.72rem; font-weight:500;">· letzte Deploy-Prüfung</span></h2>
+            <h2><?= icon('refresh', 16) ?> Live-Abgleich <span class="text-muted" style="font-size:.72rem; font-weight:500;">· letzte Deploy-Prüfung</span></h2>
             <a class="btn btn-ghost btn-sm" href="<?= url('admin/check.php') ?>">System-Check</a>
         </div>
         <div style="padding:1rem 1.25rem;">
@@ -131,7 +125,7 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
                 <?php endif; ?>
                 <?php if ($deployAgeDays !== null && $deployAgeDays > 7): ?>
                     <p class="text-muted" style="margin:.5rem 0 0; font-size:.88rem;">
-                        ⚠ Die letzte Prüfung ist <?= nf($deployAgeDays) ?> Tage alt – nach dem nächsten Deploy erneut ausführen.
+                        <?= icon('alert', 14) ?> Die letzte Prüfung ist <?= nf($deployAgeDays) ?> Tage alt – nach dem nächsten Deploy erneut ausführen.
                     </p>
                 <?php endif; ?>
             <?php endif; ?>
@@ -140,7 +134,7 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
 
     <div class="card admin-analytics-teaser">
         <div class="admin-card-head">
-            <h2>📈 Nutzungsanalyse <span class="text-muted" style="font-size:.72rem; font-weight:500;">· nur mit Einwilligung, keine Gäste</span></h2>
+            <h2><?= icon('chart', 16) ?> Nutzungsanalyse <span class="text-muted" style="font-size:.72rem; font-weight:500;">· nur mit Einwilligung, keine Gäste</span></h2>
             <a class="btn btn-ghost btn-sm" href="<?= url('admin/analytics.php') ?>">Details →</a>
         </div>
         <?php if (!$analyticsReady): ?>
@@ -165,7 +159,7 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
 
     <div class="card" style="padding:0; overflow:hidden; margin-top:1.5rem;">
         <div class="admin-card-head">
-            <h2>🆕 Letzte Registrierungen</h2>
+            <h2><?= icon('users', 16) ?> Letzte Registrierungen</h2>
             <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>">Alle Nutzer verwalten →</a>
         </div>
         <?php if (!$recentUsers): ?>
@@ -180,10 +174,10 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
                 <?php foreach ($recentUsers as $u): ?>
                 <tr>
                     <td><a class="admin-user-link" href="<?= url('profile.php?u=' . urlencode($u['username'])) ?>"><?= avatar_html($u, 28) ?> <?= e($u['username']) ?></a></td>
-                    <td><span class="badge role-<?= e($u['role'] ?? 'user') ?>"><?= ($u['role'] ?? 'user') === 'admin' ? '🛡 Admin' : '👤 User' ?></span></td>
+                    <td><span class="badge role-<?= e($u['role'] ?? 'user') ?>"><?= ($u['role'] ?? 'user') === 'admin' ? icon('shield', 11) . ' Admin' : icon('user', 11) . ' User' ?></span></td>
                     <td><span class="badge <?= $u['is_active'] ? 'badge-easy' : 'badge-hard' ?>"><?= $u['is_active'] ? 'Aktiv' : 'Gesperrt' ?></span></td>
                     <td><?= (int)($u['level'] ?? 1) ?></td>
-                    <td>💠 <?= nf($u['total_points'] ?? 0) ?></td>
+                    <td><?= nf($u['total_points'] ?? 0) ?></td>
                     <td><?= e(date('d.m.Y', strtotime($u['created_at']))) ?></td>
                     <td><?= e(time_ago($u['last_seen'])) ?></td>
                 </tr>
@@ -196,7 +190,7 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
 
     <div class="admin-grid-2">
         <div class="card" style="padding:0; overflow:hidden;">
-            <div class="admin-card-head"><h2>🎮 Spiele</h2></div>
+            <div class="admin-card-head"><h2><?= icon('gamepad', 16) ?> Spiele</h2></div>
             <div class="table-scroll">
             <table class="lb-table admin-table">
                 <thead><tr><th>Spiel</th><th>Starts</th><th>Ergebnisse</th><th>Spieler</th><th>Beste Punkte</th></tr></thead>
@@ -216,7 +210,7 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
         </div>
 
         <div class="card" style="padding:0; overflow:hidden;">
-            <div class="admin-card-head"><h2>⚔️ Letzte 1v1-Partien</h2></div>
+            <div class="admin-card-head"><h2><?= icon('target', 16) ?> Letzte 1v1-Partien</h2></div>
             <?php if (!$recentMatches): ?>
                 <p class="center text-muted" style="padding:1.5rem;">Noch keine Partien gespielt.</p>
             <?php else: ?>
@@ -233,7 +227,7 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
                         <td><?php
                             if ($m['status'] === 'finished') {
                                 if ($m['winner_user_id'] === null) {
-                                    echo '🤝 Remis';
+                                    echo 'Remis';
                                 } else {
                                     $w = db_val('SELECT username FROM users WHERE id = ?', [$m['winner_user_id']]);
                                     echo e((string)$w ?: '?');
@@ -252,5 +246,6 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
         </div>
     </div>
 </div>
+</main>
 
 <?php page_footer(); ?>

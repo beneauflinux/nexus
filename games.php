@@ -61,7 +61,14 @@ foreach ($games as $g) {
     $cat = (string)$g['category'];
     $categories[$cat] = ($categories[$cat] ?? 0) + 1;
 }
-ksort($categories); // Chips und Kategorie-Sortierung in gleicher, stabiler Reihenfolge
+ksort($categories);
+
+// Deep-Links aus Navigation, Startseite und Suche
+$initialCategory = trim((string)($_GET['kategorie'] ?? ''));
+if ($initialCategory !== '' && !isset($categories[$initialCategory])) {
+    $initialCategory = '';
+}
+$initialQuery = trim((string)($_GET['q'] ?? ''));
 
 // Tages-Challenges: Einstieg direkt aus der Übersicht
 $dailyGames = daily_games();
@@ -72,30 +79,40 @@ if ($user) {
 }
 
 page_header([
-    'title' => 'Alle Spiele – ' . APP_NAME,
+    'title' => 'Spiele – ' . APP_NAME,
     'nav'   => 'games',
     'js'    => ['assets/js/daily.js', 'assets/js/games.js'],
 ]);
 ?>
 
-<main>
+<main aria-label="Spiele-Bibliothek">
     <div class="container section">
-        <div class="section-head">
+        <div class="page-head">
             <div>
-                <h2>Spiele-Bibliothek</h2>
-                <p class="sub">Alle Spiele direkt im Browser – mit Punktesystem, Bestwerten und Spielständen</p>
+                <h1>Spiele</h1>
+                <p class="page-lede">
+                    <?= count($games) ?> Spiele direkt im Browser – mit Bestwerten, Spielständen
+                    und Ranglisten. Ohne Download.
+                </p>
+            </div>
+            <div class="page-actions">
+                <?php if ($user): ?>
+                <a class="btn btn-ghost" href="<?= url('daily.php') ?>"><?= icon('calendar', 16) ?> Tägliche Challenge</a>
+                <?php else: ?>
+                <a class="btn btn-ghost" href="<?= url('register.php') ?>">Konto erstellen</a>
+                <?php endif; ?>
             </div>
         </div>
 
         <?php if ($showcaseGame): ?>
         <div class="pinned-game">
-            <span class="pinned-game-icon" aria-hidden="true"><?= game_icon($showcaseGame['cover_key']) ?></span>
+            <span class="pinned-game-icon" aria-hidden="true"><?= game_art((string)$showcaseGame['cover_key']) ?></span>
             <div class="pinned-game-text">
-                <span class="pinned-game-kicker">📌 Dein Lieblingsspiel</span>
+                <span class="pinned-game-kicker">Dein Lieblingsspiel</span>
                 <strong><?= e($showcaseGame['name']) ?></strong>
             </div>
             <div class="pinned-game-actions">
-                <a class="btn btn-primary btn-sm" href="<?= e(game_url((string)$showcaseGame['game_key'])) ?>">▶ Spielen</a>
+                <a class="btn btn-primary btn-sm" href="<?= e(game_url((string)$showcaseGame['game_key'])) ?>"><?= icon('play', 14) ?> Spielen</a>
                 <a class="btn btn-ghost btn-sm" href="<?= url('profile.php?edit=1') ?>#showcase-game">Ändern</a>
             </div>
         </div>
@@ -104,17 +121,17 @@ page_header([
         <?php if ($dailyGames): ?>
         <div class="daily-banner">
             <div class="daily-banner-main">
-                <span class="daily-banner-icon">📅</span>
+                <span class="daily-banner-icon" aria-hidden="true"><?= icon('calendar', 18) ?></span>
                 <div>
                     <strong>Tägliche Challenges</strong>
                     <span class="daily-banner-sub">
-                        <?= count($dailyGames) ?> <?= count($dailyGames) === 1 ? 'Spiel' : 'Spiele' ?>, ein Versuch pro Tag – Premium-Spiele nach Freischaltung
+                        <?= count($dailyGames) ?> <?= count($dailyGames) === 1 ? 'Spiel' : 'Spiele' ?>, ein Versuch pro Tag
                     </span>
                 </div>
             </div>
             <div class="daily-banner-meta">
                 <?php if ($user): ?>
-                <span>🔥 <strong><?= $streakCur ?></strong> Tage Serie</span>
+                <span><?= icon('flame', 14) ?> <strong><?= $streakCur ?></strong> Tage Serie</span>
                 <?php endif; ?>
                 <span>Neuer Tag in <strong data-countdown data-ends-in="<?= (int)daily_ends_in() ?>">–</strong></span>
                 <a class="btn btn-primary btn-sm" href="<?= url('daily.php') ?>">Tagesspiele</a>
@@ -124,16 +141,16 @@ page_header([
 
         <?php if ($mySaves): ?>
         <div class="continue-strip">
-            <h3>▶ Weiterspielen</h3>
+            <h3>Weiterspielen</h3>
             <?php foreach ($games as $g): if (!isset($mySaves[$g['id']])) continue; ?>
             <a class="continue-link" href="<?= e(game_url($g['game_key'])) ?>">
-                <span aria-hidden="true"><?= game_icon($g['cover_key']) ?></span><?= e($g['name']) ?>
+                <?= icon('play', 13) ?><?= e($g['name']) ?>
             </a>
             <?php endforeach; ?>
         </div>
         <?php endif; ?>
 
-        <div class="games-filter">
+        <div class="games-filter" id="kategorien">
             <div class="games-chips" id="games-chips" role="group" aria-label="Nach Kategorie filtern">
                 <button type="button" class="games-chip active" data-cat="all" aria-pressed="true">
                     Alle <span class="chip-count"><?= count($games) ?></span>
@@ -144,17 +161,21 @@ page_header([
                 </button>
                 <?php endforeach; ?>
             </div>
-            <label class="games-search">
-                <input type="search" id="games-search" placeholder="Spiel suchen …" autocomplete="off"
-                       aria-label="Spiele durchsuchen">
+            <label class="games-search" for="games-search">
+                <span class="sr-only">Spiele suchen</span>
+                <?= icon('search', 14) ?>
+                <input type="search" id="games-search" placeholder="Spiel suchen" autocomplete="off"
+                       value="<?= e($initialQuery) ?>" aria-label="Spiele durchsuchen">
             </label>
             <div class="games-sort" id="games-sort" role="group" aria-label="Spiele sortieren">
-                <button type="button" class="games-sort-btn active" data-sort="popular" aria-pressed="true">🔥 Beliebteste</button>
-                <button type="button" class="games-sort-btn" data-sort="category" aria-pressed="false">🗂 Kategorie</button>
+                <button type="button" class="games-sort-btn active" data-sort="popular" aria-pressed="true">Beliebteste</button>
+                <button type="button" class="games-sort-btn" data-sort="category" aria-pressed="false">Kategorie</button>
             </div>
         </div>
 
-        <div class="games-grid mt-2" id="games-grid">
+        <div class="games-grid mt-2" id="games-grid"
+             data-initial-cat="<?= e($initialCategory) ?>"
+             data-initial-q="<?= e($initialQuery) ?>">
             <?php foreach ($games as $g):
                 $best = $myBests[$g['id']] ?? null;
                 $bestText = $best ? nf($best['value']) : null;
@@ -163,20 +184,20 @@ page_header([
             ?>
             <div class="game-slot" data-cat="<?= e($g['category']) ?>" data-search="<?= e($haystack) ?>"
                  data-plays="<?= (int)$g['units'] ?>" data-order="<?= (int)$g['sort_order'] ?>" data-name="<?= e($g['name']) ?>">
-                <?php echo game_card($g, ['plays' => (int)$g['plays'], 'units' => (int)$g['units']], $bestText, isset($mySaves[$g['id']])); ?>
+                <?= game_card($g, ['plays' => (int)$g['plays'], 'units' => (int)$g['units']], $bestText, isset($mySaves[$g['id']])) ?>
             </div>
             <?php endforeach; ?>
         </div>
 
-        <p class="games-empty" id="games-empty" hidden>Kein Spiel passt zu Suche und Filter.</p>
+        <p class="games-empty" id="games-empty" role="status" hidden>Kein Spiel passt zu Suche und Filter.</p>
 
         <?php if (!$user): ?>
-        <div class="alert alert-info mt-3">
-            💡 Hinweis: Du kannst alle Spiele als Gast testen. <a href="<?= url('register.php') ?>">Registriere dich</a>,
-            um Punkte zu sammeln, Spielstände zu speichern und in Ranglisten zu erscheinen.
+        <div class="alert alert-info mt-3" style="margin-top:24px;">
+            <?= icon('info', 15) ?> Teste die Spiele im Gastmodus – Premium-Titel schaltest du mit einem
+            <a href="<?= url('register.php') ?>">kostenlosen Konto</a> frei. Dort bleiben auch Bestwerte und Spielstände erhalten.
         </div>
         <?php endif; ?>
     </div>
 </main>
 
-<?php page_footer();
+<?php page_footer(); ?>

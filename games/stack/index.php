@@ -24,7 +24,7 @@ page_header([
        data-bests="<?= e(json_encode($stackBests, JSON_UNESCAPED_UNICODE)) ?>">
 
     <?php if (!current_user()): ?>
-    <div class="guest-banner">🕵️ <strong>Gastmodus:</strong>
+    <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong>
       <span class="gb-long">Punkte und Bestwerte werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</span>
       <span class="gb-short"><a href="<?= url('register.php') ?>">Registrieren</a> für Punkte.</span>
     </div>
@@ -32,21 +32,21 @@ page_header([
 
     <div class="daily-banner" id="stack-daily-banner" hidden>
       <div class="daily-banner-main">
-        <span class="daily-banner-icon">📅</span>
+        <span class="daily-banner-icon"><?= icon('calendar', 18) ?></span>
         <div>
           <strong>Tages-Challenge</strong>
           <span class="daily-banner-sub">Heute für alle derselbe Turm · ein Versuch pro Tag</span>
         </div>
       </div>
       <div class="daily-banner-meta">
-        <span>🔥 <strong id="stack-daily-streak">0</strong> Tage Serie</span>
+        <span><?= icon('flame', 13) ?> <strong id="stack-daily-streak">0</strong> Tage Serie</span>
         <span>Neuer Tag in <strong id="stack-daily-countdown" data-countdown data-ends-in="0">–</strong></span>
       </div>
     </div>
 
     <div class="game-topbar">
       <div>
-        <h1><span class="stack-mark" aria-hidden="true">🏗️</span><span class="grad"><?= e($game['name']) ?></span></h1>
+        <h1><span class="game-title-art" aria-hidden="true"><?= game_art("stack") ?></span> <?= e($game['name']) ?></h1>
         <p class="stack-sub">Tippe im richtigen Moment: Was über den Turm hinausragt, wird abgeschnitten. Ein Treffer fast ohne Versatz hält die Breite.</p>
       </div>
       <div class="hud">
@@ -57,7 +57,7 @@ page_header([
     </div>
 
     <div class="stack-toolbar">
-      <button type="button" class="btn btn-primary btn-sm" id="stack-start">▶ Start</button>
+      <button type="button" class="btn btn-primary btn-sm" id="stack-start"><?= icon("play", 12) ?> Start</button>
       <div class="stack-diff" id="stack-diff" role="group" aria-label="Schwierigkeit">
         <button type="button" class="diff-btn" data-diff="easy">Leicht</button>
         <button type="button" class="diff-btn active" data-diff="medium" aria-pressed="true">Normal</button>
@@ -71,15 +71,6 @@ page_header([
       <canvas id="stack-canvas" class="stack-canvas" width="360" height="640"
               aria-label="Stack Tower: Turm aus Blöcken. Tippen, klicken oder Leertaste setzt den schwebenden Block."></canvas>
 
-      <!-- Overlay liegt in der Bühne, damit es auch im Vollbild sichtbar bleibt. -->
-      <div class="stack-overlay" id="stack-overlay" hidden>
-        <div class="stack-modal" role="dialog" aria-modal="true" aria-labelledby="stack-ov-title">
-          <h2 id="stack-ov-title">Turm beendet</h2>
-          <div class="stack-ov-facts" id="stack-ov-facts"></div>
-          <div class="alert alert-success" id="stack-ov-reward" hidden></div>
-          <div class="stack-ov-actions" id="stack-ov-actions"></div>
-        </div>
-      </div>
     </div>
 
     <aside class="stack-side">
@@ -92,7 +83,7 @@ page_header([
         <li><span>Verfehlt der Block den Turm oder wird er zu schmal, ist die Runde vorbei. Jeder Block zählt einen Punkt.</span></li>
         <li><span><strong>Schwer</strong> läuft schneller und bringt 25 % mehr Punkte, <strong>Leicht</strong> 25 % weniger – die Bestwerte werden je Stufe getrennt geführt.</span></li>
       </ul>
-      <p class="stack-tip">💡 Jede Runde wird serverseitig aus dem Seed und deinen Tipps nachgespielt – der Punktewert lässt sich also nicht fälschen.</p>
+      <p class="stack-tip"><?= icon("info", 13) ?> Jede Runde wird serverseitig aus dem Seed und deinen Tipps nachgespielt – der Punktewert lässt sich also nicht fälschen.</p>
     </aside>
 
   </div>

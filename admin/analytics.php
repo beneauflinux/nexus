@@ -28,37 +28,31 @@ foreach ($a['daily'] as $d) {
 page_header(['title' => 'Admin · Analyse – ' . APP_NAME, 'nav' => 'admin']);
 ?>
 
+<main>
 <div class="container section">
     <div class="section-head">
-        <h1>📊 Nutzungsanalyse</h1>
+        <h1>Nutzungsanalyse</h1>
         <p class="sub">Anonyme Seitenaufrufe – nur von Nutzern mit ausdrücklicher Einwilligung.</p>
     </div>
 
-    <div class="admin-subnav">
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/index.php') ?>">← Übersicht</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>">👥 Nutzer</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/newsletter.php') ?>">📧 Newsletter</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/store.php') ?>">🎛 Shop</a>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/check.php') ?>">🩺 System-Check</a>
-        <span class="admin-subnav-active">📊 Analyse</span>
-    </div>
+    <?= admin_subnav('analytics') ?>
 
     <?php if (!$analyticsReady): ?>
     <div class="alert alert-error">
-        ⚠ Die Statistik-Tabellen fehlen. Bitte <code>database/migrate-consent-analytics.sql</code> einspielen.
+        <?= icon('alert', 14) ?> Die Statistik-Tabellen fehlen. Bitte <code>database/migrate-consent-analytics.sql</code> einspielen.
     </div>
     <?php elseif ($a['views30'] === 0): ?>
     <div class="alert alert-info">
-        ℹ Noch keine Statistikdaten. Erfasst wird erst nach freiwilliger Einwilligung in den Einstellungen – Gäste werden nie getrackt.
+        Noch keine Statistikdaten. Erfasst wird erst nach freiwilliger Einwilligung in den Einstellungen – Gäste werden nie getrackt.
     </div>
     <?php endif; ?>
 
     <div class="stats-grid admin-stats analytics-stats">
-        <div class="stat-card"><span class="stat-icon">📅</span><span class="stat-value"><?= nf($a['today']) ?></span><span class="stat-label">Heute</span></div>
-        <div class="stat-card"><span class="stat-icon">7️⃣</span><span class="stat-value"><?= nf($a['views7']) ?></span><span class="stat-label">7 Tage</span></div>
-        <div class="stat-card"><span class="stat-icon">📈</span><span class="stat-value"><?= nf($a['views30']) ?></span><span class="stat-label">30 Tage</span></div>
-        <div class="stat-card"><span class="stat-icon">👣</span><span class="stat-value"><?= nf($a['visitors30']) ?></span><span class="stat-label">Besucher (30 T.)</span></div>
-        <div class="stat-card"><span class="stat-icon">🗂️</span><span class="stat-value"><?= nf($a['lifetime']) ?></span><span class="stat-label">Gesamt (anonym)</span></div>
+        <div class="stat-card"><span class="stat-icon"><?= icon('calendar', 18) ?></span><span class="stat-value"><?= nf($a['today']) ?></span><span class="stat-label">Heute</span></div>
+        <div class="stat-card"><span class="stat-icon"><?= icon('clock', 18) ?></span><span class="stat-value"><?= nf($a['views7']) ?></span><span class="stat-label">7 Tage</span></div>
+        <div class="stat-card"><span class="stat-icon"><?= icon('chart', 18) ?></span><span class="stat-value"><?= nf($a['views30']) ?></span><span class="stat-label">30 Tage</span></div>
+        <div class="stat-card"><span class="stat-icon"><?= icon('users', 18) ?></span><span class="stat-value"><?= nf($a['visitors30']) ?></span><span class="stat-label">Besucher (30 T.)</span></div>
+        <div class="stat-card"><span class="stat-icon"><?= icon('grid', 18) ?></span><span class="stat-value"><?= nf($a['lifetime']) ?></span><span class="stat-label">Gesamt (anonym)</span></div>
     </div>
 
     <div class="card analytics-chart-card">
@@ -79,7 +73,7 @@ page_header(['title' => 'Admin · Analyse – ' . APP_NAME, 'nav' => 'admin']);
 
     <div class="admin-grid-2">
         <div class="card analytics-list-card">
-            <div class="admin-card-head"><h2>🔝 Meistbesuchte Seiten</h2><span class="text-muted" style="font-size:.76rem;">30 Tage</span></div>
+            <div class="admin-card-head"><h2><?= icon('chart', 16) ?> Meistbesuchte Seiten</h2><span class="text-muted" style="font-size:.76rem;">30 Tage</span></div>
             <?php if (!$a['pages']): ?>
                 <p class="text-muted" style="padding:1.25rem;">Noch keine Daten – sobald Nutzer einwilligen, erscheinen hier Seitenaufrufe.</p>
             <?php else: ?>
@@ -101,7 +95,7 @@ page_header(['title' => 'Admin · Analyse – ' . APP_NAME, 'nav' => 'admin']);
         </div>
 
         <div class="card analytics-list-card">
-            <div class="admin-card-head"><h2>🌍 Ungefähre Regionen</h2><span class="text-muted" style="font-size:.76rem;">30 Tage</span></div>
+            <div class="admin-card-head"><h2><?= icon('target', 16) ?> Ungefähre Regionen</h2><span class="text-muted" style="font-size:.76rem;">30 Tage</span></div>
             <?php if (!$a['regions']): ?>
                 <p class="text-muted" style="padding:1.25rem;">Noch keine Regionsdaten.</p>
             <?php else: ?>
@@ -119,7 +113,7 @@ page_header(['title' => 'Admin · Analyse – ' . APP_NAME, 'nav' => 'admin']);
 
     <div class="admin-grid-2">
         <div class="card analytics-list-card">
-            <div class="admin-card-head"><h2>📱 Geräte</h2></div>
+            <div class="admin-card-head"><h2><?= icon('grid', 16) ?> Geräte</h2></div>
             <div class="an-rank-list">
                 <?php foreach ($a['devices'] as $r): $pct = $a['views30'] > 0 ? round($r['views'] / $a['views30'] * 100) : 0; ?>
                 <div class="an-rank">
@@ -132,7 +126,7 @@ page_header(['title' => 'Admin · Analyse – ' . APP_NAME, 'nav' => 'admin']);
         </div>
 
         <div class="card analytics-list-card">
-            <div class="admin-card-head"><h2>🧭 Browser</h2></div>
+            <div class="admin-card-head"><h2><?= icon('external', 16) ?> Browser</h2></div>
             <div class="an-rank-list">
                 <?php foreach ($a['browsers'] as $r): $pct = $a['views30'] > 0 ? round($r['views'] / $a['views30'] * 100) : 0; ?>
                 <div class="an-rank">
@@ -146,7 +140,7 @@ page_header(['title' => 'Admin · Analyse – ' . APP_NAME, 'nav' => 'admin']);
     </div>
 
     <div class="card analytics-list-card" style="margin-top:1.5rem;">
-        <div class="admin-card-head"><h2>🖥️ Bildschirmgrößen</h2><span class="text-muted" style="font-size:.76rem;">30 Tage</span></div>
+        <div class="admin-card-head"><h2><?= icon('grid', 16) ?> Bildschirmgrößen</h2><span class="text-muted" style="font-size:.76rem;">30 Tage</span></div>
         <?php if (!$a['screens']): ?>
             <p class="text-muted" style="padding:1.25rem;">Noch keine Bildschirmdaten.</p>
         <?php else: ?>
@@ -163,10 +157,11 @@ page_header(['title' => 'Admin · Analyse – ' . APP_NAME, 'nav' => 'admin']);
     </div>
 
     <p class="text-muted analytics-note">
-        🔒 Es werden keine IP-Adressen gespeichert. Rohdaten werden nach 90 Tagen automatisch gelöscht und
+        <?= icon('lock', 14) ?> Es werden keine IP-Adressen gespeichert. Rohdaten werden nach 90 Tagen automatisch gelöscht und
         nur als anonyme Tageswerte weitergeführt. Die Statistik ist ausschließlich für Administratoren sichtbar.
         <a href="<?= url('datenschutz.php') ?>">Datenschutzerklärung</a>
     </p>
 </div>
+</main>
 
 <?php page_footer(); ?>

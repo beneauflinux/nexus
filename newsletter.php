@@ -21,9 +21,9 @@ header('Cache-Control: no-store');
 $welcomeQueued = null;
 $newsletterFrom = newsletter_from_address();
 $newsletterBenefits = [
-    ['🎮', 'Neue Spiele, Features und Updates'],
-    ['🏆', 'Aktionen, Events und Community-News'],
-    ['🔔', 'Wichtige Hinweise, zum Beispiel zu Wartungsarbeiten'],
+    ['gamepad', 'Neue Spiele, Features und Updates'],
+    ['trophy', 'Aktionen, Events und Community-News'],
+    ['alert', 'Wichtige Hinweise, zum Beispiel zu Wartungsarbeiten'],
 ];
 
 $action = (string)($_GET['action'] ?? ($_POST['action'] ?? ''));
@@ -87,33 +87,33 @@ if ($action === 'confirm') {
     $title = 'Newsletter bestätigen';
     switch ($result) {
         case 'pending':
-            $icon = '📬';
+            $icon = 'mail';
             $heading = 'Fast geschafft';
             $message = 'Bitte bestätige deine Anmeldung mit einem Klick auf den Button. Erst danach bist du angemeldet.';
             break;
         case 'confirmed':
-            $icon = '🎉';
+            $icon = 'trophy';
             $heading = 'Willkommen im Newsletter';
             $message = 'Dein Abo ist aktiv. Die Willkommensmail ist in der Warteschlange und wird in Kürze verschickt.';
             break;
         case 'active':
         case 'already':
-            $icon = '✓';
+            $icon = 'check';
             $heading = 'Dein Abo ist aktiv';
             $message = 'Du bist bereits für den Newsletter angemeldet. Du musst nichts weiter tun.';
             break;
         case 'unsubscribed':
-            $icon = 'ℹ️';
+            $icon = 'info';
             $heading = 'Abo ist abbestellt';
             $message = 'Dieser Link gehört zu einem bereits abbestellten Newsletter-Abo. Du kannst dich in den Einstellungen jederzeit neu anmelden.';
             break;
         case 'expired':
-            $icon = '⌛';
+            $icon = 'clock';
             $heading = 'Link abgelaufen';
             $message = 'Der Bestätigungslink ist älter als 30 Tage. Melde dich in den Einstellungen erneut für den Newsletter an – dann bekommst du einen neuen Link.';
             break;
         default:
-            $icon = '⚠️';
+            $icon = 'alert';
             $heading = 'Link ungültig';
             $message = $csrfError
                 ? 'Deine Sitzung ist abgelaufen. Bitte öffne den Link aus der E-Mail erneut.'
@@ -125,22 +125,22 @@ if ($action === 'confirm') {
     switch ($result) {
         case 'active':
         case 'pending':
-            $icon = '📭';
+            $icon = 'mail';
             $heading = 'Newsletter abbestellen';
             $message = 'Möchtest du keine Newsletter-Mails mehr erhalten? Mit dem Klick auf den Button wirst du abgemeldet.';
             break;
         case 'unsubscribed':
-            $icon = '✅';
+            $icon = 'check';
             $heading = 'Erfolgreich abgemeldet';
             $message = 'Du erhältst ab sofort keine Newsletter-Mails mehr. Schade, dass du gehst – du kannst dich in den Einstellungen jederzeit wieder anmelden.';
             break;
         case 'already':
-            $icon = 'ℹ️';
+            $icon = 'info';
             $heading = 'Bereits abgemeldet';
             $message = 'Dieses Newsletter-Abo ist bereits abbestellt. Du erhältst keine Newsletter-Mails mehr.';
             break;
         default:
-            $icon = '⚠️';
+            $icon = 'alert';
             $heading = 'Link ungültig';
             $message = $csrfError
                 ? 'Deine Sitzung ist abgelaufen. Bitte öffne den Link aus der E-Mail erneut.'
@@ -152,17 +152,17 @@ if ($action === 'confirm') {
 page_header(['title' => $title . ' – ' . APP_NAME]);
 ?>
 
-<main>
-    <div class="container section">
-        <div class="card form-card newsletter-card center">
-            <div style="font-size:2.6rem; line-height:1; margin-bottom:12px;" aria-hidden="true"><?= $icon ?></div>
+<main class="auth-page">
+    <div class="container">
+        <div class="card form-card newsletter-card">
+            <div class="consent-icon" aria-hidden="true"><?= icon($icon, 20) ?></div>
             <h1><?= e($heading) ?></h1>
             <p class="text-muted"><?= e($message) ?></p>
 
             <?php if ($action === 'confirm' && $result === 'pending'): ?>
                 <ul class="newsletter-benefits">
                     <?php foreach ($newsletterBenefits as [$benefitIcon, $benefitText]): ?>
-                    <li><span class="nl-ico" aria-hidden="true"><?= $benefitIcon ?></span><span><?= e($benefitText) ?></span></li>
+                    <li><span class="nl-ico" aria-hidden="true"><?= icon($benefitIcon, 16) ?></span><span><?= e($benefitText) ?></span></li>
                     <?php endforeach; ?>
                 </ul>
                 <form method="post" action="<?= url('newsletter.php?action=confirm&token=' . rawurlencode($token)) ?>">
@@ -181,7 +181,7 @@ page_header(['title' => $title . ' – ' . APP_NAME]);
             <?php elseif ($action === 'confirm' && $result === 'confirmed'): ?>
                 <ul class="newsletter-benefits">
                     <?php foreach ($newsletterBenefits as [$benefitIcon, $benefitText]): ?>
-                    <li><span class="nl-ico" aria-hidden="true"><?= $benefitIcon ?></span><span><?= e($benefitText) ?></span></li>
+                    <li><span class="nl-ico" aria-hidden="true"><?= icon($benefitIcon, 16) ?></span><span><?= e($benefitText) ?></span></li>
                     <?php endforeach; ?>
                 </ul>
                 <div class="newsletter-actions">

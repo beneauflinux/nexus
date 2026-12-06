@@ -16,11 +16,11 @@ page_header([
 <main>
   <div class="container game-shell gp-reversi">
     <?php if (!current_user()): ?>
-    <div class="guest-banner">🕵️ <strong>Gastmodus:</strong> Punkte werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
+    <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong> Punkte werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
     <?php endif; ?>
 
     <div class="game-topbar">
-      <h1>⚫⚪ Reversi</h1>
+      <h1><span class="game-title-art" aria-hidden="true"><?= game_art("reversi") ?></span> Reversi</h1>
       <div class="hud" id="rv-hud">
         <div class="hud-item">
           <span class="hud-label">Modus</span>
@@ -38,8 +38,8 @@ page_header([
     </div>
 
     <div class="rv-modes" role="tablist" aria-label="Spielmodus">
-      <button type="button" class="rv-mode-btn active" id="rv-tab-ai" role="tab" aria-selected="true">🤖 Gegen Computer</button>
-      <button type="button" class="rv-mode-btn" id="rv-tab-vs" role="tab" aria-selected="false">👥 Gegen Freund (1v1)</button>
+      <button type="button" class="rv-mode-btn active" id="rv-tab-ai" role="tab" aria-selected="true">Gegen Computer</button>
+      <button type="button" class="rv-mode-btn" id="rv-tab-vs" role="tab" aria-selected="false"><?= icon('users', 14) ?> Gegen Freund (1v1)</button>
     </div>
 
     <!-- ================= Gegen Computer ================= -->
@@ -73,18 +73,9 @@ page_header([
           </div>
 
           <div class="rv-board-actions">
-            <button type="button" class="btn btn-ghost btn-sm" id="rv-restart">🔄 Neu starten</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="rv-restart"><?= icon("refresh", 13) ?> Neu starten</button>
           </div>
 
-          <div class="rv-result" id="rv-result" hidden>
-            <div class="rv-result-title" id="rv-result-title">Sieg! 🎉</div>
-            <div class="rv-result-points" id="rv-result-points"></div>
-            <div class="rv-result-actions">
-              <button type="button" class="btn btn-primary" id="rv-next">Nächste Runde</button>
-              <button type="button" class="btn btn-ghost" id="rv-choose-diff">Schwierigkeit wählen</button>
-              <a class="btn btn-ghost" href="<?= url('games.php') ?>">📚 Zur Spieleübersicht</a>
-            </div>
-          </div>
         </section>
 
         <aside class="rv-side">
@@ -92,17 +83,17 @@ page_header([
             <h2>Sitzung</h2>
             <div class="rv-stat-row">
               <div class="rv-stat">
-                <span class="rv-stat-icon" aria-hidden="true">🏆</span>
+                <span class="rv-stat-icon" aria-hidden="true"><?= icon('trophy', 16) ?></span>
                 <span class="rv-stat-num" id="rv-stat-win">0</span>
                 <span class="rv-stat-label">Siege</span>
               </div>
               <div class="rv-stat">
-                <span class="rv-stat-icon" aria-hidden="true">🤝</span>
+                <span class="rv-stat-icon" aria-hidden="true"><?= icon('users', 16) ?></span>
                 <span class="rv-stat-num" id="rv-stat-draw">0</span>
                 <span class="rv-stat-label">Remis</span>
               </div>
               <div class="rv-stat">
-                <span class="rv-stat-icon" aria-hidden="true">😔</span>
+                <span class="rv-stat-icon" aria-hidden="true"><?= icon('alert', 16) ?></span>
                 <span class="rv-stat-num" id="rv-stat-loss">0</span>
                 <span class="rv-stat-label">Niederlagen</span>
               </div>
@@ -131,7 +122,7 @@ page_header([
         <div id="rv-vs-lobby">
           <div class="rv-status is-player">Fordere einen Freund zu einer Partie heraus</div>
           <div id="rv-vs-friends" class="rv-vs-list"></div>
-          <h3 class="rv-vs-sub">📤 Deine Herausforderungen</h3>
+          <h3 class="rv-vs-sub"><?= icon('mail', 14) ?> Deine Herausforderungen</h3>
           <div id="rv-vs-outgoing" class="rv-vs-list"></div>
         </div>
 
@@ -157,18 +148,10 @@ page_header([
           </div>
 
           <div class="rv-board-actions">
-            <button type="button" class="btn btn-ghost btn-sm" id="rv-vs-resign">🏳️ Aufgeben</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="rv-vs-lobby-btn">⬅ Zurück zur Auswahl</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="rv-vs-resign">Aufgeben</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="rv-vs-lobby-btn">Zurück zur Auswahl</button>
           </div>
 
-          <div class="rv-result" id="rv-vs-result" hidden>
-            <div class="rv-result-title" id="rv-vs-result-title"></div>
-            <div class="rv-result-points" id="rv-vs-result-points"></div>
-            <div class="rv-result-actions">
-              <button type="button" class="btn btn-primary" id="rv-vs-rematch">🔁 Revanche</button>
-              <a class="btn btn-ghost" href="<?= url('games.php') ?>">📚 Zur Spieleübersicht</a>
-            </div>
-          </div>
         </div>
       </section>
     </div>

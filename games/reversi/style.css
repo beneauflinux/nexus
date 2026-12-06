@@ -41,7 +41,6 @@
 .rv-diff-label {
   font-size: .78rem;
   letter-spacing: .08em;
-  text-transform: uppercase;
   color: var(--text-muted, #9aa3b8);
 }
 
@@ -116,7 +115,7 @@
   padding: 6px;
   border-radius: 10px;
   background: var(--rv-board-dark);
-  box-shadow: inset 0 0 0 1px var(--rv-line), 0 12px 30px rgba(0, 0, 0, .28);
+  box-shadow: inset 0 0 0 1px var(--rv-line);
 }
 
 .rv-cell {
@@ -210,12 +209,13 @@
 }
 
 .rv-mode-btn {
+  min-height: 44px;
   padding: 9px 20px;
   border: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--text-muted, #9aa3b8);
-  font-family: Orbitron, system-ui, sans-serif;
+  font-family: var(--font-display);
   font-size: .92rem;
   font-weight: 700;
   cursor: pointer;
@@ -225,9 +225,9 @@
 .rv-mode-btn:hover { color: var(--text, #e6e8f0); }
 
 .rv-mode-btn.active {
-  background: var(--gradient, linear-gradient(135deg, #8b5cf6, #22d3ee));
-  color: #fff;
-  box-shadow: 0 4px 16px rgba(139, 92, 246, .35);
+  background: var(--green);
+  color: #08130e;
+  box-shadow: none;
 }
 
 /* ------------------------------------------------------------------ 1v1 */
@@ -242,16 +242,14 @@
 .rv-vs-list-head {
   font-size: .78rem;
   font-weight: 700;
-  text-transform: uppercase;
   letter-spacing: 1px;
   color: var(--text-muted, #9aa3b8);
 }
 
 .rv-vs-sub {
   margin: 6px 0 0;
-  font-family: Orbitron, system-ui, sans-serif;
+  font-family: var(--font-display);
   font-size: .9rem;
-  text-transform: uppercase;
   letter-spacing: 1px;
   color: var(--text-muted, #9aa3b8);
 }
@@ -276,7 +274,7 @@
   text-decoration: none;
 }
 
-.rv-vs-user:hover strong { color: var(--accent-2, #22d3ee); }
+.rv-vs-user:hover strong { color: var(--accent-2, var(--blue)); }
 
 .rv-vs-user-meta {
   display: grid;
@@ -319,8 +317,8 @@
 }
 
 .rv-vs-player.active {
-  border-color: rgba(139, 92, 246, .55);
-  box-shadow: 0 0 0 1px rgba(139, 92, 246, .35), 0 0 22px rgba(139, 92, 246, .25);
+  border-color: rgba(54, 211, 153, .55);
+  box-shadow: inset 0 0 0 1px rgba(54, 211, 153, .35);
   transform: translateY(-1px);
 }
 
@@ -358,48 +356,8 @@
 .rv-vs-sep {
   font-size: .78rem;
   font-weight: 700;
-  text-transform: uppercase;
   letter-spacing: 1px;
   color: var(--text-muted, #9aa3b8);
-}
-
-/* ------------------------------------------------------------------- Ergebnis */
-
-.rv-result {
-  width: 100%;
-  max-width: 560px;
-  margin-top: .25rem;
-  padding: 1rem;
-  border: 1px solid var(--border, #2a3145);
-  border-radius: var(--radius-md, 12px);
-  background: var(--bg-soft, #151a26);
-  text-align: center;
-}
-
-.rv-result-title {
-  font-size: 1.35rem;
-  font-weight: 800;
-  margin-bottom: .25rem;
-}
-
-.rv-result-title.is-win  { color: #86efac; }
-.rv-result-title.is-draw { color: #fcd34d; }
-.rv-result-title.is-loss { color: #fca5a5; }
-
-.rv-result-points {
-  font-size: .9rem;
-  color: var(--text-muted, #9aa3b8);
-  min-height: 1.2em;
-  margin-bottom: .75rem;
-}
-
-.rv-result-points.has-points { color: #fcd34d; font-weight: 700; }
-
-.rv-result-actions {
-  display: flex;
-  gap: .5rem;
-  flex-wrap: wrap;
-  justify-content: center;
 }
 
 /* ---------------------------------------------------------------- Seitenleiste */
@@ -455,3 +413,7 @@
 }
 
 .rv-info strong { color: var(--text, #eef1f8); }
+
+@media (max-width: 760px) {
+  .rv-mode-btn { min-height: 44px; }
+}

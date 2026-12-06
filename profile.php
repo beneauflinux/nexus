@@ -24,9 +24,9 @@ if ($param !== '') {
     );
     if (!$profile) {
         page_header(['title' => 'Profil nicht gefunden – ' . APP_NAME]);
-        echo '<main><div class="container section card center"><h1>😠 Profil nicht gefunden</h1>
-              <p class="text-muted">Der Spieler "' . e($param) . '" existiert nicht.</p>
-              <a class="btn btn-primary" href="' . url('leaderboard.php') . '">Zum Leaderboard</a></div></main>';
+        echo '<main><div class="container section"><div class="empty-state"><h1>Profil nicht gefunden</h1>
+              <p>Der Spieler "' . e($param) . '" existiert nicht.</p>
+              <a class="btn btn-primary" href="' . url('leaderboard.php') . '">Zum Leaderboard</a></div></div></main>';
         page_footer();
         exit;
     }
@@ -121,6 +121,7 @@ foreach ($games as $g) {
     $assistFilter = $g['game_key'] === 'sudoku' ? ' AND assisted = 0' : '';
     if ($g['score_mode'] === 'sum') {
         $val = db_val('SELECT COALESCE(SUM(points_earned), 0) FROM game_scores WHERE user_id = ? AND game_id = ?' . $assistFilter, [$profile['id'], $g['id']]);
+        if ((int)$val <= 0) continue;
     } elseif ($g['score_direction'] === 'asc') {
         $val = db_val('SELECT MIN(score_value) FROM game_scores WHERE user_id = ? AND game_id = ?' . $assistFilter, [$profile['id'], $g['id']]);
     } else {
@@ -175,8 +176,8 @@ $profileClasses = trim('profile-view ' . ($themeClass !== '' ? 'has-theme ' . $t
 
 // Editor-Meldungen erscheinen im offenen Editor, sonst oben auf der Seite.
 $alerts = '';
-if ($notice) $alerts .= '<div class="alert alert-success">✔ ' . e($notice) . '</div>';
-if ($error) $alerts .= '<div class="alert alert-error">⚠ ' . e($error) . '</div>';
+if ($notice) $alerts .= '<div class="alert alert-success">' . icon('check', 15) . ' ' . e($notice) . '</div>';
+if ($error) $alerts .= '<div class="alert alert-error">' . icon('alert', 15) . ' ' . e($error) . '</div>';
 
 page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, 'nav' => 'profile']);
 ?>
@@ -191,6 +192,7 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
             <div class="profile-head">
                 <?= avatar_html($profile, 88) ?>
                 <div class="ph-info">
+                    <span class="profile-kicker"><?= $isOwn ? 'Dein Profil' : 'Spielerprofil' ?></span>
                     <h1 class="flex items-center gap-1">
                         <span class="<?= e($nameEffect) ?>"><?= e($profile['username']) ?></span>
                         <?php if (!$isOwn): ?>
@@ -203,15 +205,16 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                     <?php if ($showcaseEquipped): ?>
                     <div class="profile-pin-row">
                         <a class="profile-pin" href="<?= e($showcaseGame ? game_url((string)$showcaseGame['game_key']) : url('games.php')) ?>">
-                            📌 <?= e($showcaseGame['name'] ?? 'Lieblingsspiel') ?>
+                            <?= icon('target', 13) ?> <?= e($showcaseGame['name'] ?? 'Lieblingsspiel') ?>
                         </a>
                     </div>
                     <?php endif; ?>
                     <p class="ph-meta">
-                        Level <?= (int)$profile['level'] ?> ·
-                        Rang <strong style="color:var(--accent-2)">#<?= nf($rank) ?></strong> ·
+                        Level <?= (int)$lvl ?> ·
+                        Rang <strong class="is-score">#<?= nf($rank) ?></strong> ·
                         Mitglied seit <?= date('d.m.Y', strtotime($profile['created_at'])) ?>
-                        <?php if (!$isOwn): ?> · <?= is_online($profile['last_seen']) ? '🟢 online' : 'zuletzt online ' . time_ago($profile['last_seen']) ?><?php endif; ?>
+                        <?php if (!$isOwn): ?> · <?= is_online($profile['last_seen']) ? 'online' : 'zuletzt online ' . time_ago($profile['last_seen']) ?><?php endif; ?>
+                        · <?= nf($profile['wins']) ?> S / <?= nf($profile['losses']) ?> N / <?= nf($profile['draws']) ?> U
                     </p>
                     <div class="progress mt-1" style="max-width:420px;">
                         <div class="bar" style="width:<?= $xpPct ?>%"></div>
@@ -220,19 +223,19 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                 </div>
                 <?php if ($isOwn): ?>
                 <div class="profile-head-actions">
-                    <a class="btn btn-primary" id="profile-edit-open" href="<?= url('profile.php?edit=1') ?>" aria-haspopup="dialog" aria-controls="profile-edit">✏️ Profil bearbeiten</a>
-                    <a class="btn btn-ghost" href="<?= url('settings.php') ?>">⚙️ Einstellungen</a>
+                    <a class="btn btn-primary" id="profile-edit-open" href="<?= url('profile.php?edit=1') ?>" aria-haspopup="dialog" aria-controls="profile-edit"><?= icon('pencil', 15) ?> Profil bearbeiten</a>
+                    <a class="btn btn-ghost" href="<?= url('settings.php') ?>"><?= icon('settings', 15) ?> Einstellungen</a>
                 </div>
                 <?php endif; ?>
                 <?php if (!$isOwn && $me): ?>
                 <div id="friend-action-box">
                     <?php if ($relation === 'friends'): ?>
-                        <button class="btn btn-success" disabled>✔ Freunde</button>
-                        <button class="btn btn-primary" id="btn-challenge" data-uid="<?= (int)$profile['id'] ?>" title="Zu Tic-Tac-Toe 1v1 herausfordern">🎮 Tic-Tac-Toe</button>
+                        <button class="btn btn-success" disabled><?= icon('check', 15) ?> Freunde</button>
+                        <button class="btn btn-primary" id="btn-challenge" data-uid="<?= (int)$profile['id'] ?>" title="Zu Tic-Tac-Toe 1v1 herausfordern">1v1 Tic-Tac-Toe</button>
                     <?php elseif ($relation === 'outgoing'): ?>
-                        <button class="btn btn-ghost" disabled>Anfrage gesendet ⏳</button>
+                        <button class="btn btn-ghost" disabled>Anfrage gesendet</button>
                     <?php elseif ($relation === 'incoming'): ?>
-                        <a class="btn btn-secondary" href="<?= url('friends.php') ?>">Anfrage beantworten →</a>
+                        <a class="btn btn-secondary" href="<?= url('friends.php') ?>">Anfrage beantworten <?= icon('arrow-right', 14) ?></a>
                     <?php else: ?>
                         <button class="btn btn-primary" id="btn-add-friend" data-uid="<?= (int)$profile['id'] ?>">+ Freund hinzufügen</button>
                     <?php endif; ?>
@@ -241,19 +244,36 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
             </div>
         </div>
 
-        <!-- Statistik -->
-        <div class="stats-grid mb-3">
-            <div class="stat-card"><span class="stat-icon">💠</span><span class="stat-value"><?= nf($profile['total_points']) ?></span><span class="stat-label">Punkte</span></div>
-            <div class="stat-card"><span class="stat-icon">🛍️</span><span class="stat-value"><?= nf(max(0, (int)$profile['total_points'] - (int)$profile['points_spent'])) ?></span><span class="stat-label">Verfügbar</span></div>
-            <div class="stat-card"><span class="stat-icon">🎯</span><span class="stat-value"><?= nf($profile['games_played']) ?></span><span class="stat-label">Partien</span></div>
-            <?= stat_record_card((int)$profile['wins'], (int)$profile['losses'], (int)$profile['draws']) ?>
-            <div class="stat-card"><span class="stat-icon">🏆</span><span class="stat-value"><?= count($unlockedMap) ?>/<?= count($allAch) ?></span><span class="stat-label">Achievements</span></div>
-        </div>
+        <section class="scoreline profile-scoreline" aria-label="Profilstatistiken">
+            <div class="scoreline-item">
+                <span class="scoreline-value"><?= nf($profile['total_points']) ?></span>
+                <span class="scoreline-label">Punkte</span>
+            </div>
+            <div class="scoreline-item">
+                <span class="scoreline-value"><?= nf(max(0, (int)$profile['total_points'] - (int)$profile['points_spent'])) ?></span>
+                <span class="scoreline-label">Verfügbar</span>
+            </div>
+            <div class="scoreline-item">
+                <span class="scoreline-value"><?= nf($profile['games_played']) ?></span>
+                <span class="scoreline-label">Partien</span>
+            </div>
+            <div class="scoreline-item">
+                <span class="scoreline-value"><?= nf($profile['wins']) ?></span>
+                <span class="scoreline-label">Siege</span>
+            </div>
+            <div class="scoreline-item">
+                <span class="scoreline-value"><?= count($unlockedMap) ?><span class="scoreline-sep">/</span><?= count($allAch) ?></span>
+                <span class="scoreline-label">Erfolge</span>
+            </div>
+        </section>
 
         <!-- Schach-Elo -->
         <?php $chessElo = chess_ratings_public((int)$profile['id']); ?>
         <div class="card mb-3">
-            <h3 style="margin-bottom:14px;">♟️ Schach-Elo <span class="text-muted" style="font-size:.8rem; font-weight:500;">Bullet · Blitz · Schnellschach</span></h3>
+            <div class="card-head">
+                <div><h2>Schach-Elo</h2><p class="card-sub">Bullet · Blitz · Schnellschach</p></div>
+                <a class="card-link" href="<?= url('games/chess/') ?>">Zum Schach <?= icon('arrow-right', 13) ?></a>
+            </div>
             <div class="chess-elo-row">
                 <?php foreach ([['bullet', 'Bullet'], ['blitz', 'Blitz'], ['rapid', 'Schnellschach']] as [$eloKey, $eloLabel]): ?>
                 <div class="chess-elo-item">
@@ -270,21 +290,21 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
             </div>
         </div>
 
-        <div class="grid-2">
-            <div>
+        <div class="profile-grid">
+            <div class="profile-main">
                 <!-- Bestleistungen -->
                 <div class="card mb-3">
-                    <h3 style="margin-bottom:14px;">🏅 Persönliche Bestleistungen</h3>
+                    <div class="card-head"><h2>Persönliche Bestleistungen</h2></div>
                     <?php if ($bests): ?>
                     <div class="table-scroll">
                     <table class="lb-table">
                         <tbody>
                         <?php foreach ($bests as $b): ?>
                             <tr>
-                                <td style="width:52px;"><span style="font-size:1.5rem;"><?= game_icon($b['game']['cover_key']) ?></span></td>
+                                <td class="cell-mark"><span class="dash-game-mark" aria-hidden="true"><?= game_art((string)$b['game']['cover_key']) ?></span></td>
                                 <td><a href="<?= game_url($b['game']['game_key']) ?>"><strong><?= e($b['game']['name']) ?></strong></a><br>
-                                    <span class="text-muted" style="font-size:.8rem;"><?= (int)$b['rounds'] ?> Partien · <?= e($b['game']['score_label']) ?></span></td>
-                                <td style="text-align:right;"><strong style="color:var(--accent-2); font-size:1.05rem;"><?= $b['value'] ?></strong></td>
+                                    <span class="text-muted cell-label"><?= (int)$b['rounds'] ?> Partien · <?= e($b['game']['score_label']) ?></span></td>
+                                <td class="cell-num"><strong><?= $b['value'] ?></strong></td>
                             </tr>
                         <?php endforeach; ?>
                         </tbody>
@@ -297,23 +317,23 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
 
                 <!-- Letzte Partien -->
                 <div class="card">
-                    <h3 style="margin-bottom:14px;">⏱️ Letzte Partien</h3>
+                    <div class="card-head"><h2>Letzte Partien</h2></div>
                     <?php if ($recentGames): ?>
                     <div class="table-scroll">
                     <table class="lb-table">
                         <tbody>
                         <?php foreach ($recentGames as $g): ?>
                             <tr>
-                                <td style="width:44px;"><span style="font-size:1.25rem;"><?= game_icon($g['cover_key']) ?></span></td>
+                                <td class="cell-mark"><span class="dash-game-mark" aria-hidden="true"><?= game_art((string)$g['cover_key']) ?></span></td>
                                 <td>
                                     <strong><?= e($g['name']) ?></strong>
                                     <span class="badge badge-<?= e($g['difficulty']) ?>" style="margin-left:6px;"><?= e(difficulty_label($g['difficulty'])) ?></span><br>
-                                    <?php if (!empty($g['assisted'])): ?><span class="badge badge-ach" title="Mit gekauften Tipps gespielt">💡 Tipp</span><br><?php endif; ?>
-                                    <span class="text-muted" style="font-size:.8rem;"><?= time_ago($g['created_at']) ?></span>
+                                    <?php if (!empty($g['assisted'])): ?><span class="badge badge-ach" title="Mit gekauften Tipps gespielt">Tipp-Hilfe</span><br><?php endif; ?>
+                                    <span class="text-muted cell-label"><?= time_ago($g['created_at']) ?></span>
                                 </td>
-                                <td style="text-align:right;">
+                                <td class="cell-num">
                                     <strong><?= $g['game_key'] === 'sudoku' ? format_time((int)$g['score_value']) : nf($g['score_value']) ?></strong><br>
-                                    <span class="text-success" style="font-size:.8rem;"><?= $g['won'] ? '✔ gewonnen' : '' ?></span>
+                                    <span class="text-success cell-label"><?= $g['won'] ? 'gewonnen' : '' ?></span>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -330,7 +350,9 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                 <!-- Achievements -->
                 <?php $achOverview = achievement_overview((int)$profile['id']); ?>
                 <div class="card mb-3">
-                    <h3 style="margin-bottom:6px;">🏆 Achievements (<?= (int)$achOverview['unlocked'] ?>/<?= (int)$achOverview['total'] ?>)</h3>
+                    <div class="card-head">
+                        <div><h2>Erfolge</h2><p class="card-sub"><?= (int)$achOverview['unlocked'] ?> von <?= (int)$achOverview['total'] ?> freigeschaltet</p></div>
+                    </div>
                     <p class="text-muted" style="font-size:.82rem; margin:0 0 14px;">
                         Nach Spiel gruppiert – tippe auf ein Spiel, um alle Erfolge und die noch fehlenden zu sehen.
                     </p>
@@ -343,21 +365,21 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                         ?>
                         <details class="ach-group<?= $gDoneAll ? ' complete' : '' ?>">
                             <summary>
-                                <span class="ach-group-icon" aria-hidden="true"><?= $group['icon'] ?></span>
+                                <span class="ach-group-icon" aria-hidden="true"><?= game_art((string)($group['game_key'] ?? 'default')) ?></span>
                                 <span class="ach-group-name"><?= e($group['name']) ?></span>
                                 <span class="ach-group-count"><?= $gDone ?>/<?= $gTotal ?></span>
                                 <span class="ach-group-bar" aria-hidden="true"><span style="width:<?= $gPct ?>%"></span></span>
-                                <span class="ach-group-state" aria-hidden="true"><?= $gDoneAll ? '✔' : '' ?></span>
+                                <span class="ach-group-state" aria-hidden="true"><?= $gDoneAll ? icon('check', 12) : '' ?></span>
                                 <span class="ach-group-caret" aria-hidden="true">▾</span>
                             </summary>
                             <div class="ach-grid">
                                 <?php foreach ($group['items'] as $a): $unlocked = !empty($a['unlocked']); ?>
                                 <div class="ach-card <?= $unlocked ? '' : 'locked' ?>" title="<?= $unlocked ? 'Freigeschaltet am ' . date('d.m.Y', strtotime($unlockedMap[(int)$a['id']])) : 'Noch gesperrt' ?>">
-                                    <div class="ach-icon"><?= $unlocked ? $a['icon'] : '🔒' ?></div>
+                                    <div class="ach-icon"><?= $unlocked ? icon('trophy', 16) : icon('lock', 15) ?></div>
                                     <div>
                                         <h4><?= e($a['name']) ?></h4>
                                         <p><?= e($a['description']) ?></p>
-                                        <span class="ach-xp"><?= $unlocked ? '✔ geschafft' : '+' . (int)$a['xp_reward'] . ' XP' ?></span>
+                                        <span class="ach-xp"><?= $unlocked ? 'geschafft' : '+' . (int)$a['xp_reward'] . ' XP' ?></span>
                                     </div>
                                 </div>
                                 <?php endforeach; ?>
@@ -385,10 +407,10 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                 $avatarNames[(string)($avatarItem['avatar_value'] ?? '')] = (string)$avatarItem['name'];
             }
             $peSections = [
-                'avatar_frame'  => ['title' => 'Avatar-Rahmen', 'icon' => '🖼️', 'empty' => 'Kein Rahmen'],
-                'profile_theme' => ['title' => 'Profil-Theme', 'icon' => '🎨', 'empty' => 'Standard'],
-                'title'         => ['title' => 'Titel', 'icon' => '🏷️', 'empty' => 'Kein Titel'],
-                'name_effect'   => ['title' => 'Nameneffekt', 'icon' => '✨', 'empty' => 'Kein Effekt'],
+                'avatar_frame'  => ['title' => 'Avatar-Rahmen', 'icon' => 'user', 'empty' => 'Kein Rahmen'],
+                'profile_theme' => ['title' => 'Profil-Theme', 'icon' => 'grid', 'empty' => 'Standard'],
+                'title'         => ['title' => 'Titel', 'icon' => 'spark', 'empty' => 'Kein Titel'],
+                'name_effect'   => ['title' => 'Nameneffekt', 'icon' => 'bolt', 'empty' => 'Kein Effekt'],
             ];
             $ownsShowcase = isset($ownedKeys['showcase_pin']);
             $hasOwnedExtras = $ownsShowcase || $ownedBySlot !== [];
@@ -397,16 +419,16 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
           <div class="modal-box profile-edit-box">
             <div class="profile-edit-head">
               <div>
-                <h3 id="profile-edit-title">✏️ Profil bearbeiten</h3>
+                <h3 id="profile-edit-title">Profil bearbeiten</h3>
                 <p class="text-muted" style="margin:4px 0 0; font-size:.88rem;">Wähle aus, was du aus deinen gekauften Kosmetik-Artikeln tragen möchtest.</p>
               </div>
-              <a class="btn btn-ghost btn-sm" href="<?= url('profile.php') ?>" data-profile-edit-close aria-label="Schließen">✕</a>
+              <a class="btn btn-ghost btn-sm" href="<?= url('profile.php') ?>" data-profile-edit-close aria-label="Schließen"><?= icon('close', 15) ?></a>
             </div>
 
             <?= $alerts ?>
 
             <section class="pe-section">
-              <h4>🎨 Avatarfarbe</h4>
+              <h4>Avatarfarbe</h4>
               <form method="post" action="<?= url('profile.php') ?>">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="avatar">
@@ -419,7 +441,7 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                   <button type="submit" name="preset" value="<?= e($preset) ?>" class="pe-tile pe-avatar<?= $active ? ' is-active' : '' ?>" aria-pressed="<?= $active ? 'true' : 'false' ?>">
                     <?= avatar_html($pv, 46) ?>
                     <span class="pe-name"><?= e($avatarNames[$preset] ?? $preset) ?></span>
-                    <?php if ($active): ?><span class="pe-state">✓ Aktiv</span><?php endif; ?>
+                    <?php if ($active): ?><span class="pe-state"><?= icon('check', 11) ?> Aktiv</span><?php endif; ?>
                   </button>
                   <?php endforeach; ?>
                 </div>
@@ -432,14 +454,14 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                 $current = (string)($profile['cosmetics'][$slot] ?? '');
             ?>
             <section class="pe-section">
-              <h4><?= $section['icon'] ?> <?= e($section['title']) ?></h4>
+              <h4><?= icon($section['icon'], 14) ?> <?= e($section['title']) ?></h4>
               <div class="pe-grid">
                 <?php foreach ($items as $item): $key = (string)$item['key']; $active = $current === $key; ?>
                   <?php if ($active): ?>
                   <div class="pe-tile is-active" aria-current="true">
                     <span class="pe-preview"><?= store_cosmetic_preview($item) ?></span>
                     <span class="pe-name"><?= e((string)$item['name']) ?></span>
-                    <span class="pe-state">✓ Aktiv</span>
+                    <span class="pe-state"><?= icon('check', 11) ?> Aktiv</span>
                   </div>
                   <?php else: ?>
                   <form method="post" action="<?= url('profile.php') ?>">
@@ -455,9 +477,9 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                 <?php endforeach; ?>
                 <?php if ($current === ''): ?>
                 <div class="pe-tile pe-tile-none is-active" aria-current="true">
-                  <span class="pe-preview">∅</span>
+                  <span class="pe-preview">–</span>
                   <span class="pe-name"><?= e($section['empty']) ?></span>
-                  <span class="pe-state">✓ Aktiv</span>
+                  <span class="pe-state"><?= icon('check', 11) ?> Aktiv</span>
                 </div>
                 <?php else: ?>
                 <form method="post" action="<?= url('profile.php') ?>">
@@ -465,7 +487,7 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                   <input type="hidden" name="action" value="cosmetic_unequip">
                   <input type="hidden" name="slot" value="<?= e($slot) ?>">
                   <button type="submit" class="pe-tile pe-tile-none">
-                    <span class="pe-preview">∅</span>
+                    <span class="pe-preview">–</span>
                     <span class="pe-name"><?= e($section['empty']) ?></span>
                   </button>
                 </form>
@@ -476,7 +498,7 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
 
             <?php if ($ownsShowcase): ?>
             <section class="pe-section">
-              <h4>📌 Lieblingsspiel</h4>
+              <h4>Lieblingsspiel</h4>
               <?php if ($showcaseEquipped): ?>
               <form method="post" action="<?= url('profile.php') ?>" class="pe-showcase-form">
                 <?= csrf_field() ?>
@@ -500,7 +522,7 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="cosmetic_equip">
                 <input type="hidden" name="item" value="showcase_pin">
-                <button type="submit" class="btn btn-secondary btn-sm">📌 Pin anzeigen</button>
+                <button type="submit" class="btn btn-secondary btn-sm"><?= icon('target', 13) ?> Pin anzeigen</button>
               </form>
               <?php endif; ?>
             </section>
@@ -515,7 +537,7 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
 
             <div class="modal-actions profile-edit-actions">
               <a class="btn btn-ghost" href="<?= url('profile.php') ?>" data-profile-edit-close>Schließen</a>
-              <a class="btn btn-secondary" href="<?= url('shop.php?tab=style') ?>">🛍️ Zum Shop</a>
+              <a class="btn btn-secondary" href="<?= url('shop.php?tab=style') ?>"><?= icon('store', 14) ?> Zum Shop</a>
             </div>
           </div>
         </div>
@@ -534,7 +556,7 @@ document.getElementById('btn-add-friend')?.addEventListener('click', async funct
     const res = await Platform.post('/friends.php', { action: 'send', user_id: <?= (int)$profile['id'] ?> });
     if (res.ok) {
         Platform.toast(res.message || 'Anfrage gesendet!', 'success');
-        btn.textContent = 'Anfrage gesendet ⏳';
+        btn.textContent = 'Anfrage gesendet';
     } else {
         Platform.toast(res.error || 'Fehler beim Senden.', 'error');
         btn.disabled = false;
@@ -553,11 +575,11 @@ document.getElementById('btn-challenge')?.addEventListener('click', async functi
     const res = await Platform.post('/invites.php', { action: 'send', user_id: <?= (int)$profile['id'] ?>, game_key: 'tic-tac-toe' });
     if (res.ok) {
         Platform.toast(res.message || 'Herausforderung gesendet!', 'success');
-        btn.textContent = '🎮 Tic-Tac-Toe';
+        btn.textContent = '1v1 Tic-Tac-Toe';
         btn.disabled = false;
     } else {
         Platform.toast(res.error || 'Fehler beim Senden.', 'error');
-        btn.textContent = '🎮 Tic-Tac-Toe';
+        btn.textContent = '1v1 Tic-Tac-Toe';
         btn.disabled = false;
     }
 });

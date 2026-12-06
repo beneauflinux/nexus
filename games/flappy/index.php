@@ -25,14 +25,14 @@ page_header([
 
     <?php if (is_logged_in() && ($_GET['daily'] ?? '') === '1'): ?>
     <div class="alert alert-info">
-      📅 <strong>Tages-Challenge:</strong> ein Versuch pro Tag mit demselben Seed für alle.
+      <?= icon('calendar', 14) ?> <strong>Tages-Challenge:</strong> ein Versuch pro Tag mit demselben Seed für alle.
       Die Runde zählt bis Mitternacht.
     </div>
     <?php endif; ?>
 
     <div class="game-topbar">
       <div>
-        <h1>🐤 <span class="grad"><?= e($game['name']) ?></span></h1>
+        <h1><span class="game-title-art" aria-hidden="true"><?= game_art("flappy") ?></span> <?= e($game['name']) ?></h1>
         <p class="flappy-sub">Ein Flügelschlag, ein Tipp zu viel – fliege durch die Lücken zwischen den Röhren. Wie viele schaffst du in einer Runde?</p>
       </div>
       <div class="hud">
@@ -42,7 +42,7 @@ page_header([
     </div>
 
     <div class="flappy-toolbar">
-      <button type="button" class="btn btn-primary btn-sm" id="flappy-start">▶ Start</button>
+      <button type="button" class="btn btn-primary btn-sm" id="flappy-start"><?= icon("play", 12) ?> Start</button>
       <div class="flappy-diff" id="flappy-diff" role="group" aria-label="Schwierigkeit">
         <button type="button" class="diff-btn" data-diff="easy">Leicht</button>
         <button type="button" class="diff-btn active" data-diff="medium" aria-pressed="true">Normal</button>
@@ -56,15 +56,6 @@ page_header([
       <canvas id="flappy-canvas" class="flappy-canvas" width="360" height="640"
               aria-label="Flattervogel: Spielfeld mit Röhren. Tippen, klicken oder Leertaste für einen Flügelschlag."></canvas>
 
-      <!-- Overlay liegt in der Bühne, damit es im Vollbild sichtbar bleibt. -->
-      <div class="flappy-overlay" id="flappy-overlay" hidden>
-        <div class="flappy-modal" role="dialog" aria-modal="true" aria-labelledby="flappy-ov-title">
-          <h2 id="flappy-ov-title">Runde beendet</h2>
-          <div class="flappy-ov-facts" id="flappy-ov-facts"></div>
-          <div class="alert alert-success" id="flappy-ov-reward" hidden></div>
-          <div class="flappy-ov-actions" id="flappy-ov-actions"></div>
-        </div>
-      </div>
     </div>
 
     <aside class="flappy-side">
@@ -76,7 +67,7 @@ page_header([
         <li><span>Jede durchflogene Lücke zählt eine Röhre – die Bestleistung landet in der Rangliste.</span></li>
         <li><span><strong>Schwer</strong> bringt 25 % mehr Punkte, <strong>Leicht</strong> 25 % weniger – die Bestwerte werden je Stufe getrennt geführt.</span></li>
       </ul>
-      <p class="flappy-tip">💡 Jede Runde wird serverseitig aus dem Seed und deinen Flügelschlägen nachgespielt – der Punktewert lässt sich also nicht fälschen.</p>
+      <p class="flappy-tip"><?= icon("info", 13) ?> Jede Runde wird serverseitig aus dem Seed und deinen Flügelschlägen nachgespielt – der Punktewert lässt sich also nicht fälschen.</p>
     </aside>
 
   </div>

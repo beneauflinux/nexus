@@ -21,7 +21,7 @@
   const AI_DELAY = 400; // Denkpause der KI in ms (ca. 400 ms, leicht variierend)
 
   const DIFF_LABELS = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer' };
-  const RESULT_TITLES = { win: 'Sieg! 🎉', draw: 'Unentschieden 🤝', loss: 'Niederlage 😔' };
+  const RESULT_TITLES = { win: 'Sieg!', draw: 'Unentschieden', loss: 'Niederlage' };
 
   // Alle 8 Gewinnlinien (Reihen, Spalten, Diagonalen)
   const LINES = [
@@ -39,6 +39,7 @@
     toast: function () {},
     confirm: async function () { return false; },
   };
+  const Result = window.GameResult;
 
   // ------------------------------------------------------------ Spielzustand
 
@@ -287,14 +288,15 @@
 
     S.stats[outcome]++;
     renderStats();
-    showResultPanel(outcome, true);
-
     const token = S.token;
     S.token = null;
-    if (token) submitVerifiedRound(token, myRound);
+    if (token) submitVerifiedRound(token, myRound, outcome);
+    else showTttResult(outcome, null, Platform.isGuest
+      ? Result.guestNote()
+      : 'Diese Runde lief ohne Serverprüfung – keine Punkte.');
   }
 
-  async function submitVerifiedRound(token, myRound) {
+  async function submitVerifiedRound(token, myRound, outcome) {
     // Der Server verlangt mindestens 3 s Rundenzeit (ganze Sekunden). Die
     // Session entsteht erst nach dem Start-Request, deshalb mit Puffer warten,
     // damit ehrliche schnelle Runden nicht an der Rundung scheitern.
@@ -311,14 +313,7 @@
       awarded = null;
     }
     if (myRound !== S.roundSeq) return;
-    if (awarded && typeof awarded.points === 'number') {
-      els.resultPoints.textContent =
-        '+' + awarded.points + ' Punkte' +
-        (awarded.xp ? ' · +' + awarded.xp + ' XP' : '');
-      els.resultPoints.classList.add('has-points');
-    } else {
-      els.resultPoints.textContent = 'Punkte konnten nicht gespeichert werden.';
-    }
+    showTttResult(outcome, awarded, awarded ? '' : 'Die Wertung konnte nicht gespeichert werden.');
   }
 
   // ------------------------------------------------------------ DOM & Rendering
@@ -337,11 +332,6 @@
       board: root.querySelector('#ttt-board'),
       legend: root.querySelector('#ttt-legend'),
       restart: root.querySelector('#ttt-restart'),
-      result: root.querySelector('#ttt-result'),
-      resultTitle: root.querySelector('#ttt-result-title'),
-      resultPoints: root.querySelector('#ttt-result-points'),
-      next: root.querySelector('#ttt-next'),
-      chooseDiff: root.querySelector('#ttt-choose-diff'),
       statWin: root.querySelector('#ttt-stat-win'),
       statDraw: root.querySelector('#ttt-stat-draw'),
       statLoss: root.querySelector('#ttt-stat-loss'),
@@ -371,9 +361,7 @@
       setDifficulty(btn.dataset.diff);
     });
 
-    els.next.addEventListener('click', beginRound);
     els.restart.addEventListener('click', beginRound);
-    els.chooseDiff.addEventListener('click', focusDifficultyPicker);
   }
 
   /** Zellen-Markierung setzen (mit Pop-in-Animation via CSS). */
@@ -458,7 +446,7 @@
     S.token = null;
 
     clearCells();
-    els.result.hidden = true;
+    Result.hide();
     els.hudRound.textContent = String(S.roundNumber);
 
     if (Platform.isGuest) {
@@ -552,22 +540,30 @@
 
     S.stats[outcome]++;
     renderStats();
-    showResultPanel(outcome, false);
+    showTttResult(outcome, null, Platform.isGuest
+      ? Result.guestNote()
+      : 'Diese Runde lief ohne Serverprüfung – keine Punkte.');
   }
 
-  /** Inline-Ergebnispanel unter dem Brett anzeigen. */
-  function showResultPanel(outcome, rated) {
-    els.result.className = 'ttt-result ' + outcome;
-    els.resultTitle.textContent = RESULT_TITLES[outcome];
-    if (Platform.isGuest) {
-      els.resultPoints.textContent = 'Gastmodus – Punkte werden nicht gespeichert.';
-    } else if (rated) {
-      els.resultPoints.textContent = 'Punkte werden übertragen…';
-    } else {
-      els.resultPoints.textContent = 'Ungewertete Runde (Server nicht erreichbar).';
-    }
-    els.resultPoints.classList.remove('has-points');
-    els.result.hidden = false;
+  /** Gemeinsamer Result-Hub für KI-Partien. */
+  function showTttResult(outcome, awarded, note) {
+    Result.show({
+      gameKey: GAME_KEY,
+      difficulty: S.difficulty,
+      tone: outcome === 'win' ? 'win' : (outcome === 'draw' ? 'draw' : 'loss'),
+      title: RESULT_TITLES[outcome] || 'Runde beendet',
+      subtitle: 'Gegen den Computer.',
+      stats: [
+        { label: 'Modus', value: 'Gegen Computer' },
+        { label: 'Stufe', value: DIFF_LABELS[S.difficulty] || 'Mittel' },
+      ],
+      rewardHtml: Result.rewardHtml(awarded),
+      note: note,
+      actions: [
+        { label: 'Nächste Runde', variant: 'primary', onClick: beginRound },
+        { label: 'Schwierigkeit wählen', onClick: focusDifficultyPicker },
+      ],
+    });
   }
 
   /** "Schwierigkeit wählen": zum Picker scrollen + kurzer Highlight-Puls. */

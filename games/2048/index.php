@@ -20,12 +20,12 @@ page_header([
   <div class="container game-shell gp-2048" data-best="<?= (int)$g2048Best ?>">
 
     <?php if (!current_user()): ?>
-    <div class="guest-banner">🕵️ <strong>Gastmodus:</strong> Punkte und Spielstände werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
+    <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong> Punkte und Spielstände werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
     <?php endif; ?>
 
     <div class="game-topbar">
       <div>
-        <h1>🧊 2048</h1>
+        <h1><span class="game-title-art" aria-hidden="true"><?= game_art("g2048") ?></span> 2048</h1>
         <p class="text-muted mb-0" style="font-size:.9rem;">Verschiebe Kacheln mit den <strong>Pfeiltasten</strong>, <strong>WASD</strong> oder per <strong>Wisch-Geste</strong>. Gleiche Zahlen verschmelzen – Ziel: die 2048!</p>
       </div>
       <div class="hud">
@@ -36,8 +36,8 @@ page_header([
     </div>
 
     <div class="gp-actions">
-      <button type="button" id="btn-new" class="btn btn-secondary btn-sm">🔄 Neues Spiel</button>
-      <button type="button" id="btn-finish" class="btn btn-ghost btn-sm" disabled>🏁 Runde beenden</button>
+      <button type="button" id="btn-new" class="btn btn-secondary btn-sm"><?= icon("refresh", 13) ?> Neues Spiel</button>
+      <button type="button" id="btn-finish" class="btn btn-ghost btn-sm" disabled><?= icon("check", 13) ?> Runde beenden</button>
     </div>
 
     <div class="gp-board-wrap">
@@ -53,30 +53,11 @@ page_header([
         <button type="button" data-dir="0" aria-label="Nach oben">▲</button>
         <button type="button" data-dir="3" aria-label="Nach links">◀</button>
         <button type="button" data-dir="2" aria-label="Nach unten">▼</button>
-        <button type="button" data-dir="1" aria-label="Nach rechts">▶</button>
+        <button type="button" data-dir="1" aria-label="Nach rechts"><?= icon("play", 12) ?></button>
       </div>
     </div>
 
     <p class="text-muted center" style="font-size:.82rem;">Dein Spielstand wird automatisch gespeichert – du kannst jederzeit weitermachen.</p>
-
-    <!-- Spiel-Vorbei-Overlay (Game Over / 2048 erreicht / Runde beendet) -->
-    <div class="gp-result" id="overlay" hidden>
-      <div class="gp-result-box">
-        <div id="ov-icon" style="font-size:3rem;">🏁</div>
-        <h2 id="ov-title">Runde beendet</h2>
-        <p id="ov-sub" class="text-muted"></p>
-
-        <div class="stats-grid" style="grid-template-columns:repeat(3,1fr);">
-          <div class="stat-card"><span class="stat-label">Score</span><span class="stat-value" id="ov-score">0</span></div>
-          <div class="stat-card"><span class="stat-label">Höchste Kachel</span><span class="stat-value" id="ov-tile">–</span></div>
-          <div class="stat-card"><span class="stat-label">Zeit</span><span class="stat-value" id="ov-time">0:00</span></div>
-        </div>
-
-        <div id="ov-reward" class="alert alert-success mt-2" hidden></div>
-
-        <div class="flex gap-1 mt-2" id="ov-actions" style="justify-content:center;"></div>
-      </div>
-    </div>
 
   </div>
 </main>

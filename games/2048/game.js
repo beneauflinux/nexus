@@ -12,6 +12,7 @@
     const GAME_KEY = 'g2048';
     const $ = (id) => document.getElementById(id);
     const P = window.Platform;
+    const Result = window.GameResult;
 
     // ------------------------------------------------------------- Zustand
     const S = {
@@ -341,7 +342,7 @@
         S.winShown = false;
         S.finished = false;
         S.maxTile = 0;
-        $('overlay').hidden = true;
+        Result.hide();
 
         S.started = true;
 
@@ -398,75 +399,57 @@
     function showWin() {
         if (S.winShown || S.finished) return;
         S.winShown = true;
-        $('ov-icon').textContent = '🎉';
-        $('ov-title').textContent = 'Du hast 2048 erreicht!';
-        $('ov-sub').textContent = 'Kämpfe weiter für einen höheren Score – oder beende die Runde.';
-        fillStats();
-        const actions = $('ov-actions');
-        actions.innerHTML = '';
-        const cont = document.createElement('button');
-        cont.className = 'btn btn-primary';
-        cont.textContent = '▶ Weiterspielen';
-        cont.addEventListener('click', () => { $('overlay').hidden = true; });
-        const fin = document.createElement('button');
-        fin.className = 'btn btn-ghost';
-        fin.textContent = '🏁 Runde beenden';
-        fin.addEventListener('click', () => finishRound('won'));
-        actions.appendChild(cont);
-        actions.appendChild(fin);
-        $('ov-reward').hidden = true;
-        $('overlay').hidden = false;
+        Result.show({
+            gameKey: GAME_KEY,
+            tone: 'win',
+            kicker: '2048 erreicht',
+            title: 'Du hast 2048 erreicht!',
+            subtitle: 'Kämpfe weiter für einen höheren Score – oder beende die Runde.',
+            stats: resultStats(),
+            actions: [
+                { label: 'Weiterspielen', variant: 'primary' },
+                { label: 'Runde beenden', onClick: () => finishRound('won') },
+            ],
+            autoActions: false,
+        });
     }
 
-    function fillStats() {
-        $('ov-score').textContent = S.score.toLocaleString('de-DE');
+    function resultStats() {
         const maxTile = S.maxTile || Math.max(0, ...S.grid);
-        $('ov-tile').textContent = maxTile || '–';
-        $('ov-time').textContent = P.formatTime(S.duration);
+        return [
+            { label: 'Score', value: S.score.toLocaleString('de-DE') },
+            { label: 'Höchste Kachel', value: maxTile || '–' },
+            { label: 'Zeit', value: P.formatTime(S.duration) },
+        ];
     }
 
     function showResult(reason, awarded) {
-        const icons = { gameover: '💀', won: '🎉', manual: '🏁' };
         const titles = {
             gameover: 'Spiel vorbei!',
             won: '2048 gemeistert!',
             manual: 'Runde beendet',
         };
-        $('ov-icon').textContent = icons[reason] || '🏁';
-        $('ov-title').textContent = titles[reason] || 'Runde beendet';
-        $('ov-sub').textContent = reason === 'gameover'
-            ? 'Kein Zug mehr möglich. Starte ein neues Spiel!'
-            : 'Ergebnis wurde gespeichert.';
-
-        fillStats();
-
-        const reward = $('ov-reward');
-        if (awarded && awarded.points > 0) {
-            let html = '💠 <strong>+' + awarded.points + ' Punkte</strong> · +' + awarded.xp + ' XP';
-            if (awarded.personal_best) html += '<br>🚀 Neuer persönlicher Rekord!';
-            if (awarded.level_up) html += '<br>⭐ Level-Up! Level ' + awarded.level + '!';
-            (awarded.achievements || []).forEach(a => { html += '<br>' + a.icon + ' <strong>' + a.name + '</strong>'; });
-            reward.innerHTML = html;
-            reward.hidden = false;
-        } else {
-            reward.hidden = true;
+        let note = '';
+        if (P.isGuest) {
+            note = Result.guestNote({ localBest: true });
+        } else if (!awarded) {
+            note = 'Die Wertung konnte nicht gespeichert werden.';
         }
 
-        const actions = $('ov-actions');
-        actions.innerHTML = '';
-        const again = document.createElement('button');
-        again.className = 'btn btn-primary';
-        again.textContent = '🔄 Neues Spiel';
-        again.addEventListener('click', () => newGame(true));
-        actions.appendChild(again);
-
-        const toOverview = document.createElement('a');
-        toOverview.className = 'btn btn-ghost';
-        toOverview.href = P.url('games.php');
-        toOverview.textContent = '📚 Zur Spieleübersicht';
-        actions.appendChild(toOverview);
-
-        $('overlay').hidden = false;
+        Result.show({
+            gameKey: GAME_KEY,
+            tone: reason === 'gameover' ? 'loss' : 'win',
+            title: titles[reason] || 'Runde beendet',
+            subtitle: reason === 'gameover'
+                ? 'Kein Zug mehr möglich. Starte ein neues Spiel!'
+                : 'Deine Runde ist abgeschlossen.',
+            stats: resultStats(),
+            rewardHtml: Result.rewardHtml(awarded),
+            note: note,
+            actions: [
+                { label: 'Neues Spiel', variant: 'primary', onClick: () => newGame(true) },
+            ],
+        });
         updateHud();
     }
 
@@ -474,7 +457,7 @@
 
     document.addEventListener('keydown', (e) => {
         if (root.offsetParent === null) return;
-        if (!$('overlay').hidden) return;               // Overlay offen → keine Züge
+        if (Result.isOpen()) return;                     // Result-Hub offen → keine Züge
         const tag = (e.target.tagName || '').toLowerCase();
         if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
@@ -534,7 +517,7 @@
             if (resumable) {
                 const go = await P.confirm(
                     'Dein gespeichertes 2048-Spiel (Score: ' + (state.score || 0).toLocaleString('de-DE') + ') wurde gefunden – fortsetzen?',
-                    { title: 'Spielstand gefunden', okLabel: 'Fortsetzen ▶', cancelLabel: 'Neues Spiel' }
+                    { title: 'Spielstand gefunden', okLabel: 'Fortsetzen', cancelLabel: 'Neues Spiel' }
                 );
                 if (go) {
                     S.grid = state.grid.slice();

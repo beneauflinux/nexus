@@ -24,7 +24,7 @@
   const MIN_ROUND_MS = 3600; // Server verlangt mindestens 3 s Rundenzeit
 
   const DIFF_LABELS = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer' };
-  const RESULT_TITLES = { win: 'Sieg! 🎉', draw: 'Unentschieden 🤝', loss: 'Niederlage 😔' };
+  const RESULT_TITLES = { win: 'Sieg!', draw: 'Unentschieden', loss: 'Niederlage' };
 
   const Platform = window.Platform || {
     isGuest: true,
@@ -34,6 +34,7 @@
     toast: function () {},
     confirm: async function () { return false; },
   };
+  const Result = window.GameResult;
 
   // ------------------------------------------------------------ Spielzustand
 
@@ -269,14 +270,15 @@
     markWinLine(Array.isArray(res.line) ? res.line : null, outcome);
     S.stats[outcome]++;
     renderStats();
-    showResultPanel(outcome);
-
     const token = S.token;
     S.token = null;
-    if (token) submitVerifiedRound(token, myRound);
+    if (token) submitVerifiedRound(token, myRound, outcome);
+    else showConnectResult(outcome, null, Platform.isGuest
+      ? Result.guestNote()
+      : 'Diese Runde lief ohne Serverprüfung – keine Punkte.');
   }
 
-  async function submitVerifiedRound(token, myRound) {
+  async function submitVerifiedRound(token, myRound, outcome) {
     const elapsed = Date.now() - S.roundStartedAt;
     if (elapsed < MIN_ROUND_MS) {
       await new Promise(function (resolve) { setTimeout(resolve, MIN_ROUND_MS - elapsed); });
@@ -287,13 +289,7 @@
     try { awarded = await Platform.submitResult(token, {}); } catch (e) { awarded = null; }
     if (myRound !== S.roundSeq) return;
 
-    if (awarded && typeof awarded.points === 'number') {
-      els.resultPoints.textContent = '+' + awarded.points + ' Punkte'
-        + (awarded.xp ? ' · +' + awarded.xp + ' XP' : '');
-      els.resultPoints.classList.add('has-points');
-    } else {
-      els.resultPoints.textContent = 'Punkte konnten nicht gespeichert werden.';
-    }
+    showConnectResult(outcome, awarded, awarded ? '' : 'Die Wertung konnte nicht gespeichert werden.');
   }
 
   // ------------------------------------------------------------ DOM & Rendering
@@ -310,16 +306,10 @@
       diffGroup: root.querySelector('#cf-diff-group'),
       status: root.querySelector('#cf-status'),
       dailyBanner: root.querySelector('#cf-daily-banner'),
-      dailyLink: root.querySelector('#cf-daily-link'),
       board: root.querySelector('#cf-board'),
       dropbar: root.querySelector('#cf-dropbar'),
       legend: root.querySelector('#cf-legend'),
       restart: root.querySelector('#cf-restart'),
-      result: root.querySelector('#cf-result'),
-      resultTitle: root.querySelector('#cf-result-title'),
-      resultPoints: root.querySelector('#cf-result-points'),
-      next: root.querySelector('#cf-next'),
-      chooseDiff: root.querySelector('#cf-choose-diff'),
       statWin: root.querySelector('#cf-stat-win'),
       statDraw: root.querySelector('#cf-stat-draw'),
       statLoss: root.querySelector('#cf-stat-loss'),
@@ -387,9 +377,7 @@
       if (btn) setDifficulty(btn.dataset.diff);
     });
 
-    els.next.addEventListener('click', beginRound);
     els.restart.addEventListener('click', beginRound);
-    els.chooseDiff.addEventListener('click', focusDifficultyPicker);
   }
 
   function highlightColumn(col) {
@@ -495,14 +483,29 @@
     els.legend.innerHTML = 'Du: <b class="you">' + S.playerSymbol + '</b> · KI: <b class="ki">' + S.aiSymbol + '</b>';
   }
 
-  function showResultPanel(outcome) {
-    els.result.hidden = false;
-    els.resultTitle.textContent = (S.daily ? 'Tages-Challenge: ' : '') + (RESULT_TITLES[outcome] || 'Runde beendet');
-    els.resultTitle.className = 'cf-result-title is-' + outcome;
-    els.resultPoints.textContent = '';
-    els.resultPoints.classList.remove('has-points');
-    els.next.hidden = S.daily;
-    if (els.dailyLink) els.dailyLink.hidden = !S.daily;
+  function showConnectResult(outcome, awarded, note) {
+    const actions = [];
+    if (!S.daily) {
+      actions.push({ label: 'Nächste Runde', variant: 'primary', onClick: beginRound });
+      actions.push({ label: 'Schwierigkeit wählen', onClick: focusDifficultyPicker });
+    }
+
+    Result.show({
+      gameKey: GAME_KEY,
+      difficulty: S.difficulty,
+      daily: S.daily,
+      dailyRank: true,
+      tone: outcome === 'win' ? 'win' : (outcome === 'draw' ? 'draw' : 'loss'),
+      title: (S.daily ? 'Tages-Challenge: ' : '') + (RESULT_TITLES[outcome] || 'Runde beendet'),
+      subtitle: S.daily ? 'Ein Versuch pro Tag.' : 'Gegen den Computer.',
+      stats: [
+        { label: 'Modus', value: S.daily ? 'Tages-Challenge' : 'Gegen Computer' },
+        { label: 'Stufe', value: DIFF_LABELS[S.difficulty] || 'Mittel' },
+      ],
+      rewardHtml: Result.rewardHtml(awarded),
+      note: note,
+      actions: actions,
+    });
   }
 
   /** Hinweis, wenn die Tages-Challenge heute nicht (mehr) spielbar ist. */
@@ -511,13 +514,17 @@
     S.turn = null;
     lockBoard(true);
     setStatus('Tages-Challenge', 'is-done');
-    els.result.hidden = false;
-    els.resultTitle.textContent = 'Tages-Challenge';
-    els.resultTitle.className = 'cf-result-title is-draw';
-    els.resultPoints.textContent = message || 'Heute bereits gespielt.';
-    els.resultPoints.classList.add('has-points');
-    els.next.hidden = true;
-    if (els.dailyLink) els.dailyLink.hidden = false;
+    Result.show({
+      gameKey: GAME_KEY,
+      difficulty: S.difficulty,
+      daily: true,
+      tone: 'neutral',
+      kicker: 'Tages-Challenge',
+      title: 'Tages-Challenge',
+      subtitle: 'Ein Versuch pro Tag.',
+      note: message || 'Heute bereits gespielt.',
+      actions: [{ label: 'Normale Runde', href: Platform.url('games/connect-four/') }],
+    });
   }
 
   function focusDifficultyPicker() {
@@ -558,7 +565,7 @@
     S.token = null;
 
     clearCells();
-    els.result.hidden = true;
+    Result.hide();
     els.hudRound.textContent = String(S.roundNumber);
 
     if (Platform.isGuest) startLocalRound(myRound);
@@ -644,11 +651,9 @@
     S.stats[outcome]++;
     renderStats();
     renderTurn();
-    showResultPanel(outcome);
-
-    els.resultPoints.textContent = Platform.isGuest
-      ? 'Gastmodus – Punkte werden nicht gespeichert.'
-      : '';
+    showConnectResult(outcome, null, Platform.isGuest
+      ? Result.guestNote()
+      : 'Diese Runde lief ohne Serverprüfung – keine Punkte.');
   }
 
   if (document.readyState === 'loading') {
