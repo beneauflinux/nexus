@@ -513,29 +513,43 @@ function meowdoku_fast_search(
     if ($assigned === $total) return min($sizes) >= 2;
     if (++$nodes > $nodeLimit) return false;
 
-    $cells = [];
-    for ($cell = 0; $cell < $total; $cell++) {
-        if ($region[$cell] !== -1) continue;
+    // Nur der Kandidat mit den wenigsten möglichen Regionen wird gebraucht.
+    // Direkt suchen statt alle Kandidaten zu sortieren; bei Gleichstand zählt
+    // wie bisher die kleinere Zelle.
+    $cell = -1;
+    $cellIds = [];
+    $cellOptions = PHP_INT_MAX;
+    $candidateCount = 0;
+    for ($candidate = 0; $candidate < $total; $candidate++) {
+        if ($region[$candidate] !== -1) continue;
         $seen = [];
         $ids = [];
-        foreach (meowdoku_neighbors($cell, $n) as $nb) {
+        foreach (meowdoku_neighbors($candidate, $n) as $nb) {
             $id = $region[$nb];
             if ($id >= 0 && $sizes[$id] < $cap && !isset($seen[$id])) {
                 $seen[$id] = true;
                 $ids[] = $id;
             }
         }
-        if ($ids) $cells[] = [$cell, $ids];
+        if (!$ids) continue;
+        $candidateCount++;
+        $options = count($ids);
+        if ($options < $cellOptions || ($options === $cellOptions && $candidate < $cell)) {
+            $cell = $candidate;
+            $cellIds = $ids;
+            $cellOptions = $options;
+        }
     }
-    if (!$cells) return false;
+    if ($cell < 0) return false;
 
-    $cells = meowdoku_shuffle($cells, $rng);
-    usort($cells, static function (array $a, array $b): int {
-        return count($a[1]) <=> count($b[1]) ?: $a[0] <=> $b[0];
-    });
+    // Die frühere Kandidaten-Mischung hat den RNG-Zustand mitbestimmt. Die
+    // gleiche Anzahl Züge nachziehen, damit die deterministische Levelfolge
+    // unverändert bleibt (die Reihenfolge selbst wird nicht mehr gebraucht).
+    for ($i = $candidateCount - 1; $i > 0; $i--) {
+        rng2048_next($rng);
+    }
 
-    $cell = $cells[0][0];
-    foreach ($cells[0][1] as $id) {
+    foreach ($cellIds as $id) {
         if ($sizes[$id] >= $cap) continue;
         $undo = [];
         $completes = false;
@@ -583,7 +597,7 @@ function meowdoku_fast_search(
  *
  * @return array{n:int,regions:int[],solution:int[]}|null
  */
-function meowdoku_generate_hard_fast(int $seed, int $maxRestarts = 120, int $nodeLimit = 4000): ?array
+function meowdoku_generate_hard_fast(int $seed, int $maxRestarts = 30, int $nodeLimit = 16000): ?array
 {
     // Die 5.242 Kronenlayouts ändern sich nie. Zellindex und Layoutliste nur
     // einmal aufbauen statt bei jedem der 200 Level einer Runde erneut.
@@ -707,7 +721,7 @@ function meowdoku_diversify_hard(array $puzzle, int $seed, int $moves = 8): arra
  *
  * @return array{n:int,regions:int[],solution:int[]}
  */
-function meowdoku_generate(string $difficulty, int $seed, bool $useBank = true, int $maxRestarts = 120, int $nodeLimit = 4000): array
+function meowdoku_generate(string $difficulty, int $seed, bool $useBank = true, int $maxRestarts = 30, int $nodeLimit = 16000): array
 {
     $conf = meowdoku_config($difficulty);
     $n = (int)$conf['n'];

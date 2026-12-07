@@ -169,7 +169,9 @@ $roundValid = true;
 for ($level = 1; $level <= 200; $level++) {
     $seed = meowdoku_level_seed($roundBase, $level);
     $start = microtime(true);
-    $puzzle = meowdoku_generate_hard_fast($seed);
+    // Den Produktionspfad messen: schneller Generator plus deterministischer
+    // Bank-Fallback für Seeds, die ihr Versuchsbudget ausschöpfen.
+    $puzzle = meowdoku_generate('hard', $seed);
     $roundTimes[] = (microtime(true) - $start) * 1000;
     if ($puzzle === null) { $roundFast = false; continue; }
 
