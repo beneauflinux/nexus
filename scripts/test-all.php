@@ -15,6 +15,7 @@
  *   8. scripts/meowdoku-reward-test.php – Sofortgutschrift und keine Doppelzahlung
  *   9. scripts/connect-tracks-selftest.php – Gleiswerk-Bank, Regeln, Wertung
  *  10. scripts/connect-tracks-reward-test.php – Gleiswerk-Belohnungen und API
+ *  11. scripts/admin-ledger-fix-test.php – Ledger-Diagnose und Korrekturvarianten
  *
  * Vorab prüft scripts/anchor-check.php die internen Sprungmarken der App;
  * scripts/quests-test.php prüft die Quest-Rotation und das Login-Geschenk.
@@ -184,6 +185,7 @@ $tests = [
     ['Smoke (Kernabläufe)', 'scripts/smoke.php'],
     ['Reversi 1v1',         'scripts/reversi-vs-test.php'],
     ['Admin-Login',         'scripts/admin-login-test.php'],
+    ['Ledger-Korrektur',    'scripts/admin-ledger-fix-test.php'],
     ['Passwort-Reset',      'scripts/password-reset-test.php'],
     ['Labyrinth-Serverprüfung', 'scripts/maze-test.php'],
     ['Shop & Premium-Gates', 'scripts/store-test.php'],

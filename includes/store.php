@@ -42,6 +42,12 @@ function store_cosmetic_catalog(): array
             'price' => 200, 'min_level' => 5, 'avatar_value' => 'c1',
             'css_class' => 'c1', 'icon' => '🎨',
         ],
+        'avatar_copper' => [
+            'key' => 'avatar_copper', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
+            'name' => 'Kupfer', 'description' => 'Warmer Kupferton mit metallischem Schimmer.',
+            'price' => 300, 'min_level' => 6, 'avatar_value' => 'c7',
+            'css_class' => 'c7', 'icon' => '🟠',
+        ],
         'avatar_ember' => [
             'key' => 'avatar_ember', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
             'name' => 'Glut', 'description' => 'Warmer Ton aus Rot und Orange.',
@@ -116,6 +122,11 @@ function store_cosmetic_catalog(): array
             'name' => 'Sunset', 'description' => 'Warmer Abendhimmel für dein Profil.',
             'price' => 450, 'min_level' => 8, 'css_class' => 'theme-sunset', 'icon' => '🌅',
         ],
+        'theme_copper' => [
+            'key' => 'theme_copper', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Kupfer', 'description' => 'Warme Kupfertöne für dein Profil.',
+            'price' => 600, 'min_level' => 10, 'css_class' => 'theme-copper', 'icon' => '🟤',
+        ],
         'theme_matrix' => [
             'key' => 'theme_matrix', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
             'name' => 'Matrix', 'description' => 'Grüne Schaltkreise und dunkle Tiefe.',
@@ -169,6 +180,11 @@ function store_cosmetic_catalog(): array
             'key' => 'effect_gradient', 'kind' => 'cosmetic', 'slot' => 'name_effect',
             'name' => 'Gradient', 'description' => 'Dein Name fließt durch einen Farbverlauf.',
             'price' => 800, 'min_level' => 15, 'css_class' => 'name-effect-gradient', 'icon' => '🌈',
+        ],
+        'effect_copper' => [
+            'key' => 'effect_copper', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Kupferglanz', 'description' => 'Warmer Metallschimmer um deinen Namen.',
+            'price' => 900, 'min_level' => 14, 'css_class' => 'name-effect-copper', 'icon' => '✨',
         ],
         'effect_pulse' => [
             'key' => 'effect_pulse', 'kind' => 'cosmetic', 'slot' => 'name_effect',

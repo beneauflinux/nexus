@@ -113,6 +113,36 @@ $groups = [
     'boss'  => array_filter($catalog, fn($i) => ($i['kind'] ?? '') === 'boss'),
 ];
 
+// Kosmetik nach Slot gruppieren, damit Farben, Rahmen, Themes usw. nicht
+// durcheinander in einem Raster stehen. Innerhalb einer Gruppe nach Preis.
+$sections = ['' => $groups[$tab]];
+if ($tab === 'style') {
+    $slotLabels = [
+        'avatar_color'  => 'Avatarfarben',
+        'avatar_frame'  => 'Avatar-Rahmen',
+        'profile_theme' => 'Profil-Themes',
+        'title'         => 'Titel',
+        'name_effect'   => 'Namenseffekte',
+        'showcase'      => 'Schaufenster',
+    ];
+    $bySlot = [];
+    $other = [];
+    foreach ($groups['style'] as $item) {
+        $slot = (string)($item['slot'] ?? '');
+        if (isset($slotLabels[$slot])) $bySlot[$slot][] = $item;
+        else $other[] = $item;
+    }
+    $sections = [];
+    foreach ($slotLabels as $slot => $label) {
+        if (empty($bySlot[$slot])) continue;
+        $slotItems = $bySlot[$slot];
+        usort($slotItems, static fn(array $a, array $b): int =>
+            [(int)$a['price'], (string)$a['name']] <=> [(int)$b['price'], (string)$b['name']]);
+        $sections[$label] = $slotItems;
+    }
+    if ($other) $sections['Weitere'] = $other;
+}
+
 function shop_is_equipped(array $item, array $equipped): bool
 {
     $slot = (string)($item['slot'] ?? '');
@@ -176,8 +206,12 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
         <p class="text-muted"><?= $tab === 'games' ? 'Neue Premium-Spiele erscheinen hier, sobald sie fertig sind.' : ($tab === 'boss' ? 'Boss-Modi werden nach und nach für ausgewählte Spiele freigeschaltet.' : 'Schau bald wieder vorbei.') ?></p>
       </div>
     <?php else: ?>
+    <?php foreach ($sections as $sectionTitle => $sectionItems): ?>
+    <?php if ($sectionTitle !== ''): ?>
+      <h2 class="shop-section-title"><?= e($sectionTitle) ?> <span><?= count($sectionItems) ?></span></h2>
+    <?php endif; ?>
     <div class="shop-grid">
-      <?php foreach ($items as $item):
+      <?php foreach ($sectionItems as $item):
           $key = (string)$item['key'];
           $isOwned = ($item['kind'] ?? '') !== 'consumable' && isset($owned[$key]);
           $isEquipped = shop_is_equipped($item, $equipped);
@@ -279,6 +313,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
       </article>
       <?php endforeach; ?>
     </div>
+    <?php endforeach; ?>
     <?php endif; ?>
 
     <div class="shop-footnote text-muted">

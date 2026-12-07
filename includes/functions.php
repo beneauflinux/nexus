@@ -256,7 +256,7 @@ function avatar_presets(): array
 {
     // a1–a6 sind frei; c1–c6 sind Premium-Farben aus dem Shop. Die Prüfung
     // auf Besitz erfolgt beim Speichern bzw. beim Kauf, nicht hier.
-    return ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'];
+    return ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'];
 }
 
 /** Avatar-HTML: Farbverlauf-Kreis mit Initiale */

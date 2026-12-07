@@ -499,6 +499,7 @@ select.input { cursor: pointer; }
 .avatar.c4 { background: #c98390; color: #180a0d; }
 .avatar.c5 { background: #b7c66a; color: #111405; }
 .avatar.c6 { background: #4c5563; color: #f2f3f5; }
+.avatar.c7 { background: linear-gradient(135deg, #d98a4f 0%, #b87333 55%, #8a4a22 100%); color: #1d0f06; }
 
 .avatar.frame-bronze { box-shadow: 0 0 0 2px #b7794b, inset 0 0 0 1px rgba(255,255,255,.18); }
 .avatar.frame-copper { box-shadow: 0 0 0 2px #b87333, inset 0 0 0 1px rgba(255,255,255,.22); }
@@ -1639,6 +1640,7 @@ select.input { cursor: pointer; }
 .profile-view.theme-matrix { --pt-line: #274538; --pt-head-a: #132019; --pt-head-b: #101714; }
 .profile-view.theme-sakura { --pt-line: #45333a; --pt-head-a: #241a1e; --pt-head-b: #18161a; }
 .profile-view.theme-cosmos { --pt-line: #2c3b4e; --pt-head-a: #151e2a; --pt-head-b: #11161d; }
+.profile-view.theme-copper { --pt-line: #4a3527; --pt-head-a: #2a1c13; --pt-head-b: #1a120d; }
 .profile-view.has-theme .profile-card {
   background: linear-gradient(135deg, var(--pt-head-a), var(--pt-head-b));
 }
@@ -1718,6 +1720,7 @@ select.input { cursor: pointer; }
 .name-effect-gradient { background: linear-gradient(90deg, var(--green), var(--blue)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .name-effect-pulse { animation: name-pulse 2.8s ease-in-out infinite; }
 .name-effect-prism { background: linear-gradient(90deg, var(--green), var(--blue), var(--amber), var(--green)); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 5s linear infinite; }
+.name-effect-copper { background: linear-gradient(90deg, #f0c08a, #b87333, #8a4a22, #f0c08a); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 7s linear infinite; }
 @keyframes name-pulse { 0%, 100% { text-shadow: 0 0 0 rgba(54, 211, 153, 0); } 50% { text-shadow: 0 0 14px rgba(54, 211, 153, 0.55); } }
 @keyframes name-prism { to { background-position: 200% center; } }
 
@@ -2064,6 +2067,9 @@ select.input { cursor: pointer; }
 .shop-tab.active { border-bottom-color: var(--green); color: var(--text); }
 .shop-note { margin-bottom: 16px; padding: 11px 13px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-dim); font-size: 0.82rem; }
 .shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr)); gap: 16px; }
+.shop-section-title { display: flex; align-items: center; gap: 8px; margin: 28px 0 14px; font-size: 1.05rem; }
+.shop-section-title:first-of-type { margin-top: 4px; }
+.shop-section-title span { color: var(--muted); font-size: 0.76rem; font-weight: 600; }
 .shop-card { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
 .shop-card.is-owned { border-color: rgba(54, 211, 153, 0.3); }
 .shop-card-preview {
@@ -2089,6 +2095,7 @@ select.input { cursor: pointer; }
 .theme-preview.theme-matrix { background: #12231a; color: var(--green); }
 .theme-preview.theme-sakura { background: #2b1e24; color: #e7b4c1; }
 .theme-preview.theme-cosmos { background: #172433; color: #a9d1ff; }
+.theme-preview.theme-copper { background: linear-gradient(135deg, #3a2417, #1e140e); color: #e8b27a; }
 .shop-empty { padding: 36px 24px; }
 .shop-footnote { margin: 24px 0 0; color: var(--muted); font-size: 0.76rem; }
 

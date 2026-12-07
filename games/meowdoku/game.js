@@ -820,7 +820,7 @@
       el.className = 'mk-cell rg-' + (S.regionColors[S.regions[i]] || 0) + S.edgeClasses[i]
         + (state === 'crown' ? ' is-crown' : '')
         + (state === 'mark' ? ' is-mark' : '');
-      if (glyph) glyph.textContent = state === 'crown' ? '♛' : (state === 'mark' ? '✕' : '');
+      if (glyph) glyph.textContent = state === 'crown' ? '👑' : (state === 'mark' ? '✕' : '');
       const r = Math.floor(i / S.n) + 1;
       const c = (i % S.n) + 1;
       const region = (S.regions[i] || 0) + 1;

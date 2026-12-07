@@ -223,7 +223,20 @@
 /* Die Regionsfarbe bleibt unter einer Krone sichtbar; der Goldrand und
    das Leuchten markieren die Krone, ohne das Farbfeld zu überdecken. */
 .gp-meowdoku .mk-cell.is-crown {
-  filter: brightness(1.08) saturate(1.12);
+  filter: brightness(1.06) saturate(1.18);
+}
+
+/* Goldene Krone: halbtransparenter Goldschimmer über der Regionsfarbe,
+   damit die Region weiterhin erkennbar bleibt. */
+.gp-meowdoku .mk-cell.is-crown::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: linear-gradient(145deg, rgba(251, 191, 36, .32), rgba(146, 94, 12, .22));
+  box-shadow: inset 0 0 16px rgba(251, 191, 36, .30);
+  pointer-events: none;
 }
 
 /* Der Goldrand liegt auf einem Pseudo-Element, damit die Regionsgrenzen
@@ -234,19 +247,22 @@
   inset: 0;
   z-index: 2;
   border-radius: inherit;
-  border: 2px solid rgba(251, 191, 36, .9);
-  box-shadow: 0 0 16px rgba(251, 191, 36, .38), inset 0 0 10px rgba(251, 191, 36, .18);
+  border: 2px solid #fbbf24;
+  box-shadow: 0 0 18px rgba(251, 191, 36, .55), inset 0 0 12px rgba(251, 191, 36, .30);
   pointer-events: none;
 }
 
 .gp-meowdoku .mk-cell.is-crown .mk-glyph {
-  filter: drop-shadow(0 0 7px rgba(251, 191, 36, .95));
+  font-size: 1.28em;
+  line-height: 1;
+  transform: translateY(-1px) scale(1.04);
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 10px rgba(251, 191, 36, .95));
   animation: mk-crown-in .22s cubic-bezier(.2, .8, .3, 1.35);
 }
 
 @keyframes mk-crown-in {
   from { transform: scale(.35) translateY(-4px); opacity: 0; }
-  to   { transform: scale(1) translateY(-1px); opacity: 1; }
+  to   { transform: scale(1.04) translateY(-1px); opacity: 1; }
 }
 
 .gp-meowdoku .mk-cell.is-mark .mk-glyph {
