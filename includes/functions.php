@@ -392,6 +392,7 @@ function game_icon(string $coverKey): string
         'chess'       => '♟️',
         'blockfill'   => '🧱',
         'meowdoku'    => '👑',
+        'connect-tracks' => '🚆',
         'maze'        => '🎨',
         'blockblast'  => '💥',
         'flappy'      => '🐤',
@@ -415,7 +416,7 @@ function game_icon(string $coverKey): string
  */
 function game_activity_sql(string $gameAlias = 'g', string $scoreAlias = 'gs'): string
 {
-    return "COALESCE(SUM(CASE WHEN {$gameAlias}.game_key IN ('maze','blockfill','meowdoku')
+    return "COALESCE(SUM(CASE WHEN {$gameAlias}.game_key IN ('maze','blockfill','meowdoku','connect-tracks')
         THEN GREATEST(1, COALESCE({$scoreAlias}.score_value, 1)) ELSE 1 END), 0)";
 }
 
@@ -432,12 +433,12 @@ function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?b
     $locked = $premium && !$unlocked;
     // Spiele mit mehreren Leveln pro Runde werden nach Leveln statt nur nach
     // Runden gezählt. Sonst wirkt eine 15-Level-Runde wie eine einzige Partie.
-    $multiLevel = in_array((string)$game['game_key'], ['maze', 'blockfill', 'meowdoku'], true) && (int)($stats['units'] ?? 0) > 0;
+    $multiLevel = in_array((string)$game['game_key'], ['maze', 'blockfill', 'meowdoku', 'connect-tracks'], true) && (int)($stats['units'] ?? 0) > 0;
     $units = (int)($stats['units'] ?? $plays);
     $activity = $multiLevel ? $units : $plays;
-    $isMeowdoku = (string)$game['game_key'] === 'meowdoku';
-    $activityLabel = $isMeowdoku ? 'Rätsel' : ($multiLevel ? 'Level' : 'Partien');
-    $activityTitle = $isMeowdoku ? 'Gelöste Rätsel aus allen Runden'
+    $isPuzzleRun = in_array((string)$game['game_key'], ['meowdoku', 'connect-tracks'], true);
+    $activityLabel = $isPuzzleRun ? 'Rätsel' : ($multiLevel ? 'Level' : 'Partien');
+    $activityTitle = $isPuzzleRun ? 'Gelöste Rätsel aus allen Runden'
         : ($multiLevel ? 'Level aus allen Runden' : 'Abgeschlossene Partien');
     $achGroup = $achUser ? game_achievement_progress((string)$game['game_key'], (int)$achUser['id']) : null;
     if ($achGroup && (int)$achGroup['total'] <= 0) $achGroup = null;

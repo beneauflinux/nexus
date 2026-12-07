@@ -13,6 +13,8 @@
  *   6. scripts/newsletter-test.php – Double-Opt-in, Warteschlange, Retry, Versand
  *   7. scripts/meowdoku-selftest.php – Generator, 200 Level, Fallback, Herzen
  *   8. scripts/meowdoku-reward-test.php – Sofortgutschrift und keine Doppelzahlung
+ *   9. scripts/connect-tracks-selftest.php – Gleiswerk-Bank, Regeln, Wertung
+ *  10. scripts/connect-tracks-reward-test.php – Gleiswerk-Belohnungen und API
  *
  * Danach wird der Server wieder beendet. Exit-Code 0 nur, wenn alle Tests
  * bestanden sind. Der Lauf setzt NEXUS_MAIL_DRY_RUN=1, damit der HTTP-Server
@@ -184,6 +186,8 @@ $tests = [
     ['Newsletter',          'scripts/newsletter-test.php'],
     ['Kronendoku',          'scripts/meowdoku-selftest.php'],
     ['Kronendoku-Belohnungen', 'scripts/meowdoku-reward-test.php'],
+    ['Gleiswerk',           'scripts/connect-tracks-selftest.php'],
+    ['Gleiswerk-Belohnungen', 'scripts/connect-tracks-reward-test.php'],
 ];
 
 $results = [];

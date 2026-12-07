@@ -24,8 +24,8 @@ $popular = array_slice($popular, 0, 5);
 $featured = $popular[0] ?? null;
 $morePopular = array_slice($popular, 1);
 $featuredUnits = $featured ? (int)($featured['units'] ?? $featured['plays'] ?? 0) : 0;
-$featuredMulti = $featured && in_array((string)$featured['game_key'], ['maze', 'blockfill', 'meowdoku'], true) && $featuredUnits > 0;
-$featuredLabel = $featured && (string)$featured['game_key'] === 'meowdoku' ? 'Rätsel' : ($featuredMulti ? 'Level' : 'Partien');
+$featuredMulti = $featured && in_array((string)$featured['game_key'], ['maze', 'blockfill', 'meowdoku', 'connect-tracks'], true) && $featuredUnits > 0;
+$featuredLabel = $featured && in_array((string)$featured['game_key'], ['meowdoku', 'connect-tracks'], true) ? 'Rätsel' : ($featuredMulti ? 'Level' : 'Partien');
 
 // ---- Kategorien aus dem echten Katalog ----
 $categories = [];
@@ -77,7 +77,7 @@ page_header(['title' => APP_NAME . ' – Spiele im Browser, Fortschritt in deine
                 <p class="hero-eyebrow">Browser-Gaming-Plattform</p>
                 <h1>Spiele im Browser. Behalte deinen Fortschritt.</h1>
                 <p class="lead">
-                    Sudoku, Schach, 2048 und elf weitere Spiele – mit einem Konto,
+                    Sudoku, Schach, 2048 und zwölf weitere Spiele – mit einem Konto,
                     Bestwerten, täglichen Challenges und Ranglisten. Ohne Download,
                     ohne Installation.
                 </p>

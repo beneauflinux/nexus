@@ -938,7 +938,7 @@ select.input { cursor: pointer; }
 }
 .game-cover-badge .icon { width: 11px; height: 11px; }
 
-.cover-sudoku, .cover-chess, .cover-meowdoku, .cover-memory, .cover-wordle,
+.cover-sudoku, .cover-chess, .cover-meowdoku, .cover-connect-tracks, .cover-memory, .cover-wordle,
 .cover-tic-tac-toe, .cover-g2048, .cover-blockfill, .cover-maze, .cover-blockblast,
 .cover-flappy, .cover-stack, .cover-connect-four, .cover-reversi, .cover-default {
   background: var(--bg-soft);

@@ -46,6 +46,16 @@ function daily_games(): array
             'note'         => 'gleiches Rätsel für alle',
             'rule'         => 'gleiches Rätsel für alle · schnellste Serverzeit gewinnt',
         ],
+        'connect-tracks' => [
+            'label'        => 'Gleiswerk',
+            'difficulty'   => 'medium',
+            'order'        => 'asc',
+            'score_label'  => 'Zeit',
+            'value_format' => 'time',
+            'levels'       => 3,
+            'note'         => 'gleiches Rätsel für alle',
+            'rule'         => 'gleiches Rätsel für alle · schnellste Serverzeit gewinnt',
+        ],
         'flappy' => [
             'label'        => 'Flattervogel',
             'difficulty'   => 'medium',
@@ -214,10 +224,10 @@ function daily_challenge(string $gameKey): ?array
 function daily_meta(string $gameKey, string $date, int $seed): array
 {
     $meta = ['daily' => $date];
-    if (in_array($gameKey, ['blockfill', 'meowdoku', 'flappy', 'wordle', 'sudoku', 'stack'], true)) {
+    if (in_array($gameKey, ['blockfill', 'meowdoku', 'connect-tracks', 'flappy', 'wordle', 'sudoku', 'stack'], true)) {
         $meta['seed'] = $seed;
     }
-    if ($gameKey === 'blockfill' || $gameKey === 'meowdoku') {
+    if ($gameKey === 'blockfill' || $gameKey === 'meowdoku' || $gameKey === 'connect-tracks') {
         $cfg = daily_config($gameKey);
         $meta['levels'] = [];
         $meta['daily_levels'] = max(1, (int)($cfg['levels'] ?? 3));
@@ -454,7 +464,11 @@ function daily_apply_bonus(PDO $pdo, array $session, array $eval): array
             ->execute([(int)$session['user_id'], $current, $longest, $lastDate]);
     }
 
-    $dailyBonus  = min(60, (int)floor($eval['points'] * 0.2));
+    // Bei Spielen mit Sofortgutschrift ist eval['points'] nur der Rest nach
+    // der Vorauszahlung. Der Tagesbonus muss aber die gesamte Rundenleistung
+    // würdigen, deshalb liefert die Spielwertung den Bonus-Grundwert mit.
+    $bonusBase = max(0, (int)($eval['bonus_base'] ?? $eval['points']));
+    $dailyBonus  = min(60, (int)floor($bonusBase * 0.2));
     $streakBonus = $firstToday ? min(50, 10 * max(0, $current - 1)) : 0;
     $bonus = $dailyBonus + $streakBonus;
 
@@ -476,7 +490,7 @@ function daily_apply_bonus(PDO $pdo, array $session, array $eval): array
  * Bei zeitbasierten Dailies zählt die serverseitige Dauer, nicht die
  * Levelzahl aus der normalen Spielwertung.
  *
- * @return array{score_value:int,value_format:string,score_label:string}|null
+ * @return array{score_value:int,value_format:string,score_label:string,points:int}|null
  */
 function daily_finish(PDO $pdo, array $session, array $eval): ?array
 {
@@ -499,13 +513,17 @@ function daily_finish(PDO $pdo, array $session, array $eval): ?array
         $scoreValue = max(0, $scoreValue);
     }
 
+    // Der Daily-Versuch muss den tatsächlich gutgeschriebenen Gesamtbetrag
+    // speichern, nicht nur den Rest nach einer Sofortgutschrift. Sonst
+    // unterschätzen Rangliste und Daily-Ergebnis die Spielerleistung.
+    $attemptPoints = max(0, (int)($eval['already_points'] ?? 0) + (int)($eval['points'] ?? 0));
     $pdo->prepare(
         'UPDATE daily_attempts
             SET finished_at = NOW(), score_value = ?, points = ?, assisted = ?, detail_json = ?
           WHERE challenge_date = ? AND game_key = ? AND user_id = ? AND finished_at IS NULL'
     )->execute([
         $scoreValue,
-        (int)$eval['points'],
+        $attemptPoints,
         $assisted,
         json_encode($eval['detail'], JSON_UNESCAPED_UNICODE),
         $date,
@@ -517,6 +535,7 @@ function daily_finish(PDO $pdo, array $session, array $eval): ?array
         'score_value'  => $scoreValue,
         'value_format' => $cfg['value_format'] ?? 'number',
         'score_label'  => $cfg['score_label'] ?? 'Wert',
+        'points'       => $attemptPoints,
         'assisted'     => (bool)$assisted,
     ];
 }

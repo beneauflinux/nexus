@@ -96,6 +96,28 @@ final class SmokeClient
         return $this->lastError;
     }
 
+    /** Cookies aus dem Netscape-Jar für einen echten Browser setzen. */
+    public function cookieValues(): array
+    {
+        $out = [];
+        $lines = @file($this->jar, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        foreach (is_array($lines) ? $lines : [] as $line) {
+            if (str_starts_with($line, '#HttpOnly_')) $line = substr($line, 10);
+            elseif (str_starts_with($line, '#')) continue;
+            $parts = explode("\t", $line);
+            if (count($parts) < 7) continue;
+            $out[] = [
+                'domain' => $parts[0],
+                'path' => $parts[2],
+                'secure' => $parts[3] === 'TRUE',
+                'expires' => (int)$parts[4],
+                'name' => $parts[5],
+                'value' => $parts[6],
+            ];
+        }
+        return $out;
+    }
+
     /** @return array{code:int, body:string} */
     public function request(string $method, string $path, $body = null, bool $jsonBody = false): array
     {
@@ -1503,6 +1525,979 @@ JS
 }
 
 /**
+ * Browser: echtes Pointer-Ziehen und schnelles Tippen im Gäste-Gleiswerk.
+ *
+ * Die Zellen werden über Input.dispatchMouseEvent angesteuert, damit der
+ * gleiche Pointerdown/pointermove/pointerup-Pfad wie beim Menschen läuft.
+ * Das Rätsel 100013 enthält mehrere Kurven; die Tap-Variante tippt jede Zelle
+ * mit dem echten 450-ms-Debounce des Spiels bis zur Lösungsform.
+ *
+ * @return array{error?:string,drag?:array,tap?:array}|null null = kein Browser
+ */
+function smoke_connect_tracks_ui(string $baseUrl): ?array
+{
+    $chrome = smoke_chrome();
+    if ($chrome === null) return null;
+
+    $port = smoke_cdp_free_port();
+    $profile = sys_get_temp_dir() . '/nx_smoke_ct_' . bin2hex(random_bytes(4));
+    $log = sys_get_temp_dir() . '/nx_smoke_ct_' . bin2hex(random_bytes(4)) . '.log';
+    @mkdir($profile, 0700, true);
+    $proc = null;
+    $cdp = null;
+
+    try {
+        $proc = smoke_cdp_start($chrome, $port, $profile, $log);
+        $cdp = new ChromeCdp(smoke_cdp_page_target($port, $log));
+        $cdp->call('Page.enable');
+        $cdp->call('Runtime.enable');
+        $cdp->call('Emulation.setDeviceMetricsOverride', [
+            'width' => 430,
+            'height' => 1300,
+            'deviceScaleFactor' => 1,
+            'mobile' => false,
+        ]);
+
+        $probe = function () use ($cdp): array {
+            $value = $cdp->evaluate(<<<'JS'
+(() => {
+  const cells = document.querySelectorAll('#gw-board .gw-cell').length;
+  const solved = parseInt((document.querySelector('#gw-solved') || {}).textContent || '0', 10);
+  const resume = [...document.querySelectorAll('button')]
+    .find((b) => b.textContent.trim() === 'Fortsetzen');
+  return { cells, solved, resume: !!resume, title: document.title };
+})()
+JS
+            );
+            return is_array($value) ? $value : [];
+        };
+
+        $loadGuest = function (string $puzzleId, int $seed) use ($cdp, $baseUrl, $probe): void {
+            // Erst die Startseite laden: erst dort darf localStorage für diese
+            // Origin gesetzt werden. Die Spielseite speichert beim Verlassen
+            // ihren alten Stand, deshalb wird der Teststand danach neu gesetzt.
+            $cdp->navigate($baseUrl . '/', '/');
+            $save = [
+                'v' => 1, 'started' => true, 'finished' => false,
+                'puzzleId' => (int)$puzzleId, 'seed' => $seed, 'level' => 1,
+                'difficulty' => 'easy', 'solved' => 0, 'hearts' => 3,
+                'mistakes' => 0, 'totalMistakes' => 0,
+                'board' => (object)[], 'notepad' => (object)[],
+                'server' => false, 'daily' => false, 'dailyLevels' => 3,
+                'token' => null, 'elapsed' => 0,
+            ];
+            $encoded = json_encode(json_encode($save, JSON_UNESCAPED_UNICODE));
+            $cdp->evaluate("(() => { localStorage.setItem('nexus_cookie_notice_v2', 'necessary'); localStorage.setItem('nxs_save_connect-tracks', " . $encoded . "); return true; })()");
+            $cdp->navigate($baseUrl . '/games/connect-tracks/', '/games/connect-tracks/');
+            $deadline = microtime(true) + 20;
+            while (microtime(true) < $deadline) {
+                $state = $probe();
+                if (!empty($state['resume'])) {
+                    $cdp->evaluate(<<<'JS'
+(() => {
+  const button = [...document.querySelectorAll('button')]
+    .find((b) => b.textContent.trim() === 'Fortsetzen');
+  if (button) button.click();
+  return !!button;
+})()
+JS
+                    );
+                    usleep(250000);
+                    continue;
+                }
+                if ((int)($state['cells'] ?? 0) === 25) return;
+                usleep(100000);
+            }
+            throw new RuntimeException('Gäste-Rätsel 100013 wurde nicht geladen: ' . json_encode($probe()));
+        };
+
+        $mouse = function (string $type, float $x, float $y) use ($cdp): void {
+            $cdp->call('Input.dispatchMouseEvent', [
+                'type' => $type, 'x' => $x, 'y' => $y,
+                'button' => 'left', 'buttons' => $type === 'mouseReleased' ? 0 : 1,
+                'clickCount' => 1,
+            ]);
+        };
+
+        $scrollBoard = function () use ($cdp): void {
+            $cdp->evaluate(<<<'JS'
+(() => {
+  const board = document.querySelector('#gw-board');
+  if (board) board.scrollIntoView({ block: 'center' });
+  window.scrollBy(0, -80);
+  return true;
+})()
+JS
+            );
+            usleep(250000);
+        };
+
+        $cellCenter = function (int $cell) use ($cdp): ?array {
+            $value = $cdp->evaluate("(() => { const el = document.querySelector('#gw-board .gw-cell[data-idx=\"" . $cell . "\"]'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+            return is_array($value) ? $value : null;
+        };
+
+        $loadGuest('100013', 12345);
+        $scrollBoard();
+        $cdp->evaluate(<<<'JS'
+(() => {
+  window.__ctTrace = { down: 0, moves: 0, up: 0, targets: [] };
+  for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+    document.addEventListener(type, (event) => {
+      const t = window.__ctTrace;
+      t[type === 'pointerdown' ? 'down' : type === 'pointermove' ? 'moves' : 'up']++;
+      if (t.targets.length < 30) t.targets.push({ type, cls: event.target.className, idx: event.target.closest('.gw-cell') ? event.target.closest('.gw-cell').dataset.idx : null });
+    }, true);
+  }
+  return true;
+})()
+JS
+        );
+        $pathCells = [21, 20, 15, 10, 11, 6, 1, 2, 3, 8, 13, 18, 19];
+        $layoutDebug = $cdp->evaluate(<<<'JS'
+(() => {
+  const path = [21, 20, 15, 10, 11, 6, 1, 2, 3, 8, 13, 18, 19];
+  return {
+    inner: [innerWidth, innerHeight], scroll: [scrollX, scrollY],
+    board: (() => { const r = document.querySelector('#gw-board').getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })(),
+    cells: path.map((idx) => {
+      const el = document.querySelector('#gw-board .gw-cell[data-idx="' + idx + '"]');
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      return { idx, x, y, top: r.top, bottom: r.bottom, hit: hit ? hit.className : null, tag: hit ? hit.tagName : null };
+    }),
+  };
+})()
+JS
+        );
+        $points = [];
+        foreach ($pathCells as $cell) {
+            $center = $cellCenter($cell);
+            if ($center === null) throw new RuntimeException('Drag-Zelle ' . $cell . ' fehlt.');
+            $points[] = $center;
+        }
+        $mouse('mousePressed', $points[0]['x'], $points[0]['y']);
+        usleep(30000);
+        foreach (array_slice($points, 1) as $point) {
+            $mouse('mouseMoved', $point['x'], $point['y']);
+            usleep(25000);
+        }
+        $last = $points[count($points) - 1];
+        $mouse('mouseReleased', $last['x'], $last['y']);
+        usleep(900000);
+        $drag = $probe();
+        if ((int)($drag['solved'] ?? 0) < 1) {
+            $debug = $cdp->evaluate(<<<'JS'
+(() => {
+  const cells = [...document.querySelectorAll('#gw-board .gw-cell')].map((el) => ({
+    idx: el.dataset.idx,
+    svg: el.querySelector('svg') ? el.querySelector('svg').outerHTML.slice(0, 100) : '',
+    aria: el.getAttribute('aria-label'),
+  }));
+  return { trace: window.__ctTrace, cells, scrollY: window.scrollY };
+})()
+JS
+            );
+            return ['error' => 'Drag-Lösung wurde nicht erkannt: ' . json_encode($drag) . ' Layout: ' . json_encode($layoutDebug) . ' Debug: ' . json_encode($debug)];
+        }
+
+        $loadGuest('100013', 12345);
+        $scrollBoard();
+        $data = $cdp->evaluate(<<<'JS'
+(() => {
+  const puzzle = (window.CONNECT_TRACKS_GUEST_BANK || []).find((p) => p.id === 100013);
+  if (!puzzle) return null;
+  return { solution: puzzle.solution, givens: puzzle.givens || [] };
+})()
+JS
+        );
+        if (!is_array($data) || !is_array($data['solution'] ?? null)) {
+            throw new RuntimeException('Gäste-Lösung 100013 nicht im Browser gefunden.');
+        }
+        $givenCells = [];
+        foreach (($data['givens'] ?? []) as $given) {
+            if (is_array($given) && isset($given['cell'])) $givenCells[(int)$given['cell']] = true;
+        }
+        $tapCounts = [3 => 1, 6 => 2, 12 => 3, 9 => 4, 5 => 5, 10 => 6];
+        foreach (($data['solution'] ?? []) as $cell => $mask) {
+            $cell = (int)$cell;
+            if (isset($givenCells[$cell])) continue;
+            $taps = $tapCounts[(int)$mask] ?? 0;
+            if ($taps < 1) throw new RuntimeException('Unbekannte Lösungsform in Zelle ' . $cell . '.');
+            $center = $cellCenter($cell);
+            if ($center === null) throw new RuntimeException('Tap-Zelle ' . $cell . ' fehlt.');
+            // Schnell tippen: alle Klicks einer Zelle liegen unter dem 450-ms-
+            // Debounce, erst danach wird die gewählte Form verbindlich gesetzt.
+            for ($i = 0; $i < $taps; $i++) {
+                $mouse('mousePressed', $center['x'], $center['y']);
+                $mouse('mouseReleased', $center['x'], $center['y']);
+                usleep(15000);
+            }
+            usleep(560000);
+        }
+        usleep(700000);
+        $tap = $probe();
+        if ((int)($tap['solved'] ?? 0) < 1) {
+            return ['error' => 'Tap-Lösung wurde nicht erkannt: ' . json_encode($tap)];
+        }
+
+        return ['drag' => $drag, 'tap' => $tap];
+    } catch (Throwable $e) {
+        return ['error' => $e->getMessage()];
+    } finally {
+        if ($cdp !== null && $proc !== null) {
+            // ChromeCdp schließt seine Verbindung im Destruktor; der Prozess
+            // wird über die gemeinsame Smoke-Hilfe beendet.
+            smoke_cdp_stop($proc, $profile, $log);
+        }
+    }
+}
+
+/**
+ * Browser: eine echte, bereits vollständige Level-60-Runde zweimal über
+ * die Spielseite abschließen. Der zweite Aufruf muss denselben Endstand
+ * anzeigen wie der erste (Server liefert den gespeicherten Settled-Award).
+ *
+ * @return array{error?:string,first?:array,second?:array,equal?:bool}|null
+ */
+function smoke_connect_tracks_duplicate(string $baseUrl, bool $daily = false): ?array
+{
+    $chrome = smoke_chrome();
+    if ($chrome === null) return null;
+    require_once APP_ROOT . '/includes/connect_tracks.php';
+
+    $username = 'ctdup_' . bin2hex(random_bytes(5));
+    $userId = 0;
+    $client = new SmokeClient($baseUrl);
+    $gameId = (int)db_val("SELECT id FROM games WHERE game_key = 'connect-tracks'");
+    $token = bin2hex(random_bytes(32));
+    $port = smoke_cdp_free_port();
+    $profile = sys_get_temp_dir() . '/nx_smoke_ctdup_' . bin2hex(random_bytes(4));
+    $log = sys_get_temp_dir() . '/nx_smoke_ctdup_' . bin2hex(random_bytes(4)) . '.log';
+    @mkdir($profile, 0700, true);
+    $proc = null;
+    $cdp = null;
+
+    try {
+        $userId = smoke_user($username);
+        if (!$client->login($username, SMOKE_PASSWORD)) {
+            throw new RuntimeException('Testkonto konnte nicht eingeloggt werden: ' . $client->error());
+        }
+
+        $state = connect_tracks_init_state(['seed' => $daily ? 606062 : 606061], $daily ? 'medium' : 'easy');
+        $state['solved'] = [];
+        if ($daily) {
+            $state['daily'] = daily_today();
+            $state['daily_levels'] = 3;
+            $state['level'] = 4;
+            foreach ([5 => 10, 6 => 12, 7 => 15] as $size => $points) {
+                $state['solved'][] = [
+                    'level' => count($state['solved']) + 1, 'size' => $size, 'id' => $size,
+                    'seconds' => 10, 'mistakes' => 0, 'resets' => 0,
+                    'points' => $points, 'plausible' => true,
+                ];
+            }
+        } else {
+            $state['level'] = CONNECT_TRACKS_MAX_LEVELS + 1;
+            for ($i = 1; $i <= CONNECT_TRACKS_MAX_LEVELS; $i++) {
+                $state['solved'][] = [
+                    'level' => $i, 'size' => 4, 'id' => $i, 'seconds' => 10,
+                    'mistakes' => 0, 'resets' => 0, 'points' => 13, 'plausible' => true,
+                ];
+            }
+        }
+        dbq(
+            'INSERT INTO game_sessions (user_id, game_id, difficulty, token, state_json, started_at, status)
+             VALUES (?, ?, ?, ?, ?, DATE_SUB(NOW(), INTERVAL 60 SECOND), "active")',
+            [$userId, $gameId, $daily ? 'medium' : 'easy', $token, json_encode($state, JSON_UNESCAPED_UNICODE)]
+        );
+        if ($daily) {
+            $sessionId = (int)db_val('SELECT id FROM game_sessions WHERE token = ?', [$token]);
+            dbq(
+                'INSERT INTO daily_attempts (challenge_date, game_key, user_id, session_id, started_at)
+                 VALUES (?, "connect-tracks", ?, ?, DATE_SUB(NOW(), INTERVAL 60 SECOND))',
+                [daily_today(), $userId, $sessionId]
+            );
+        }
+
+        $proc = smoke_cdp_start($chrome, $port, $profile, $log);
+        $cdp = new ChromeCdp(smoke_cdp_page_target($port, $log));
+        $cdp->call('Page.enable');
+        $cdp->call('Runtime.enable');
+        $cdp->call('Network.enable');
+        $cdp->call('Emulation.setDeviceMetricsOverride', [
+            'width' => 430, 'height' => 1300, 'deviceScaleFactor' => 1, 'mobile' => false,
+        ]);
+        foreach ($client->cookieValues() as $cookie) {
+            $cdp->call('Network.setCookie', [
+                'name' => $cookie['name'], 'value' => $cookie['value'],
+                'url' => $baseUrl . '/', 'path' => $cookie['path'] ?: '/',
+                'secure' => $cookie['secure'], 'httpOnly' => true,
+            ]);
+        }
+
+        if ($daily) {
+            $levelProbe = $client->api('POST', '/api/connect-tracks-level.php', ['token' => $token, 'level' => 0]);
+            if (($levelProbe['ok'] ?? false) !== true || empty($levelProbe['finished'])) {
+                throw new RuntimeException('Daily-Session ist serverseitig nicht fertig: ' . json_encode($levelProbe));
+            }
+        }
+
+        $save = [
+            'v' => 1, 'started' => true, 'finished' => false, 'server' => true,
+            'token' => $token, 'difficulty' => $daily ? 'medium' : 'easy',
+            'daily' => $daily, 'dailyLevels' => 3,
+            'level' => $daily ? 4 : CONNECT_TRACKS_MAX_LEVELS + 1,
+            'solved' => $daily ? 3 : CONNECT_TRACKS_MAX_LEVELS,
+            'elapsed' => 60, 'notes' => (object)[],
+        ];
+        $openRound = function () use ($cdp, $baseUrl, $save, $userId, $gameId): void {
+            // Erst die Spielseite verlassen und dem asynchronen clearSave()
+            // des vorherigen Ergebnisses Zeit geben. Sonst kann es den
+            // gerade neu angelegten zweiten Spielstand wieder löschen.
+            $cdp->navigate($baseUrl . '/', '/');
+            usleep(400000);
+            // Eingeloggte Spieler laden ihren Slot aus der Datenbank, nicht
+            // aus localStorage.
+            dbq(
+                'INSERT INTO game_saves (user_id, game_id, slot, state, updated_at)
+                 VALUES (?, ?, "auto", ?, NOW())
+                 ON DUPLICATE KEY UPDATE state = VALUES(state), updated_at = NOW()',
+                [$userId, $gameId, json_encode($save, JSON_UNESCAPED_UNICODE)]
+            );
+            $encoded = json_encode(json_encode($save, JSON_UNESCAPED_UNICODE));
+            $cdp->evaluate("(() => { localStorage.setItem('nexus_cookie_notice_v2', 'necessary'); localStorage.setItem('nxs_save_connect-tracks', " . $encoded . "); return true; })()");
+            $cdp->navigate($baseUrl . '/games/connect-tracks/', '/games/connect-tracks/');
+            $deadline = microtime(true) + 20;
+            while (microtime(true) < $deadline) {
+                $stateNow = $cdp->evaluate(<<<'JS'
+(() => {
+  const resume = [...document.querySelectorAll('button')]
+    .find((b) => b.textContent.trim() === 'Fortsetzen');
+  if (resume) { resume.click(); return { clicked: true }; }
+  const hub = document.querySelector('.result-hub');
+  if (!hub) return { clicked: false };
+  return {
+    clicked: false,
+    result: {
+      title: (document.querySelector('#result-hub-title') || {}).textContent || '',
+      subtitle: (document.querySelector('#result-hub-sub') || {}).textContent || '',
+      stats: [...document.querySelectorAll('.result-hub-stat')].map((el) => ({
+        value: (el.querySelector('strong') || {}).textContent || '',
+        label: (el.querySelector('span') || {}).textContent || '',
+      })),
+      reward: (document.querySelector('.result-hub-reward') || {}).innerText || '',
+    },
+  };
+})()
+JS
+                );
+                if (is_array($stateNow) && !empty($stateNow['result'])) return;
+                usleep(150000);
+            }
+            $debug = $cdp->evaluate(<<<'JS'
+(() => ({
+  isGuest: window.Platform ? window.Platform.isGuest : 'no-platform',
+  save: localStorage.getItem('nxs_save_connect-tracks'),
+  csrf: (document.querySelector('meta[name="csrf-token"]') || {}).content || '',
+  cookies: document.cookie,
+  body: document.body.innerText.slice(0, 300),
+}))()
+JS
+            );
+            throw new RuntimeException('Ergebnisdialog erschien nicht: ' . json_encode($debug));
+        };
+
+        // Erster Abschluss: die Session ist serverseitig vollständig, aber
+        // noch nicht abgerechnet. loadServerLevel erkennt das und submittet.
+        $openRound();
+        $first = $cdp->evaluate(<<<'JS'
+(() => {
+  const hub = document.querySelector('.result-hub');
+  return hub ? {
+    title: (document.querySelector('#result-hub-title') || {}).textContent || '',
+    subtitle: (document.querySelector('#result-hub-sub') || {}).textContent || '',
+    stats: [...document.querySelectorAll('.result-hub-stat')].map((el) => ({
+      value: (el.querySelector('strong') || {}).textContent || '',
+      label: (el.querySelector('span') || {}).textContent || '',
+    })),
+    reward: (document.querySelector('.result-hub-reward') || {}).innerText || '',
+  } : null;
+})()
+JS
+        );
+        if (!is_array($first)) throw new RuntimeException('Erster Ergebnisdialog fehlt.');
+
+        // Zweiter Abschluss: gleicher Token, Server antwortet mit dem
+        // gespeicherten Duplicate-Award; die Anzeige muss identisch sein.
+        $openRound();
+        $second = $cdp->evaluate(<<<'JS'
+(() => {
+  const hub = document.querySelector('.result-hub');
+  return hub ? {
+    title: (document.querySelector('#result-hub-title') || {}).textContent || '',
+    subtitle: (document.querySelector('#result-hub-sub') || {}).textContent || '',
+    stats: [...document.querySelectorAll('.result-hub-stat')].map((el) => ({
+      value: (el.querySelector('strong') || {}).textContent || '',
+      label: (el.querySelector('span') || {}).textContent || '',
+    })),
+    reward: (document.querySelector('.result-hub-reward') || {}).innerText || '',
+  } : null;
+})()
+JS
+        );
+        if (!is_array($second)) throw new RuntimeException('Zweiter Ergebnisdialog fehlt.');
+
+        $equal = $first === $second;
+        return ['first' => $first, 'second' => $second, 'equal' => $equal];
+    } catch (Throwable $e) {
+        return ['error' => $e->getMessage()];
+    } finally {
+        if ($cdp !== null && $proc !== null) {
+            smoke_cdp_stop($proc, $profile, $log);
+        }
+        if ($userId > 0) dbq('DELETE FROM users WHERE id = ?', [$userId]);
+    }
+}
+
+/**
+ * Zellen des Gleiswegs in der Reihenfolge A→B aus der Serverlösung.
+ *
+ * Die Lösung enthält pro Feld die Öffnungsmaske. Vom Startfeld aus folgt
+ * der Test immer dem einzigen Nachbarn, der zum vorherigen Feld zurückzeigt;
+ * so entsteht genau die Strecke, die später als ein Drag gezogen wird.
+ *
+ * @param array $puzzle Bankeintrag inklusive Lösung
+ * @return list<int>
+ */
+function smoke_connect_tracks_path(array $puzzle): array
+{
+    $n = (int)$puzzle['size'];
+    $a = (int)$puzzle['a'];
+    $b = (int)$puzzle['b'];
+    $solution = array_map('intval', (array)($puzzle['solution'] ?? []));
+    if (!isset($solution[$a], $solution[$b])) {
+        throw new RuntimeException('A/B fehlen in der Serverlösung.');
+    }
+
+    $path = [$a];
+    $prev = -1;
+    $cell = $a;
+    for ($guard = 0; $guard < $n * $n; $guard++) {
+        if ($cell === $b) return $path;
+        $next = -1;
+        foreach (connect_tracks_dirs() as $bit => $_) {
+            if (!((int)$solution[$cell] & $bit)) continue;
+            $candidate = connect_tracks_neighbor($cell, $bit, $n);
+            if ($candidate < 0 || $candidate === $prev || !isset($solution[$candidate])) continue;
+            if (!((int)$solution[$candidate] & connect_tracks_opposite($bit))) continue;
+            $next = $candidate;
+            break;
+        }
+        if ($next < 0) {
+            throw new RuntimeException('Gleisweg endet vor B in Zelle ' . $cell . '.');
+        }
+        $path[] = $next;
+        $prev = $cell;
+        $cell = $next;
+    }
+
+    throw new RuntimeException('Gleisweg wurde nicht vollständig durchlaufen.');
+}
+
+/**
+ * Browser: ein echter Drei-Rätsel-Daily-Durchlauf über die Oberfläche.
+ *
+ * Der Test startet die Tages-Challenge auf der Spielseite, zieht für jedes
+ * Rätsel den vollständigen A→B-Weg mit echten Pointer-Ereignissen und
+ * vergleicht den ersten Abschluss mit der Wiederholung desselben Tokens.
+ * Die Lösung bleibt im Testprozess; der Browser erhält sie wie im Betrieb
+ * niemals. Der doppelte Abschluss läuft über den gespeicherten Spielstand
+ * und „Fortsetzen“ – also über denselben Reload-Pfad wie die vorhandenen
+ * Prüfungen, die unverändert bleiben.
+ *
+ * @return array{error?:string,solved?:int,equal?:bool,...}|null
+ *         null = kein Browser gefunden
+ */
+function smoke_connect_tracks_daily(string $baseUrl): ?array
+{
+    $chrome = smoke_chrome();
+    if ($chrome === null) return null;
+    require_once APP_ROOT . '/includes/connect_tracks.php';
+
+    $username = 'ctd_' . bin2hex(random_bytes(5));
+    $userId = 0;
+    $gameId = (int)db_val("SELECT id FROM games WHERE game_key = 'connect-tracks'");
+    $port = smoke_cdp_free_port();
+    $profile = sys_get_temp_dir() . '/nx_smoke_ctdaily_' . bin2hex(random_bytes(4));
+    $log = sys_get_temp_dir() . '/nx_smoke_ctdaily_' . bin2hex(random_bytes(4)) . '.log';
+    @mkdir($profile, 0700, true);
+    $proc = null;
+    $cdp = null;
+
+    try {
+        if ($gameId <= 0) throw new RuntimeException('Gleiswerk ist nicht registriert.');
+        $userId = smoke_user($username);
+        $client = new SmokeClient($baseUrl);
+        if (!$client->login($username, SMOKE_PASSWORD)) {
+            throw new RuntimeException('Daily-Testkonto konnte nicht eingeloggt werden: ' . $client->error());
+        }
+
+        $proc = smoke_cdp_start($chrome, $port, $profile, $log);
+        $cdp = new ChromeCdp(smoke_cdp_page_target($port, $log));
+        $cdp->call('Page.enable');
+        $cdp->call('Runtime.enable');
+        $cdp->call('Network.enable');
+        $cdp->call('Emulation.setDeviceMetricsOverride', [
+            'width' => 430, 'height' => 1300, 'deviceScaleFactor' => 1, 'mobile' => false,
+        ]);
+        foreach ($client->cookieValues() as $cookie) {
+            $cdp->call('Network.setCookie', [
+                'name' => $cookie['name'], 'value' => $cookie['value'],
+                'url' => $baseUrl . '/', 'path' => $cookie['path'] ?: '/',
+                'secure' => $cookie['secure'], 'httpOnly' => true,
+            ]);
+        }
+
+        $probe = function () use ($cdp): array {
+            $value = $cdp->evaluate(<<<'JS'
+(() => {
+  const text = (id) => { const el = document.getElementById(id); return el ? el.textContent.trim() : ''; };
+  const banner = document.getElementById('gw-daily-banner');
+  return {
+    cells: document.querySelectorAll('#gw-board .gw-cell').length,
+    level: text('gw-level'),
+    solved: text('gw-solved'),
+    hearts: text('gw-hearts'),
+    daily: !!banner && !banner.hidden,
+    hub: !!document.querySelector('.result-hub'),
+    message: text('gw-message'),
+    title: document.title,
+    body: document.body.innerText.slice(0, 400),
+  };
+})()
+JS
+            );
+            return is_array($value) ? $value : [];
+        };
+
+        $hub = function () use ($cdp): ?array {
+            $value = $cdp->evaluate(<<<'JS'
+(() => {
+  const root = document.querySelector('.result-hub');
+  if (!root) return null;
+  return {
+    title: (document.querySelector('#result-hub-title') || {}).textContent || '',
+    subtitle: (document.querySelector('#result-hub-sub') || {}).textContent || '',
+    stats: [...document.querySelectorAll('.result-hub-stat')].map((el) => ({
+      value: (el.querySelector('strong') || {}).textContent || '',
+      label: (el.querySelector('span') || {}).textContent || '',
+    })),
+    reward: (document.querySelector('.result-hub-reward') || {}).innerText || '',
+  };
+})()
+JS
+            );
+            return is_array($value) ? $value : null;
+        };
+
+        $mouse = function (string $type, float $x, float $y) use ($cdp): void {
+            $cdp->call('Input.dispatchMouseEvent', [
+                'type' => $type, 'x' => $x, 'y' => $y,
+                'button' => 'left', 'buttons' => $type === 'mouseReleased' ? 0 : 1,
+                'clickCount' => 1,
+            ]);
+        };
+
+        $scrollBoard = function () use ($cdp): void {
+            $cdp->evaluate(<<<'JS'
+(() => {
+  const board = document.querySelector('#gw-board');
+  if (board) board.scrollIntoView({ block: 'center' });
+  window.scrollBy(0, -80);
+  return true;
+})()
+JS
+            );
+            usleep(250000);
+        };
+
+        $cellCenter = function (int $cell) use ($cdp): ?array {
+            $value = $cdp->evaluate("(() => { const el = document.querySelector('#gw-board .gw-cell[data-idx=\"" . $cell . "\"]'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+            return is_array($value) ? $value : null;
+        };
+
+        $sessionRow = function () use ($userId, $gameId): ?array {
+            $row = db_row(
+                'SELECT * FROM game_sessions WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+                [$userId, $gameId]
+            );
+            return $row ?: null;
+        };
+
+        // Startseite für die Cookie-Notiz, danach die Tages-Challenge über
+        // genau den Link, den auch der Hub verwendet.
+        $cdp->navigate($baseUrl . '/', '/');
+        $cdp->evaluate("(() => { localStorage.setItem('nexus_cookie_notice_v2', 'necessary'); return true; })()");
+        $cdp->navigate($baseUrl . '/games/connect-tracks/?daily=1', '/games/connect-tracks/');
+
+        $deadline = microtime(true) + 30;
+        $dailyStarted = false;
+        while (microtime(true) < $deadline) {
+            $page = $probe();
+            if (!empty($page['daily']) && (int)($page['cells'] ?? 0) > 0
+                && (string)($page['level'] ?? '') === '1') {
+                $dailyStarted = true;
+                break;
+            }
+            usleep(150000);
+        }
+        if (!$dailyStarted) {
+            throw new RuntimeException('Daily-Start erschien nicht: ' . json_encode($probe()));
+        }
+
+        $deadline = microtime(true) + 20;
+        $token = '';
+        $initialRow = null;
+        $initialState = null;
+        while (microtime(true) < $deadline) {
+            $row = $sessionRow();
+            $state = $row ? connect_tracks_session_state($row) : null;
+            if ($row && $state && (int)$state['level'] === 1 && !empty($state['puzzle_id'])) {
+                $token = (string)$row['token'];
+                $initialRow = $row;
+                $initialState = $state;
+                break;
+            }
+            usleep(100000);
+        }
+        if ($initialRow === null || $initialState === null) {
+            throw new RuntimeException('Daily-Session wurde serverseitig nicht angelegt: ' . json_encode($probe()));
+        }
+        if (($initialState['daily'] ?? '') !== daily_today()) {
+            throw new RuntimeException('Daily-Session trägt den falschen Tag: ' . json_encode($initialState));
+        }
+        $initialAttempt = db_row(
+            'SELECT * FROM daily_attempts WHERE challenge_date = ? AND game_key = "connect-tracks" AND user_id = ?',
+            [daily_today(), $userId]
+        );
+        if (!$initialAttempt || (int)$initialAttempt['session_id'] !== (int)$initialRow['id']) {
+            throw new RuntimeException('Daily-Versuch fehlt oder zeigt auf eine andere Session: ' . json_encode($initialAttempt));
+        }
+
+        $solvedUi = [];
+        $sizes = [];
+        $puzzleIds = [];
+        for ($level = 1; $level <= 3; $level++) {
+            $deadline = microtime(true) + 20;
+            $row = null;
+            $state = null;
+            $page = [];
+            while (microtime(true) < $deadline) {
+                $row = $sessionRow();
+                $state = $row ? connect_tracks_session_state($row) : null;
+                $page = $probe();
+                if (!empty($page['hub'])) {
+                    throw new RuntimeException('Daily endete vor Rätsel ' . $level . ': ' . json_encode($page));
+                }
+                if ($state && (int)$state['level'] === $level
+                    && !empty($state['puzzle_id'])
+                    && count($state['solved'] ?? []) === $level - 1
+                    && (string)($page['level'] ?? '') === (string)$level
+                    && (int)($page['solved'] ?? 0) === $level - 1
+                    && (int)($page['cells'] ?? 0) > 0) {
+                    break;
+                }
+                usleep(100000);
+            }
+            if (!$row || !$state || (int)$state['level'] !== $level || empty($state['puzzle_id'])) {
+                throw new RuntimeException('Rätsel ' . $level . ' wurde nicht geladen: '
+                    . json_encode(['page' => $page, 'state' => $state]));
+            }
+
+            if (!is_array($state['board'] ?? null) || $state['board'] !== []) {
+                throw new RuntimeException('Rätsel ' . $level . ' startet nicht mit leerem Serverbrett: '
+                    . json_encode($state['board'] ?? null));
+            }
+
+            $puzzle = connect_tracks_puzzle_by_id((int)$state['puzzle_id']);
+            if ($puzzle === null) {
+                throw new RuntimeException('Rätsel ' . (int)$state['puzzle_id'] . ' fehlt in der Serverbank.');
+            }
+            $n = (int)$puzzle['size'];
+            $deadline = microtime(true) + 10;
+            while ((int)($probe()['cells'] ?? 0) !== $n * $n && microtime(true) < $deadline) {
+                usleep(100000);
+            }
+            $page = $probe();
+            if ((int)($page['cells'] ?? 0) !== $n * $n) {
+                throw new RuntimeException('Rätsel ' . $level . ' zeigt ' . ($page['cells'] ?? 0)
+                    . ' statt ' . ($n * $n) . ' Felder: ' . json_encode($page));
+            }
+
+            $path = smoke_connect_tracks_path($puzzle);
+            $scrollBoard();
+            $points = [];
+            foreach ($path as $cell) {
+                $center = $cellCenter($cell);
+                if ($center === null) throw new RuntimeException('Drag-Zelle ' . $cell . ' fehlt in Rätsel ' . $level . '.');
+                $points[] = $center;
+            }
+            $mouse('mousePressed', $points[0]['x'], $points[0]['y']);
+            usleep(30000);
+            foreach (array_slice($points, 1) as $point) {
+                $mouse('mouseMoved', $point['x'], $point['y']);
+                usleep(20000);
+            }
+            usleep(30000);
+            $last = $points[count($points) - 1];
+            $mouse('mouseReleased', $last['x'], $last['y']);
+
+            $deadline = microtime(true) + 15;
+            $solvedNow = false;
+            while (microtime(true) < $deadline) {
+                $page = $probe();
+                if ((int)($page['solved'] ?? 0) >= $level || !empty($page['hub'])) {
+                    $solvedNow = true;
+                    break;
+                }
+                usleep(100000);
+            }
+            if (!$solvedNow) {
+                $row = $sessionRow();
+                $state = $row ? connect_tracks_session_state($row) : null;
+                throw new RuntimeException('Rätsel ' . $level . ' wurde nicht über die Oberfläche gelöst: '
+                    . json_encode([
+                        'page' => $page,
+                        'board' => $state['board'] ?? null,
+                        'path' => $path,
+                        'puzzle' => (int)$puzzle['id'],
+                    ]));
+            }
+            $solvedUi[] = (int)($page['solved'] ?? 0);
+            $sizes[] = $n;
+            $puzzleIds[] = (int)$puzzle['id'];
+        }
+
+        $deadline = microtime(true) + 30;
+        $first = null;
+        while (microtime(true) < $deadline) {
+            if (!empty($probe()['hub'])) {
+                $first = $hub();
+                break;
+            }
+            usleep(150000);
+        }
+        if ($first === null) {
+            throw new RuntimeException('Daily-Ergebnis erschien nach drei Rätseln nicht: ' . json_encode($probe()));
+        }
+
+        $settledRow = db_row('SELECT * FROM game_sessions WHERE token = ?', [$token]);
+        $settledState = $settledRow ? connect_tracks_session_state($settledRow) : null;
+        if (!$settledRow || !$settledState) {
+            throw new RuntimeException('Abgeschlossene Daily-Session fehlt: ' . json_encode($settledRow));
+        }
+        $settledLevel = max(2, (int)$settledState['level']);
+        $settledCount = count($settledState['solved'] ?? []);
+        $statsBefore = db_row(
+            'SELECT total_points, total_xp FROM user_stats WHERE user_id = ?',
+            [$userId]
+        );
+        $attemptBefore = db_row(
+            'SELECT * FROM daily_attempts WHERE challenge_date = ? AND game_key = "connect-tracks" AND user_id = ?',
+            [daily_today(), $userId]
+        );
+        if (!$attemptBefore || $attemptBefore['finished_at'] === null) {
+            throw new RuntimeException('Daily-Versuch wurde nach dem ersten Abschluss nicht gewertet: '
+                . json_encode($attemptBefore));
+        }
+
+        // Denselben Token als gespeicherten Spielstand erneut öffnen. Der
+        // Server erkennt die abgerechnete Session und liefert den gespeicherten
+        // Endstand; die Anzeige muss exakt der ersten entsprechen.
+        //
+        // finishRound() ruft clearSave() asynchron auf. Der Aufruf wird noch
+        // auf der Ergebnis-Seite abgewartet; erst danach wird navigiert und
+        // der neue Spielstand geschrieben. Ein verspätetes DELETE kann so
+        // nicht den Wiederholungsstand treffen. Den Insert zusätzlich
+        // zurücklesen und bei einem Wettlauf wiederholen.
+        $deadline = microtime(true) + 5;
+        while (microtime(true) < $deadline) {
+            if (db_val(
+                'SELECT id FROM game_saves WHERE user_id = ? AND game_id = ? AND slot = "auto"',
+                [$userId, $gameId]
+            ) === null) break;
+            usleep(100000);
+        }
+        if (db_val(
+            'SELECT id FROM game_saves WHERE user_id = ? AND game_id = ? AND slot = "auto"',
+            [$userId, $gameId]
+        ) !== null) {
+            dbq('DELETE FROM game_saves WHERE user_id = ? AND game_id = ? AND slot = "auto"', [$userId, $gameId]);
+            $deadline = microtime(true) + 1;
+            while (microtime(true) < $deadline) {
+                if (db_val(
+                    'SELECT id FROM game_saves WHERE user_id = ? AND game_id = ? AND slot = "auto"',
+                    [$userId, $gameId]
+                ) === null) break;
+                usleep(50000);
+            }
+        }
+        if (db_val(
+            'SELECT id FROM game_saves WHERE user_id = ? AND game_id = ? AND slot = "auto"',
+            [$userId, $gameId]
+        ) !== null) {
+            throw new RuntimeException('Alter Daily-Spielstand konnte nicht entfernt werden.');
+        }
+        $cdp->navigate($baseUrl . '/', '/');
+
+        $save = [
+            'v' => 1, 'started' => true, 'finished' => false, 'server' => true,
+            'token' => $token, 'difficulty' => 'medium',
+            'daily' => true, 'dailyLevels' => 3,
+            'level' => $settledLevel, 'solved' => $settledCount,
+            'elapsed' => 60, 'notes' => (object)[],
+        ];
+        $saveJson = json_encode($save, JSON_UNESCAPED_UNICODE);
+        $storedState = null;
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            dbq(
+                'INSERT INTO game_saves (user_id, game_id, slot, state, updated_at)
+                 VALUES (?, ?, "auto", ?, NOW())
+                 ON DUPLICATE KEY UPDATE state = VALUES(state), updated_at = NOW()',
+                [$userId, $gameId, $saveJson]
+            );
+            usleep(150000);
+            $stored = db_row(
+                'SELECT state FROM game_saves WHERE user_id = ? AND game_id = ? AND slot = "auto"',
+                [$userId, $gameId]
+            );
+            $storedState = $stored ? json_decode((string)$stored['state'], true) : null;
+            if (is_array($storedState) && (string)($storedState['token'] ?? '') === $token) break;
+        }
+        if (!is_array($storedState) || (string)($storedState['token'] ?? '') !== $token) {
+            throw new RuntimeException('Der Daily-Spielstand für die Wiederholung wurde nicht gespeichert.');
+        }
+        $encoded = json_encode($saveJson);
+        $cdp->evaluate("(() => { localStorage.setItem('nexus_cookie_notice_v2', 'necessary'); localStorage.setItem('nxs_save_connect-tracks', " . $encoded . "); return true; })()");
+        $cdp->navigate($baseUrl . '/games/connect-tracks/', '/games/connect-tracks/');
+
+        $deadline = microtime(true) + 30;
+        $second = null;
+        $clicked = false;
+        while (microtime(true) < $deadline) {
+            $page = $probe();
+            if (!empty($page['hub'])) {
+                // Ohne „Fortsetzen“ wäre der Dialog nicht das Ergebnis eines
+                // zweiten Abschlusses, sondern ein alter/hängen gebliebener
+                // Hub. Das darf nicht als bestandener Doppelabschluss gelten.
+                if (!$clicked) {
+                    throw new RuntimeException('Ergebnis erschien vor dem Fortsetzen-Klick: ' . json_encode($page));
+                }
+                $second = $hub();
+                break;
+            }
+            if (!$clicked) {
+                $clickedNow = $cdp->evaluate(<<<'JS'
+(() => {
+  const button = [...document.querySelectorAll('button')]
+    .find((b) => b.textContent.trim() === 'Fortsetzen');
+  if (!button) return false;
+  button.click();
+  return true;
+})()
+JS
+                );
+                if ($clickedNow === true) $clicked = true;
+            }
+            usleep(150000);
+        }
+        if (!$clicked || $second === null) {
+            throw new RuntimeException('Zweiter Daily-Abschluss erschien nicht: ' . json_encode($probe()));
+        }
+
+        $attemptAfter = db_row(
+            'SELECT * FROM daily_attempts WHERE challenge_date = ? AND game_key = "connect-tracks" AND user_id = ?',
+            [daily_today(), $userId]
+        );
+        $attemptUnchanged = $attemptBefore !== null && $attemptAfter !== null
+            && (string)($attemptAfter['finished_at'] ?? '') === (string)($attemptBefore['finished_at'] ?? '')
+            && (int)($attemptAfter['score_value'] ?? -1) === (int)($attemptBefore['score_value'] ?? -2)
+            && (int)($attemptAfter['points'] ?? -1) === (int)($attemptBefore['points'] ?? -2)
+            && (int)($attemptAfter['assisted'] ?? -1) === (int)($attemptBefore['assisted'] ?? -2);
+        $score = db_row(
+            'SELECT * FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+            [$userId, $gameId]
+        );
+        $statsAfter = db_row(
+            'SELECT total_points, total_xp FROM user_stats WHERE user_id = ?',
+            [$userId]
+        );
+        $scoreCount = (int)db_val(
+            'SELECT COUNT(*) FROM game_scores WHERE user_id = ? AND game_id = ?',
+            [$userId, $gameId]
+        );
+
+        $firstStats = is_array($first['stats'] ?? null) ? $first['stats'] : [];
+        $timeRows = array_values(array_filter($firstStats, function ($stat) {
+            return is_array($stat) && in_array((string)($stat['label'] ?? ''), ['Zeit', 'Tageswert'], true);
+        }));
+        $firstTime = (string)($timeRows[0]['value'] ?? '');
+        $firstTimeSeconds = null;
+        if ($firstTime !== '' && preg_match('/^(?:(\d+):)?(\d{1,2}):(\d{2})$/', $firstTime, $timeMatch)) {
+            $firstTimeSeconds = (int)($timeMatch[1] ?? 0) * 3600
+                + (int)$timeMatch[2] * 60 + (int)$timeMatch[3];
+        }
+
+        return [
+            'solved' => count($solvedUi),
+            'solved_ui' => $solvedUi,
+            'sizes' => $sizes,
+            'puzzle_ids' => $puzzleIds,
+            'first' => $first,
+            'second' => $second,
+            'equal' => $first === $second,
+            'one_daily_stat' => count($timeRows) === 1
+                && (string)($timeRows[0]['label'] ?? '') === 'Tageswert',
+            'first_time' => $firstTime,
+            'first_time_seconds' => $firstTimeSeconds,
+            'no_double_credit' => (int)($statsAfter['total_points'] ?? -1) === (int)($statsBefore['total_points'] ?? -2)
+                && (int)($statsAfter['total_xp'] ?? -1) === (int)($statsBefore['total_xp'] ?? -2)
+                && $scoreCount === 1
+                && $attemptUnchanged,
+            'attempt_unchanged' => $attemptUnchanged,
+            'points_before_duplicate' => (int)($statsBefore['total_points'] ?? 0),
+            'points_after_duplicate' => (int)($statsAfter['total_points'] ?? 0),
+            'xp_before_duplicate' => (int)($statsBefore['total_xp'] ?? 0),
+            'xp_after_duplicate' => (int)($statsAfter['total_xp'] ?? 0),
+            'score_count' => $scoreCount,
+            'attempt' => $attemptAfter ? [
+                'finished_at' => $attemptAfter['finished_at'],
+                'score_value' => (int)$attemptAfter['score_value'],
+                'points' => (int)$attemptAfter['points'],
+            ] : null,
+            'score' => $score ? [
+                'score_value' => (int)$score['score_value'],
+                'points_earned' => (int)$score['points_earned'],
+                'xp_earned' => (int)$score['xp_earned'],
+            ] : null,
+            'session' => [
+                'status' => (string)($settledRow['status'] ?? ''),
+                'finished_at' => $settledRow['finished_at'] ?? null,
+            ],
+        ];
+    } catch (Throwable $e) {
+        return ['error' => $e->getMessage()];
+    } finally {
+        if ($proc !== null) {
+            smoke_cdp_stop($proc, $profile, $log);
+        }
+        if ($userId > 0) dbq('DELETE FROM users WHERE id = ?', [$userId]);
+    }
+}
+
+/**
  * Gast-Fortsetzen im echten Browser prüfen.
  *
  * Die Testseite lädt das Spiel in einem iframe, wartet auf den automatisch
@@ -2100,6 +3095,7 @@ try {
         'wordle' => 'games/wordle/game.js',
         'blockfill' => 'games/blockfill/game.js',
         'meowdoku' => 'games/meowdoku/game.js',
+        'connect-tracks' => 'games/connect-tracks/game.js',
         'flappy' => 'games/flappy/game.js',
         'connect-four' => 'games/connect-four/game.js',
     ];
@@ -2664,6 +3660,110 @@ try {
             && ($bbTouchActual['floatingAfter'] ?? true) === false
             && ($bbTouchActual['ghostAfter'] ?? 1) === 0,
             json_encode($bbTouch));
+    }
+
+    echo "\nGleiswerk: echter Pointer und Tap\n";
+    $ctUi = smoke_connect_tracks_ui($baseUrl);
+    if ($ctUi === null) {
+        $ctMissing = 'kein Chromium gefunden (SMOKE_CHROME setzen)';
+        if (getenv('SMOKE_REQUIRE_BROWSER') === '1') {
+            check('Gleiswerk: Drag löst das gebogene Gäste-Rätsel', false, $ctMissing);
+            check('Gleiswerk: schnelles Tippen löst das gebogene Gäste-Rätsel', false, $ctMissing);
+        } else {
+            skip('Gleiswerk: Drag löst das gebogene Gäste-Rätsel', $ctMissing);
+            skip('Gleiswerk: schnelles Tippen löst das gebogene Gäste-Rätsel', $ctMissing);
+        }
+    } elseif (isset($ctUi['error'])) {
+        check('Gleiswerk: Drag löst das gebogene Gäste-Rätsel', false, (string)$ctUi['error']);
+        check('Gleiswerk: schnelles Tippen löst das gebogene Gäste-Rätsel', false, (string)$ctUi['error']);
+    } else {
+        check('Gleiswerk: Drag löst das gebogene Gäste-Rätsel',
+            (int)($ctUi['drag']['solved'] ?? 0) >= 1, json_encode($ctUi));
+        check('Gleiswerk: schnelles Tippen löst das gebogene Gäste-Rätsel',
+            (int)($ctUi['tap']['solved'] ?? 0) >= 1, json_encode($ctUi));
+    }
+
+    echo "\nGleiswerk: zweiter Abschluss im Browser\n";
+    $ctDup = smoke_connect_tracks_duplicate($baseUrl);
+    if ($ctDup === null) {
+        skip('Gleiswerk: zweiter Abschluss zeigt denselben Endstand',
+            'kein Chromium gefunden (SMOKE_CHROME setzen)');
+    } elseif (isset($ctDup['error'])) {
+        check('Gleiswerk: zweiter Abschluss zeigt denselben Endstand', false, (string)$ctDup['error']);
+    } else {
+        check('Gleiswerk: zweiter Abschluss zeigt denselben Endstand',
+            ($ctDup['equal'] ?? false) === true, json_encode($ctDup));
+    }
+
+    echo "\nGleiswerk: Daily-Abschluss im Browser\n";
+    $ctDailyDup = smoke_connect_tracks_duplicate($baseUrl, true);
+    if ($ctDailyDup === null) {
+        skip('Gleiswerk: Daily-Wiederholung zeigt denselben Endstand',
+            'kein Chromium gefunden (SMOKE_CHROME setzen)');
+    } elseif (isset($ctDailyDup['error'])) {
+        check('Gleiswerk: Daily-Wiederholung zeigt denselben Endstand', false, (string)$ctDailyDup['error']);
+    } else {
+        check('Gleiswerk: Daily-Wiederholung zeigt denselben Endstand',
+            ($ctDailyDup['equal'] ?? false) === true, json_encode($ctDailyDup));
+        $ctDailyStats = (array)($ctDailyDup['first']['stats'] ?? []);
+        $ctDailyTimeRows = array_values(array_filter($ctDailyStats, function ($stat) {
+            return is_array($stat) && in_array((string)($stat['label'] ?? ''), ['Zeit', 'Tageswert'], true);
+        }));
+        check('Gleiswerk: Daily-Ergebnis zeigt genau einen Tageswert',
+            count($ctDailyTimeRows) === 1 && (string)($ctDailyTimeRows[0]['label'] ?? '') === 'Tageswert',
+            json_encode($ctDailyStats));
+    }
+
+    echo "\nGleiswerk: echter Drei-Rätsel-Daily-Durchlauf\n";
+    $ctRealDaily = smoke_connect_tracks_daily($baseUrl);
+    if ($ctRealDaily === null) {
+        $ctRealMissing = 'kein Chromium gefunden (SMOKE_CHROME setzen)';
+        if (getenv('SMOKE_REQUIRE_BROWSER') === '1') {
+            check('Gleiswerk: Drei-Rätsel-Daily über die Oberfläche gelöst', false, $ctRealMissing);
+            check('Gleiswerk: echter Daily-Doppelabschluss zeigt denselben Endstand', false, $ctRealMissing);
+            check('Gleiswerk: echter Daily-Doppelabschluss zeigt genau einen Tageswert', false, $ctRealMissing);
+        } else {
+            skip('Gleiswerk: Drei-Rätsel-Daily über die Oberfläche gelöst', $ctRealMissing);
+            skip('Gleiswerk: echter Daily-Doppelabschluss zeigt denselben Endstand', $ctRealMissing);
+            skip('Gleiswerk: echter Daily-Doppelabschluss zeigt genau einen Tageswert', $ctRealMissing);
+        }
+    } elseif (isset($ctRealDaily['error'])) {
+        check('Gleiswerk: Drei-Rätsel-Daily über die Oberfläche gelöst', false, (string)$ctRealDaily['error']);
+        check('Gleiswerk: echter Daily-Doppelabschluss zeigt denselben Endstand', false, (string)$ctRealDaily['error']);
+        check('Gleiswerk: echter Daily-Doppelabschluss zeigt genau einen Tageswert', false, (string)$ctRealDaily['error']);
+    } else {
+        $ctRealSizes = (array)($ctRealDaily['sizes'] ?? []);
+        $ctRealStats = [];
+        foreach ((array)($ctRealDaily['first']['stats'] ?? []) as $stat) {
+            if (is_array($stat)) {
+                $ctRealStats[(string)($stat['label'] ?? '')] = (string)($stat['value'] ?? '');
+            }
+        }
+        check('Gleiswerk: Drei-Rätsel-Daily über die Oberfläche gelöst',
+            ($ctRealDaily['solved'] ?? 0) === 3
+            && ($ctRealDaily['solved_ui'] ?? []) === [1, 2, 3]
+            && count($ctRealDaily['puzzle_ids'] ?? []) === 3
+            && count($ctRealSizes) === 3 && min($ctRealSizes) >= 4 && max($ctRealSizes) <= 12
+            && ($ctRealDaily['attempt']['finished_at'] ?? null) !== null
+            && (int)($ctRealDaily['attempt']['points'] ?? 0) > 0
+            && (int)($ctRealDaily['score']['score_value'] ?? 0) === 3
+            && ($ctRealDaily['session']['status'] ?? '') === 'finished',
+            json_encode($ctRealDaily));
+        check('Gleiswerk: echter Daily-Doppelabschluss zeigt denselben Endstand',
+            ($ctRealDaily['equal'] ?? false) === true
+            && (string)($ctRealDaily['first']['title'] ?? '') === 'Tages-Challenge abgeschlossen'
+            && ($ctRealStats['Rätsel'] ?? '') === '3 / 3'
+            && ($ctRealStats['Fehler'] ?? '') === '0'
+            && ($ctRealDaily['no_double_credit'] ?? false) === true,
+            json_encode($ctRealDaily));
+        check('Gleiswerk: echter Daily-Doppelabschluss zeigt genau einen Tageswert',
+            ($ctRealDaily['one_daily_stat'] ?? false) === true
+            && ($ctRealDaily['first_time'] ?? '') !== ''
+            && is_int($ctRealDaily['first_time_seconds'] ?? null)
+            && (int)$ctRealDaily['first_time_seconds'] === (int)($ctRealDaily['attempt']['score_value'] ?? -1)
+            && (int)($ctRealDaily['attempt']['points'] ?? 0) > 0
+            && (int)($ctRealDaily['score']['points_earned'] ?? 0) > 0,
+            json_encode($ctRealDaily));
     }
 
     echo "\nDaily-Sudoku\n";

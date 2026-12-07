@@ -21,6 +21,7 @@ require_once __DIR__ . '/connect_four.php';
 require_once __DIR__ . '/reversi.php';
 require_once __DIR__ . '/blockfill.php';
 require_once __DIR__ . '/meowdoku.php';
+require_once __DIR__ . '/connect_tracks.php';
 require_once __DIR__ . '/maze.php';
 require_once __DIR__ . '/wordle.php';
 require_once __DIR__ . '/flappy.php';
@@ -103,7 +104,15 @@ function evaluate_and_award(string $token, array $result): array
             json_error('Spielsitzung nicht gefunden.');
         }
         if ($session['status'] !== 'active') {
-            $pdo->rollBack();
+            // Gleiswerk ist idempotent: Eine verlorene Antwort nach dem
+            // Abschluss darf den Endstand nicht unerreichbar machen.
+            if ((string)$session['game_key'] === 'connect-tracks') {
+                $replay = connect_tracks_replay_award($session, $user);
+                $pdo->rollBack();
+                if ($replay !== null) return $replay;
+            } else {
+                $pdo->rollBack();
+            }
             json_error('Diese Spielsitzung wurde bereits abgerechnet.', 409);
         }
         if (!store_game_access_allowed(
@@ -116,7 +125,9 @@ function evaluate_and_award(string $token, array $result): array
         }
 
         $serverDuration = max(0, time() - strtotime($session['started_at']));
-        if ($serverDuration > 86400) {
+        // Gleiswerk hat laut Plan kein Zeitlimit; andere Spiele behalten die
+        // Schutzgrenze gegen uralte, unplausible Session-Tokens.
+        if ($serverDuration > 86400 && $session['game_key'] !== 'connect-tracks') {
             $pdo->rollBack();
             json_error('Spielsitzung abgelaufen. Bitte starte das Spiel neu.');
         }
@@ -134,6 +145,7 @@ function evaluate_and_award(string $token, array $result): array
             case 'chess':       $eval = score_chess($session, $result, $serverDuration);      break;
             case 'blockfill':   $eval = score_blockfill($session, $result, $serverDuration); break;
             case 'meowdoku':    $eval = score_meowdoku($session, $result, $serverDuration); break;
+            case 'connect-tracks': $eval = score_connect_tracks($session, $result, $serverDuration); break;
             case 'maze':        $eval = score_maze($session, $result, $serverDuration); break;
             case 'flappy':      $eval = score_flappy($session, $result, $serverDuration); break;
             case 'stack':       $eval = score_stack($session, $result, $serverDuration); break;
@@ -219,6 +231,31 @@ function evaluate_and_award(string $token, array $result): array
         // Finale Werte (inkl. Achievement-Boni) für die Antwort laden
         $final = db_row('SELECT total_points, total_xp, level FROM user_stats WHERE user_id = ?', [$user['id']]);
 
+        // Den tatsächlich abgerechneten Gleiswerk-Endstand erst jetzt ablegen:
+        // Achievements und Level-Up gehören ebenfalls zur angezeigten Belohnung
+        // und müssen bei einer Wiederholung ohne neue Gutschrift identisch sein.
+        if ((string)$session['game_key'] === 'connect-tracks') {
+            $settledState = connect_tracks_state($session['state_json'] ?? null);
+            if ($settledState !== null) {
+                $settledState['settled_award'] = [
+                    'run_points'   => $earnedPoints,
+                    'run_xp'       => $earnedXp,
+                    'points'       => (int)$eval['points'],
+                    'xp'           => (int)$eval['xp'],
+                    'level'        => (int)$final['level'],
+                    'old_level'    => (int)$oldLevel,
+                    'level_up'     => (int)$final['level'] > (int)$oldLevel,
+                    'personal_best'=> (bool)$recordBroken,
+                    'achievements' => array_values($newAchievements),
+                    'elapsed'      => $serverDuration,
+                    'daily_result' => $dailyResult,
+                    'reason'       => (string)$eval['reason'],
+                ];
+                $pdo->prepare('UPDATE game_sessions SET state_json = ? WHERE id = ?')
+                    ->execute([json_encode($settledState, JSON_UNESCAPED_UNICODE), (int)$session['id']]);
+            }
+        }
+
         $pdo->commit();
 
         $response = [
@@ -239,7 +276,9 @@ function evaluate_and_award(string $token, array $result): array
 
         // Bestwerte nach dem Speichern frisch aus der Datenbank liefern, damit
         // auch ein auf einem anderen Gerät aufgestellter Rekord sofort ankommt.
-        if ($session['game_key'] === 'flappy') {
+        if ($session['game_key'] === 'connect-tracks') {
+            $response['elapsed'] = $serverDuration;
+        } elseif ($session['game_key'] === 'flappy') {
             $response['bests'] = flappy_personal_bests((int)$user['id']);
         } elseif ($session['game_key'] === 'stack') {
             $response['bests'] = stack_personal_bests((int)$user['id']);
@@ -520,6 +559,55 @@ function meowdoku_award_progress(PDO $pdo, array $session, array &$state, int $u
         'xp'           => $credit['xp'],
         'level'        => $credit['new_level'],
         'level_up'     => $credit['level_up'],
+        'total_points' => (int)$state['awarded_points'],
+        'total_xp'     => (int)$state['awarded_xp'],
+    ];
+}
+
+/**
+ * Gleiswerk: Belohnung für den aktuellen Rundenstand sofort gutschreiben.
+ *
+ * Die Runde läuft weiter; der Rest wird beim Abschluss verrechnet. Das gilt
+ * auch für Tages-Challenges, damit jedes gelöste Rätsel sofort zählt.
+ */
+function connect_tracks_award_progress(PDO $pdo, array $session, array &$state, int $userId): ?array
+{
+    $summary = connect_tracks_summary($state);
+    $solved = (int)($summary['solved'] ?? 0);
+    if ($solved < 1) return null;
+
+    $targetPoints = (int)($summary['points'] ?? 0);
+    $targetXp = (int)ceil($targetPoints / 2);
+    $paidPoints = max(0, (int)($state['awarded_points'] ?? 0));
+    $paidXp = max(0, (int)($state['awarded_xp'] ?? 0));
+
+    $points = $targetPoints - $paidPoints;
+    $xp = max(0, $targetXp - $paidXp);
+    if ($points <= 0) return null;
+
+    $reason = 'Gleiswerk: ' . $solved . ' Rätsel (Zwischenwertung)';
+    $capped = cap_reward($userId, $points, $xp, 0, $reason);
+    $points = (int)$capped['points'];
+    $xp = (int)$capped['xp'];
+    if ($points <= 0) return null;
+
+    $credit = credit_reward(
+        $pdo,
+        $userId,
+        (int)$session['game_id'],
+        $points,
+        $xp,
+        (string)$capped['reason']
+    );
+
+    $state['awarded_points'] = $paidPoints + (int)$credit['points'];
+    $state['awarded_xp'] = $paidXp + (int)$credit['xp'];
+
+    return [
+        'points'       => (int)$credit['points'],
+        'xp'           => (int)$credit['xp'],
+        'level'        => (int)$credit['new_level'],
+        'level_up'     => (bool)$credit['level_up'],
         'total_points' => (int)$state['awarded_points'],
         'total_xp'     => (int)$state['awarded_xp'],
     ];
@@ -1243,6 +1331,181 @@ function score_meowdoku(array $session, array $result, int $serverDuration): arr
             'verified'=> 'server',
         ],
         'outcome'     => $won ? 'win' : 'loss',
+    ];
+}
+
+/**
+ * Bereits abgerechnete Gleiswerk-Runde erneut beantworten.
+ *
+ * Geht nur die Antwort auf den ersten Abschluss verloren, darf ein Reload
+ * nicht in einem 409 enden: Der Client bekommt den gespeicherten Endstand
+ * ohne eine zweite Gutschrift. Andere Spiele behalten ihr bisheriges
+ * Verhalten.
+ */
+function connect_tracks_replay_award(array $session, array $user): ?array
+{
+    $state = connect_tracks_state($session['state_json'] ?? null);
+    if ($state === null) return null;
+    $settled = is_array($state['settled_award'] ?? null) ? $state['settled_award'] : null;
+    if ($settled !== null) {
+        $stats = db_row('SELECT level FROM user_stats WHERE user_id = ?', [(int)$user['id']]);
+        $level = max(1, (int)($settled['level'] ?? $stats['level'] ?? 1));
+        $oldLevel = max(1, (int)($settled['old_level'] ?? $level));
+        $achievements = is_array($settled['achievements'] ?? null)
+            ? array_values(array_filter($settled['achievements'], 'is_array'))
+            : [];
+        return [
+            'ok'             => true,
+            'duplicate'      => true,
+            'points'         => 0,
+            'xp'             => 0,
+            'run_points'     => max(0, (int)($settled['run_points'] ?? 0)),
+            'run_xp'         => max(0, (int)($settled['run_xp'] ?? 0)),
+            'elapsed'        => max(0, (int)($settled['elapsed'] ?? 0)),
+            'already_points' => max(0, (int)($state['awarded_points'] ?? 0)),
+            'already_xp'     => max(0, (int)($state['awarded_xp'] ?? 0)),
+            'level'          => $level,
+            'old_level'      => $oldLevel,
+            'level_up'       => (bool)($settled['level_up'] ?? false),
+            'personal_best'  => (bool)($settled['personal_best'] ?? false),
+            'achievements'   => $achievements,
+            'daily_result'   => $settled['daily_result'] ?? null,
+            'reason'         => (string)($settled['reason'] ?? ''),
+        ];
+    }
+
+    // Alte Sessions vor Einführung von settled_award: den tatsächlich
+    // gebuchten game_scores-Eintrag lesen, niemals eine zweite Formel
+    // anwenden. Der Eintrag wird über den Abschlusszeitpunkt, Schwierigkeit
+    // und Rätselzahl an genau diese Session gebunden; ein späterer Lauf darf
+    // nicht als "eigene" Belohnung erscheinen. Bei fehlendem eindeutigen
+    // Treffer bleibt es beim sicheren 409 statt einer falschen Anzeige.
+    $finishedAt = trim((string)($session['finished_at'] ?? ''));
+    $solvedCount = count($state['solved'] ?? []);
+    if ($finishedAt === '' || $solvedCount < 1) return null;
+    $score = db_row(
+        'SELECT points_earned, xp_earned, detail, created_at
+           FROM game_scores
+          WHERE user_id = ? AND game_id = ? AND difficulty = ? AND score_value = ?
+            AND created_at BETWEEN DATE_SUB(?, INTERVAL 5 SECOND)
+                               AND DATE_ADD(?, INTERVAL 5 SECOND)
+          ORDER BY ABS(TIMESTAMPDIFF(SECOND, created_at, ?)) ASC, id DESC LIMIT 1',
+        [
+            (int)$user['id'], (int)($session['game_id'] ?? 0),
+            (string)($session['difficulty'] ?? ''), $solvedCount,
+            $finishedAt, $finishedAt, $finishedAt,
+        ]
+    );
+    if ($score === null) return null;
+    $detail = json_decode((string)($score['detail'] ?? ''), true);
+    $stats = db_row('SELECT level FROM user_stats WHERE user_id = ?', [(int)$user['id']]);
+    $level = max(1, (int)($stats['level'] ?? 1));
+    $daily = null;
+    if (!empty($session['id'])) {
+        $attempt = db_row(
+            'SELECT score_value, points, assisted FROM daily_attempts WHERE session_id = ?',
+            [(int)$session['id']]
+        );
+        if ($attempt !== null) {
+            $cfg = daily_config('connect-tracks') ?: [];
+            $daily = [
+                'score_value'  => (int)($attempt['score_value'] ?? 0),
+                'value_format' => $cfg['value_format'] ?? 'time',
+                'score_label'  => $cfg['score_label'] ?? 'Zeit',
+                'points'       => (int)($attempt['points'] ?? 0),
+                'assisted'     => (bool)($attempt['assisted'] ?? false),
+            ];
+        }
+    }
+    return [
+        'ok'             => true,
+        'duplicate'      => true,
+        'points'         => 0,
+        'xp'             => 0,
+        'run_points'     => max(0, (int)($score['points_earned'] ?? 0)),
+        'run_xp'         => max(0, (int)($score['xp_earned'] ?? 0)),
+        'elapsed'        => max(0, (int)($detail['duration'] ?? 0)),
+        'already_points' => max(0, (int)($state['awarded_points'] ?? 0)),
+        'already_xp'     => max(0, (int)($state['awarded_xp'] ?? 0)),
+        'level'          => $level,
+        'old_level'      => $level,
+        'level_up'       => false,
+        'personal_best'  => false,
+        'achievements'   => [],
+        'daily_result'   => $daily,
+        'reason'         => 'Gleiswerk: gespeicherter Legacy-Spieleintrag',
+    ];
+}
+
+/**
+ * Gleiswerk: serverseitig geprüfte Runde.
+ *
+ * Der Client sendet kein Ergebnis; Brett, Herzen, Fehler, Resets und gelöste
+ * Rätsel stehen im Session-State. Die Lösung wird ausschließlich serverseitig
+ * gegen die Zugfolge geprüft.
+ *
+ * Flags (aux_value):
+ *  1 = perfekte Runde (kein Fehler und kein Reset)
+ *  2 = mindestens 10 Rätsel in einer Runde
+ */
+function score_connect_tracks(array $session, array $result, int $serverDuration): array
+{
+    $state = connect_tracks_state($session['state_json'] ?? null);
+    if ($state === null) {
+        json_error('Diese Runde wurde nicht serverseitig gestartet. Bitte starte eine neue Runde.', 409);
+    }
+
+    $summary = connect_tracks_summary($state);
+    $solved = (int)($summary['solved'] ?? 0);
+    if ($solved < 1) json_error('Es wurde noch kein Rätsel gelöst.', 422);
+
+    $isDaily = daily_session_date($session) !== null;
+    $dailyLevels = max(1, (int)($state['daily_levels'] ?? 3));
+    if ($isDaily && $solved !== $dailyLevels) {
+        json_error('Die Tages-Challenge umfasst genau ' . $dailyLevels . ' Rätsel.', 422);
+    }
+
+    $targetPoints = (int)$summary['points'];
+    $targetXp = (int)ceil($targetPoints / 2);
+    $paidPoints = max(0, (int)($state['awarded_points'] ?? 0));
+    $paidXp = max(0, (int)($state['awarded_xp'] ?? 0));
+    $points = max(0, $targetPoints - $paidPoints);
+    $xp = max(0, $targetXp - $paidXp);
+
+    $plausible = (int)($summary['plausible'] ?? 0);
+    $perfect = !empty($summary['perfect']);
+    $cleared = $plausible >= CONNECT_TRACKS_CLEAR_LEVELS;
+    $flags = 0;
+    if ($perfect) $flags |= 1;
+    if ($cleared) $flags |= 2;
+
+    return [
+        'points'         => $points,
+        'xp'             => $xp,
+        'already_points' => $paidPoints,
+        'already_xp'     => $paidXp,
+        'minimum'        => $paidPoints > 0 ? 0 : 1,
+        'score_value'    => $solved,
+        'aux_value'      => $flags,
+        'won'            => $isDaily || $cleared,
+        'reason'         => 'Gleiswerk: ' . $solved . ' Rätsel, ' . $plausible . ' plausibel'
+            . ($isDaily ? ' (Daily)' : ''),
+        'bonus_base'     => $targetPoints,
+        'detail'         => [
+            'levels'         => $solved,
+            'plausible'      => $plausible,
+            'points'         => $targetPoints,
+            'perfect'        => $perfect,
+            'mistakes'       => (int)$summary['mistakes'],
+            'resets'         => (int)$summary['resets'],
+            'duration'       => $serverDuration,
+            'awarded_points' => $paidPoints,
+            'awarded_xp'     => $paidXp,
+            'daily'          => $isDaily,
+            'daily_levels'   => $isDaily ? $dailyLevels : null,
+            'verified'       => 'server',
+        ],
+        'outcome'        => ($isDaily || $cleared) ? 'win' : 'loss',
     ];
 }
 

@@ -6,8 +6,8 @@ name: CI
 #   2. der Migrations-Runner die Dateien gegen das vollständige Schema
 #      einmal ausführt (Guards müssen greifen) und beim zweiten Lauf
 #      "Nichts zu tun" meldet,
-#   3. der Gesamtlauf (scripts/test-all.php) Smoke-, Reversi- und
-#      Admin-Login-Test gegen einen echten Server besteht.
+#   3. der Gesamtlauf (scripts/test-all.php) Smoke-, Reversi-, Admin-Login-,
+#      Kronendoku- und Gleiswerk-Tests gegen einen echten Server besteht.
 
 on:
   push:
@@ -99,7 +99,10 @@ jobs:
       - name: Kronendoku JS-Parität, Diversität und Tipp-Queue
         run: bun scripts/meowdoku-js-selftest.mjs
 
-      - name: Ablauftests (Server + Smoke + Reversi + Admin-Login)
+      - name: Gleiswerk Browserlogik
+        run: bun scripts/connect-tracks-js-selftest.mjs
+
+      - name: Ablauftests (Server + Smoke + Reversi + Kronendoku + Gleiswerk)
         env:
           NEXUS_TEST_DB: '1'
           # Der echte Touch-Test braucht Chromium; ein fehlender Browser

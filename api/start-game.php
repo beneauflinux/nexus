@@ -53,6 +53,14 @@ if ($gameKey === 'meowdoku') {
     ];
 }
 
+// Gleiswerk: Seed für die Bankauswahl; die Rätsel selbst liegen vorbereitet.
+if ($gameKey === 'connect-tracks') {
+    $meta = [
+        'seed'   => random_int(0, 4294967295),
+        'levels' => [],
+    ];
+}
+
 // Labyrinth malen: Die komplette Runde wird serverseitig aus dem Seed
 // erzeugt und in der Session gespeichert. Der Client bekommt nur die Level
 // zum Spielen; die Wertung prüft später seine Zugfolge gegen genau diese Level.

@@ -27,6 +27,7 @@ const STATIC_CACHE = 'nexus-static-' + VERSION;
 // Assets selbst werden beim ersten Abruf gecacht (mit ihrer ?v=-URL).
 const PRECACHE = [
   './games/meowdoku/bank.js',
+  './games/connect-tracks/bank.js',
   './assets/img/icon-192.png',
   './assets/img/icon-512.png',
   './assets/img/apple-touch-icon.png',

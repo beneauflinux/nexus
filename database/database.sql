@@ -534,7 +534,8 @@ INSERT INTO games (game_key, name, description, category, cover_key, score_label
 ('connect-four', 'Vier gewinnt', 'Wirf deine Steine in eine der sieben Spalten und verbinde vier in einer Reihe, Spalte oder Diagonale. Drei KI-Stufen – jede Runde wird serverseitig nachgespielt.', 'Strategie', 'connect-four', 'Punkte', 'sum', 'desc', 11),
 ('stack', 'Stack Tower', 'Ein Block schwebt über dem Turm, du tippst im richtigen Moment. Was übersteht, wird abgeschnitten – jeder perfekte Treffer hält die Breite. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'stack', 'Höchste Blockzahl', 'best', 'desc', 12),
 ('reversi', 'Reversi', 'Umdrehe gegnerische Steine, indem du sie zwischen deinen einschließt. Am Ende gewinnt, wer die meisten Steine auf dem Brett hat – drei KI-Stufen, jede Runde wird serverseitig nachgespielt.', 'Strategie', 'reversi', 'Punkte', 'sum', 'desc', 13),
-('meowdoku', 'Kronendoku', 'Setze genau eine Krone in jede Reihe, jede Spalte und jede Farbregion – ohne dass sich zwei Kronen berühren, auch nicht diagonal. Drei Herzen pro Rätsel, frische Rätsel und eine tägliche Challenge.', 'Logik & Denken', 'meowdoku', 'Gelöste Rätsel', 'best', 'desc', 14);
+('meowdoku', 'Kronendoku', 'Setze genau eine Krone in jede Reihe, jede Spalte und jede Farbregion – ohne dass sich zwei Kronen berühren, auch nicht diagonal. Drei Herzen pro Rätsel, frische Rätsel und eine tägliche Challenge.', 'Logik & Denken', 'meowdoku', 'Gelöste Rätsel', 'best', 'desc', 14),
+('connect-tracks', 'Gleiswerk', 'Verbinde A und B mit einem einzigen Gleisweg – ohne Abzweigung, Kreuzung oder loses Ende. Die Zahlen am Rand zeigen, wie viele Gleisfelder jede Reihe und Spalte enthält. Drei Herzen pro Rätsel, sechs Gleisformen und eine tägliche Challenge.', 'Logik & Denken', 'connect-tracks', 'Gelöste Rätsel', 'best', 'desc', 15);
 
 -- Flattervogel ist das erste Premium-Spiel: ab Level 5 für 1.000 Punkte.
 UPDATE games SET is_premium = 1, unlock_price = 1000, unlock_min_level = 5 WHERE game_key = 'flappy';
@@ -624,7 +625,11 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('meowdoku_first',   'Erste Krone',       'Spiele deine erste Runde Kronendoku.',                        '👑', 'gameplays:meowdoku',    1,  30,  30, 73),
 ('meowdoku_10',      'Kronensammler',     'Löse in einer Runde 10 Kronendoku-Rätsel.',                   '💎', 'gamemaxscore:meowdoku', 10, 80,  80, 74),
 ('meowdoku_25',      'Königliche Logik',  'Löse in einer Runde 25 Kronendoku-Rätsel.',                   '🏰', 'gamemaxscore:meowdoku', 25, 150, 150, 75),
-('meowdoku_perfect', 'Makellos',          'Löse ein Kronendoku-Rätsel ohne einen einzigen Herzverlust.', '✨', 'flagcount:meowdoku:1',  1,  100, 100, 76);
+('meowdoku_perfect', 'Makellos',          'Löse ein Kronendoku-Rätsel ohne einen einzigen Herzverlust.', '✨', 'flagcount:meowdoku:1',  1,  100, 100, 76),
+('connect_tracks_first',   'Erste Fahrt',       'Spiele deine erste Runde Gleiswerk.',                              '🚆', 'gameplays:connect-tracks', 1,   30,  30, 77),
+('connect_tracks_10',      'Gleisplaner',       'Löse in einer Runde 10 Gleiswerk-Rätsel.',                       '🛤️', 'gamemaxscore:connect-tracks', 10, 80,  80, 78),
+('connect_tracks_25',      'Weichensteller',    'Löse in einer Runde 25 Gleiswerk-Rätsel.',                       '🏗️', 'gamemaxscore:connect-tracks', 25, 150, 150, 79),
+('connect_tracks_perfect', 'Makellose Strecke', 'Beende eine Runde Gleiswerk ohne Fehler und ohne Reset.',         '✨', 'flagcount:connect-tracks:1', 1, 100, 100, 80);
 
 -- ---------------------------------------------------------------------------
 -- Quests: abgeholte Belohnungen (Fortschritt wird berechnet, nicht gespeichert)
