@@ -229,30 +229,40 @@ if (!is_file($logFile)) {
     dq_line('Logdatei', str_replace(APP_ROOT, '.', $logFile), true);
     dq_line('Größe', number_format((int)filesize($logFile), 0, ',', '.') . ' Bytes', true);
 
-    $lines = file($logFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
-    dq_line('Zeilen gesamt', count($lines), true);
-
+    // Zeilenweise lesen: Das Log kann deutlich größer als das PHP-Speicherlimit
+    // sein (z. B. nach vielen Deprecation-Warnungen). file() würde die komplette
+    // Datei in ein Array laden und den Lauf mit einem Fatal Error beenden.
+    $handle = @fopen($logFile, 'rb');
+    $lines = 0;
     $byDay = [];
     $uncaught = 0;
     $dbErrors = 0;
-    foreach ($lines as $line) {
-        if (preg_match('/^\[(\d{2})-([A-Za-z]{3})-(\d{4})/', $line, $m)) {
-            $day = $m[1] . '.' . $m[2] . '.' . $m[3];
-            $byDay[$day] = ($byDay[$day] ?? 0) + 1;
+    if ($handle === false) {
+        dq_line('Logdatei lesbar', 'nein', false, ['Die Datei konnte nicht geöffnet werden.']);
+    } else {
+        while (($line = fgets($handle)) !== false) {
+            $lines++;
+            $line = rtrim($line, "\r\n");
+            if (preg_match('/^\[(\d{2})-([A-Za-z]{3})-(\d{4})/', $line, $m)) {
+                $day = $m[1] . '.' . $m[2] . '.' . $m[3];
+                $byDay[$day] = ($byDay[$day] ?? 0) + 1;
+            }
+            if (str_contains($line, 'Uncaught')) $uncaught++;
+            if (str_contains($line, 'DB-Verbindung fehlgeschlagen')) $dbErrors++;
         }
-        if (str_contains($line, 'Uncaught')) $uncaught++;
-        if (str_contains($line, 'DB-Verbindung fehlgeschlagen')) $dbErrors++;
-    }
+        fclose($handle);
+        dq_line('Zeilen gesamt', $lines, true);
 
-    dq_line('Uncaught-Fehler', $uncaught, $uncaught === 0);
-    dq_line('Fehlgeschlagene DB-Verbindungen', $dbErrors, $dbErrors === 0);
+        dq_line('Uncaught-Fehler', $uncaught, $uncaught === 0);
+        dq_line('Fehlgeschlagene DB-Verbindungen', $dbErrors, $dbErrors === 0);
 
-    if ($byDay) {
-        $days = [];
-        foreach ($byDay as $day => $count) $days[] = $day . ': ' . $count;
-        // Neueste Tage zuerst, damit die Kurzfassung nicht an alten Tagen hängt.
-        $days = array_reverse($days);
-        dq_line('Log-Zeilen je Tag (neueste zuerst)', count($byDay) . ' Tage', true, $days);
+        if ($byDay) {
+            $days = [];
+            foreach ($byDay as $day => $count) $days[] = $day . ': ' . $count;
+            // Neueste Tage zuerst, damit die Kurzfassung nicht an alten Tagen hängt.
+            $days = array_reverse($days);
+            dq_line('Log-Zeilen je Tag (neueste zuerst)', count($byDay) . ' Tage', true, $days);
+        }
     }
 }
 
