@@ -1715,6 +1715,46 @@ select.input { cursor: pointer; }
 .pe-showcase-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pe-showcase-form select { max-width: 280px; }
 
+/* 1v1-Spielwahl im Profil */
+.challenge-picker-box { width: min(560px, 100%); }
+.vs-pick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.vs-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+button.vs-pick:hover { border-color: var(--border-strong); background: var(--surface-2); }
+button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
+.vs-pick.is-locked { opacity: 0.55; cursor: not-allowed; }
+.vs-pick-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 46px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.vs-pick-art svg { width: 100%; height: 100%; }
+.vs-pick-body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.vs-pick-name { font-weight: 600; font-size: 0.92rem; }
+.vs-pick-meta { color: var(--muted); font-size: 0.74rem; line-height: 1.3; }
+.vs-pick-go, .vs-pick-lock { flex: none; color: var(--muted); }
+@media (max-width: 560px) {
+  .vs-pick-grid { grid-template-columns: 1fr; }
+}
+
 /* Name effects – recoloured, no purple */
 .name-effect-glow { text-shadow: 0 0 14px rgba(54, 211, 153, 0.55); }
 .name-effect-gradient { background: linear-gradient(90deg, var(--green), var(--blue)); -webkit-background-clip: text; background-clip: text; color: transparent; }
