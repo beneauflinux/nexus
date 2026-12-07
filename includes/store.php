@@ -79,6 +79,11 @@ function store_cosmetic_catalog(): array
             'name' => 'Bronze-Rahmen', 'description' => 'Ein dezenter Rahmen für den Anfang.',
             'price' => 150, 'min_level' => 3, 'css_class' => 'frame-bronze', 'icon' => '🥉',
         ],
+        'frame_copper' => [
+            'key' => 'frame_copper', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Kupfer-Rahmen', 'description' => 'Warmer Kupferring mit rötlicher Note.',
+            'price' => 250, 'min_level' => 5, 'css_class' => 'frame-copper', 'icon' => '🟤',
+        ],
         'frame_silver' => [
             'key' => 'frame_silver', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
             'name' => 'Silber-Rahmen', 'description' => 'Klarer Glanz um dein Profilbild.',

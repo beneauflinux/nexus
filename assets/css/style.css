@@ -501,6 +501,7 @@ select.input { cursor: pointer; }
 .avatar.c6 { background: #4c5563; color: #f2f3f5; }
 
 .avatar.frame-bronze { box-shadow: 0 0 0 2px #b7794b, inset 0 0 0 1px rgba(255,255,255,.18); }
+.avatar.frame-copper { box-shadow: 0 0 0 2px #b87333, inset 0 0 0 1px rgba(255,255,255,.22); }
 .avatar.frame-silver { box-shadow: 0 0 0 2px #c3cad4, inset 0 0 0 1px rgba(255,255,255,.24); }
 .avatar.frame-gold { box-shadow: 0 0 0 2px #e0b64f, inset 0 0 0 1px rgba(255,255,255,.24); }
 .avatar.frame-neon { box-shadow: 0 0 0 2px var(--green), inset 0 0 0 1px rgba(255,255,255,.24); }
