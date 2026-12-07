@@ -218,16 +218,18 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
           $locked = $level < (int)($item['min_level'] ?? 1);
           $tooPoor = !$isOwned && $balance < (int)($item['price'] ?? 0);
       ?>
-      <article class="card shop-card <?= $isOwned ? 'is-owned' : '' ?>" id="item-<?= e($key) ?>">
-        <div class="shop-card-preview"><?= store_cosmetic_preview($item) ?></div>
+      <article class="card shop-card<?= $isOwned ? ' is-owned' : '' ?><?= $isEquipped ? ' is-equipped' : '' ?>" id="item-<?= e($key) ?>">
+        <div class="shop-card-preview">
+          <?php if ($isEquipped): ?>
+          <span class="shop-card-state is-equipped"><?= icon('check', 11) ?> Angelegt</span>
+          <?php elseif ($isOwned): ?>
+          <span class="shop-card-state is-owned"><?= icon('check', 11) ?> Gekauft</span>
+          <?php endif; ?>
+          <?= store_cosmetic_preview($item) ?>
+        </div>
         <div class="shop-card-body">
           <div class="shop-card-head">
             <h3><?= e((string)$item['name']) ?></h3>
-            <?php if ($isEquipped): ?>
-              <span class="badge badge-level">Aktiv</span>
-            <?php elseif ($isOwned): ?>
-              <span class="badge badge-cat">Gekauft</span>
-            <?php endif; ?>
             <?php if (!($item['is_active'] ?? true)): ?>
               <span class="badge badge-cat">Nicht im Verkauf</span>
             <?php endif; ?>

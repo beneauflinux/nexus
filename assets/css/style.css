@@ -2071,14 +2071,36 @@ select.input { cursor: pointer; }
 .shop-section-title:first-of-type { margin-top: 4px; }
 .shop-section-title span { color: var(--muted); font-size: 0.76rem; font-weight: 600; }
 .shop-card { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
-.shop-card.is-owned { border-color: rgba(54, 211, 153, 0.3); }
+.shop-card.is-owned { border-color: rgba(88, 166, 255, 0.32); }
+.shop-card.is-equipped { border-color: rgba(54, 211, 153, 0.58); box-shadow: 0 0 0 1px rgba(54, 211, 153, 0.16), 0 12px 28px rgba(0, 0, 0, 0.16); }
 .shop-card-preview {
+  position: relative;
   display: grid;
   place-items: center;
   min-height: 108px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-soft);
 }
+.shop-card-state {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+  backdrop-filter: blur(6px);
+}
+.shop-card-state .icon { width: 12px; height: 12px; }
+.shop-card-state.is-owned { border-color: rgba(88, 166, 255, 0.42); background: rgba(10, 24, 40, 0.9); color: var(--blue); }
+.shop-card-state.is-equipped { border-color: rgba(54, 211, 153, 0.6); background: rgba(7, 29, 22, 0.92); color: var(--green); box-shadow: 0 0 14px rgba(54, 211, 153, 0.22); }
 .shop-card-body { display: flex; flex-direction: column; gap: 7px; flex: 1; padding: 14px; }
 .shop-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 7px; }
 .shop-card-head h3 { margin: 0; font-size: 0.95rem; }

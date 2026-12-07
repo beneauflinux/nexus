@@ -215,6 +215,17 @@ function st_value(int $id, string $table, string $column, string $key): string
     );
 }
 
+/** HTML einer einzelnen Shop-Karte für gezielte Zustandsprüfungen. */
+function st_shop_card(string $html, string $itemKey): string
+{
+    $anchor = strpos($html, 'id="item-' . $itemKey . '"');
+    if ($anchor === false) return '';
+    $start = strrpos(substr($html, 0, $anchor), '<article');
+    if ($start === false) return '';
+    $end = strpos($html, '</article>', $start);
+    return $end === false ? '' : substr($html, $start, $end - $start + 10);
+}
+
 $createdIds = [];
 $g2048 = db_row('SELECT * FROM games WHERE game_key = "g2048"');
 $sudoku = db_row('SELECT * FROM games WHERE game_key = "sudoku"');
@@ -1483,15 +1494,29 @@ try {
         && str_contains((string)($inactiveBuy['error'] ?? ''), 'nicht im Verkauf'));
     $hiddenShop = $clientC->request('GET', '/shop.php?tab=style')['body'];
     st_check('Deaktivierte Kosmetik fehlt bei Nicht-Besitzern', !str_contains($hiddenShop, 'id="item-frame_gold"'));
+    $unequipFrame = store_unequip_cosmetic(st_fetch($a['id']), 'avatar_frame');
+    st_check('Besitzer kann Rahmen vor der Shop-Zustandsprüfung ablegen', !empty($unequipFrame['ok']));
     $ownerShop = $clientA->request('GET', '/shop.php?tab=style')['body'];
     st_check('Besitzer sieht deaktivierte Kosmetik weiterhin', str_contains($ownerShop, 'id="item-frame_gold"')
         && str_contains($ownerShop, 'Nicht im Verkauf'));
+    $ownerFrameCard = st_shop_card($ownerShop, 'frame_gold');
+    st_check('Gekauftes Cosmetic ist als Gekauft markiert',
+        str_contains($ownerFrameCard, 'class="card shop-card is-owned"')
+        && str_contains($ownerFrameCard, 'shop-card-state is-owned')
+        && str_contains($ownerFrameCard, 'Gekauft'));
+
     $equipInactive = store_equip_cosmetic(st_fetch($a['id']), 'frame_gold');
     st_check('Besitzer kann deaktivierte Kosmetik weiter nutzen', !empty($equipInactive['ok'])
         && (string)db_val(
             'SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_frame"',
             [$a['id']]
         ) === 'frame_gold');
+    $equippedShop = $clientA->request('GET', '/shop.php?tab=style')['body'];
+    $equippedFrameCard = st_shop_card($equippedShop, 'frame_gold');
+    st_check('Angelegtes Cosmetic ist als Angelegt markiert',
+        str_contains($equippedFrameCard, 'class="card shop-card is-owned is-equipped"')
+        && str_contains($equippedFrameCard, 'shop-card-state is-equipped')
+        && str_contains($equippedFrameCard, 'Angelegt'));
 
     $resetCosmetic = $clientAdmin->postForm('/admin/store.php', [
         'action' => 'reset_item', 'item_key' => 'frame_gold',
