@@ -30,13 +30,19 @@ function stack_difficulties(): array
         'easy'   => ['speed_num' => 4, 'speed_den' => 5],
         'medium' => ['speed_num' => 1, 'speed_den' => 1],
         'hard'   => ['speed_num' => 6, 'speed_den' => 5],
+        // Boss: schnellerer Block und ein klares Rundenziel.
+        'boss'   => [
+            'speed_num' => 3, 'speed_den' => 2,
+            'speed_base' => 22, 'speed_step' => 2, 'speed_max' => 48,
+            'min_width' => 80, 'boss_target' => 12,
+        ],
     ];
 }
 
 /** Punkte-Faktor je Schwierigkeitsgrad – schnelleres Spiel bringt mehr. */
 function stack_points_factor(string $difficulty): float
 {
-    return ['easy' => 0.8, 'hard' => 1.25][$difficulty] ?? 1.0;
+    return ['easy' => 0.8, 'hard' => 1.25, 'boss' => 1.5][$difficulty] ?? 1.0;
 }
 
 /**
@@ -47,11 +53,11 @@ function stack_points_factor(string $difficulty): float
  * Geräte desselben Kontos ihn nicht kennen. Quelle sind ausschließlich die
  * serverseitig geprüften Runden in game_scores.
  *
- * @return array{easy:int,medium:int,hard:int}
+ * @return array{easy:int,medium:int,hard:int,boss:int}
  */
 function stack_personal_bests(int $userId): array
 {
-    $bests = ['easy' => 0, 'medium' => 0, 'hard' => 0];
+    $bests = ['easy' => 0, 'medium' => 0, 'hard' => 0, 'boss' => 0];
     $rows = dbq(
         "SELECT gs.difficulty, MAX(gs.score_value) AS best
            FROM game_scores gs
@@ -93,6 +99,10 @@ function stack_config(?string $difficulty = null): array
         'grow_streak'   => 3,      // so viele perfekte Treffer in Folge lassen die Plattform wachsen
         'grow_step'     => 60,     // Zuwachs je Wachstum (beide Achsen, je Seite die Hälfte)
         'grow_max'      => 1300,   // Obergrenze der Plattform (30 % über der Startbreite)
+
+        // Nur der Boss-Modus setzt ein Siegziel; normale Runden werden wie
+        // bisher ab 10 Blöcken als Sieg gewertet.
+        'boss_target'   => 0,
     ], $grades[$d]);
 }
 

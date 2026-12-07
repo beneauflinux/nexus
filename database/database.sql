@@ -540,6 +540,11 @@ INSERT INTO games (game_key, name, description, category, cover_key, score_label
 -- Flattervogel ist das erste Premium-Spiel: ab Level 5 für 1.000 Punkte.
 UPDATE games SET is_premium = 1, unlock_price = 1000, unlock_min_level = 5 WHERE game_key = 'flappy';
 
+-- Boss-Modi: Sudoku, Flattervogel und Stack Tower sind vollständig spielbar.
+-- Der Preis ist eine Einmal-Freischaltung; die Admin-Seite kann ihn ändern.
+UPDATE games SET boss_enabled = 1, boss_price = 500, boss_min_level = 5
+ WHERE game_key IN ('sudoku', 'flappy', 'stack');
+
 -- Achievements
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
 ('first_game',   'Erste Runde',        'Schließe dein erstes Spiel ab.',                       '🎮', 'stat:games_played', 1,     20,  20,  1),
@@ -630,6 +635,16 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('connect_tracks_10',      'Gleisplaner',       'Löse in einer Runde 10 Gleiswerk-Rätsel.',                       '🛤️', 'gamemaxscore:connect-tracks', 10, 80,  80, 78),
 ('connect_tracks_25',      'Weichensteller',    'Löse in einer Runde 25 Gleiswerk-Rätsel.',                       '🏗️', 'gamemaxscore:connect-tracks', 25, 150, 150, 79),
 ('connect_tracks_perfect', 'Makellose Strecke', 'Beende eine Runde Gleiswerk ohne Fehler und ohne Reset.',         '✨', 'flagcount:connect-tracks:1', 1, 100, 100, 80);
+
+-- Ein Boss-Erfolg pro Spiel mit einem spielbaren Boss-Modus. Die Bedingung
+-- zählt nur gewonnene Runden mit difficulty='boss'.
+INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
+('boss_sudoku', 'Boss: Sudoku',      'Bezwinge den Boss-Modus von Sudoku.',                    '👹', 'boss:sudoku', 1, 150, 150, 81),
+('boss_flappy', 'Boss: Flattervogel','Meistere den Boss-Modus von Flattervogel.',             '👹', 'boss:flappy', 1, 150, 150, 82),
+('boss_stack',  'Boss: Stack Tower', 'Bezwinge den Boss-Modus von Stack Tower.',              '👹', 'boss:stack',  1, 150, 150, 83)
+ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description),
+  icon = VALUES(icon), condition_type = VALUES(condition_type), condition_value = VALUES(condition_value),
+  points_reward = VALUES(points_reward), xp_reward = VALUES(xp_reward), sort_order = VALUES(sort_order);
 
 -- ---------------------------------------------------------------------------
 -- Quests: abgeholte Belohnungen (Fortschritt wird berechnet, nicht gespeichert)

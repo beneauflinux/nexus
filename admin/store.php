@@ -90,6 +90,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($bossEnabled === 1 && $bossPrice < 1) {
                 admin_store_redirect('err', 'Ein aktiver Boss braucht einen Preis ab 1 Punkt.');
             }
+            // Sentinel fuer die Einmal-Migration: Ein deaktivierter Boss darf
+            // nicht als "noch unkonfiguriert" (Mindestlevel 1) gelten.
+            if ($bossEnabled === 0) $bossLevel = 0;
         }
 
         dbq(
@@ -267,7 +270,7 @@ function admin_store_render_game_row(array $game): void
                     <label>Level
                         <input form="<?= e($formId) ?>" class="input admin-store-number-sm" type="number"
                                name="boss_min_level" min="1" max="999" step="1"
-                               value="<?= (int)$game['boss_min_level'] ?>" required
+                               value="<?= max(1, (int)$game['boss_min_level']) ?>" required
                                aria-label="Boss-Mindestlevel für <?= e((string)$game['name']) ?>">
                     </label>
                 </div>

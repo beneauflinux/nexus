@@ -35,6 +35,7 @@
 
   const LS_BEST_PREFIX = 'nexus_stack_best_';
   const MIN_SCORED_SECONDS = 3;
+  const DIFF_LABELS = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer', boss: 'Boss' };
 
   // Serverseitige Bestwerte (gleicher Account auf allen Geräten). Bei
   // eingeloggten Nutzern ist ausschließlich der Server die Quelle; Gäste
@@ -45,6 +46,7 @@
       return parsed && typeof parsed === 'object' ? parsed : {};
     } catch (e) { return {}; }
   })();
+  const BOSS_TARGET = Math.max(0, parseInt(root.getAttribute('data-boss-target') || '0', 10) || 0);
 
   // Virtuelle Zeichenfläche (die Bühne ist 9:16).
   const VW = 360;
@@ -78,6 +80,7 @@
     perfect: 0, flash: 0, hue: 250,
     streak: 0, grows: 0, growMsg: 0,
     best: 0,
+    bossTarget: BOSS_TARGET,
     startedAt: 0,
     acc: 0, last: 0, time: 0,
     dpr: 1,
@@ -101,7 +104,7 @@
   /** Vom Server gelieferte Bestwerte übernehmen (Start und Wertung). */
   function applyBests(bests) {
     if (!bests || typeof bests !== 'object') return;
-    ['easy', 'medium', 'hard'].forEach(function (difficulty) {
+    ['easy', 'medium', 'hard', 'boss'].forEach(function (difficulty) {
       const value = parseInt(bests[difficulty], 10);
       if (Number.isFinite(value) && value >= 0) serverBests[difficulty] = value;
     });
@@ -219,8 +222,14 @@
     if (score) score.textContent = String(Math.max(0, S.level - 1));
     const best = $('stack-best');
     if (best) best.textContent = String(S.best);
+    const bestLabel = $('stack-best-label');
+    if (bestLabel) bestLabel.textContent = 'Bestwert · ' + (DIFF_LABELS[S.difficulty] || 'Mittel');
     const perfect = $('stack-perfect');
     if (perfect) perfect.textContent = String(S.perfect);
+    const goal = $('stack-boss-goal');
+    const target = $('stack-boss-target');
+    if (target) target.textContent = String(S.bossTarget || 0);
+    if (goal) goal.hidden = S.difficulty !== 'boss' || !(S.bossTarget > 0);
   }
 
   // ---------------------------------------------------------------- Schritt
@@ -280,6 +289,11 @@
       S.blocks.push({ x0: S.fp.x0, x1: S.fp.x1, z0: S.fp.z0, z1: S.fp.z1, hue: S.hue });
       S.level++;
       updateHud();
+
+      if (S.difficulty === 'boss' && S.bossTarget > 0 && S.level - 1 >= S.bossTarget) {
+        endRun('boss');
+        return;
+      }
 
       const wNow = S.fp[axis + '1'] - S.fp[axis + '0'];
       if (wNow < S.cfg.min_width) { endRun('narrow'); return; }
@@ -343,7 +357,13 @@
       miss: S.daily ? 'Tages-Challenge beendet' : 'Turm beendet',
       narrow: 'Turm zu schmal',
       tall: 'Turm gebaut',
+      boss: 'Boss bezwungen',
     };
+    const bossReason = reason === 'boss';
+    const bossWon = bossReason && !!(awarded && awarded.won);
+    const title = bossReason
+      ? (bossWon ? 'Boss bezwungen' : 'Boss-Ziel erreicht – nicht bestätigt')
+      : (titles[reason] || 'Turm beendet');
     const actions = [];
     if (S.daily) {
       // Tagesrangliste kommt als automatische Hauptaktion.
@@ -357,11 +377,12 @@
       difficulty: S.difficulty,
       daily: S.daily,
       dailyRank: true,
-      tone: reason === 'tall' ? 'win' : 'loss',
-      title: titles[reason] || 'Turm beendet',
+      tone: reason === 'tall' || bossWon ? 'win' : (bossReason ? 'neutral' : 'loss'),
+      title: title,
       subtitle: 'Blöcke: ' + Math.max(0, S.level - 1),
       stats: [
         { label: 'Blöcke', value: Math.max(0, S.level - 1) },
+        ...(S.difficulty === 'boss' ? [{ label: 'Boss-Ziel', value: S.bossTarget }] : []),
         { label: 'Perfekt', value: S.perfect },
         { label: 'Wachstum', value: S.grows },
         { label: 'Bestwert', value: S.best },
@@ -383,6 +404,13 @@
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.disabled = locked;
+      // Bei einem <a> wirkt disabled nicht – der gesperrte Shop-Link darf
+      // während einer Runde trotzdem nicht navigieren.
+      if (b.tagName === 'A') {
+        b.style.pointerEvents = locked ? 'none' : '';
+        b.setAttribute('aria-disabled', locked ? 'true' : 'false');
+        if (locked) b.setAttribute('tabindex', '-1'); else b.removeAttribute('tabindex');
+      }
     });
   }
 
@@ -435,6 +463,7 @@
 
     S.phase = 'starting';
     $('stack-start').disabled = true;
+    syncDiffButtons();
 
     let token = null;
     let seed = 0;
@@ -447,6 +476,7 @@
           token = res.token;
           seed = res.seed >>> 0;
           if (res.config) cfg = res.config;
+          if (res.config && Number(res.config.boss_target) > 0) S.bossTarget = Number(res.config.boss_target);
           if (res.difficulty) S.difficulty = res.difficulty;
           S.daily = !!res.daily;
           if (S.daily) { loadDailyMeta(); syncDiffButtons(); }
@@ -459,6 +489,15 @@
           return;
         }
       } catch (e) { /* ohne Session weiterspielen */ }
+    }
+    // Ein Boss-Lauf ohne serverseitige Session wäre nicht wertbar und dürfte
+    // weder Punkte noch den Erfolg auslösen.
+    if (!token && S.difficulty === 'boss') {
+      S.phase = 'idle';
+      $('stack-start').disabled = false;
+      syncDiffButtons();
+      P.toast('Der Boss-Modus braucht eine angemeldete, freigeschaltete Runde.', 'error');
+      return;
     }
     if (!token) seed = (Math.random() * 4294967296) >>> 0;
 
@@ -920,7 +959,13 @@
   if (diffGroup) {
     diffGroup.addEventListener('click', function (ev) {
       const btn = ev.target.closest('.diff-btn');
-      if (!btn || btn.disabled) return;
+      if (!btn) return;
+      // Der gesperrte Shop-Link bleibt auch per Tastatur inert.
+      if (btn.tagName === 'A') {
+        if (S.daily || S.phase === 'running' || S.phase === 'starting') ev.preventDefault();
+        return;
+      }
+      if (btn.disabled) return;
       S.difficulty = btn.getAttribute('data-diff');
       loadBest();
       updateHud();
@@ -929,10 +974,14 @@
   }
 
   S.daily = !P.isGuest && new URLSearchParams(location.search).get('daily') === '1';
+  const bossStart = !S.daily && new URLSearchParams(location.search).get('boss') === '1'
+    && root.querySelector('#stack-diff .diff-btn[data-diff="boss"]') !== null;
+  if (bossStart) S.difficulty = 'boss';
   syncDiffButtons();
   if (S.daily) loadDailyMeta();
 
   resetRun();
   fitCanvas();
+  if (bossStart) startRun();
   requestAnimationFrame(loop);
 })();

@@ -5,13 +5,13 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 17 Gruppen: zuerst die internen Anker und die
+ * Der Lauf umfasst 18 Gruppen: zuerst die internen Anker und die
  * Quest-Rotation, danach die Ablauftests:
  *
  *   - Smoke, Reversi, Admin-Login und Ledger-Korrektur,
  *   - Passwort-Reset, Labyrinth, Shop und Newsletter,
  *   - Kronendoku, Gleiswerk und ihre Belohnungspfade,
- *   - Rekord-Multiplier, Rekordvertrag (inkl. Daily/Boss) und Rekordsperre.
+ *   - Rekord-Multiplier, Rekordvertrag (inkl. Daily/Boss), Boss-Modi und Rekordsperre.
  *
  * Danach wird der Server wieder beendet. Exit-Code 0 nur, wenn alle Tests
  * bestanden sind. Der Lauf setzt NEXUS_MAIL_DRY_RUN=1, damit der HTTP-Server
@@ -190,6 +190,7 @@ $tests = [
     ['Gleiswerk-Belohnungen', 'scripts/connect-tracks-reward-test.php'],
     ['Rekord-Multiplier',   'scripts/record-test.php'],
     ['Rekord-Vertrag (E2E)', 'scripts/record-e2e-test.php'],
+    ['Boss-Modi & Erfolge', 'scripts/boss-test.php'],
     ['Rekord-Parallelität', 'scripts/record-concurrency-test.php'],
 ];
 

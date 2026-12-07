@@ -7,8 +7,7 @@
  *   - multiplier-abhängige points_earned und Ledger-Begründung,
  *   - keine XP-Multiplikation,
  *   - Daily: personal_best, aber kein record und keine Rekordpunkte,
- *   - Boss: echter Sudoku-Boss ohne record; Stack/Flattervogel-Boss als
- *     direkte Wertungsprüfung mit Medium-Fallback,
+ *   - Boss: echter Sudoku-Boss ohne record und ohne personal_best,
  *   - Tageslimit: finale Punkte werden gedeckelt, record.nominal_points bleibt.
  *
  * Die Testkonten und alle Folgedaten werden am Ende gelöscht.
@@ -243,10 +242,9 @@ try {
     $dailyDetail = json_decode((string)($dailyScore['detail'] ?? ''), true);
     e2e_check('Daily: detail enthält keinen record', !isset($dailyDetail['record']));
 
-    // Boss: Sudoku ist der einzige produktiv unterstützte Boss-Modus. Über
-    // start_game_session() läuft die echte Freischaltung und danach die echte
-    // Wertung; der Rekord-Helper darf hier weder record noch personal_best
-    // erzeugen.
+    // Boss: Sudoku ist der bestehende Boss-Modus. Über start_game_session()
+    // läuft die echte Freischaltung und danach die echte Wertung; der
+    // Rekord-Helper darf hier weder record noch personal_best erzeugen.
     $sudoku = db_row('SELECT * FROM games WHERE game_key = "sudoku"');
     $bossKey = 'boss:' . (int)$sudoku['id'];
     dbq(
@@ -280,60 +278,8 @@ try {
     e2e_check('Boss: Spieleintrag behält difficulty=boss', (string)($bossScore['difficulty'] ?? '') === 'boss');
     e2e_check('Boss: Spieleintrag speichert die Boss-Punkte', (int)($bossScore['points_earned'] ?? 0) === 280);
     e2e_check('Boss: detail enthält keinen record', !isset($bossDetail['record']));
-
-    // Stack/Flattervogel haben keinen produktiven Boss-Start. Ihre
-    // Boss-Wertungsfunktionen werden deshalb direkt geprüft; der einzige echte
-    // Boss-E2E ist Sudoku darüber. Es gibt keinen Testzugang im Produktionscode.
-    $stackBossSeed = random_int(1, 4294967295);
-    $stackBossDrops = e2e_stack_drops($stackBossSeed, 3, 'medium');
-    $stackBossReplay = stack_replay($stackBossSeed, $stackBossDrops, 'medium');
-    $stackBossExpected = (int)round(((int)$stackBossReplay['blocks'] * 6 + (int)$stackBossReplay['perfect'] * 4)
-        * stack_points_factor('medium'));
-    $stackBossEval = score_stack([
-        'user_id' => $userId,
-        'game_id' => $stackId,
-        'difficulty' => 'boss',
-        'state_json' => json_encode(['seed' => $stackBossSeed]),
-    ], ['drops' => $stackBossDrops], 30);
-
-    e2e_check('Boss-Wertung: Stack-Replay liefert drei Blöcke', (int)($stackBossReplay['blocks'] ?? 0) === 3,
-        (string)($stackBossReplay['blocks'] ?? ''));
-    e2e_check('Boss-Wertung: Stack vergleicht personal_best gegen Mittel',
-        ($stackBossEval['personal_best'] ?? false) === true);
-    e2e_check('Boss-Wertung: Stack hat kein record-Objekt', !isset($stackBossEval['record']));
-    e2e_check('Boss-Wertung: Stack-Punkte bleiben Medium',
-        (int)($stackBossEval['points'] ?? 0) === $stackBossExpected,
-        'erwartet ' . $stackBossExpected . ', erhalten ' . (string)($stackBossEval['points'] ?? ''));
-
-    // Flattervogel: gleicher direkter Wertungscheck (Seed 2, gleichmäßige
-    // Flüge) gegen den vorherigen Medium-Bestwert 1.
-    $flappyId = (int)db_val('SELECT id FROM games WHERE game_key = "flappy"');
-    dbq(
-        'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, assisted, created_at)
-         VALUES (?, ?, "medium", 1, 0, NOW())',
-        [$userId, $flappyId]
-    );
-    $flappySeed = 2;
-    $flappyFlaps = [];
-    for ($i = 0; $i < 60; $i++) $flappyFlaps[] = 23 + 26 * $i;
-    $flappyReplay = flappy_replay($flappySeed, $flappyFlaps, 'medium');
-    $flappyExpected = (int)round(((int)$flappyReplay['pipes'] * 4
-        + ((int)$flappyReplay['pipes'] >= 20 ? 30 : 0)) * flappy_points_factor('medium'));
-    $flappyBossEval = score_flappy([
-        'user_id' => $userId,
-        'game_id' => $flappyId,
-        'difficulty' => 'boss',
-        'state_json' => json_encode(['seed' => $flappySeed]),
-    ], ['flaps' => $flappyFlaps], 30);
-
-    e2e_check('Boss-Wertung: Flattervogel-Replay liefert drei Röhren', (int)($flappyReplay['pipes'] ?? 0) === 3,
-        (string)($flappyReplay['pipes'] ?? ''));
-    e2e_check('Boss-Wertung: Flattervogel vergleicht personal_best gegen Mittel',
-        ($flappyBossEval['personal_best'] ?? false) === true);
-    e2e_check('Boss-Wertung: Flattervogel hat kein record-Objekt', !isset($flappyBossEval['record']));
-    e2e_check('Boss-Wertung: Flattervogel-Punkte bleiben Medium',
-        (int)($flappyBossEval['points'] ?? 0) === $flappyExpected,
-        'erwartet ' . $flappyExpected . ', erhalten ' . (string)($flappyBossEval['points'] ?? ''));
+    e2e_check('Boss: Erfolg boss_sudoku wird freigeschaltet',
+        in_array('boss_sudoku', array_column((array)($bossResponse['achievements'] ?? []), 'key'), true));
 
     // Tageslimit: eine zusätzliche hohe Buchung schöpft das Limit aus. Die
     // finale API-Gutschrift wird auf 1 gedeckelt, die nominale Rekordsumme

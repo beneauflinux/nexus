@@ -408,6 +408,8 @@ function evaluate_and_award(string $token, array $result): array
 
         $response = [
             'ok'           => true,
+            'won'          => (bool)($eval['won'] ?? false),
+            'score_value'  => (int)($eval['score_value'] ?? 0),
             'points'       => $eval['points'],
             'xp'           => $eval['xp'],
             'run_points'   => (int)($eval['already_points'] ?? 0) + (int)$eval['points'],
@@ -1764,7 +1766,10 @@ function score_flappy(array $session, array $result, int $serverDuration): array
         json_error('Diese Runde wurde nicht serverseitig gestartet. Bitte starte eine neue Runde.', 409);
     }
     $seed = validate_int($state['seed'] ?? null, 0, 4294967295, 'Seed');
-    $difficulty = valid_difficulty($session['difficulty'] ?? null) ? (string)$session['difficulty'] : 'medium';
+    // Boss ist eine eigene, serverseitig konfigurierte Stufe. Unbekannte oder
+    // manipulierte Werte fallen weiterhin auf Mittel zurück.
+    $difficulty = (string)($session['difficulty'] ?? 'medium');
+    if ($difficulty !== 'boss' && !valid_difficulty($difficulty)) $difficulty = 'medium';
     $cfg = flappy_config($difficulty);
 
     $flaps = $result['flaps'] ?? null;
@@ -1799,9 +1804,11 @@ function score_flappy(array $session, array $result, int $serverDuration): array
         json_error('Spieldauer unplausibel.', 422);
     }
 
-    $won    = $pipes >= 10;
-    // Leicht bringt 75 %, Schwer 125 % – sonst wäre die leichte Stufe für Punkte
-    // immer die beste Wahl.
+    $isBoss = $difficulty === 'boss';
+    $bossTarget = $isBoss ? max(1, (int)($cfg['boss_target'] ?? 1)) : 0;
+    $won    = $isBoss ? ($pipes >= $bossTarget) : ($pipes >= 10);
+    // Leicht bringt 75 %, Schwer 125 %, Boss 150 % – sonst wäre eine leichtere
+    // Stufe für Punkte immer die bessere Wahl.
     $points = (int)round(($pipes * 4 + ($pipes >= 20 ? 30 : 0)) * flappy_points_factor($difficulty));
     $points = max(0, min(300, $points));
 
@@ -1811,7 +1818,7 @@ function score_flappy(array $session, array $result, int $serverDuration): array
     // Boss behält den bisherigen Medium-Fallback und den per-game Vergleich;
     // Normal-/Daily-Runden werden ausschließlich vom zentralen Helper bewertet.
     $personalBest = false;
-    if ((string)($session['difficulty'] ?? '') === 'boss') {
+    if ($isBoss) {
         // Punkte und Vergleich nutzen den Medium-Fallback; gespeichert wird
         // die Zeile weiterhin mit difficulty='boss'.
         $prevBest = (int)db_val(
@@ -1829,10 +1836,11 @@ function score_flappy(array $session, array $result, int $serverDuration): array
         'score_value' => $pipes,                     // Leaderboard: meiste Röhren
         'aux_value'   => $flags,
         'won'         => $won,
-        'reason'      => 'Flattervogel: ' . $pipes . ' Röhren',
+        'reason'      => 'Flattervogel: ' . $pipes . ' Röhren' . ($isBoss ? ' (Boss)' : ''),
         'detail'      => [
             'pipes' => $pipes, 'frames' => $frames, 'duration' => $seconds,
             'flaps' => count($list), 'seed' => $seed, 'difficulty' => $difficulty,
+            'boss' => $isBoss, 'boss_target' => $bossTarget,
             'daily' => daily_session_date($session) !== null, 'verified' => 'server',
         ],
         'outcome'     => $won ? 'win' : 'loss',
@@ -1865,7 +1873,10 @@ function score_stack(array $session, array $result, int $serverDuration): array
     }
 
     $seed = validate_int($state['seed'] ?? null, 0, 4294967295, 'Seed');
-    $difficulty = valid_difficulty($session['difficulty'] ?? null) ? (string)$session['difficulty'] : 'medium';
+    // Boss ist eine eigene, serverseitig konfigurierte Stufe. Unbekannte oder
+    // manipulierte Werte fallen weiterhin auf Mittel zurück.
+    $difficulty = (string)($session['difficulty'] ?? 'medium');
+    if ($difficulty !== 'boss' && !valid_difficulty($difficulty)) $difficulty = 'medium';
     $cfg = stack_config($difficulty);
 
     if (daily_session_date($session) !== null) {
@@ -1908,10 +1919,12 @@ function score_stack(array $session, array $result, int $serverDuration): array
 
     $blocks  = (int)$replay['blocks'];
     $perfect = (int)$replay['perfect'];
-    $won     = $blocks >= 10;
+    $isBoss = $difficulty === 'boss';
+    $bossTarget = $isBoss ? max(1, (int)($cfg['boss_target'] ?? 1)) : 0;
+    $won     = $isBoss ? ($blocks >= $bossTarget) : ($blocks >= 10);
 
-    // Leicht bringt 80 %, Schwer 125 % – sonst wäre die leichte Stufe für
-    // Punkte immer die schlechtere Wahl.
+    // Leicht bringt 80 %, Schwer 125 %, Boss 150 % – sonst wäre eine leichtere
+    // Stufe für Punkte immer die schlechtere Wahl.
     $points = (int)round(($blocks * 6 + $perfect * 4) * stack_points_factor($difficulty));
     $points = max(0, min(300, $points));
 
@@ -1929,7 +1942,7 @@ function score_stack(array $session, array $result, int $serverDuration): array
     // Boss behält den bisherigen Medium-Fallback und den per-game Vergleich;
     // Normal-/Daily-Runden werden ausschließlich vom zentralen Helper bewertet.
     $personalBest = false;
-    if ((string)($session['difficulty'] ?? '') === 'boss') {
+    if ($isBoss) {
         // Punkte und Vergleich nutzen den Medium-Fallback; gespeichert wird
         // die Zeile weiterhin mit difficulty='boss'.
         $prevBest = (int)db_val(
@@ -1947,13 +1960,14 @@ function score_stack(array $session, array $result, int $serverDuration): array
         'score_value' => $blocks,                    // Leaderboard: meiste Blöcke
         'aux_value'   => $flags,
         'won'         => $won,
-        'reason'      => 'Stack Tower: ' . $blocks . ' Blöcke',
+        'reason'      => 'Stack Tower: ' . $blocks . ' Blöcke' . ($isBoss ? ' (Boss)' : ''),
         'detail'      => [
             'blocks' => $blocks, 'perfect' => $perfect,
             'width' => (int)$replay['width'], 'frames' => $frames,
             'grows' => $grows, 'max_streak' => $maxStreak,
             'duration' => (int)ceil($frames / max(1, (int)$cfg['fps'])),
             'died' => (bool)$replay['died'], 'narrow' => (bool)$replay['narrow'],
+            'boss' => $isBoss, 'boss_target' => $bossTarget,
             'seed' => $seed, 'difficulty' => $difficulty,
             'daily' => daily_session_date($session) !== null, 'verified' => 'server',
         ],

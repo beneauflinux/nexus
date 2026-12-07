@@ -386,7 +386,7 @@ function store_game_item_key(array $game, bool $boss = false): string
  */
 function store_game_supports_boss(array $game): bool
 {
-    return in_array((string)($game['game_key'] ?? ''), ['sudoku'], true);
+    return in_array((string)($game['game_key'] ?? ''), ['sudoku', 'flappy', 'stack'], true);
 }
 
 /** Shop-Item aus einem games-Datensatz bauen. */
@@ -403,7 +403,9 @@ function store_game_item(array $game, bool $boss = false): ?array
             'name'       => (string)$game['name'] . ' – Boss',
             'description'=> 'Einmalige Freischaltung des Boss-Modus für ' . $game['name'] . '.',
             'price'      => $price,
-            'min_level'  => (int)$game['boss_min_level'],
+            // boss_min_level=0 ist der interne Sentinel für "deaktiviert";
+            // nach außen bleibt die Anzeige bei mindestens Level 1.
+            'min_level'  => max(1, (int)$game['boss_min_level']),
             'icon'       => '👹',
             // Aus dem Verkauf genommene oder preislose Bosse bleiben für Besitzer sichtbar.
             'is_active'  => !empty($game['boss_enabled']) && $price > 0,

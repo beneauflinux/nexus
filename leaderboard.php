@@ -76,7 +76,7 @@ function lb_count_better(string $key, int $mine, string $dir): int
             $sql = "SELECT COUNT(*) FROM user_stats s
                       JOIN (SELECT gs.user_id, MAX(gs.score_value) AS b
                               FROM game_scores gs JOIN games g ON g.id = gs.game_id
-          WHERE g.game_key = 'flappy' AND gs.difficulty <> 'boss'
+          WHERE g.game_key = 'flappy'
                              GROUP BY gs.user_id) f ON f.user_id = s.user_id
                      WHERE s.games_played > 0 AND f.b $op ?";
             break;
@@ -95,7 +95,7 @@ function lb_count_better(string $key, int $mine, string $dir): int
 function lb_flappy_bests(): array
 {
     $bests = [];
-    $diffRank = ['easy' => 1, 'medium' => 2, 'hard' => 3];
+    $diffRank = ['easy' => 1, 'medium' => 2, 'hard' => 3, 'boss' => 4];
     foreach (dbq(
         "SELECT gs.user_id, gs.difficulty, MAX(gs.score_value) AS best
            FROM game_scores gs JOIN games g ON g.id = gs.game_id
@@ -104,7 +104,9 @@ function lb_flappy_bests(): array
     )->fetchAll() as $fr) {
         $uid  = (int)$fr['user_id'];
         $val  = (int)$fr['best'];
-        $diff = valid_difficulty($fr['difficulty']) ? (string)$fr['difficulty'] : 'medium';
+        $diff = in_array($fr['difficulty'], ['easy', 'medium', 'hard', 'boss'], true)
+            ? (string)$fr['difficulty']
+            : 'medium';
         $cur  = $bests[$uid] ?? null;
         if (!$cur || $val > $cur['value']
             || ($val === $cur['value'] && $diffRank[$diff] > $diffRank[$cur['difficulty']])) {
@@ -220,7 +222,7 @@ if ($board === 'global') {
 
     // Flattervogel: Stufe mitzeigen, solange nicht nach einer Stufe gefiltert wird –
     // sonst ist der Bestwert (z. B. 23) nicht von Leicht oder Schwer zu unterscheiden.
-    if ($game['game_key'] === 'flappy' && !valid_difficulty($difficulty)) {
+    if ($game['game_key'] === 'flappy' && !valid_difficulty($difficulty, true)) {
         $flappyBests = lb_flappy_bests();
         foreach ($rows as &$r) {
             $r['flappy_diff'] = $flappyBests[(int)$r['id']]['difficulty'] ?? null;

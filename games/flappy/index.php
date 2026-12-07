@@ -7,9 +7,11 @@ if (!$game) { http_response_code(404); die('Spiel nicht gefunden.'); }
 store_require_game_access($game);
 
 $flappyUser = current_user();
+$flappyBossOwned = $flappyUser && store_boss_unlocked((int)$flappyUser['id'], $game);
+$flappyBossTarget = (int)(flappy_config('boss')['boss_target'] ?? 0);
 $flappyBests = $flappyUser
     ? flappy_personal_bests((int)$flappyUser['id'])
-    : ['easy' => 0, 'medium' => 0, 'hard' => 0];
+    : ['easy' => 0, 'medium' => 0, 'hard' => 0, 'boss' => 0];
 
 page_header([
     'title' => $game['name'] . ' – Nexus Arcade',
@@ -21,7 +23,8 @@ page_header([
 <main>
   <div class="container game-shell gp-flappy" id="flappy-root"
        data-game-key="<?= e($gameKey) ?>"
-       data-bests="<?= e(json_encode($flappyBests, JSON_UNESCAPED_UNICODE)) ?>">
+       data-bests="<?= e(json_encode($flappyBests, JSON_UNESCAPED_UNICODE)) ?>"
+       data-boss-target="<?= $flappyBossTarget ?>">
 
     <?php if (is_logged_in() && ($_GET['daily'] ?? '') === '1'): ?>
     <div class="alert alert-info">
@@ -47,9 +50,17 @@ page_header([
         <button type="button" class="diff-btn" data-diff="easy">Leicht</button>
         <button type="button" class="diff-btn active" data-diff="medium" aria-pressed="true">Mittel</button>
         <button type="button" class="diff-btn" data-diff="hard">Schwer</button>
+        <?php if (!empty($game['boss_enabled']) || $flappyBossOwned): ?>
+          <?php if ($flappyBossOwned): ?>
+          <button type="button" class="diff-btn" data-diff="boss">Boss</button>
+          <?php else: ?>
+          <a class="diff-btn" href="<?= url('shop.php?tab=boss') ?>" title="Boss-Modus im Shop freischalten"><?= icon("lock", 11) ?> Boss</a>
+          <?php endif; ?>
+        <?php endif; ?>
       </div>
       <button type="button" class="btn btn-ghost btn-sm" id="flappy-full" aria-pressed="false" hidden>⛶ Vollbild</button>
       <span class="flappy-hint">Tippen, klicken oder Leertaste gibt einen Flügelschlag.</span>
+      <span class="flappy-hint flappy-boss-goal" id="flappy-boss-goal" hidden>Boss-Ziel: <strong id="flappy-boss-target"><?= $flappyBossTarget ?></strong> Röhren</span>
     </div>
 
     <div class="flappy-stage">
@@ -66,6 +77,7 @@ page_header([
         <li><span>Berührst du Boden, Decke oder eine Röhre, ist die Runde vorbei.</span></li>
         <li><span>Jede durchflogene Lücke zählt eine Röhre – die Bestleistung landet in der Rangliste.</span></li>
         <li><span><strong>Schwer</strong> bringt 25 % mehr Punkte, <strong>Leicht</strong> 25 % weniger – die Bestwerte werden je Stufe getrennt geführt.</span></li>
+        <li><span><strong>Boss:</strong> engere Lücken, schnellerer Scroll und ein festes Röhrenziel. Wer das Ziel erreicht, gewinnt die Runde.</span></li>
       </ul>
       <p class="flappy-tip"><?= icon("info", 13) ?> Jede Runde wird serverseitig aus dem Seed und deinen Flügelschlägen nachgespielt – der Punktewert lässt sich also nicht fälschen.</p>
     </aside>

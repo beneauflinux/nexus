@@ -95,7 +95,17 @@ function eval_achievement_condition(PDO $pdo, int $userId, string $type, int $va
     }
 
     // Spezialtypen: "gamecount:<key>" / "gamecount_hard:<key>" / "auxmax:<key>"
-    //               "gameplays:<key>" / "flagcount:<key>:<bit>"
+    //               "gameplays:<key>" / "flagcount:<key>:<bit>" / "boss:<key>"
+    if (str_starts_with($type, 'boss:')) {
+        $key = substr($type, strlen('boss:'));
+        if ($key === '') return false;
+        $n = (int)db_val(
+            'SELECT COUNT(*) FROM game_scores gs JOIN games g ON g.id = gs.game_id
+              WHERE gs.user_id = ? AND g.game_key = ? AND gs.difficulty = "boss" AND gs.won = 1',
+            [$userId, $key]
+        );
+        return $n >= max(1, $value);
+    }
     if (str_starts_with($type, 'gameplays:')) {
         $key = substr($type, strlen('gameplays:'));
         $n = (int)db_val('SELECT COUNT(*) FROM game_scores gs JOIN games g ON g.id = gs.game_id
@@ -178,7 +188,7 @@ function unlock_achievement(PDO $pdo, int $userId, string $achKey, string $reaso
  */
 function achievement_game_key(string $conditionType): ?string
 {
-    foreach (['gameplays:', 'gamecount_hard:', 'gamecount:', 'gamemaxscore:', 'auxmax:'] as $prefix) {
+    foreach (['gameplays:', 'gamecount_hard:', 'gamecount:', 'gamemaxscore:', 'auxmax:', 'boss:'] as $prefix) {
         if (str_starts_with($conditionType, $prefix)) {
             $key = substr($conditionType, strlen($prefix));
             return $key !== '' ? $key : null;

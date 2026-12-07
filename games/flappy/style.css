@@ -169,6 +169,9 @@
   .gp-flappy .flappy-sub,
   .gp-flappy .flappy-hint { display: none; }
 
+  /* Das Boss-Ziel ist während der Runde wichtiger als der übrige Tipp. */
+  .gp-flappy .flappy-boss-goal:not([hidden]) { display: inline; }
+
   /* Gast-Hinweis einzeilig, damit darüber Platz bleibt. */
   .gp-flappy .gb-long { display: none; }
   .gp-flappy .gb-short { display: inline; }

@@ -1,0 +1,351 @@
+<?php
+/**
+ * NEXUS Arcade – Boss-Modi und Boss-Erfolge
+ * ============================================================================
+ * Prüft die neuen Boss-Modi ohne Testzugänge im Produktionscode:
+ *   - Konfiguration, Ziel und Punktefaktor für Flattervogel und Stack Tower,
+ *   - echte Boss-Runden über start_game_session() + evaluate_and_award(),
+ *   - die Erfolge boss:<game> für Sudoku, Flattervogel und Stack Tower,
+ *   - dass Boss-Runden weiterhin keinen record-Multiplier auslösen.
+ *
+ * Die Testkonten und Folgedaten werden am Ende gelöscht.
+ *
+ * Aufruf:
+ *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/boss-test.php
+ */
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../includes/init.php';
+require_once __DIR__ . '/lib/test-guard.php';
+
+test_guard('scripts/boss-test.php');
+
+$checks = 0;
+$failures = 0;
+$userIds = [];
+
+function boss_check(string $label, bool $ok, string $detail = ''): void
+{
+    global $checks, $failures;
+    $checks++;
+    if ($ok) {
+        echo "  ✓ {$label}\n";
+        return;
+    }
+    $failures++;
+    echo "  ✗ {$label}" . ($detail !== '' ? ' – ' . $detail : '') . "\n";
+}
+
+function boss_user(): int
+{
+    global $userIds;
+    $suffix = bin2hex(random_bytes(4));
+    $name = 'boss_test_' . $suffix;
+    dbq(
+        'INSERT INTO users (username, email, password_hash, birthdate, terms_accepted_at, is_active, role, created_at)
+         VALUES (?, ?, ?, "1990-01-01", NOW(), 1, "user", NOW())',
+        [$name, $name . '@example.invalid', password_hash('BossTest123!', PASSWORD_DEFAULT)]
+    );
+    $id = (int)db()->lastInsertId();
+    dbq('INSERT INTO user_stats (user_id) VALUES (?)', [$id]);
+    $userIds[] = $id;
+    return $id;
+}
+
+function boss_cleanup(): void
+{
+    global $userIds;
+    foreach ($userIds as $id) {
+        try {
+            dbq('DELETE FROM users WHERE id = ?', [$id]);
+        } catch (Throwable $e) {
+            fwrite(STDERR, 'Aufräumen fehlgeschlagen: ' . $e->getMessage() . "\n");
+        }
+    }
+    $userIds = [];
+}
+
+register_shutdown_function('boss_cleanup');
+
+/** Perfekte Stack-Tipps für eine echte Boss-Runde. */
+function boss_stack_drops(int $seed, int $count, string $difficulty = 'boss'): array
+{
+    $cfg = stack_config($difficulty);
+    $half = intdiv((int)$cfg['base_w'], 2);
+    $fp = ['x0' => -$half, 'x1' => $half, 'z0' => -$half, 'z1' => $half];
+    $rng = $seed & 0xFFFFFFFF;
+    $side = rng2048_next($rng) < 0.5 ? 1 : -1;
+    $drops = [];
+    $start = 0;
+    $streak = 0;
+    $need = (int)$cfg['grow_streak'];
+
+    for ($level = 1; $level <= $count; $level++) {
+        $s = stack_block_setup($level, $fp, $cfg, $side);
+        $axis = (string)$s['axis'];
+        $w = (int)$s['width'];
+        $from = $level === 1 ? 0 : 8;
+        $span = intdiv(2 * (int)$s['R'], max(1, (int)$s['speed'])) + 40;
+
+        $bestT = $from;
+        $bestDist = PHP_INT_MAX;
+        for ($t = $from; $t < $from + $span; $t++) {
+            $dist = abs(stack_position((int)$s['side'], (int)$s['speed'], $t, (int)$s['R']));
+            if ($dist < $bestDist) {
+                $bestDist = $dist;
+                $bestT = $t;
+            }
+            if ($dist === 0) break;
+        }
+
+        $drops[] = $start + $bestT;
+        $p = stack_position((int)$s['side'], (int)$s['speed'], $bestT, (int)$s['R']);
+        $bLo = $p - intdiv($w, 2);
+        $bHi = $bLo + $w;
+        $oLo = max($fp[$axis . '0'], $bLo);
+        $oHi = min($fp[$axis . '1'], $bHi);
+        if ($oHi - $oLo <= 0) break;
+
+        if ($oHi - $oLo < $w - (int)$s['tol']) {
+            $fp[$axis . '0'] = $oLo;
+            $fp[$axis . '1'] = $oHi;
+            $streak = 0;
+        } else {
+            $streak++;
+            if ($need > 0 && $streak % $need === 0) $fp = stack_grow_footprint($fp, $cfg);
+        }
+
+        $start = $drops[count($drops) - 1] + 1;
+        $side = -$side;
+    }
+
+    return $drops;
+}
+
+/**
+ * Einfacher Autopilot für einen echten Flattervogel-Bosslauf.
+ * Die Simulation ist bewusst dieselbe wie in flappy_replay(); nur so können
+ * die erzeugten Flügelschläge anschließend serverseitig geprüft werden.
+ */
+function boss_flappy_flaps(int $seed, string $difficulty = 'boss'): array
+{
+    $cfg = flappy_config($difficulty);
+    $scale = (int)$cfg['scale'];
+    $maxFrames = (int)$cfg['max_frames'];
+    $gravity = (int)$cfg['gravity'];
+    $flapV = (int)$cfg['flap'];
+    $maxFall = (int)$cfg['max_fall'];
+    $scroll = (int)$cfg['scroll'];
+    $interval = (int)$cfg['interval'];
+    $birdX = (int)$cfg['bird_x'] * $scale;
+    $birdR = (int)$cfg['bird_r'] * $scale;
+    $pipeW = (int)$cfg['pipe_w'] * $scale;
+    $gapH = (int)$cfg['gap_h'] * $scale;
+    $margin = (int)$cfg['margin'] * $scale;
+    $spawnX = (int)$cfg['world_w'] * $scale;
+    $floorY = ((int)$cfg['world_h'] - (int)$cfg['ground_h']) * $scale;
+    $span = ($floorY - $gapH - $margin) - $margin + 1;
+    $rng = $seed & 0xFFFFFFFF;
+    $y = (int)$cfg['bird_y'] * $scale;
+    $vy = 0;
+    $pipes = [];
+    $flaps = [];
+
+    for ($frame = 0; $frame < $maxFrames; $frame++) {
+        $targetY = (int)$cfg['bird_y'] * $scale;
+        $bestX = PHP_INT_MAX;
+        foreach ($pipes as $p) {
+            if ($p['x'] + $pipeW <= $birdX - $birdR) continue;
+            if ($p['x'] < $bestX) {
+                $bestX = $p['x'];
+                $targetY = $p['gap'] + intdiv($gapH, 2);
+            }
+        }
+
+        if ($y + $vy + $gravity > $targetY + 16 * $scale) {
+            $vy = $flapV;
+            $flaps[] = $frame;
+        }
+
+        $vy += $gravity;
+        if ($vy > $maxFall) $vy = $maxFall;
+        $y += $vy;
+
+        foreach ($pipes as $i => $p) $pipes[$i]['x'] = $p['x'] - $scroll;
+        if ($frame % $interval === 0) {
+            $pipes[] = [
+                'x' => $spawnX,
+                'gap' => $margin + (int)floor(rng2048_next($rng) * $span),
+                'passed' => false,
+            ];
+        }
+
+        $top = $y - $birdR;
+        $bottom = $y + $birdR;
+        $left = $birdX - $birdR;
+        $right = $birdX + $birdR;
+        if ($bottom >= $floorY || $top <= 0) break;
+        foreach ($pipes as $p) {
+            if ($right > $p['x'] && $left < $p['x'] + $pipeW
+                && ($top < $p['gap'] || $bottom > $p['gap'] + $gapH)) {
+                break 2;
+            }
+        }
+    }
+
+    return $flaps;
+}
+
+function boss_score_row(int $userId, int $gameId): array
+{
+    $row = db_row(
+        'SELECT difficulty, score_value, won, points_earned, detail
+           FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+        [$userId, $gameId]
+    );
+    if (!$row) return [];
+    $row['detail_decoded'] = json_decode((string)$row['detail'], true);
+    return $row;
+}
+
+try {
+    $games = [];
+    foreach (['sudoku', 'flappy', 'stack', 'g2048'] as $key) {
+        $games[$key] = db_row('SELECT * FROM games WHERE game_key = ?', [$key]);
+    }
+    boss_check('Alle Boss-Spiele vorhanden', $games['sudoku'] && $games['flappy'] && $games['stack']);
+    boss_check('Flattervogel und Stack unterstützen den Boss-Modus',
+        store_game_supports_boss($games['flappy']) && store_game_supports_boss($games['stack']));
+    boss_check('2048 bleibt ohne Boss-Modus', !store_game_supports_boss($games['g2048']));
+
+    $flappyCfg = flappy_config('boss');
+    $stackCfg = stack_config('boss');
+    boss_check('Flattervogel-Boss hat ein Ziel', (int)($flappyCfg['boss_target'] ?? 0) === 12);
+    boss_check('Stack-Boss hat ein Ziel', (int)($stackCfg['boss_target'] ?? 0) === 12);
+    boss_check('Boss bringt den höheren Punktefaktor',
+        flappy_points_factor('boss') === 1.5 && stack_points_factor('boss') === 1.5);
+    boss_check('Boss-Shop-Item für Flattervogel vorhanden', store_item('boss:' . (int)$games['flappy']['id']) !== null);
+    boss_check('Boss-Shop-Item für Stack vorhanden', store_item('boss:' . (int)$games['stack']['id']) !== null);
+    boss_check('Boss-Ziele sind in den Spielseiten hinterlegt',
+        str_contains((string)file_get_contents(APP_ROOT . '/games/flappy/index.php'), 'data-boss-target="<?= $flappyBossTarget ?>"')
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/stack/index.php'), 'data-boss-target="<?= $stackBossTarget ?>"')
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/flappy/index.php'), 'data-diff="boss"')
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/stack/index.php'), 'data-diff="boss"'));
+    boss_check('Boss-Ziel bleibt auf dem Handy sichtbar',
+        str_contains((string)file_get_contents(APP_ROOT . '/games/flappy/style.css'), '.flappy-boss-goal:not([hidden])')
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/stack/style.css'), '.stack-boss-goal:not([hidden])'));
+
+    // Migration: Eine bewusst deaktivierte Zeile (Mindestlevel 5) bleibt aus,
+    // eine noch unkonfigurierte Standardzeile (Mindestlevel 1) wird aktiviert.
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $migrationSql = (string)file_get_contents(APP_ROOT . '/database/migrate-store_6-boss-games.sql');
+        boss_check('Boss-Migration enthält genau einen Default-Update',
+            preg_match_all('/UPDATE games.*?;/s', $migrationSql) === 1);
+        preg_match('/UPDATE games.*?;/s', $migrationSql, $migrationMatch);
+        $migrationUpdate = (string)($migrationMatch[0] ?? '');
+
+        dbq('UPDATE games SET boss_enabled = 0, boss_price = 0, boss_min_level = 5 WHERE id = ?', [(int)$games['flappy']['id']]);
+        $pdo->exec($migrationUpdate);
+        $disabledBoss = db_row('SELECT boss_enabled, boss_price FROM games WHERE id = ?', [(int)$games['flappy']['id']]);
+        boss_check('Migration reaktiviert keinen deaktivierten Boss',
+            (int)($disabledBoss['boss_enabled'] ?? 1) === 0 && (int)($disabledBoss['boss_price'] ?? 1) === 0);
+
+        // Der Admin-Deaktivierungspfad setzt den Sentinel boss_min_level=0.
+        dbq('UPDATE games SET boss_enabled = 0, boss_price = 0, boss_min_level = 0 WHERE id = ?', [(int)$games['flappy']['id']]);
+        $pdo->exec($migrationUpdate);
+        $sentinelBoss = db_row('SELECT boss_enabled, boss_price FROM games WHERE id = ?', [(int)$games['flappy']['id']]);
+        boss_check('Migration lässt den Admin-Sentinel unangetastet',
+            (int)($sentinelBoss['boss_enabled'] ?? 1) === 0 && (int)($sentinelBoss['boss_price'] ?? 1) === 0);
+
+        dbq('UPDATE games SET boss_enabled = 0, boss_price = 0, boss_min_level = 1 WHERE id = ?', [(int)$games['flappy']['id']]);
+        $pdo->exec($migrationUpdate);
+        $defaultBoss = db_row('SELECT boss_enabled, boss_price, boss_min_level FROM games WHERE id = ?', [(int)$games['flappy']['id']]);
+        boss_check('Migration aktiviert den unkonfigurierten Standard-Boss',
+            (int)($defaultBoss['boss_enabled'] ?? 0) === 1
+            && (int)($defaultBoss['boss_price'] ?? 0) === 500
+            && (int)($defaultBoss['boss_min_level'] ?? 0) === 5);
+    } finally {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+    }
+
+    $userId = boss_user();
+    foreach (['sudoku', 'flappy', 'stack'] as $key) {
+        dbq(
+            'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid)
+             VALUES (?, ?, "boss", 0)',
+            [$userId, 'boss:' . (int)$games[$key]['id']]
+        );
+    }
+
+    $_SESSION['user_id'] = $userId;
+    $_SESSION['csrf_token'] = $csrf = bin2hex(random_bytes(32));
+    $_SERVER['HTTP_X_CSRF_TOKEN'] = $csrf;
+
+    // Stack: echte Session, echte Freischaltung, echtes 12-Block-Ziel.
+    $stackSeed = 1;
+    $stackDrops = boss_stack_drops($stackSeed, 12, 'boss');
+    $stackToken = start_game_session('stack', 'boss', ['seed' => $stackSeed]);
+    dbq('UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL 30 SECOND) WHERE token = ?', [$stackToken]);
+    $stackResponse = evaluate_and_award($stackToken, ['drops' => $stackDrops]);
+    $stackRow = boss_score_row($userId, (int)$games['stack']['id']);
+
+    boss_check('Stack-Boss: echte Runde ist siegreich', (int)($stackRow['won'] ?? 0) === 1);
+    boss_check('Stack-Boss: Ziel wird gespeichert', (int)($stackRow['score_value'] ?? 0) >= 12);
+    boss_check('Stack-Boss: API bestätigt den Sieg', ($stackResponse['won'] ?? false) === true);
+    boss_check('Stack-Boss: Wertung behält difficulty=boss', (string)($stackRow['difficulty'] ?? '') === 'boss');
+    boss_check('Stack-Boss: detail nennt Boss und Ziel',
+        !empty($stackRow['detail_decoded']['boss'])
+        && (int)($stackRow['detail_decoded']['boss_target'] ?? 0) === 12);
+    boss_check('Stack-Boss: kein record-Multiplier', !isset($stackResponse['record']));
+    boss_check('Stack-Boss: Erfolg boss_stack wird freigeschaltet',
+        in_array('boss_stack', array_column((array)($stackResponse['achievements'] ?? []), 'key'), true));
+
+    // Flattervogel: Autopilot liefert eine reproduzierbare, serverseitig
+    // nachspielbare Flugbahn bis deutlich über das Boss-Ziel.
+    $flappySeed = 1;
+    $flappyFlaps = boss_flappy_flaps($flappySeed, 'boss');
+    $flappyReplay = flappy_replay($flappySeed, $flappyFlaps, 'boss');
+    boss_check('Flattervogel-Boss: Autopilot übersteht das Ziel',
+        (int)($flappyReplay['pipes'] ?? 0) >= 12, (string)($flappyReplay['pipes'] ?? ''));
+
+    $flappyToken = start_game_session('flappy', 'boss', ['seed' => $flappySeed]);
+    dbq('UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL 120 SECOND) WHERE token = ?', [$flappyToken]);
+    $flappyResponse = evaluate_and_award($flappyToken, ['flaps' => $flappyFlaps]);
+    $flappyRow = boss_score_row($userId, (int)$games['flappy']['id']);
+
+    boss_check('Flattervogel-Boss: echte Runde ist siegreich', (int)($flappyRow['won'] ?? 0) === 1);
+    boss_check('Flattervogel-Boss: Ziel wird erreicht', (int)($flappyRow['score_value'] ?? 0) >= 12);
+    boss_check('Flattervogel-Boss: API bestätigt den Sieg', ($flappyResponse['won'] ?? false) === true);
+    boss_check('Flattervogel-Boss: kein record-Multiplier', !isset($flappyResponse['record']));
+    boss_check('Flattervogel-Boss: Erfolg boss_flappy wird freigeschaltet',
+        in_array('boss_flappy', array_column((array)($flappyResponse['achievements'] ?? []), 'key'), true));
+
+    // Sudoku-Boss: der Erfolg hängt an der gewonnenen Boss-Zeile. Eine
+    // direkte Zeile prüft die Achievement-Bedingung ohne ein komplettes
+    // Rätsel erneut zu lösen; der echte Sudoku-Boss läuft in record-e2e.
+    dbq(
+        'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, won, assisted, points_earned, xp_earned, detail, created_at)
+         VALUES (?, ?, "boss", 200, 1, 0, 0, 0, "{}", NOW())',
+        [$userId, (int)$games['sudoku']['id']]
+    );
+    $newAchievements = check_achievements(db(), $userId);
+    boss_check('Sudoku-Boss: Erfolg boss_sudoku wird freigeschaltet',
+        in_array('boss_sudoku', array_column($newAchievements, 'key'), true));
+    boss_check('Boss-Erfolg wird dem richtigen Spiel zugeordnet',
+        achievement_game_key('boss:flappy') === 'flappy'
+        && achievement_game_key('boss:stack') === 'stack'
+        && achievement_game_key('boss:sudoku') === 'sudoku');
+} catch (Throwable $e) {
+    boss_check('Boss-Test ohne Ausnahme', false, $e->getMessage());
+} finally {
+    boss_cleanup();
+}
+
+echo "\n" . ($failures === 0
+    ? "Alle {$checks} Boss-Prüfungen bestanden.\n"
+    : "{$failures} von {$checks} Boss-Prüfungen fehlgeschlagen.\n");
+
+exit($failures === 0 ? 0 : 1);

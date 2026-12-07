@@ -34,7 +34,7 @@
   // Bestwert je Schwierigkeitsgrad (Leicht/Mittel/Schwer getrennt).
   const LS_BEST_PREFIX = 'nexus_flappy_best_';
   const MIN_SCORED_SECONDS = 3;
-  const DIFF_LABELS = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer' };
+  const DIFF_LABELS = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer', boss: 'Boss' };
 
   // Serverseitige Bestwerte (gleicher Account auf allen Geräten). Bei
   // eingeloggten Nutzern ist ausschließlich der Server die Quelle; Gäste
@@ -45,6 +45,7 @@
       return parsed && typeof parsed === 'object' ? parsed : {};
     } catch (e) { return {}; }
   })();
+  const BOSS_TARGET = Math.max(0, parseInt(root.getAttribute('data-boss-target') || '0', 10) || 0);
   // Vorrat an Röhrenlücken, die schon bekannt sind (für das breite Vollbild).
   const AHEAD_PIPES = 8;
 
@@ -68,6 +69,7 @@
     phase: 'idle',        // idle | starting | running | over
     y: 0, vy: 0,
     pipes: [], frame: 0, flaps: [], pendingFlap: false, score: 0,
+    bossTarget: BOSS_TARGET,
     startedAt: 0,
     best: 0,
     acc: 0, last: 0,
@@ -92,7 +94,7 @@
   /** Vom Server gelieferte Bestwerte übernehmen (Start und Wertung). */
   function applyBests(bests) {
     if (!bests || typeof bests !== 'object') return;
-    ['easy', 'medium', 'hard'].forEach(function (difficulty) {
+    ['easy', 'medium', 'hard', 'boss'].forEach(function (difficulty) {
       const value = parseInt(bests[difficulty], 10);
       if (Number.isFinite(value) && value >= 0) serverBests[difficulty] = value;
     });
@@ -160,6 +162,10 @@
     if (best) best.textContent = String(S.best);
     const bestLabel = $('flappy-best-label');
     if (bestLabel) bestLabel.textContent = 'Bestwert · ' + (DIFF_LABELS[S.difficulty] || 'Mittel');
+    const goal = $('flappy-boss-goal');
+    const target = $('flappy-boss-target');
+    if (target) target.textContent = String(S.bossTarget || 0);
+    if (goal) goal.hidden = S.difficulty !== 'boss' || !(S.bossTarget > 0);
   }
 
   // ---------------------------------------------------------------- Physik
@@ -204,6 +210,10 @@
       if (!p.passed && p.x + pipeW <= birdX - birdR) {
         p.passed = true;
         S.score++;
+        if (S.difficulty === 'boss' && S.bossTarget > 0 && S.score >= S.bossTarget) {
+          finishBoss();
+          return;
+        }
         updateHud();
       }
     }
@@ -242,6 +252,15 @@
     finishRun();
   }
 
+  /** Boss-Ziel erreicht: Runde sofort beenden und regulär werten. */
+  function finishBoss() {
+    if (S.phase !== 'running') return;
+    S.phase = 'over';
+    updateHud();
+    draw();
+    finishRun();
+  }
+
   // ---------------------------------------------------------------- Abschluss
 
   async function finishRun() {
@@ -272,6 +291,12 @@
 
   function showResult(awarded, note) {
     const bestFact = 'Bestwert · ' + (DIFF_LABELS[S.difficulty] || 'Mittel');
+    const boss = S.difficulty === 'boss';
+    const bossWon = boss && !!(awarded && awarded.won);
+    const bossTargetReached = boss && S.bossTarget > 0 && S.score >= S.bossTarget;
+    const bossTitle = bossWon
+      ? 'Boss bezwungen'
+      : (bossTargetReached ? 'Boss-Ziel erreicht – nicht bestätigt' : 'Boss-Runde beendet');
     const actions = [];
     if (!S.daily) {
       actions.push({ label: 'Neue Runde', variant: 'primary', onClick: toIdle });
@@ -283,11 +308,12 @@
       difficulty: S.difficulty,
       daily: S.daily,
       dailyRank: true,
-      tone: awarded && awarded.personal_best ? 'win' : 'neutral',
-      title: S.daily ? 'Tages-Challenge beendet' : 'Runde beendet',
+      tone: boss ? (bossWon ? 'win' : 'neutral') : (awarded && awarded.personal_best ? 'win' : 'neutral'),
+      title: S.daily ? 'Tages-Challenge beendet' : (boss ? bossTitle : 'Runde beendet'),
       subtitle: 'Röhren: ' + S.score,
       stats: [
         { label: 'Röhren', value: S.score },
+        ...(boss ? [{ label: 'Boss-Ziel', value: S.bossTarget }] : []),
         { label: bestFact, value: S.best },
       ],
       rewardHtml: Result.rewardHtml(awarded),
@@ -308,6 +334,13 @@
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.disabled = locked;
+      // Bei einem <a> wirkt disabled nicht – der gesperrte Shop-Link darf
+      // während einer Runde trotzdem nicht navigieren.
+      if (b.tagName === 'A') {
+        b.style.pointerEvents = locked ? 'none' : '';
+        b.setAttribute('aria-disabled', locked ? 'true' : 'false');
+        if (locked) b.setAttribute('tabindex', '-1'); else b.removeAttribute('tabindex');
+      }
     });
   }
 
@@ -319,6 +352,7 @@
 
     S.phase = 'starting';
     $('flappy-start').disabled = true;
+    syncDiffButtons();
 
     let token = null;
     let seed = 0;
@@ -331,6 +365,7 @@
           token = res.token;
           seed = res.seed >>> 0;
           if (res.config) cfg = res.config;
+          if (res.config && Number(res.config.boss_target) > 0) S.bossTarget = Number(res.config.boss_target);
           if (res.difficulty) S.difficulty = res.difficulty;
           S.daily = !!res.daily;
           applyBests(res.bests);
@@ -343,6 +378,15 @@
           return;
         }
       } catch (e) { /* ohne Session weiterspielen */ }
+    }
+    // Ein Boss-Lauf ohne serverseitige Session wäre nicht wertbar und dürfte
+    // weder Punkte noch den Erfolg auslösen.
+    if (!token && S.difficulty === 'boss') {
+      S.phase = 'idle';
+      $('flappy-start').disabled = false;
+      syncDiffButtons();
+      P.toast('Der Boss-Modus braucht eine angemeldete, freigeschaltete Runde.', 'error');
+      return;
     }
     if (!token) seed = (Math.random() * 4294967296) >>> 0;
 
@@ -620,7 +664,13 @@
   if (diffGroup) {
     diffGroup.addEventListener('click', function (ev) {
       const btn = ev.target.closest('.diff-btn');
-      if (!btn || btn.disabled) return;
+      if (!btn) return;
+      // Der gesperrte Shop-Link bleibt auch per Tastatur inert.
+      if (btn.tagName === 'A') {
+        if (S.daily || S.phase === 'running' || S.phase === 'starting') ev.preventDefault();
+        return;
+      }
+      if (btn.disabled) return;
       S.difficulty = btn.getAttribute('data-diff');
       loadBest();
       updateHud();
@@ -628,9 +678,13 @@
     });
   }
 
+  const bossStart = !DAILY && new URLSearchParams(location.search).get('boss') === '1'
+    && root.querySelector('#flappy-diff .diff-btn[data-diff="boss"]') !== null;
+  if (bossStart) S.difficulty = 'boss';
   syncDiffButtons();
 
   resetRun();   // setzt Punktestand + Bestwert im HUD
   fitCanvas();  // Größe setzen und Startbild zeichnen
+  if (bossStart) startRun();
   requestAnimationFrame(loop);
 })();

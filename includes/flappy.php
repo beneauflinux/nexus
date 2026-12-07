@@ -29,13 +29,15 @@ function flappy_difficulties(): array
         'easy'   => ['gap_h' => 175, 'scroll' => 30, 'interval' => 110],
         'medium' => [],
         'hard'   => ['gap_h' => 130, 'scroll' => 44, 'interval' => 84],
+        // Boss: engere Lücken, schnellerer Scroll und ein klares Rundenziel.
+        'boss'   => ['gap_h' => 120, 'scroll' => 50, 'interval' => 80, 'boss_target' => 12],
     ];
 }
 
 /** Punkte-Faktor je Schwierigkeitsgrad – leichter fliegen bringt weniger. */
 function flappy_points_factor(string $difficulty): float
 {
-    return ['easy' => 0.75, 'hard' => 1.25][$difficulty] ?? 1.0;
+    return ['easy' => 0.75, 'hard' => 1.25, 'boss' => 1.5][$difficulty] ?? 1.0;
 }
 
 /** Spielkonstanten – werden auch an den Client ausgeliefert. */
@@ -67,6 +69,10 @@ function flappy_config(?string $difficulty = null): array
         'margin'      => 64,      // Mindestabstand der Lücke zu Decke/Boden
 
         'max_frames'  => 21600,   // 6 Minuten – harte Obergrenze fürs Replay
+
+        // Nur der Boss-Modus setzt ein Siegziel; normale Runden enden mit dem
+        // Absturz und werden wie bisher ab 10 Röhren als Sieg gewertet.
+        'boss_target' => 0,
     ], $grades[$d]);
 }
 
@@ -78,11 +84,11 @@ function flappy_config(?string $difficulty = null): array
  * Geräte desselben Kontos ihn nicht kennen. Quelle sind ausschließlich die
  * serverseitig geprüften Runden in game_scores.
  *
- * @return array{easy:int,medium:int,hard:int}
+ * @return array{easy:int,medium:int,hard:int,boss:int}
  */
 function flappy_personal_bests(int $userId): array
 {
-    $bests = ['easy' => 0, 'medium' => 0, 'hard' => 0];
+    $bests = ['easy' => 0, 'medium' => 0, 'hard' => 0, 'boss' => 0];
     $rows = dbq(
         "SELECT gs.difficulty, MAX(gs.score_value) AS best
            FROM game_scores gs

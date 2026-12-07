@@ -3,7 +3,7 @@
  * API: Stack-Tower-Runde starten.
  *
  * POST {}                 → normale Runde mit Zufalls-Seed
- * POST { difficulty }     → Leicht/Mittel/Schwer
+ * POST { difficulty }     → Leicht/Mittel/Schwer/Boss
  * POST { daily: true }    → Tages-Challenge (ein Versuch pro Tag, Seed vom Server)
  *
  * → { ok, token, seed, config, difficulty, daily }
@@ -22,8 +22,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $input = json_decode(file_get_contents('php://input'), true) ?? [];
 $difficulty = (string)($input['difficulty'] ?? 'medium');
-if (!valid_difficulty($difficulty)) $difficulty = 'medium';
-$daily = !empty($input['daily']);
+if ($difficulty !== 'boss' && !valid_difficulty($difficulty)) $difficulty = 'medium';
+$daily = !empty($input['daily']) && $difficulty !== 'boss';
 
 if ($daily) {
     // Legt den Tagesversuch an (einmalig pro Tag) und nutzt den Tages-Seed.
@@ -31,7 +31,8 @@ if ($daily) {
     $session = db_row('SELECT difficulty, state_json FROM game_sessions WHERE token = ?', [$token]);
     $state = json_decode((string)($session['state_json'] ?? ''), true) ?: [];
     $seed = (int)($state['seed'] ?? 0);
-    $difficulty = valid_difficulty($session['difficulty'] ?? null) ? (string)$session['difficulty'] : 'medium';
+    $sessionDifficulty = (string)($session['difficulty'] ?? 'medium');
+    $difficulty = ($sessionDifficulty === 'boss' || valid_difficulty($sessionDifficulty)) ? $sessionDifficulty : 'medium';
 } else {
     $seed = random_int(0, 4294967295);
     // start_game_session() prüft Login, CSRF, Schwierigkeit und das Spiel selbst.
