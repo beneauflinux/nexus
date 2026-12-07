@@ -272,6 +272,7 @@ function evaluate_and_award(string $token, array $result): array
             'daily_result' => $dailyResult,
             'elo'          => $eval['elo'] ?? null,
             'ratings'      => $eval['ratings'] ?? null,
+            'daily_cap'    => $eval['daily_cap'] ?? null,
         ];
 
         // Bestwerte nach dem Speichern frisch aus der Datenbank liefern, damit
@@ -297,13 +298,34 @@ function evaluate_and_award(string $token, array $result): array
 // ------------------------------------------------------------------ Spielregeln
 
 /**
+ * Heute bereits verdiente Punkte für das Tageslimit.
+ *
+ * Das Fenster ist auf den aktuellen Kalendertag begrenzt – unten UND oben.
+ * Eine positive Buchung mit einem Datum in der Zukunft (etwa nach einer falsch
+ * gestellten Serveruhr oder einer manuellen Korrektur) erfüllt
+ * `created_at >= CURDATE()` sonst für immer. Das Tageslimit wäre dann dauerhaft
+ * "erreicht" und jede Runde brächte nur noch den Mindestpunkt (+1 Punkt,
+ * +1 XP) – unabhängig vom Spiel, ohne dass sich am Konto etwas ändert.
+ */
+function points_earned_today(int $userId): int
+{
+    return (int)db_val(
+        'SELECT COALESCE(SUM(delta), 0) FROM point_transactions
+          WHERE user_id = ? AND delta > 0
+            AND created_at >= CURDATE()
+            AND created_at < CURDATE() + INTERVAL 1 DAY',
+        [$userId]
+    );
+}
+
+/**
  * Tageslimit auf eine Belohnung anwenden.
  *
  * Das Minimum ist explizit: normale Partien sichern mindestens einen Punkt,
  * eine Kronendoku-Runde, die bereits vollständig über Zwischenwertungen
  * bezahlt wurde, darf dagegen keinen zusätzlichen Punkt erhalten.
  *
- * @return array{points:int,xp:int,reason:string}
+ * @return array{points:int,xp:int,reason:string,capped:bool}
  */
 function cap_reward(int $userId, int $points, int $xp, int $minimum, string $reason): array
 {
@@ -311,14 +333,10 @@ function cap_reward(int $userId, int $points, int $xp, int $minimum, string $rea
     $points = max($minimum, $points);
     $xp = max($minimum, $xp);
 
-    $earnedToday = (int)db_val(
-        'SELECT COALESCE(SUM(delta), 0) FROM point_transactions
-          WHERE user_id = ? AND delta > 0 AND created_at >= CURDATE()',
-        [$userId]
-    );
+    $earnedToday = points_earned_today($userId);
     $remaining = max(0, POINTS_DAILY_CAP - $earnedToday);
     if ($points <= $remaining) {
-        return ['points' => $points, 'xp' => $xp, 'reason' => $reason];
+        return ['points' => $points, 'xp' => $xp, 'reason' => $reason, 'capped' => false];
     }
 
     if ($remaining <= 0) {
@@ -337,7 +355,7 @@ function cap_reward(int $userId, int $points, int $xp, int $minimum, string $rea
         $reason .= ' (Tageslimit reduziert)';
     }
 
-    return ['points' => $points, 'xp' => $xp, 'reason' => $reason];
+    return ['points' => $points, 'xp' => $xp, 'reason' => $reason, 'capped' => true];
 }
 
 /**
@@ -360,6 +378,12 @@ function apply_daily_cap(int $userId, array $eval): array
     $eval['points'] = $capped['points'];
     $eval['xp']     = $capped['xp'];
     $eval['reason'] = $capped['reason'];
+    // Für die Antwort: So kann die Oberfläche erklären, warum plötzlich nur
+    // der Mindestpunkt ankommt, statt den Spieler im Unklaren zu lassen.
+    $eval['daily_cap'] = [
+        'reached' => (bool)$capped['capped'],
+        'limit'   => POINTS_DAILY_CAP,
+    ];
     return $eval;
 }
 
@@ -1928,7 +1952,7 @@ function score_blockblast(array $session, array $result, int $serverDuration, bo
  * @param int[]    $playerIds  alle Teilnehmer (wer tropfenweise gesperrt)
  * @param int|null $winnerId   Sieger-User-ID oder NULL = Unentschieden
  * @param array    $meta       optional: record (bool), difficulty, aux_value, detail
- * @return array awards = [user_id => ['points' => int, 'xp' => int]]
+ * @return array awards = [user_id => ['points' => int, 'xp' => int, 'daily_cap' => ['reached' => bool]]]
  */
 function award_multiplayer_result(PDO $pdo, int $gameId, string $gameKey, string $gameName, array $playerIds, ?int $winnerId, array $meta = []): array
 {
@@ -1999,7 +2023,14 @@ function award_multiplayer_result(PDO $pdo, int $gameId, string $gameKey, string
         // Achievements für beide Spieler prüfen (in derselben Transaktion)
         check_achievements($pdo, $uid);
 
-        $awards[$uid] = ['points' => (int)$credit['points'], 'xp' => (int)$credit['xp']];
+        // Nur "reached" weitergeben: Die Awards landen im Match-State und
+        // werden beiden Spielern gezeigt – Punktzahlen des Gegners gehen
+        // niemanden etwas an.
+        $awards[$uid] = [
+            'points'    => (int)$credit['points'],
+            'xp'        => (int)$credit['xp'],
+            'daily_cap' => ['reached' => (bool)($eval['daily_cap']['reached'] ?? false)],
+        ];
     }
 
     return $awards;

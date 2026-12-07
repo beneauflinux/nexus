@@ -2835,6 +2835,9 @@ try {
     $round = smoke_wordle_round($clientA);
     check('Runde eingereicht', ($round['ok'] ?? false) === true, (string)($round['error'] ?? ''));
     check('Punkte vergeben', (int)($round['points'] ?? 0) > 0, 'points=' . ($round['points'] ?? 'fehlt'));
+    check('Normale Runde meldet kein Tageslimit',
+        ($round['daily_cap']['reached'] ?? null) === false,
+        'daily_cap=' . json_encode($round['daily_cap'] ?? null));
     $pointsAfter = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userA]);
     check('Gesamtpunkte erhöht', $pointsAfter > $pointsBefore, "{$pointsBefore} → {$pointsAfter}");
 
@@ -4232,6 +4235,12 @@ try {
     check('Runde trotz Tageslimit gewertet', ($capped['ok'] ?? false) === true, (string)($capped['error'] ?? ''));
     check('Genau ein Mindestpunkt', (int)($capped['points'] ?? 0) === 1, 'points=' . ($capped['points'] ?? 'fehlt'));
     check('XP am Tageslimit ebenfalls begrenzt', (int)($capped['xp'] ?? 0) === 1, 'xp=' . ($capped['xp'] ?? 'fehlt'));
+    check('Antwort meldet das erreichte Tageslimit',
+        ($capped['daily_cap']['reached'] ?? null) === true,
+        'daily_cap=' . json_encode($capped['daily_cap'] ?? null));
+    check('Antwort nennt das Tageslimit',
+        (int)($capped['daily_cap']['limit'] ?? 0) === POINTS_DAILY_CAP,
+        'limit=' . ($capped['daily_cap']['limit'] ?? 'fehlt'));
 
     echo "\nLogin-Aufräumen\n";
     $loginIp = '127.0.0.1';

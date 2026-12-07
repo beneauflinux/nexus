@@ -593,6 +593,32 @@ try {
     check((int)($capStats['total_points'] ?? 0) === 0 && (int)($capStats['total_xp'] ?? 0) === 0,
         'ausgeschöpftes Tageslimit verändert die Statistik nicht');
 
+    echo "\nTageslimit mit Zukunftsbuchung\n";
+    $futureSuffix = bin2hex(random_bytes(4));
+    $pdo->prepare('INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)')
+        ->execute(['mk-future-' . $futureSuffix, 'mk-future-' . $futureSuffix . '@example.test', 'test']);
+    $futureUserId = (int)$pdo->lastInsertId();
+    $pdo->prepare('INSERT INTO user_stats (user_id) VALUES (?)')->execute([$futureUserId]);
+    $futureToken = bin2hex(random_bytes(32));
+    $futureState = ['seed' => 1, 'difficulty' => 'easy', 'levels' => [solved_level(3)]];
+    $pdo->prepare('INSERT INTO game_sessions (user_id, game_id, difficulty, token, state_json, started_at, status)
+                   VALUES (?, ?, ?, ?, ?, DATE_SUB(NOW(), INTERVAL 10 SECOND), "active")')
+        ->execute([$futureUserId, (int)$game['id'], 'easy', $futureToken, json_encode($futureState, JSON_UNESCAPED_UNICODE)]);
+    // Regression: Eine positive Buchung mit Zukunftsdatum (falsche Serveruhr,
+    // manuelle Korrektur) erfüllte früher `created_at >= CURDATE()` für immer
+    // und drückte jede Runde auf den Mindestpunkt.
+    $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, created_at)
+                   VALUES (?, ?, "Test: Zukunftsbuchung", CURDATE() + INTERVAL 30 DAY)')
+        ->execute([$futureUserId, POINTS_DAILY_CAP * 2]);
+    $futureSession = db_row('SELECT * FROM game_sessions WHERE token = ?', [$futureToken]);
+    $futureAward = meowdoku_award_progress($pdo, $futureSession, $futureState, $futureUserId);
+    check((int)($futureAward['points'] ?? 0) === 27,
+        'Zukunftsbuchung blockiert die Sofortgutschrift nicht',
+        (string)($futureAward['points'] ?? 'null'));
+    $futureStats = db_row('SELECT total_points FROM user_stats WHERE user_id = ?', [$futureUserId]);
+    check((int)($futureStats['total_points'] ?? 0) === 27,
+        'Zukunftsbuchung verändert die Gutschrift nicht');
+
     echo "\nTages-Challenge\n";
     $dailyState = [
         'seed' => 1,

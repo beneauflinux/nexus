@@ -76,6 +76,13 @@
     if (!awarded || !(awarded.points > 0)) return '';
     let html = '<strong>+' + Number(awarded.points) + ' Punkte</strong> · +' + Number(awarded.xp || 0) + ' XP';
     if (awarded.personal_best) html += '<br>Neuer persönlicher Rekord!';
+    if (awarded.daily_cap && awarded.daily_cap.reached) {
+      // Der Mindestpunkt ist kein Fehler: Das Tageslimit erklärt, warum es
+      // gerade nur +1 gibt. Zahlen kommen aus der Antwort, nicht aus dem Client.
+      const limit = Number(awarded.daily_cap.limit || 0);
+      html += '<br>Tageslimit' + (limit > 0 ? ' von ' + limit.toLocaleString('de-DE') + ' Punkten' : '')
+        + ' erreicht – ab morgen gibt es wieder volle Punkte.';
+    }
     if (awarded.level_up) html += '<br>Level-Up! Du bist jetzt Level ' + Number(awarded.level || 0) + '!';
     (awarded.achievements || []).forEach(function (achievement) {
       html += '<br>Erfolg: <strong>' + escapeHtml(achievement.name || '') + '</strong>';
