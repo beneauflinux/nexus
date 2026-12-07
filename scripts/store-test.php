@@ -1152,7 +1152,7 @@ try {
     st_check('Flattervogel-Bestwert wird serverseitig auf die Spielseite geliefert',
         (int)($flappyBestJson['medium'] ?? 0) === 12);
     st_check('Flattervogel-Bestwert nennt die Schwierigkeitsstufe',
-        str_contains($flappyBestPage, 'Bestwert · Normal'));
+        str_contains($flappyBestPage, 'Bestwert · Mittel'));
 
     $flappyStartedAt = microtime(true);
     $flappyStart = $clientC->api('POST', '/api/flappy-start.php', ['difficulty' => 'medium']);

@@ -60,7 +60,7 @@ page_header([
       <button type="button" class="btn btn-primary btn-sm" id="stack-start"><?= icon("play", 12) ?> Start</button>
       <div class="stack-diff" id="stack-diff" role="group" aria-label="Schwierigkeit">
         <button type="button" class="diff-btn" data-diff="easy">Leicht</button>
-        <button type="button" class="diff-btn active" data-diff="medium" aria-pressed="true">Normal</button>
+        <button type="button" class="diff-btn active" data-diff="medium" aria-pressed="true">Mittel</button>
         <button type="button" class="diff-btn" data-diff="hard">Schwer</button>
       </div>
       <button type="button" class="btn btn-ghost btn-sm" id="stack-full" aria-pressed="false" hidden>⛶ Vollbild</button>

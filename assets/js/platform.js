@@ -108,8 +108,13 @@
     if (a.points > 0) {
       Platform.toast('+' + a.points + ' Punkte  ·  +' + a.xp + ' XP', 'success');
     }
-    if (a.personal_best) {
+    const record = a.record && typeof a.record === 'object' ? a.record : null;
+    const structuredPersonal = !!record && Number(record.personal_bonus) > 0;
+    if (a.personal_best && !structuredPersonal) {
       Platform.toast('Neuer persönlicher Rekord!', 'achievement');
+    }
+    if (record && record.world) {
+      Platform.toast('Allzeit-Rekord! +' + Number(record.world_bonus) + ' Bonuspunkte', 'achievement');
     }
     if (a.level_up) {
       Platform.toast('Level-Up! Du bist jetzt Level ' + a.level + '!', 'achievement');

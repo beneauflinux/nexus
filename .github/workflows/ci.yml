@@ -102,7 +102,10 @@ jobs:
       - name: Gleiswerk Browserlogik
         run: bun scripts/connect-tracks-js-selftest.mjs
 
-      - name: Ablauftests (Anker + Server + Smoke + Reversi + Kronendoku + Gleiswerk)
+      - name: Rekord-Anzeige
+        run: bun scripts/record-display-selftest.mjs
+
+      - name: Ablauftests (Anker, Smoke, Spiele, Rekord-E2E und Parallelität)
         env:
           NEXUS_TEST_DB: '1'
           # Der echte Touch-Test braucht Chromium; ein fehlender Browser

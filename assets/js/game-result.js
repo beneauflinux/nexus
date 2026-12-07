@@ -75,7 +75,37 @@
   function rewardHtml(awarded) {
     if (!awarded || !(awarded.points > 0)) return '';
     let html = '<strong>+' + Number(awarded.points) + ' Punkte</strong> · +' + Number(awarded.xp || 0) + ' XP';
-    if (awarded.personal_best) html += '<br>Neuer persönlicher Rekord!';
+    const record = awarded.record && typeof awarded.record === 'object' ? awarded.record : null;
+    const structuredPersonal = !!record && Number(record.personal_bonus) > 0;
+    const difficulty = record && record.difficulty_label
+      ? ' (' + escapeHtml(record.difficulty_label) + ')'
+      : '';
+    const unit = function (value) {
+      return escapeHtml(Number(value) === 1 ? record.unit_one : record.unit_many);
+    };
+    const number = function (value) {
+      return Number(value || 0).toLocaleString('de-DE');
+    };
+    const multiplier = function (value) {
+      return Number(value || 1).toLocaleString('de-DE', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+    };
+
+    if (structuredPersonal) {
+      html += '<br>Rekord' + difficulty + ': ' + number(record.score) + ' ' + unit(record.score)
+        + ' statt ' + number(record.previous_best)
+        + ' · ×' + multiplier(record.multiplier)
+        + ' (' + number(record.record_points) + ' statt ' + number(record.base_points) + ' Punkte)';
+    } else if (awarded.personal_best) {
+      html += '<br>Neuer persönlicher Rekord!';
+    }
+    if (record && record.world) {
+      html += '<br>Allzeit-Rekord' + difficulty + ': +' + number(record.world_bonus)
+        + ' Punkte (bisher ' + number(record.world_previous_best) + ' '
+        + unit(record.world_previous_best) + ')';
+    }
     if (awarded.daily_cap && awarded.daily_cap.reached) {
       // Der Mindestpunkt ist kein Fehler: Das Tageslimit erklärt, warum es
       // gerade nur +1 gibt. Zahlen kommen aus der Antwort, nicht aus dem Client.

@@ -5,20 +5,14 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- *   1. scripts/smoke.php            – Kernabläufe (Login, Wertung, Daily, 1v1)
- *   2. scripts/reversi-vs-test.php  – Reversi-1v1 bis zum Partieende
- *   3. scripts/admin-login-test.php – Login/Sichtbarkeit ohne user_stats
- *   4. scripts/password-reset-test.php – Token, Ablauf, Drosselung, Einlösen
- *   5. scripts/maze-test.php        – Serverlevel, Replay, Labyrinth-Wertung
- *   6. scripts/newsletter-test.php – Double-Opt-in, Warteschlange, Retry, Versand
- *   7. scripts/meowdoku-selftest.php – Generator, 200 Level, Fallback, Herzen
- *   8. scripts/meowdoku-reward-test.php – Sofortgutschrift und keine Doppelzahlung
- *   9. scripts/connect-tracks-selftest.php – Gleiswerk-Bank, Regeln, Wertung
- *  10. scripts/connect-tracks-reward-test.php – Gleiswerk-Belohnungen und API
- *  11. scripts/admin-ledger-fix-test.php – Ledger-Diagnose und Korrekturvarianten
+ * Der Lauf umfasst 17 Gruppen: zuerst die internen Anker und die
+ * Quest-Rotation, danach die Ablauftests:
  *
- * Vorab prüft scripts/anchor-check.php die internen Sprungmarken der App;
- * scripts/quests-test.php prüft die Quest-Rotation und das Login-Geschenk.
+ *   - Smoke, Reversi, Admin-Login und Ledger-Korrektur,
+ *   - Passwort-Reset, Labyrinth, Shop und Newsletter,
+ *   - Kronendoku, Gleiswerk und ihre Belohnungspfade,
+ *   - Rekord-Multiplier, Rekordvertrag (inkl. Daily/Boss) und Rekordsperre.
+ *
  * Danach wird der Server wieder beendet. Exit-Code 0 nur, wenn alle Tests
  * bestanden sind. Der Lauf setzt NEXUS_MAIL_DRY_RUN=1, damit der HTTP-Server
  * keine echten Mails auslöst; die CLI-Tests ersetzen den Transport weiterhin
@@ -194,6 +188,9 @@ $tests = [
     ['Kronendoku-Belohnungen', 'scripts/meowdoku-reward-test.php'],
     ['Gleiswerk',           'scripts/connect-tracks-selftest.php'],
     ['Gleiswerk-Belohnungen', 'scripts/connect-tracks-reward-test.php'],
+    ['Rekord-Multiplier',   'scripts/record-test.php'],
+    ['Rekord-Vertrag (E2E)', 'scripts/record-e2e-test.php'],
+    ['Rekord-Parallelität', 'scripts/record-concurrency-test.php'],
 ];
 
 $results = [];

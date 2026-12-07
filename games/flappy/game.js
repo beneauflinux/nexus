@@ -34,7 +34,7 @@
   // Bestwert je Schwierigkeitsgrad (Leicht/Mittel/Schwer getrennt).
   const LS_BEST_PREFIX = 'nexus_flappy_best_';
   const MIN_SCORED_SECONDS = 3;
-  const DIFF_LABELS = { easy: 'Leicht', medium: 'Normal', hard: 'Schwer' };
+  const DIFF_LABELS = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer' };
 
   // Serverseitige Bestwerte (gleicher Account auf allen Geräten). Bei
   // eingeloggten Nutzern ist ausschließlich der Server die Quelle; Gäste
@@ -159,7 +159,7 @@
     const best = $('flappy-best');
     if (best) best.textContent = String(S.best);
     const bestLabel = $('flappy-best-label');
-    if (bestLabel) bestLabel.textContent = 'Bestwert · ' + (DIFF_LABELS[S.difficulty] || 'Normal');
+    if (bestLabel) bestLabel.textContent = 'Bestwert · ' + (DIFF_LABELS[S.difficulty] || 'Mittel');
   }
 
   // ---------------------------------------------------------------- Physik
@@ -271,7 +271,7 @@
   }
 
   function showResult(awarded, note) {
-    const bestFact = 'Bestwert · ' + (DIFF_LABELS[S.difficulty] || 'Normal');
+    const bestFact = 'Bestwert · ' + (DIFF_LABELS[S.difficulty] || 'Mittel');
     const actions = [];
     if (!S.daily) {
       actions.push({ label: 'Neue Runde', variant: 'primary', onClick: toIdle });

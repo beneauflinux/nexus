@@ -74,6 +74,140 @@ function start_game_session(string $gameKey, string $difficulty, array $state = 
     return $token;
 }
 
+// ------------------------------------------------------------------ Rekorde
+
+/** Fester Allzeit-Bonus; wird nie mit dem Rekord-Multiplier multipliziert. */
+if (!defined('WORLD_RECORD_BONUS')) define('WORLD_RECORD_BONUS', 150);
+
+/**
+ * Wendet Rekord-Multiplier und Allzeit-Bonus auf eine Normal-/Daily-Runde an.
+ *
+ * Einzige Quelle für P (persönlicher Bestwert), W (Allzeit-Bestwert) und
+ * personal_best in den vier Scope-Spielen. Boss-Runden werden hier bewusst
+ * nicht behandelt; dort bleibt der bisherige per-game Pfad aktiv.
+ *
+ * @param PDO   $pdo     aktive Transaktion (Session und Spiel sind gesperrt)
+ * @param array $session Session inkl. game_id, game_key, difficulty,
+ *                       score_mode und score_direction
+ * @param array $eval    Ergebnis aus score_*
+ * @return array         $eval mit personal_best, ggf. record sowie Punkten
+ */
+function apply_record_rewards(PDO $pdo, array $session, array $eval): array
+{
+    $gameKey = (string)($session['game_key'] ?? '');
+    $difficulty = (string)($session['difficulty'] ?? '');
+    $units = [
+        'stack'      => ['Block', 'Blöcke'],
+        'flappy'     => ['Röhre', 'Röhren'],
+        'g2048'      => ['Score', 'Score'],
+        'blockblast' => ['Score', 'Score'],
+    ];
+
+    // Boss bleibt vollständig beim bisherigen per-game Rekordpfad.
+    if (!isset($units[$gameKey]) || $difficulty === 'boss') return $eval;
+
+    $gameId = (int)($session['game_id'] ?? 0);
+    $userId = (int)($session['user_id'] ?? 0);
+    if ($gameId <= 0 || $userId <= 0) return $eval;
+
+    $score = (int)($eval['score_value'] ?? 0);
+    $basePoints = (int)($eval['points'] ?? 0);
+    $isBestDesc = ($session['score_mode'] ?? '') === 'best'
+        && ($session['score_direction'] ?? '') === 'desc';
+    if (!$isBestDesc || !valid_difficulty($difficulty)) return $eval;
+
+    // P zählt auch frühere Daily-Runden; die aktuelle Daily-Runde ist nur von
+    // Multiplier und Allzeit-Bonus ausgeschlossen (E = false).
+    $stmt = $pdo->prepare(
+        'SELECT COALESCE(MAX(score_value), 0) FROM game_scores
+          WHERE user_id = ? AND game_id = ? AND difficulty = ? AND assisted = 0'
+    );
+    $stmt->execute([$userId, $gameId, $difficulty]);
+    $previousBest = (int)$stmt->fetchColumn();
+
+    $personal = $previousBest > 0 && $score > $previousBest;
+    $eval['personal_best'] = $personal;
+
+    $eligible = daily_session_date($session) === null
+        && (int)($eval['assisted'] ?? 0) === 0;
+    if (!$eligible) return $eval;
+
+    $stmt = $pdo->prepare(
+        'SELECT COALESCE(MAX(score_value), 0) AS world_best,
+                COALESCE(MAX(CASE WHEN user_id <> ? THEN score_value END), 0) AS other_best
+           FROM game_scores
+          WHERE game_id = ? AND difficulty = ? AND assisted = 0'
+    );
+    $stmt->execute([$userId, $gameId, $difficulty]);
+    $worldRow = $stmt->fetch();
+    $worldBest = (int)($worldRow['world_best'] ?? 0);
+    $otherBest = (int)($worldRow['other_best'] ?? 0);
+
+    $ratio = null;
+    $multiplier = 1.0;
+    $recordPoints = $basePoints;
+    $personalBonus = 0;
+    if ($personal) {
+        $rawRatio = $score / $previousBest;
+        $ratio = round($rawRatio, 4);
+        $candidateMultiplier = min(2.0, max(1.0, round($rawRatio, 2)));
+        $candidatePoints = min(600, (int)round($basePoints * $candidateMultiplier));
+        if ($candidatePoints > $basePoints) {
+            $recordPoints = $candidatePoints;
+            $multiplier = $candidateMultiplier;
+            $personalBonus = $recordPoints - $basePoints;
+        } else {
+            // Ein persönlicher Rekord ohne Punktzuwachs erhält keinen
+            // strukturierten Rekord; personal_best bleibt trotzdem true.
+            $ratio = null;
+        }
+    }
+
+    // Nur ein anderer Spieler darf den Allzeit-Rekord auslösen; der eigene
+    // Bestwert allein wäre sonst auf einem leeren Leaderboard farmbar.
+    $world = $worldBest > 0 && $score > $worldBest && $otherBest === $worldBest;
+    $worldBonus = $world ? WORLD_RECORD_BONUS : 0;
+    $nominalPoints = $basePoints + $personalBonus + $worldBonus;
+
+    $eval['points'] = $nominalPoints;
+    $suffixes = [];
+    if ($personalBonus > 0) {
+        $suffixes[] = 'Rekord ×' . number_format($multiplier, 2, ',', '');
+    }
+    if ($world) {
+        $suffixes[] = 'Allzeit-Rekord +' . $worldBonus;
+    }
+    if ($suffixes) {
+        $eval['reason'] = (string)($eval['reason'] ?? '') . ' (' . implode(', ', $suffixes) . ')';
+    }
+
+    if ($personalBonus <= 0 && !$world) return $eval;
+
+    $record = [
+        'game_key'             => $gameKey,
+        'difficulty'           => $difficulty,
+        'difficulty_label'     => in_array($gameKey, ['g2048', 'blockblast'], true)
+            ? null : difficulty_label($difficulty),
+        'unit_one'             => $units[$gameKey][0],
+        'unit_many'            => $units[$gameKey][1],
+        'score'                => $score,
+        'previous_best'        => $previousBest,
+        'ratio'                => $personalBonus > 0 ? $ratio : null,
+        'multiplier'           => $personalBonus > 0 ? $multiplier : 1.0,
+        'base_points'          => $basePoints,
+        'personal'             => $personal,
+        'personal_bonus'       => $personalBonus,
+        'record_points'        => $recordPoints,
+        'world'                => $world,
+        'world_previous_best'  => $world ? $worldBest : 0,
+        'world_bonus'          => $worldBonus,
+        'nominal_points'       => $nominalPoints,
+    ];
+    $eval['record'] = $record;
+    $eval['detail']['record'] = $record;
+    return $eval;
+}
+
 // ------------------------------------------------------------------ Bewertung
 
 /**
@@ -93,9 +227,9 @@ function evaluate_and_award(string $token, array $result): array
     $pdo = db();
     $pdo->beginTransaction();
     try {
-        // Session sperrend lesen (verhindert doppelte Belohnung bei parallelen Requests)
-        $stmt = $pdo->prepare('SELECT gs.*, g.game_key, g.is_premium FROM game_sessions gs JOIN games g ON g.id = gs.game_id
-                                WHERE gs.token = ? FOR UPDATE');
+        // Immer in derselben Reihenfolge sperren: zuerst die Session, dann das
+        // Spiel. So sehen P/W-Abfragen und personal_best denselben Stand.
+        $stmt = $pdo->prepare('SELECT * FROM game_sessions WHERE token = ? FOR UPDATE');
         $stmt->execute([$token]);
         $session = $stmt->fetch();
 
@@ -103,6 +237,19 @@ function evaluate_and_award(string $token, array $result): array
             $pdo->rollBack();
             json_error('Spielsitzung nicht gefunden.');
         }
+
+        $stmt = $pdo->prepare('SELECT * FROM games WHERE id = ? FOR UPDATE');
+        $stmt->execute([(int)$session['game_id']]);
+        $game = $stmt->fetch();
+        if (!$game) {
+            $pdo->rollBack();
+            json_error('Spiel nicht gefunden.');
+        }
+        $session['game_key'] = (string)$game['game_key'];
+        $session['is_premium'] = (int)$game['is_premium'];
+        $session['score_mode'] = (string)$game['score_mode'];
+        $session['score_direction'] = (string)$game['score_direction'];
+
         if ($session['status'] !== 'active') {
             // Gleiswerk ist idempotent: Eine verlorene Antwort nach dem
             // Abschluss darf den Endstand nicht unerreichbar machen.
@@ -115,11 +262,7 @@ function evaluate_and_award(string $token, array $result): array
             }
             json_error('Diese Spielsitzung wurde bereits abgerechnet.', 409);
         }
-        if (!store_game_access_allowed(
-            (int)$user['id'],
-            ['id' => (int)$session['game_id'], 'game_key' => (string)$session['game_key'], 'is_premium' => (int)$session['is_premium']],
-            (string)$session['difficulty']
-        )) {
+        if (!store_game_access_allowed((int)$user['id'], $game, (string)$session['difficulty'])) {
             $pdo->rollBack();
             json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
         }
@@ -141,7 +284,7 @@ function evaluate_and_award(string $token, array $result): array
             case 'connect-four': $eval = score_connect_four($session, $result, $serverDuration); break;
             case 'reversi':     $eval = score_reversi($session, $result, $serverDuration); break;
             case 'memory':      $eval = score_memory($session, $result, $serverDuration);      break;
-            case 'g2048':       $eval = score_2048($session, $result, $serverDuration, $recordBroken); break;
+            case 'g2048':       $eval = score_2048($session, $result, $serverDuration); break;
             case 'chess':       $eval = score_chess($session, $result, $serverDuration);      break;
             case 'blockfill':   $eval = score_blockfill($session, $result, $serverDuration); break;
             case 'meowdoku':    $eval = score_meowdoku($session, $result, $serverDuration); break;
@@ -150,15 +293,20 @@ function evaluate_and_award(string $token, array $result): array
             case 'flappy':      $eval = score_flappy($session, $result, $serverDuration); break;
             case 'stack':       $eval = score_stack($session, $result, $serverDuration); break;
             case 'wordle':      $eval = score_wordle($session, $result, $serverDuration); break;
-            case 'blockblast':  $eval = score_blockblast($session, $result, $serverDuration, $recordBroken); break;
+            case 'blockblast':  $eval = score_blockblast($session, $result, $serverDuration); break;
             default:
                 $pdo->rollBack();
                 json_error('Unbekanntes Spiel.');
         }
 
-        // Manche Spiele melden einen persönlichen Rekord direkt aus ihrer
-        // Bewertung (z. B. Flattervogel); er zählt wie ein Rekordbruch.
-        if (!empty($eval['personal_best'])) $recordBroken = true;
+        // Der Helper ist der einzige Eigentümer der Scope-Liste. Boss bleibt
+        // vollständig außerhalb; andere Spiele werden unverändert zurückgegeben.
+        if ($session['difficulty'] !== 'boss') {
+            $eval = apply_record_rewards($pdo, $session, $eval);
+        }
+        if (!empty($eval['personal_best'])) {
+            $recordBroken = true;
+        }
 
         // Tägliche Challenge: Versuch prüfen, Serie fortschreiben, Boni addieren
         // (vor dem Tageslimit, damit die Boni mit hineinlaufen).
@@ -274,6 +422,10 @@ function evaluate_and_award(string $token, array $result): array
             'ratings'      => $eval['ratings'] ?? null,
             'daily_cap'    => $eval['daily_cap'] ?? null,
         ];
+
+        if (isset($eval['record'])) {
+            $response['record'] = $eval['record'];
+        }
 
         // Bestwerte nach dem Speichern frisch aus der Datenbank liefern, damit
         // auch ein auf einem anderen Gerät aufgestellter Rekord sofort ankommt.
@@ -959,7 +1111,7 @@ function score_memory(array $session, array $result, int $serverDuration): array
  * berechnet Score und höchste Kachel selbst. Weicht der gemeldete Score vom
  * nachgespielten ab, wird das Ergebnis abgelehnt.
  */
-function score_2048(array $session, array $result, int $serverDuration, bool &$recordBroken): array
+function score_2048(array $session, array $result, int $serverDuration): array
 {
     $claimedScore = validate_int($result['score'] ?? null, 0, 2000000, 'Score');
     $duration     = validate_int($result['duration_seconds'] ?? null, 0, 86400, 'Spieldauer');
@@ -996,17 +1148,6 @@ function score_2048(array $session, array $result, int $serverDuration, bool &$r
 
     $points = min(150, intdiv($score, 20));
     if ($maxTile >= 2048) $points += 80;
-
-    // Persönlicher Bestwert (höchster 2048-Score)?
-    $prevBest = (int)db_val(
-        'SELECT COALESCE(MAX(score_value), 0) FROM game_scores gs
-           JOIN games g ON g.id = gs.game_id
-          WHERE gs.user_id = ? AND g.game_key = "g2048"',
-        [$session['user_id']]
-    );
-    if ($score > $prevBest && $prevBest > 0) {
-        $recordBroken = true;
-    }
 
     return [
         'points'      => $points,
@@ -1667,14 +1808,20 @@ function score_flappy(array $session, array $result, int $serverDuration): array
     $flags = 0;
     if ($pipes >= 50) $flags |= 1;
 
-    // Persönlicher Bestwert dieser Stufe aus den serverseitig gespeicherten
-    // Runden – nicht aus dem localStorage des Geräts.
-    $prevBest = (int)db_val(
-        'SELECT COALESCE(MAX(gs.score_value), 0) FROM game_scores gs
-           JOIN games g ON g.id = gs.game_id
-          WHERE gs.user_id = ? AND g.game_key = "flappy" AND gs.difficulty = ?',
-        [(int)$session['user_id'], $difficulty]
-    );
+    // Boss behält den bisherigen Medium-Fallback und den per-game Vergleich;
+    // Normal-/Daily-Runden werden ausschließlich vom zentralen Helper bewertet.
+    $personalBest = false;
+    if ((string)($session['difficulty'] ?? '') === 'boss') {
+        // Punkte und Vergleich nutzen den Medium-Fallback; gespeichert wird
+        // die Zeile weiterhin mit difficulty='boss'.
+        $prevBest = (int)db_val(
+            'SELECT COALESCE(MAX(gs.score_value), 0) FROM game_scores gs
+               JOIN games g ON g.id = gs.game_id
+              WHERE gs.user_id = ? AND g.game_key = "flappy" AND gs.difficulty = ?',
+            [(int)$session['user_id'], 'medium']
+        );
+        $personalBest = $prevBest > 0 && $pipes > $prevBest;
+    }
 
     return [
         'points'      => $points,
@@ -1689,7 +1836,7 @@ function score_flappy(array $session, array $result, int $serverDuration): array
             'daily' => daily_session_date($session) !== null, 'verified' => 'server',
         ],
         'outcome'     => $won ? 'win' : 'loss',
-        'personal_best' => $prevBest > 0 && $pipes > $prevBest,
+        'personal_best' => $personalBest,
     ];
 }
 
@@ -1779,14 +1926,20 @@ function score_stack(array $session, array $result, int $serverDuration): array
     if ($maxStreak >= 5) $flags |= 16;     // fünf perfekte Treffer in Folge
     if ($maxStreak >= 9) $flags |= 32;     // neun perfekte Treffer in Folge
 
-    // Persönlicher Bestwert dieser Stufe aus den serverseitig gespeicherten
-    // Runden – nicht aus dem localStorage des Geräts.
-    $prevBest = (int)db_val(
-        'SELECT COALESCE(MAX(gs.score_value), 0) FROM game_scores gs
-           JOIN games g ON g.id = gs.game_id
-          WHERE gs.user_id = ? AND g.game_key = "stack" AND gs.difficulty = ?',
-        [(int)$session['user_id'], $difficulty]
-    );
+    // Boss behält den bisherigen Medium-Fallback und den per-game Vergleich;
+    // Normal-/Daily-Runden werden ausschließlich vom zentralen Helper bewertet.
+    $personalBest = false;
+    if ((string)($session['difficulty'] ?? '') === 'boss') {
+        // Punkte und Vergleich nutzen den Medium-Fallback; gespeichert wird
+        // die Zeile weiterhin mit difficulty='boss'.
+        $prevBest = (int)db_val(
+            'SELECT COALESCE(MAX(gs.score_value), 0) FROM game_scores gs
+               JOIN games g ON g.id = gs.game_id
+              WHERE gs.user_id = ? AND g.game_key = "stack" AND gs.difficulty = ?',
+            [(int)$session['user_id'], 'medium']
+        );
+        $personalBest = $prevBest > 0 && $blocks > $prevBest;
+    }
 
     return [
         'points'      => $points,
@@ -1805,7 +1958,7 @@ function score_stack(array $session, array $result, int $serverDuration): array
             'daily' => daily_session_date($session) !== null, 'verified' => 'server',
         ],
         'outcome'     => $won ? 'win' : 'loss',
-        'personal_best' => $prevBest > 0 && $blocks > $prevBest,
+        'personal_best' => $personalBest,
     ];
 }
 
@@ -1881,7 +2034,7 @@ function score_wordle(array $session, array $result, int $serverDuration): array
  * serverseitigen Zustand (game_sessions.state_json, geführt von
  * api/blockblast-move.php). Angaben des Clients werden ignoriert.
  */
-function score_blockblast(array $session, array $result, int $serverDuration, bool &$recordBroken): array
+function score_blockblast(array $session, array $result, int $serverDuration): array
 {
     $state = null;
     if (!empty($session['state_json'])) {
@@ -1908,14 +2061,6 @@ function score_blockblast(array $session, array $result, int $serverDuration, bo
     if ($maxClear >= 4) $points += 20;
     if ($win) $points += 40;
     $points = max(0, min(300, $points));
-
-    $prevBest = (int)db_val(
-        'SELECT COALESCE(MAX(score_value), 0) FROM game_scores gs
-           JOIN games g ON g.id = gs.game_id
-          WHERE gs.user_id = ? AND g.game_key = "blockblast"',
-        [$session['user_id']]
-    );
-    if ($score > $prevBest && $prevBest > 0) $recordBroken = true;
 
     $flags = 0;
     if ($maxClear >= 2) $flags |= 1;
