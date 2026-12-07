@@ -1,10 +1,15 @@
 <?php
 require_once __DIR__ . '/includes/init.php';
+require_once __DIR__ . '/includes/versus_picker.php';
 require_login();
 
 $user = current_user();
 
-page_header(['title' => 'Freunde – ' . APP_NAME, 'nav' => 'friends']);
+page_header([
+    'title' => 'Freunde – ' . APP_NAME,
+    'nav'   => 'friends',
+    'js'    => ['assets/js/versus-picker.js'],
+]);
 ?>
 
 <main>
@@ -81,6 +86,8 @@ page_header(['title' => 'Freunde – ' . APP_NAME, 'nav' => 'friends']);
             </div>
         </div>
     </div>
+
+    <?= versus_picker_modal() ?>
 </main>
 
 <script>
@@ -92,7 +99,7 @@ page_header(['title' => 'Freunde – ' . APP_NAME, 'nav' => 'friends']);
     function userRow(u, relation) {
         let action = '';
         if (relation === 'none')       action = `<button class="btn btn-secondary btn-sm" data-act="send" data-uid="${u.id}">+ Anfragen</button>`;
-        if (relation === 'friends')    action = `<button class="btn btn-primary btn-sm" data-act="challenge" data-uid="${u.id}" title="Zu Tic-Tac-Toe 1v1 herausfordern">1v1</button> <button class="btn btn-danger btn-sm" data-act="remove" data-uid="${u.id}">Entfernen</button>`;
+        if (relation === 'friends')    action = `<button class="btn btn-primary btn-sm" data-versus-pick="${u.id}" data-versus-name="${esc(u.username)}" title="Zu einer 1v1-Partie herausfordern">1v1</button> <button class="btn btn-danger btn-sm" data-act="remove" data-uid="${u.id}">Entfernen</button>`;
         if (relation === 'outgoing')   action = `<button class="btn btn-ghost btn-sm" data-act="cancel" data-uid="${u.id}">Zurückziehen</button>`;
         if (relation === 'incoming')   action = `<button class="btn btn-success btn-sm" data-act="accept" data-uid="${u.id}">Annehmen</button> <button class="btn btn-ghost btn-sm" data-act="decline" data-uid="${u.id}">Ablehnen</button>`;
 
@@ -204,6 +211,10 @@ page_header(['title' => 'Freunde – ' . APP_NAME, 'nav' => 'friends']);
             : '';
     }
 
+    // Die gemeinsame Spielwahl (assets/js/versus-picker.js) meldet den Versand
+    // als Event – die Einladungsliste wird danach aufgefrischt.
+    document.addEventListener('versus:challenge-sent', function () { loadInvites(); });
+
     // Klick-Delegation für Einladungs-Buttons
     document.addEventListener('click', async function (e) {
         const ibtn = e.target.closest('[data-iact]');
@@ -238,15 +249,6 @@ page_header(['title' => 'Freunde – ' . APP_NAME, 'nav' => 'friends']);
         if (!btn) return;
         const act = btn.dataset.act, uid = btn.dataset.uid;
         btn.disabled = true;
-
-        // 1v1-Herausforderung läuft über die Einladungs-API
-        if (act === 'challenge') {
-            const res = await Platform.post('/invites.php', { action: 'send', user_id: uid, game_key: 'tic-tac-toe' });
-            if (res.ok) Platform.toast(res.message || 'Herausforderung gesendet!', 'success');
-            else { Platform.toast(res.error || 'Fehler.', 'error'); btn.disabled = false; }
-            await loadInvites();
-            return;
-        }
 
         const res = await Platform.post('/friends.php', { action: act, user_id: uid });
         if (res.ok) Platform.toast(res.message || 'Erledigt!', 'success');

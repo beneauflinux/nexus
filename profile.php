@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/includes/init.php';
+require_once __DIR__ . '/includes/versus_picker.php';
 
 $me = current_user();
 $param = trim($_GET['u'] ?? '');
@@ -167,36 +168,9 @@ if ($me && !$isOwn) {
     }
 }
 
-// 1v1-Spielwahl: Beim Herausfordern eines Freundes zur Auswahl stellen, was
-// gespielt wird. Angeboten wird nur, was beide freigeschaltet haben.
-$versusPick = [];
-if ($me && !$isOwn && $relation === 'friends') {
-    // Gewertet nur, wenn beide eine Elo-Schätzung haben – sonst scheitert die
-    // Annahme beim Mitspieler am Elo-Gate der Einladungs-API.
-    $chessPickRated = chess_rating_has_assessment((int)$me['id'])
-        && chess_rating_has_assessment((int)$profile['id']);
-    $versusGames = dbq(
-        'SELECT * FROM games
-          WHERE is_active = 1 AND game_key IN ("tic-tac-toe", "chess", "connect-four", "reversi")
-          ORDER BY sort_order'
-    )->fetchAll();
-    foreach ($versusGames as $versusGame) {
-        $myAccess = store_game_unlocked((int)$me['id'], $versusGame);
-        $theirAccess = store_game_unlocked((int)$profile['id'], $versusGame);
-        $meta = (string)$versusGame['category'];
-        if ($versusGame['game_key'] === 'chess') {
-            $meta = '5 Min + 3 Sek · ' . ($chessPickRated ? 'gewertet' : 'Freundschaftsspiel (Elo-Schätzung fehlt)');
-        }
-        $versusPick[] = [
-            'game'      => $versusGame,
-            'available' => $myAccess && $theirAccess,
-            'meta'      => $meta,
-            'reason'    => !$myAccess
-                ? 'Du hast dieses Spiel noch nicht freigeschaltet.'
-                : $profile['username'] . ' hat dieses Spiel noch nicht freigeschaltet.',
-        ];
-    }
-}
+// 1v1-Herausforderung: Die Spielwahl teilt sich das Profil mit der
+// Freundesliste (includes/versus_picker.php + assets/js/versus-picker.js).
+$canChallenge = $me && !$isOwn && $relation === 'friends';
 
 // Kosmetik einmal bestimmen: Das Profil-Theme gilt für die ganze Seite.
 $themeClass = store_cosmetic_class((string)($profile['cosmetics']['profile_theme'] ?? ''));
@@ -210,7 +184,11 @@ $alerts = '';
 if ($notice) $alerts .= '<div class="alert alert-success">' . icon('check', 15) . ' ' . e($notice) . '</div>';
 if ($error) $alerts .= '<div class="alert alert-error">' . icon('alert', 15) . ' ' . e($error) . '</div>';
 
-page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, 'nav' => 'profile']);
+page_header([
+    'title' => e($profile['username']) . ' – Profil | ' . APP_NAME,
+    'nav'   => 'profile',
+    'js'    => ['assets/js/versus-picker.js'],
+]);
 ?>
 
 <main class="<?= e($profileClasses) ?>">
@@ -262,7 +240,7 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                 <div id="friend-action-box">
                     <?php if ($relation === 'friends'): ?>
                         <button class="btn btn-success" disabled><?= icon('check', 15) ?> Freunde</button>
-                        <button class="btn btn-primary" id="btn-challenge" data-uid="<?= (int)$profile['id'] ?>" aria-haspopup="dialog" aria-controls="challenge-picker"><?= icon('users', 15) ?> 1v1</button>
+                        <button class="btn btn-primary" id="btn-challenge" data-versus-pick="<?= (int)$profile['id'] ?>" data-versus-name="<?= e($profile['username']) ?>" aria-haspopup="dialog" aria-controls="vs-picker"><?= icon('users', 15) ?> 1v1</button>
                     <?php elseif ($relation === 'outgoing'): ?>
                         <button class="btn btn-ghost" disabled>Anfrage gesendet</button>
                     <?php elseif ($relation === 'incoming'): ?>
@@ -577,44 +555,8 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
         </div>
     </div>
 
-    <?php if ($versusPick): ?>
-    <div class="modal-backdrop challenge-picker-backdrop" id="challenge-picker" role="dialog" aria-modal="true" aria-labelledby="challenge-picker-title" aria-hidden="true" inert>
-      <div class="modal-box challenge-picker-box">
-        <div class="profile-edit-head">
-          <div>
-            <h3 id="challenge-picker-title">1v1 gegen <?= e($profile['username']) ?></h3>
-            <p class="text-muted" style="margin:4px 0 0; font-size:.88rem;">Wähle ein Spiel – <?= e($profile['username']) ?> bekommt direkt eine Herausforderung.</p>
-          </div>
-          <button type="button" class="btn btn-ghost btn-sm" data-vs-pick-close aria-label="Schließen"><?= icon('close', 15) ?></button>
-        </div>
-        <div class="vs-pick-grid">
-          <?php foreach ($versusPick as $pick): $pickGame = $pick['game']; ?>
-            <?php if ($pick['available']): ?>
-            <button type="button" class="vs-pick" data-vs-pick="<?= e((string)$pickGame['game_key']) ?>">
-              <span class="vs-pick-art" aria-hidden="true"><?= game_art((string)$pickGame['cover_key']) ?></span>
-              <span class="vs-pick-body">
-                <span class="vs-pick-name"><?= e((string)$pickGame['name']) ?></span>
-                <span class="vs-pick-meta"><?= e((string)$pick['meta']) ?></span>
-              </span>
-              <span class="vs-pick-go" aria-hidden="true"><?= icon('arrow-right', 14) ?></span>
-            </button>
-            <?php else: ?>
-            <div class="vs-pick is-locked">
-              <span class="vs-pick-art" aria-hidden="true"><?= game_art((string)$pickGame['cover_key']) ?></span>
-              <span class="vs-pick-body">
-                <span class="vs-pick-name"><?= e((string)$pickGame['name']) ?></span>
-                <span class="vs-pick-meta"><?= e((string)$pick['reason']) ?></span>
-              </span>
-              <span class="vs-pick-lock" aria-hidden="true"><?= icon('lock', 13) ?></span>
-            </div>
-            <?php endif; ?>
-          <?php endforeach; ?>
-        </div>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-ghost" data-vs-pick-close>Abbrechen</button>
-        </div>
-      </div>
-    </div>
+    <?php if ($canChallenge): ?>
+    <?= versus_picker_modal() ?>
     <?php endif; ?>
 </main>
 
@@ -634,94 +576,6 @@ document.getElementById('btn-add-friend')?.addEventListener('click', async funct
         btn.textContent = '+ Freund hinzufügen';
     }
 });
-</script>
-<?php endif; ?>
-
-<?php if ($versusPick): ?>
-<script>
-(function () {
-    const overlay = document.getElementById('challenge-picker');
-    const openBtn = document.getElementById('btn-challenge');
-    if (!overlay || !openBtn) return;
-
-    const uid = <?= (int)$profile['id'] ?>;
-    const chessRated = <?= $chessPickRated ? 'true' : 'false' ?>;
-    const tiles = Array.from(overlay.querySelectorAll('[data-vs-pick]'));
-    let busy = false;
-
-    function setOpen(open) {
-        overlay.classList.toggle('open', open);
-        overlay.inert = !open;
-        if (open) overlay.removeAttribute('aria-hidden');
-        else overlay.setAttribute('aria-hidden', 'true');
-        document.body.style.overflow = open ? 'hidden' : '';
-        if (open) {
-            // Nach einem Fehlversuch oder erneutem Öffnen wieder auswählbar.
-            busy = false;
-            tiles.forEach(function (b) { b.disabled = false; });
-            const first = tiles.find(function (b) { return !b.disabled; })
-                || overlay.querySelector('button:not([disabled])');
-            if (first) first.focus();
-        } else {
-            openBtn.focus();
-        }
-    }
-
-    openBtn.addEventListener('click', function () { setOpen(true); });
-    overlay.querySelectorAll('[data-vs-pick-close]').forEach(function (btn) {
-        btn.addEventListener('click', function () { setOpen(false); });
-    });
-    overlay.addEventListener('click', function (event) {
-        if (event.target === overlay) setOpen(false);
-    });
-    document.addEventListener('keydown', function (event) {
-        if (!overlay.classList.contains('open')) return;
-        if (event.key === 'Escape') { setOpen(false); return; }
-        if (event.key !== 'Tab') return;
-        // Fokus im Dialog halten (aria-modal).
-        const list = Array.from(overlay.querySelectorAll('button:not([disabled])'));
-        if (!list.length) return;
-        const first = list[0];
-        const last = list[list.length - 1];
-        if (!overlay.contains(document.activeElement)) {
-            event.preventDefault();
-            first.focus();
-            return;
-        }
-        if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault();
-            last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault();
-            first.focus();
-        }
-    });
-
-    overlay.addEventListener('click', async function (event) {
-        const tile = event.target.closest('[data-vs-pick]');
-        if (!tile || busy) return;
-        busy = true;
-        tiles.forEach(function (b) { b.disabled = true; });
-
-        const gameKey = tile.dataset.vsPick;
-        const payload = { action: 'send', user_id: uid, game_key: gameKey };
-        // Schach braucht eine Zeitkontrolle; ohne Elo-Schätzung nur Freundschaftsspiel.
-        if (gameKey === 'chess') {
-            payload.rated = chessRated;
-            payload.time_control = { base_seconds: 300, increment_seconds: 3 };
-        }
-
-        const res = await Platform.post('/invites.php', payload);
-        busy = false;
-        if (res.ok) {
-            Platform.toast(res.message || 'Herausforderung gesendet!', 'success');
-            setOpen(false);
-            return;
-        }
-        Platform.toast(res.error || 'Fehler beim Senden.', 'error');
-        tiles.forEach(function (b) { b.disabled = false; });
-    });
-})();
 </script>
 <?php endif; ?>
 

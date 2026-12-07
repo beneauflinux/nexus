@@ -17,6 +17,7 @@ require_once __DIR__ . '/../includes/chess.php';
 require_once __DIR__ . '/../includes/connect_four.php';
 require_once __DIR__ . '/../includes/reversi.php';
 require_once __DIR__ . '/../includes/multiplayer.php';
+require_once __DIR__ . '/../includes/versus_picker.php';
 
 header('Content-Type: application/json; charset=utf-8');
 require_login();
@@ -27,7 +28,7 @@ $me = (int)$user['id'];
 /** Spiele, die 1v1-Herausforderungen unterstützen (game_key-Whitelist). */
 function versus_games(): array
 {
-    return ['tic-tac-toe', 'chess', 'connect-four', 'reversi'];
+    return versus_pick_keys();
 }
 
 /** Veraltete Einladungen/Warteschlangen Lazy-Cleanup (10 Minuten). */
@@ -235,6 +236,32 @@ if ($action === 'poll' && $_SERVER['REQUEST_METHOD'] === 'GET') {
         'ok' => true,
         'incoming_count' => $count,
         'active_matches' => list_active_matches($me),
+    ]);
+}
+
+// ------------------------------------------------------- GET: Spielwahl
+// Dieselbe Auswahl für Profil und Freundesliste: alle vier 1v1-Spiele samt
+// Freischaltungsstatus beider Spieler.
+if ($action === 'pick' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    $targetId = validate_int($_GET['user_id'] ?? null, 1, 4294967295, 'Benutzer');
+    if ($targetId === $me) json_error('Du kannst dich nicht selbst herausfordern.');
+
+    $target = db_row('SELECT id, username, is_active FROM users WHERE id = ?', [$targetId]);
+    if (!$target || !(int)$target['is_active']) json_error('Dieser Spieler existiert nicht (mehr).', 404);
+
+    $friendship = db_row(
+        'SELECT id FROM friendships
+          WHERE status = "accepted"
+            AND ((user_id_a = ? AND user_id_b = ?) OR (user_id_a = ? AND user_id_b = ?))',
+        [$me, $targetId, $targetId, $me]
+    );
+    if (!$friendship) json_error('Ihr seid noch keine Freunde – schickt erst eine Freundschaftsanfrage.', 403);
+
+    json_out([
+        'ok'       => true,
+        'user_id'  => $targetId,
+        'username' => $target['username'],
+        'games'    => versus_pick_games($me, $targetId, (string)$target['username']),
     ]);
 }
 
