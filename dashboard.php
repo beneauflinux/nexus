@@ -41,6 +41,9 @@ if (isset($_GET['qdone'])) {
                 'points' => (int)$claimed['points_awarded'],
                 'xp'     => (int)$claimed['xp_awarded'],
             ];
+            if ($doneDef['key'] === 'd_login') {
+                $questFlash['streak'] = quest_login_streak((int)$user['id'])['current'];
+            }
         }
     }
 }
@@ -282,7 +285,7 @@ page_header([
             <div class="dashboard-main">
                 <section class="card quest-card" id="quests">
                     <?php if ($questFlash): ?>
-                    <div class="alert alert-success"><?= icon('check', 15) ?> Quest „<?= e($questFlash['title']) ?>“ abgeholt: +<?= nf($questFlash['points']) ?> Punkte, +<?= nf($questFlash['xp']) ?> XP.</div>
+                    <div class="alert alert-success"><?= icon('check', 15) ?> Quest „<?= e($questFlash['title']) ?>“ abgeholt: +<?= nf($questFlash['points']) ?> Punkte, +<?= nf($questFlash['xp']) ?> XP<?php if (isset($questFlash['streak'])): ?> · Serie <?= nf($questFlash['streak']) ?> Tage<?php endif; ?>.</div>
                     <?php endif; ?>
                     <?php if ($questError): ?>
                     <div class="alert alert-danger"><?= e($questError) ?></div>
@@ -290,7 +293,7 @@ page_header([
                     <div class="card-head">
                         <div>
                             <h2>Quests</h2>
-                            <p class="card-sub">Drei Ziele am Tag, drei in der Woche – quer durch die Spiele.</p>
+                            <p class="card-sub">Dein Login-Geschenk plus zwei wechselnde Ziele am Tag, drei wechselnde Ziele in der Woche.</p>
                         </div>
                         <div class="quest-meta">
                             <span class="daily-chip"><?= icon('check', 12) ?> <strong><?= $quests['daily_done'] ?>/3</strong> heute</span>
@@ -301,26 +304,46 @@ page_header([
                     <?php foreach ([['Heute', $quests['daily'], $quests['day_ends_in']], ['Diese Woche', $quests['weekly'], $quests['week_ends_in']]] as [$questGroup, $questItems, $questEndsIn]): ?>
                     <h3 class="quest-group"><?= e($questGroup) ?> <span>· endet in <?= e(format_remaining((int)$questEndsIn)) ?></span></h3>
                     <?php foreach ($questItems as $q): ?>
-                    <div class="quest-item<?= $q['done'] ? ' is-done' : '' ?>">
-                        <span class="quest-icon"><?= icon('target', 15) ?></span>
+                    <?php $isLoginGift = $q['key'] === 'd_login'; ?>
+                    <div class="quest-item<?= $q['done'] ? ' is-done' : '' ?><?= $isLoginGift ? ' is-gift' : '' ?>">
+                        <span class="quest-icon"><?= icon($isLoginGift ? 'flame' : 'target', 15) ?></span>
                         <div class="quest-info">
                             <strong><?= e($q['title']) ?></strong>
                             <span><?= e($q['desc']) ?></span>
-                            <div class="progress quest-bar"><div class="bar" style="width:<?= (int)$q['pct'] ?>%"></div></div>
+                            <?php if ($isLoginGift): ?>
+                                <div class="quest-gift-streak"><?= icon('flame', 12) ?> Serie <?= nf($q['login_streak']) ?> Tage</div>
+                            <?php else: ?>
+                                <div class="progress quest-bar"><div class="bar" style="width:<?= (int)$q['pct'] ?>%"></div></div>
+                            <?php endif; ?>
                         </div>
                         <div class="quest-side">
-                            <span class="quest-count"><?= nf($q['progress']) ?> / <?= nf($q['target']) ?></span>
-                            <?php if ($q['claimed']): ?>
-                                <span class="quest-done"><?= icon('check', 12) ?> Abgeholt</span>
-                            <?php elseif ($q['done']): ?>
-                                <form method="post" action="<?= url('dashboard.php') ?>">
-                                    <?= csrf_field() ?>
-                                    <input type="hidden" name="action" value="claim_quest">
-                                    <input type="hidden" name="quest" value="<?= e($q['key']) ?>">
-                                    <button type="submit" class="btn btn-primary btn-sm">Abholen</button>
-                                </form>
+                            <?php if ($isLoginGift): ?>
+                                <?php if ($q['claimed']): ?>
+                                    <span class="quest-done"><?= icon('check', 12) ?> Abgeholt · Serie <?= nf($q['login_streak']) ?></span>
+                                <?php else: ?>
+                                    <span class="quest-count">Heute Tag <?= nf($q['login_next_streak']) ?></span>
+                                    <form method="post" action="<?= url('dashboard.php') ?>">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="action" value="claim_quest">
+                                        <input type="hidden" name="quest" value="<?= e($q['key']) ?>">
+                                        <button type="submit" class="btn btn-primary btn-sm">Abholen</button>
+                                    </form>
+                                    <span class="quest-reward">+<?= nf($q['xp']) ?> XP · +<?= nf($q['points']) ?> P</span>
+                                <?php endif; ?>
                             <?php else: ?>
-                                <span class="quest-reward">+<?= nf($q['xp']) ?> XP · +<?= nf($q['points']) ?> P</span>
+                                <span class="quest-count"><?= nf($q['progress']) ?> / <?= nf($q['target']) ?></span>
+                                <?php if ($q['claimed']): ?>
+                                    <span class="quest-done"><?= icon('check', 12) ?> Abgeholt</span>
+                                <?php elseif ($q['done']): ?>
+                                    <form method="post" action="<?= url('dashboard.php') ?>">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="action" value="claim_quest">
+                                        <input type="hidden" name="quest" value="<?= e($q['key']) ?>">
+                                        <button type="submit" class="btn btn-primary btn-sm">Abholen</button>
+                                    </form>
+                                <?php else: ?>
+                                    <span class="quest-reward">+<?= nf($q['xp']) ?> XP · +<?= nf($q['points']) ?> P</span>
+                                <?php endif; ?>
                             <?php endif; ?>
                         </div>
                     </div>

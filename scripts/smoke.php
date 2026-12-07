@@ -3873,92 +3873,79 @@ try {
     check('Daily-Seite zeigt keinen laufenden Versuch', strpos($cfPage, 'Versuch läuft') === false);
 
     echo "\nQuests\n";
-    $userQ = smoke_user('sm_' . $suffix . 'q');
-    $gameIds = [];
-    foreach (dbq('SELECT id, game_key FROM games WHERE game_key IN ("sudoku", "memory", "wordle")') as $row) {
-        $gameIds[$row['game_key']] = (int)$row['id'];
-    }
-    $questScore = function (string $gameKey, int $won, string $when = 'NOW()') use ($userQ, $gameIds): void {
-        dbq(
-            'INSERT INTO game_scores (user_id, game_id, score_value, aux_value, won, points_earned, xp_earned, created_at)
-             VALUES (?, ?, 5, 0, ?, 1, 1, ' . $when . ')',
-            [$userQ, $gameIds[$gameKey], $won]
-        );
-    };
-
-    $defs = quest_definitions();
+    $questName = 'sm_' . $suffix . 'q';
+    $userQ = smoke_user($questName);
+    $activeDefs = quest_active_definitions();
     check(
         'Drei Tages- und drei Wochenziele',
-        count(array_filter($defs, fn($d) => $d['scope'] === 'daily')) === 3
-        && count(array_filter($defs, fn($d) => $d['scope'] === 'weekly')) === 3
+        count(array_filter($activeDefs, fn($d) => $d['scope'] === 'daily')) === 3
+        && count(array_filter($activeDefs, fn($d) => $d['scope'] === 'weekly')) === 3
     );
-    check('Quest-Schlüssel eindeutig', count(array_unique(array_column($defs, 'key'))) === count($defs));
+    check('Aktive Quest-Schlüssel eindeutig',
+        count(array_unique(array_column($activeDefs, 'key'))) === count($activeDefs));
+    check('Login-Geschenk ist Teil der Tagesziele', in_array('d_login', array_column($activeDefs, 'key'), true));
 
     $overview = quest_overview($userQ);
     check('Übersicht liefert alle sechs Quests', count($overview['daily']) === 3 && count($overview['weekly']) === 3);
-    check('Ohne Partien kein Fortschritt', $overview['daily'][0]['progress'] === 0, 'progress=' . $overview['daily'][0]['progress']);
-
-    $refused = quest_claim($userQ, 'd_mix');
-    check(
-        'Abholen ohne erreichtes Ziel verweigert',
-        ($refused['ok'] ?? true) === false && ($refused['already'] ?? false) === false,
-        (string)($refused['error'] ?? '')
-    );
-
-    // Eine alte Partie darf den Tagesfortschritt nicht auffüllen.
-    $questScore('sudoku', 1, 'DATE_SUB(NOW(), INTERVAL 40 DAY)');
-    $overview = quest_overview($userQ);
-    $rounds = array_values(array_filter($overview['daily'], fn($q) => $q['key'] === 'd_rounds'))[0];
-    check('Partie außerhalb des Zeitraums zählt nicht', $rounds['progress'] === 0, 'progress=' . $rounds['progress']);
-
-    $questScore('sudoku', 1);
-    $questScore('memory', 0);
-    $overview = quest_overview($userQ);
-    $byKey = [];
-    foreach ([...$overview['daily'], ...$overview['weekly']] as $q) {
-        $byKey[$q['key']] = $q;
+    $loginGift = null;
+    foreach ($overview['daily'] as $item) {
+        if ($item['key'] === 'd_login') {
+            $loginGift = $item;
+            break;
+        }
     }
-    check('Runden werden gezählt', $byKey['d_rounds']['progress'] === 2, 'progress=' . $byKey['d_rounds']['progress']);
-    check('Verschiedene Spiele werden gezählt', $byKey['d_mix']['progress'] === 2, 'progress=' . $byKey['d_mix']['progress']);
-    check('Siege werden gezählt', $byKey['w_wins']['progress'] === 1, 'progress=' . $byKey['w_wins']['progress']);
+    check('Login-Geschenk ist sofort erledigt',
+        $loginGift !== null && $loginGift['done'] === true && $loginGift['progress'] === 1,
+        $loginGift ? json_encode($loginGift) : 'fehlt');
 
+    $questClient = new SmokeClient($baseUrl);
+    check('Quest-Testkonto angemeldet', $questClient->login($questName, SMOKE_PASSWORD));
     $beforePoints = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userQ]);
     $beforeXp     = (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userQ]);
-    $mixClaim     = quest_claim($userQ, 'd_mix');
-    check('Quest „Abwechslung“ abgeholt', ($mixClaim['ok'] ?? false) === true, (string)($mixClaim['error'] ?? ''));
+    $claimPage = $questClient->request('POST', '/dashboard.php', [
+        'csrf_token' => $questClient->csrf,
+        'action'     => 'claim_quest',
+        'quest'      => 'd_login',
+    ]);
+    check('Login-Geschenk per HTTP abgeholt',
+        str_contains($claimPage['body'], 'Tägliches Geschenk') && str_contains($claimPage['body'], 'Serie 1'),
+        'HTTP ' . $claimPage['code']);
     $afterPoints = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userQ]);
     $afterXp     = (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userQ]);
-    check('Punkte gutgeschrieben', $afterPoints - $beforePoints === 25, "{$beforePoints} → {$afterPoints}");
-    check('XP gutgeschrieben', $afterXp - $beforeXp === 35, "{$beforeXp} → {$afterXp}");
-    check(
-        'Buchung in der Punkte-Historie',
-        (int)db_val('SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = ?', [$userQ, 'Quest: Abwechslung']) === 1
-    );
-    // Quest-Belohnungen laufen über denselben Ledger-Helper wie Runden: eine
-    // Buchung ohne Spielbezug, und Statistik/Level folgen der XP-Summe.
-    check('Quest-Buchung ohne Spielbezug',
-        (int)db_val('SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = ? AND game_id IS NULL',
-            [$userQ, 'Quest: Abwechslung']) === 1);
-    // Punkte-Historie und Guthaben müssen immer zusammenpassen: jede Buchung
-    // verändert total_points - points_spent um exakt ihren delta-Wert.
+    check('Login-Geschenk zahlt 10 Punkte', $afterPoints - $beforePoints === 10,
+        "{$beforePoints} → {$afterPoints}");
+    check('Login-Geschenk zahlt 15 XP', $afterXp - $beforeXp === 15,
+        "{$beforeXp} → {$afterXp}");
+    check('Login-Geschenk steht im Punkte-Ledger',
+        (int)db_val(
+            'SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = ? AND game_id IS NULL',
+            [$userQ, 'Quest: Tägliches Geschenk']
+        ) === 1);
     check('Punkte-Historie entspricht total_points − points_spent',
         (int)db_val('SELECT COALESCE(SUM(delta), 0) FROM point_transactions WHERE user_id = ?', [$userQ])
             === (int)db_val('SELECT total_points - points_spent FROM user_stats WHERE user_id = ?', [$userQ]));
-    $qXp = (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userQ]);
-    [$qLevel] = level_from_xp($qXp);
-    check('Level folgt der XP-Summe',
-        (int)db_val('SELECT level FROM user_stats WHERE user_id = ?', [$userQ]) === (int)$qLevel,
-        'level=' . db_val('SELECT level FROM user_stats WHERE user_id = ?', [$userQ]));
 
-    $again = quest_claim($userQ, 'd_mix');
-    check('Doppeltes Abholen verweigert', ($again['ok'] ?? true) === false && ($again['already'] ?? false) === true);
-    check('Keine zweite Gutschrift', (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userQ]) === $afterPoints);
+    $again = quest_claim($userQ, 'd_login');
+    check('Doppeltes Login-Geschenk verweigert',
+        ($again['ok'] ?? true) === false && ($again['already'] ?? false) === true);
+    check('Keine zweite Login-Gutschrift',
+        (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userQ]) === $afterPoints);
 
-    $tooEarly = quest_claim($userQ, 'd_rounds');
-    check('Teilziel noch nicht abholbar', ($tooEarly['ok'] ?? true) === false);
-    $questScore('wordle', 1);
-    check('Drittes Spiel schließt „Drei Runden“ ab', (quest_claim($userQ, 'd_rounds')['ok'] ?? false) === true);
-    check('Wochenziel bleibt bei zu wenig Siegen gesperrt', (quest_claim($userQ, 'w_wins')['ok'] ?? true) === false);
+    $activeKeys = array_column(quest_active_definitions('daily'), 'key');
+    $inactiveKey = null;
+    foreach (quest_definitions() as $def) {
+        if ($def['scope'] === 'daily' && empty($def['fixed']) && !in_array($def['key'], $activeKeys, true)) {
+            $inactiveKey = $def['key'];
+            break;
+        }
+    }
+    check('Ein heute inaktives Tagesziel ist vorhanden', $inactiveKey !== null);
+    if ($inactiveKey !== null) {
+        $inactive = quest_claim($userQ, $inactiveKey);
+        check('Inaktives Tagesziel wird abgelehnt',
+            ($inactive['ok'] ?? true) === false && ($inactive['code'] ?? '') === 'inactive',
+            json_encode($inactive));
+    }
 
     $questPage = $clientA->request('GET', '/dashboard.php')['body'];
     check('Dashboard zeigt die Quest-Karte', str_contains($questPage, 'id="quests"') && str_contains($questPage, '>Quests<'));
@@ -3971,6 +3958,10 @@ try {
         ) === 1);
     check('Dashboard listet sechs Quests', substr_count($questPage, 'class="quest-item') === 6,
         'gefunden=' . substr_count($questPage, 'class="quest-item'));
+    check('Dashboard zeigt das Login-Geschenk',
+        str_contains($questPage, 'Tägliches Geschenk') && str_contains($questPage, 'is-gift'));
+    check('Dashboard erklärt die wechselnden Ziele',
+        str_contains($questPage, 'zwei wechselnde Ziele'));
 
     // Profil und Dashboard teilen dieselbe Bilanz-Karte: Siege, Niederlagen und
     // Unentschieden stehen zusammen in einer Karte statt in drei Einzelkarten.

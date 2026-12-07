@@ -1892,6 +1892,18 @@ select.input { cursor: pointer; }
 .quest-reward { color: var(--blue); font-size: 0.72rem; white-space: nowrap; }
 .quest-done { color: var(--green); font-size: 0.74rem; white-space: nowrap; }
 .quest-item.is-done .quest-info strong { color: var(--green); }
+.quest-item.is-gift {
+  margin: 8px 0 4px;
+  padding: 12px 10px;
+  border: 1px solid rgba(240, 180, 91, 0.22);
+  border-radius: 8px;
+  background: var(--amber-soft);
+}
+.quest-item.is-gift .quest-icon,
+.quest-item.is-gift .quest-info strong,
+.quest-gift-streak { color: var(--amber); }
+.quest-gift-streak { display: flex; align-items: center; gap: 4px; margin-top: 5px; font-size: 0.72rem; font-weight: 600; }
+.quest-item.is-gift .quest-count { color: var(--amber); }
 
 /* ------------------------------------------------------------------ Footer */
 
