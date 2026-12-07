@@ -349,7 +349,7 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
             <div>
                 <!-- Achievements -->
                 <?php $achOverview = achievement_overview((int)$profile['id']); ?>
-                <div class="card mb-3">
+                <div class="card mb-3" id="achievements">
                     <div class="card-head">
                         <div><h2>Erfolge</h2><p class="card-sub"><?= (int)$achOverview['unlocked'] ?> von <?= (int)$achOverview['total'] ?> freigeschaltet</p></div>
                     </div>
