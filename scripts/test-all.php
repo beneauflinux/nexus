@@ -16,6 +16,7 @@
  *   9. scripts/connect-tracks-selftest.php – Gleiswerk-Bank, Regeln, Wertung
  *  10. scripts/connect-tracks-reward-test.php – Gleiswerk-Belohnungen und API
  *
+ * Vorab prüft scripts/anchor-check.php die internen Sprungmarken der App.
  * Danach wird der Server wieder beendet. Exit-Code 0 nur, wenn alle Tests
  * bestanden sind. Der Lauf setzt NEXUS_MAIL_DRY_RUN=1, damit der HTTP-Server
  * keine echten Mails auslöst; die CLI-Tests ersetzen den Transport weiterhin
@@ -177,6 +178,7 @@ if ($url === '') {
 }
 
 $tests = [
+    ['Interne Anker',       'scripts/anchor-check.php'],
     ['Smoke (Kernabläufe)', 'scripts/smoke.php'],
     ['Reversi 1v1',         'scripts/reversi-vs-test.php'],
     ['Admin-Login',         'scripts/admin-login-test.php'],

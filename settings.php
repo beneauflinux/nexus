@@ -330,6 +330,13 @@ page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
                         </p>
                     <?php endif; ?>
                 </div>
+                <?php else: ?>
+                <div class="card mb-3" id="newsletter">
+                    <div class="card-head"><h2>Newsletter</h2></div>
+                    <p class="text-muted" style="font-size:.85rem; margin-top:0;">
+                        Der Newsletter ist in dieser Installation noch nicht eingerichtet.
+                    </p>
+                </div>
                 <?php endif; ?>
 
                 <?php if (consent_schema_ready()): ?>

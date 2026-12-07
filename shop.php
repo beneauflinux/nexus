@@ -20,6 +20,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string)($_POST['action'] ?? '');
     $itemKey = trim((string)($_POST['item'] ?? ''));
     $item = store_item($itemKey);
+    // Nach dem Kauf muss der Tab geöffnet werden, in dem die Karte tatsächlich
+    // liegt; sonst zeigt der #item-Anker auf die falsche Seite.
+    $itemTab = [
+        'cosmetic'   => 'style',
+        'consumable' => 'hints',
+        'game'       => 'games',
+        'boss'       => 'boss',
+    ][(string)($item['kind'] ?? '')] ?? 'style';
 
     if ($action === 'buy' && $item !== null) {
         $result = (($item['kind'] ?? '') === 'consumable')
@@ -41,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 redirect(game_path((string)$item['game_key']));
             }
         }
-        redirect('shop.php#item-' . rawurlencode($itemKey));
+        redirect('shop.php?tab=' . $itemTab . '#item-' . rawurlencode($itemKey));
     }
 
     if ($action === 'equip' && $item !== null) {
@@ -50,7 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'type' => !empty($result['ok']) ? 'success' : 'error',
             'message' => (string)($result['message'] ?? $result['error'] ?? 'Ausrüsten fehlgeschlagen.'),
         ];
-        redirect('shop.php#' . ((string)($item['slot'] ?? '') === 'avatar_color' ? 'style' : 'item-' . rawurlencode($itemKey)));
+        redirect('shop.php?tab=style#' . ((string)($item['slot'] ?? '') === 'avatar_color' ? 'style' : 'item-' . rawurlencode($itemKey)));
     }
 
     if ($action === 'unequip') {
@@ -60,7 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'type' => !empty($result['ok']) ? 'success' : 'error',
             'message' => (string)($result['message'] ?? $result['error'] ?? 'Entfernen fehlgeschlagen.'),
         ];
-        redirect('shop.php#style');
+        redirect('shop.php?tab=style#style');
     }
 
     $_SESSION['store_flash'] = ['type' => 'error', 'message' => 'Unbekannte Shop-Aktion.'];
@@ -144,7 +152,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
           'games' => ['Spiele', 'gamepad'],
           'boss'  => ['Boss', 'target'],
       ] as $key => [$label, $shopIcon]): ?>
-      <a class="shop-tab <?= $tab === $key ? 'active' : '' ?>" href="<?= url('shop.php?tab=' . $key) ?>" <?= $tab === $key ? 'aria-current="page"' : '' ?>>
+      <a class="shop-tab <?= $tab === $key ? 'active' : '' ?>"<?= $key === 'style' ? ' id="style"' : '' ?> href="<?= url('shop.php?tab=' . $key) ?>" <?= $tab === $key ? 'aria-current="page"' : '' ?>>
         <?= icon($shopIcon, 14) ?> <?= $label ?>
       </a>
       <?php endforeach; ?>

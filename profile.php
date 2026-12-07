@@ -413,7 +413,7 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
                 'name_effect'   => ['title' => 'Nameneffekt', 'icon' => 'bolt', 'empty' => 'Kein Effekt'],
             ];
             $ownsShowcase = isset($ownedKeys['showcase_pin']);
-            $hasOwnedExtras = $ownsShowcase || $ownedBySlot !== [];
+            $hasOwnedExtras = $ownsShowcase || $showcaseEquipped || $ownedBySlot !== [];
         ?>
         <div class="modal-backdrop profile-edit-backdrop<?= $editOpen ? ' open' : '' ?>" id="profile-edit" role="dialog" aria-modal="true" aria-labelledby="profile-edit-title"<?= $editOpen ? '' : ' aria-hidden="true" inert' ?>>
           <div class="modal-box profile-edit-box">
@@ -496,7 +496,7 @@ page_header(['title' => e($profile['username']) . ' – Profil | ' . APP_NAME, '
             </section>
             <?php endforeach; ?>
 
-            <?php if ($ownsShowcase): ?>
+            <?php if ($ownsShowcase || $showcaseEquipped): ?>
             <section class="pe-section">
               <h4>Lieblingsspiel</h4>
               <?php if ($showcaseEquipped): ?>
