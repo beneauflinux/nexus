@@ -502,7 +502,22 @@ select.input { cursor: pointer; }
 .avatar.c7 { background: linear-gradient(135deg, #d98a4f 0%, #b87333 55%, #8a4a22 100%); color: #1d0f06; }
 
 .avatar.frame-bronze { box-shadow: 0 0 0 2px #b7794b, inset 0 0 0 1px rgba(255,255,255,.18); }
-.avatar.frame-copper { box-shadow: 0 0 0 2px #b87333, inset 0 0 0 1px rgba(255,255,255,.22); }
+/* Kupfer-Rahmen als geflochtenes Kabel: helle und dunkle Kupferlitzen heben
+   sich auch vom Kupfer-Avatar und vom Kupfer-Theme ab. */
+.avatar.frame-copper {
+  position: relative;
+  box-shadow: inset 0 0 0 1px #2a1207, 0 0 14px rgba(242, 179, 116, .45);
+}
+.avatar.frame-copper::before {
+  content: "";
+  position: absolute;
+  inset: -7%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, #f6c08c 0deg 8deg, #8a4a22 8deg 16deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(88% - 0.5px), #000 88%);
+  mask: radial-gradient(farthest-side, transparent calc(88% - 0.5px), #000 88%);
+  pointer-events: none;
+}
 .avatar.frame-silver { box-shadow: 0 0 0 2px #c3cad4, inset 0 0 0 1px rgba(255,255,255,.24); }
 .avatar.frame-gold { box-shadow: 0 0 0 2px #e0b64f, inset 0 0 0 1px rgba(255,255,255,.24); }
 .avatar.frame-neon { box-shadow: 0 0 0 2px var(--green), inset 0 0 0 1px rgba(255,255,255,.24); }

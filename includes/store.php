@@ -87,7 +87,7 @@ function store_cosmetic_catalog(): array
         ],
         'frame_copper' => [
             'key' => 'frame_copper', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
-            'name' => 'Kupfer-Rahmen', 'description' => 'Warmer Kupferring mit rötlicher Note.',
+            'name' => 'Kupfer-Rahmen', 'description' => 'Geflochtener Kupferring mit hellem Metallschimmer.',
             'price' => 250, 'min_level' => 5, 'css_class' => 'frame-copper', 'icon' => '🟤',
         ],
         'frame_silver' => [
