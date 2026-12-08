@@ -15,6 +15,9 @@
  *      kleines Ergebnis regulär nur einen Punkt (Block Blast etwa unter 50
  *      Rohpunkten). Dann ist +1 weder Fehler noch Limit.
  *
+ * Ein Admin-Reset im Nutzerbereich setzt nur den Start des Tagesfensters
+ * zurück (`user_stats.daily_cap_reset_at`); Punkte und Historie bleiben.
+ *
  * Wichtig für Altdaten: Früher zählte die Abfrage nur `created_at >= CURDATE()`
  * ohne Obergrenze. Eine positive Buchung mit einem Datum in der Zukunft (falsch
  * gestellte Serveruhr oder manuelle Korrektur) erfüllte das für immer – das
@@ -54,8 +57,9 @@ echo 'Tageslimit (POINTS_DAILY_CAP): ' . pc_nf($cap) . " Punkte\n";
 // ---------------------------------------------------------------- Sammelmodus
 
 if ($arg === '') {
-    echo "\nKonten, bei denen die alte Abfrage (ohne Obergrenze) das Tageslimit\n";
-    echo "erreicht – verdächtig sind vor allem Buchungen mit Zukunftsdatum:\n\n";
+    echo "\nKonten, bei denen alle positiven Buchungen seit Mitternacht das\n";
+    echo "Tageslimit erreichen – die Differenz stammt von einem Admin-Reset\n";
+    echo "oder von Buchungen mit Zukunftsdatum:\n\n";
 
     $rows = dbq(
         'SELECT u.id, u.username, SUM(t.delta) AS unbounded
@@ -75,11 +79,12 @@ if ($arg === '') {
         exit(0);
     }
 
-    $fmt = "  %-24s %-7s %12s %12s %12s  %s\n";
-    printf($fmt, 'Konto', 'ID', 'heute(alt)', 'heute(neu)', 'Zukunft', 'am Limit(neu)');
+    $fmt = "  %-24s %-7s %16s %12s %10s  %s\n";
+    printf($fmt, 'Konto', 'ID', 'heute(ohne Reset)', 'heute(neu)', 'Differenz', 'am Limit(neu)');
+    $boundedMap = points_earned_today_map(array_column($rows, 'id'));
     foreach ($rows as $row) {
-        // Eine Quelle für "heute": points_earned_today() aus scoring.php.
-        $bounded   = points_earned_today((int)$row['id']);
+        // Dieselbe Quelle wie die Wertung: points_earned_today_map().
+        $bounded   = $boundedMap[(int)$row['id']] ?? 0;
         $unbounded = (int)$row['unbounded'];
         printf(
             $fmt,
@@ -92,9 +97,9 @@ if ($arg === '') {
         );
     }
 
-    echo "\nheute(alt)  = Abfrage ohne Obergrenze (alte Fassung)\n";
-    echo "heute(neu)  = zählt wirklich nur den heutigen Kalendertag\n";
-    echo "Zukunft     = positive Buchungen mit Datum nach heute (zählen nicht mehr)\n";
+    echo "\nheute(ohne Reset) = alle positiven Buchungen seit Mitternacht\n";
+    echo "heute(neu)        = Tagesfenster inklusive Admin-Reset\n";
+    echo "Differenz         = vor einem Reset oder mit Datum in der Zukunft\n";
     echo "\nDetailansicht: php scripts/points-cap.php <Benutzername|ID>\n";
     exit(0);
 }
@@ -120,12 +125,26 @@ $unbounded = (int)db_val(
       WHERE user_id = ? AND delta > 0 AND created_at >= CURDATE()',
     [$userId]
 );
-$futureSum   = max(0, $unbounded - $bounded);
+$futureSum = (int)db_val(
+    'SELECT COALESCE(SUM(delta), 0) FROM point_transactions
+      WHERE user_id = ? AND delta > 0 AND created_at >= CURDATE() + INTERVAL 1 DAY',
+    [$userId]
+);
 $futureCount = (int)db_val(
     'SELECT COUNT(*) FROM point_transactions
       WHERE user_id = ? AND delta > 0 AND created_at >= CURDATE() + INTERVAL 1 DAY',
     [$userId]
 );
+$resetAt = (string)($stats['daily_cap_reset_at'] ?? '');
+$beforeReset = 0;
+if ($resetAt !== '' && $resetAt >= date('Y-m-d 00:00:00')) {
+    $beforeReset = (int)db_val(
+        'SELECT COALESCE(SUM(delta), 0) FROM point_transactions
+          WHERE user_id = ? AND delta > 0
+            AND created_at >= CURDATE() AND created_at < ?',
+        [$userId, $resetAt]
+    );
+}
 $remaining = max(0, $cap - $bounded);
 
 echo "\nKonto: @" . $user['username'] . ' (ID ' . $userId . ")\n";
@@ -136,7 +155,11 @@ echo 'XP: ' . pc_nf($stats['total_xp'] ?? 0) . ' · Level ' . (int)($stats['leve
 
 echo "\nHeute gezählt (Tagesfenster): " . pc_nf($bounded) . ' von ' . pc_nf($cap)
     . ' · Rest: ' . pc_nf($remaining) . "\n";
-echo 'Heute gezählt (alte Abfrage ohne Obergrenze): ' . pc_nf($unbounded) . "\n";
+echo 'Letzter Limit-Reset: ' . ($resetAt !== '' ? $resetAt : '–') . "\n";
+if ($beforeReset > 0) {
+    echo 'Vor dem Reset heute: ' . pc_nf($beforeReset) . " (zählt nicht mehr ins Limit)\n";
+}
+echo 'Heute gezählt (alle Buchungen seit Mitternacht): ' . pc_nf($unbounded) . "\n";
 echo 'Buchungen mit Datum in der Zukunft: ' . pc_nf($futureCount)
     . ' · Summe ' . pc_nf($futureSum) . "\n";
 
@@ -203,6 +226,10 @@ if ($futureSum > 0) {
 // ---------------------------------------------------------------- Bewertung
 
 echo "\nBewertung:\n";
+if ($beforeReset > 0) {
+    echo "  Das Tageslimit wurde heute zurückgesetzt; die " . pc_nf($beforeReset)
+        . " Punkte davor zählen nicht mehr.\n";
+}
 if ($bounded >= $cap) {
     echo "  Das Tageslimit ist für heute ausgeschöpft. Bis Mitternacht bringt\n";
     echo "  jede Runde nur den Mindestpunkt (+1 Punkt, +1 XP); danach verdient\n";

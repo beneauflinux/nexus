@@ -46,6 +46,6 @@ define('LOGIN_LOCK_MINUTES', 15);
 // ---------------------------------------------------------------------------
 // Punkte, XP und Online-Status
 // ---------------------------------------------------------------------------
-define('POINTS_DAILY_CAP', 3000);
+define('POINTS_DAILY_CAP', 5000);
 define('XP_BASE_STEP', 100);
 define('ONLINE_THRESHOLD_MINUTES', 5);

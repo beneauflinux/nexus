@@ -53,6 +53,7 @@ CREATE TABLE user_stats (
   points_spent INT NOT NULL DEFAULT 0,                 -- nur Shop-Ausgaben; total_points bleibt Lebenszeit
   total_xp     INT NOT NULL DEFAULT 0,
   level        INT NOT NULL DEFAULT 1,
+  daily_cap_reset_at DATETIME NULL DEFAULT NULL,       -- Admin-Reset des Tageslimits
   games_played INT NOT NULL DEFAULT 0,
   wins         INT NOT NULL DEFAULT 0,
   losses       INT NOT NULL DEFAULT 0,

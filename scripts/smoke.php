@@ -4230,7 +4230,7 @@ try {
 
     echo "\nMindestpunkt bei ausgeschöpftem Tageslimit\n";
     dbq('INSERT INTO point_transactions (user_id, delta, reason, created_at)
-         VALUES (?, 3000, "Smoke-Test: Tageslimit", NOW())', [$userB]);
+         VALUES (?, ?, "Smoke-Test: Tageslimit", NOW())', [$userB, POINTS_DAILY_CAP]);
     $capped = smoke_wordle_round($clientB);
     check('Runde trotz Tageslimit gewertet', ($capped['ok'] ?? false) === true, (string)($capped['error'] ?? ''));
     check('Genau ein Mindestpunkt', (int)($capped['points'] ?? 0) === 1, 'points=' . ($capped['points'] ?? 'fehlt'));

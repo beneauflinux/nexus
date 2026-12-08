@@ -460,14 +460,71 @@ function evaluate_and_award(string $token, array $result): array
  * `created_at >= CURDATE()` sonst für immer. Das Tageslimit wäre dann dauerhaft
  * "erreicht" und jede Runde brächte nur noch den Mindestpunkt (+1 Punkt,
  * +1 XP) – unabhängig vom Spiel, ohne dass sich am Konto etwas ändert.
+ *
+ * Ein Admin-Reset (points_cap_reset()) verschiebt den unteren Rand auf den
+ * Reset-Zeitpunkt. Die Buchungen bleiben als Historie erhalten, zählen für
+ * das Tageslimit aber erst wieder ab dem Reset.
+ *
+ * Für die Admin-Liste berechnet points_earned_today_map() denselben Wert für
+ * viele Konten in einer Abfrage.
  */
 function points_earned_today(int $userId): int
 {
-    return (int)db_val(
-        'SELECT COALESCE(SUM(delta), 0) FROM point_transactions
-          WHERE user_id = ? AND delta > 0
-            AND created_at >= CURDATE()
-            AND created_at < CURDATE() + INTERVAL 1 DAY',
+    return points_earned_today_map([$userId])[$userId] ?? 0;
+}
+
+/**
+ * Heute bereits verdiente Punkte für mehrere Konten in einer Abfrage.
+ *
+ * Die Admin-Nutzerliste braucht den Stand für eine ganze Seite; die
+ * Berechnung bleibt trotzdem an genau einer Stelle.
+ *
+ * @param list<int> $userIds
+ * @return array<int,int> user_id => heute verdiente Punkte
+ */
+function points_earned_today_map(array $userIds): array
+{
+    $userIds = array_values(array_unique(array_filter(
+        array_map('intval', $userIds),
+        static fn(int $id): bool => $id > 0
+    )));
+    if (!$userIds) {
+        return [];
+    }
+
+    // +1 Sekunde: Eine Buchung aus derselben Sekunde wie der Reset darf nicht
+    // wieder ins neue Tagesfenster fallen (DATETIME hat Sekundenauflösung).
+    $placeholders = implode(',', array_fill(0, count($userIds), '?'));
+    $rows = dbq(
+        "SELECT t.user_id, SUM(t.delta) AS earned
+           FROM point_transactions t
+           LEFT JOIN user_stats s ON s.user_id = t.user_id
+          WHERE t.user_id IN ($placeholders) AND t.delta > 0
+            AND t.created_at >= GREATEST(CURDATE(), COALESCE(s.daily_cap_reset_at + INTERVAL 1 SECOND, CURDATE()))
+            AND t.created_at < CURDATE() + INTERVAL 1 DAY
+          GROUP BY t.user_id",
+        $userIds
+    )->fetchAll();
+
+    $earned = array_fill_keys($userIds, 0);
+    foreach ($rows as $row) {
+        $earned[(int)$row['user_id']] = (int)$row['earned'];
+    }
+    return $earned;
+}
+
+/**
+ * Tageslimit eines Kontos wieder freigeben.
+ *
+ * Setzt nur den Zähler zurück: `daily_cap_reset_at` markiert den Start des
+ * neuen Tagesfensters. Punkte, Lebenszeitstand und Buchungshistorie bleiben
+ * unverändert; ab jetzt lassen sich wieder POINTS_DAILY_CAP Punkte sammeln.
+ */
+function points_cap_reset(int $userId): void
+{
+    dbq(
+        'INSERT INTO user_stats (user_id, daily_cap_reset_at) VALUES (?, NOW())
+         ON DUPLICATE KEY UPDATE daily_cap_reset_at = NOW()',
         [$userId]
     );
 }

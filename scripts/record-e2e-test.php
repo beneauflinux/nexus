@@ -286,8 +286,8 @@ try {
     // bleibt im record-Objekt erhalten.
     dbq(
         'INSERT INTO point_transactions (user_id, delta, reason, created_at)
-         VALUES (?, 3000, "Test-Tageslimit", NOW())',
-        [$userId]
+         VALUES (?, ?, "Test-Tageslimit", NOW())',
+        [$userId, POINTS_DAILY_CAP]
     );
     $capSession = e2e_session($userId, $gameId, e2e_state(200));
     $capResponse = evaluate_and_award($capSession['token'], []);

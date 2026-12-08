@@ -23,13 +23,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $backQ  = $_POST['back'] ?? '';
     $back   = 'admin/users.php' . (is_string($backQ) && str_starts_with($backQ, '?') ? $backQ : '');
 
-    if ($uid === (int)$me['id']) {
+    // Rollen und Sperren am eigenen Konto sind gesperrt; das Tageslimit darf
+    // auch der Admin bei sich selbst zurücksetzen.
+    if ($uid === (int)$me['id'] && $action !== 'reset_cap') {
         redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode('Deinen eigenen Account kannst du nicht ändern.'));
     }
 
     $target = db_row('SELECT id, username, role, is_active FROM users WHERE id = ?', [$uid]);
     if (!$target) {
         redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode('Nutzer nicht gefunden.'));
+    }
+
+    if ($action === 'reset_cap') {
+        points_cap_reset($uid);
+        redirect($back . (str_contains($back, '?') ? '&' : '?') . 'ok=' . urlencode(
+            "Tageslimit für @{$target['username']} zurückgesetzt – " . nf(POINTS_DAILY_CAP) . ' Punkte wieder frei.'
+        ));
     }
 
     if ($action === 'set_role') {
@@ -79,6 +88,9 @@ $users = dbq(
     $params
 )->fetchAll();
 
+// Eine Abfrage für die ganze Seite; die Berechnung bleibt in scoring.php.
+$earnedTodayMap = points_earned_today_map(array_column($users, 'id'));
+
 page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
 ?>
 
@@ -86,10 +98,14 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
 <div class="container section">
     <div class="section-head">
         <h1>Nutzerverwaltung</h1>
-        <p class="sub"><?= nf($total) ?> Nutzer gefunden – Rollen verwalten und Accounts sperren.</p>
+        <p class="sub"><?= nf($total) ?> Nutzer gefunden – Rollen verwalten, Accounts sperren und das Tageslimit (<?= nf(POINTS_DAILY_CAP) ?> Punkte) zurücksetzen.</p>
     </div>
 
     <?= admin_subnav('users') ?>
+
+    <p class="text-muted" style="font-size:.8rem; margin:-.2rem 0 1rem;">
+        Tageslimit: seit Mitternacht bzw. seit dem letzten Reset. Zurücksetzen gibt das Limit frei, ohne Punkte oder Buchungen zu löschen.
+    </p>
 
     <div style="display:flex; gap:.75rem; flex-wrap:wrap; align-items:center; margin-bottom:1rem;">
         <form method="get" action="<?= url('admin/users.php') ?>" class="flex gap-1" style="margin-left:auto;">
@@ -112,7 +128,7 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
         <div class="table-scroll">
         <table class="lb-table admin-table">
             <thead>
-                <tr><th>Nutzer</th><th>E-Mail</th><th>Rolle</th><th>Status</th><th>Level</th><th>Punkte</th><th>Registriert</th><th>Zuletzt online</th><th style="text-align:right;">Aktionen</th></tr>
+                <tr><th>Nutzer</th><th>E-Mail</th><th>Rolle</th><th>Status</th><th>Level</th><th>Punkte gesamt</th><th>Tageslimit</th><th>Registriert</th><th>Zuletzt online</th><th style="text-align:right;">Aktionen</th></tr>
             </thead>
             <tbody>
                 <?php foreach ($users as $u): ?>
@@ -123,6 +139,24 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
                     <td><span class="badge <?= $u['is_active'] ? 'badge-easy' : 'badge-hard' ?>"><?= $u['is_active'] ? 'Aktiv' : 'Gesperrt' ?></span></td>
                     <td><?= (int)($u['level'] ?? 1) ?></td>
                     <td><?= nf($u['total_points'] ?? 0) ?></td>
+                    <td>
+                        <?php $earnedTodayCount = (int)($earnedTodayMap[(int)$u['id']] ?? 0); ?>
+                        <span class="badge <?= $earnedTodayCount >= POINTS_DAILY_CAP ? 'badge-hard' : 'badge-easy' ?>"
+                              title="Seit Mitternacht bzw. seit dem letzten Reset">
+                            <?= nf($earnedTodayCount) ?> / <?= nf(POINTS_DAILY_CAP) ?>
+                        </span>
+                        <?php if ($earnedTodayCount >= POINTS_DAILY_CAP): ?>
+                        <form method="post" action="<?= url('admin/users.php') ?>" style="display:inline-block; margin-left:4px;">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="action" value="reset_cap">
+                            <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
+                            <input type="hidden" name="back" value="<?= e($back) ?>">
+                            <button class="btn btn-primary btn-sm" type="submit" title="Tageslimit für heute zurücksetzen">
+                                <?= icon('refresh', 12) ?> Zurücksetzen
+                            </button>
+                        </form>
+                        <?php endif; ?>
+                    </td>
                     <td><?= e(date('d.m.Y', strtotime($u['created_at']))) ?></td>
                     <td><?= e(time_ago($u['last_seen'])) ?></td>
                     <td>

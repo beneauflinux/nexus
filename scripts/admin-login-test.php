@@ -201,6 +201,41 @@ try {
     ok((int)db_val('SELECT COUNT(*) FROM user_stats WHERE user_id = ?', [$adminId]) === 1,
         'Fehlende Statistik-Zeile wurde nachgezogen');
 
+    // ------------------------------------------------- Tageslimit zurücksetzen
+    dbq(
+        'INSERT INTO point_transactions (user_id, delta, reason, created_at)
+         VALUES (?, ?, "Test: Tageslimit", NOW())',
+        [$userId, POINTS_DAILY_CAP]
+    );
+    ok(points_earned_today($userId) === POINTS_DAILY_CAP, 'Testkonto steht am Tageslimit');
+
+    $userList = $admin->get('/admin/users.php?q=' . urlencode($userName));
+    ok($userList['code'] === 200
+        && str_contains($userList['body'], 'Zurücksetzen')
+        && str_contains($userList['body'], nf(POINTS_DAILY_CAP)),
+        'Admin-Übersicht zeigt Tageslimit und Reset', 'HTTP ' . $userList['code']);
+
+    preg_match('/name="csrf_token" value="([^"]+)"/', $userList['body'], $csrfMatch);
+    $resetResponse = $admin->request('POST', '/admin/users.php', [
+        'csrf_token' => $csrfMatch[1] ?? $admin->csrf,
+        'action'     => 'reset_cap',
+        'user_id'    => $userId,
+        'back'       => '?q=' . urlencode($userName) . '&page=1',
+    ]);
+    ok($resetResponse['code'] === 302,
+        'Reset leitet nach Erfolg zurück', 'HTTP ' . $resetResponse['code']);
+    ok(points_earned_today($userId) === 0, 'Reset gibt das Tageslimit wieder frei');
+    ok((int)db_val('SELECT COUNT(*) FROM point_transactions WHERE user_id = ?', [$userId]) === 1,
+        'Reset löscht keine Buchungshistorie');
+    ok((int)db_val(
+        'SELECT COUNT(*) FROM user_stats WHERE user_id = ? AND daily_cap_reset_at IS NOT NULL',
+        [$userId]
+    ) === 1, 'Reset-Zeitpunkt wird gespeichert');
+
+    $userListAfter = $admin->get('/admin/users.php?q=' . urlencode($userName));
+    ok(preg_match('/>\s*0\s*\/\s*' . preg_quote(nf(POINTS_DAILY_CAP), '/') . '\s*</', $userListAfter['body']) === 1,
+        'Übersicht zeigt nach dem Reset 0 Punkte', 'HTTP ' . $userListAfter['code']);
+
     // ---------------------------------------------------------------- Kontrolle
     $user = new Client($base);
     ok($user->login($userName, 'Testpasswort123!'), 'Normaler Nutzer meldet sich an');
