@@ -30,11 +30,15 @@ function stack_difficulties(): array
         'easy'   => ['speed_num' => 4, 'speed_den' => 5],
         'medium' => ['speed_num' => 1, 'speed_den' => 1],
         'hard'   => ['speed_num' => 6, 'speed_den' => 5],
-        // Boss: schnellerer Block und ein klares Rundenziel.
+        // Boss: deutlich schnellerer Block, schmalere Todesschwelle und ein
+        // Endlosziel. Die Runde endet erst mit Fehlwurf oder zu schmalem Turm;
+        // 20 Blöcke bezwingen den Boss, 100 Blöcke sind die Meistermarke. Das
+        // großzügigere Frame-Limit deckt auch langsame 100-Block-Runden ab.
         'boss'   => [
-            'speed_num' => 3, 'speed_den' => 2,
-            'speed_base' => 22, 'speed_step' => 2, 'speed_max' => 48,
-            'min_width' => 80, 'boss_target' => 12,
+            'speed_num' => 8, 'speed_den' => 5,
+            'speed_base' => 25, 'speed_step' => 3, 'speed_max' => 50,
+            'min_width' => 110, 'max_frames' => 36000,
+            'boss_target' => 20, 'boss_elite' => 100,
         ],
     ];
 }
@@ -100,9 +104,11 @@ function stack_config(?string $difficulty = null): array
         'grow_step'     => 60,     // Zuwachs je Wachstum (beide Achsen, je Seite die Hälfte)
         'grow_max'      => 1300,   // Obergrenze der Plattform (30 % über der Startbreite)
 
-        // Nur der Boss-Modus setzt ein Siegziel; normale Runden werden wie
-        // bisher ab 10 Blöcken als Sieg gewertet.
+        // Nur der Boss-Modus setzt eine Siegmarke; normale Runden werden wie
+        // bisher ab 10 Blöcken als Sieg gewertet. Boss-Runden laufen über die
+        // Marke hinaus endlos weiter.
         'boss_target'   => 0,
+        'boss_elite'    => 0,
     ], $grades[$d]);
 }
 

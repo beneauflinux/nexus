@@ -169,6 +169,15 @@ function store_cosmetic_catalog(): array
             'name' => 'Nexus-Legende', 'description' => 'Der höchste Style-Titel der Arcade.',
             'price' => 1800, 'min_level' => 30, 'title_text' => 'Nexus-Legende', 'icon' => '👑',
         ],
+        // Wird über die drei Boss-Erfolge verdient, nicht über den Shop.
+        // Der Admin kann den Titel im Shop-Menü trotzdem verwalten.
+        'title_boss' => [
+            'key' => 'title_boss', 'kind' => 'cosmetic', 'slot' => 'title',
+            'name' => 'Boss-Bezwinger',
+            'description' => 'Für alle, die Sudoku sowie 100 Röhren Flattervogel und 100 Blöcke Stack Tower im Boss-Modus geschafft haben.',
+            'price' => 2500, 'min_level' => 30, 'title_text' => 'Boss-Bezwinger', 'icon' => '👹',
+            'is_active' => false,
+        ],
 
         // ---------------------------------------------------- Namenseffekte
         'effect_glow' => [
@@ -312,7 +321,11 @@ function store_apply_catalog_overrides(array $catalog): array
     $overrides = store_catalog_overrides();
     foreach ($catalog as $key => $item) {
         $override = $overrides[$key] ?? null;
-        $item['is_active'] = $override === null ? true : (bool)$override['is_active'];
+        // Ein Item kann standardmäßig aus dem Verkauf sein (z. B. der verdiente
+        // Boss-Titel); ein Admin-Override darf das jederzeit umschalten.
+        $item['is_active'] = $override === null
+            ? (bool)($item['is_active'] ?? true)
+            : (bool)$override['is_active'];
         if ($override !== null) {
             if ($override['price'] !== null) $item['price'] = (int)$override['price'];
             if ($override['min_level'] !== null) $item['min_level'] = (int)$override['min_level'];

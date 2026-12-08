@@ -9,6 +9,7 @@ store_require_game_access($game);
 $flappyUser = current_user();
 $flappyBossOwned = $flappyUser && store_boss_unlocked((int)$flappyUser['id'], $game);
 $flappyBossTarget = (int)(flappy_config('boss')['boss_target'] ?? 0);
+$flappyBossElite = (int)(flappy_config('boss')['boss_elite'] ?? 0);
 $flappyBests = $flappyUser
     ? flappy_personal_bests((int)$flappyUser['id'])
     : ['easy' => 0, 'medium' => 0, 'hard' => 0, 'boss' => 0];
@@ -24,7 +25,8 @@ page_header([
   <div class="container game-shell gp-flappy" id="flappy-root"
        data-game-key="<?= e($gameKey) ?>"
        data-bests="<?= e(json_encode($flappyBests, JSON_UNESCAPED_UNICODE)) ?>"
-       data-boss-target="<?= $flappyBossTarget ?>">
+       data-boss-target="<?= $flappyBossTarget ?>"
+       data-boss-elite="<?= $flappyBossElite ?>">
 
     <?php if (is_logged_in() && ($_GET['daily'] ?? '') === '1'): ?>
     <div class="alert alert-info">
@@ -60,7 +62,7 @@ page_header([
       </div>
       <button type="button" class="btn btn-ghost btn-sm" id="flappy-full" aria-pressed="false" hidden>⛶ Vollbild</button>
       <span class="flappy-hint">Tippen, klicken oder Leertaste gibt einen Flügelschlag.</span>
-      <span class="flappy-hint flappy-boss-goal" id="flappy-boss-goal" hidden>Boss-Ziel: <strong id="flappy-boss-target"><?= $flappyBossTarget ?></strong> Röhren</span>
+      <span class="flappy-hint flappy-boss-goal" id="flappy-boss-goal" hidden>Boss-Ziel: <strong id="flappy-boss-target"><?= $flappyBossTarget ?></strong> Röhren · Meister ab <strong id="flappy-boss-elite"><?= $flappyBossElite ?></strong></span>
     </div>
 
     <div class="flappy-stage">
@@ -77,7 +79,7 @@ page_header([
         <li><span>Berührst du Boden, Decke oder eine Röhre, ist die Runde vorbei.</span></li>
         <li><span>Jede durchflogene Lücke zählt eine Röhre – die Bestleistung landet in der Rangliste.</span></li>
         <li><span><strong>Schwer</strong> bringt 25 % mehr Punkte, <strong>Leicht</strong> 25 % weniger – die Bestwerte werden je Stufe getrennt geführt.</span></li>
-        <li><span><strong>Boss:</strong> engere Lücken, schnellerer Scroll und ein festes Röhrenziel. Wer das Ziel erreicht, gewinnt die Runde.</span></li>
+        <li><span><strong>Boss:</strong> engere Lücken, schnellerer Scroll und endlos spielbar. Ab 20 Röhren ist der Boss bezwungen, ab 100 gibt es den Meister-Erfolg.</span></li>
       </ul>
       <p class="flappy-tip"><?= icon("info", 13) ?> Jede Runde wird serverseitig aus dem Seed und deinen Flügelschlägen nachgespielt – der Punktewert lässt sich also nicht fälschen.</p>
     </aside>

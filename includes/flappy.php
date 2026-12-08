@@ -29,8 +29,14 @@ function flappy_difficulties(): array
         'easy'   => ['gap_h' => 175, 'scroll' => 30, 'interval' => 110],
         'medium' => [],
         'hard'   => ['gap_h' => 130, 'scroll' => 44, 'interval' => 84],
-        // Boss: engere Lücken, schnellerer Scroll und ein klares Rundenziel.
-        'boss'   => ['gap_h' => 120, 'scroll' => 50, 'interval' => 80, 'boss_target' => 12],
+        // Boss: engere Lücken, schnellerer Scroll und ein Endlosziel. Die
+        // Runde endet erst mit dem Absturz; 20 Röhren bezwingen den Boss,
+        // 100 Röhren sind die Meistermarke. Das großzügigere Frame-Limit
+        // verhindert, dass lange gültige Bossflüge abgelehnt werden.
+        'boss'   => [
+            'gap_h' => 120, 'scroll' => 50, 'interval' => 80,
+            'max_frames' => 43200, 'boss_target' => 20, 'boss_elite' => 100,
+        ],
     ];
 }
 
@@ -70,9 +76,11 @@ function flappy_config(?string $difficulty = null): array
 
         'max_frames'  => 21600,   // 6 Minuten – harte Obergrenze fürs Replay
 
-        // Nur der Boss-Modus setzt ein Siegziel; normale Runden enden mit dem
-        // Absturz und werden wie bisher ab 10 Röhren als Sieg gewertet.
+        // Nur der Boss-Modus setzt eine Siegmarke; normale Runden enden mit
+        // dem Absturz und werden wie bisher ab 10 Röhren als Sieg gewertet.
+        // Boss-Runden laufen über die Marke hinaus endlos weiter.
         'boss_target' => 0,
+        'boss_elite'  => 0,
     ], $grades[$d]);
 }
 

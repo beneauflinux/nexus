@@ -9,6 +9,7 @@ store_require_game_access($game);
 $stackUser = current_user();
 $stackBossOwned = $stackUser && store_boss_unlocked((int)$stackUser['id'], $game);
 $stackBossTarget = (int)(stack_config('boss')['boss_target'] ?? 0);
+$stackBossElite = (int)(stack_config('boss')['boss_elite'] ?? 0);
 $stackBests = $stackUser
     ? stack_personal_bests((int)$stackUser['id'])
     : ['easy' => 0, 'medium' => 0, 'hard' => 0, 'boss' => 0];
@@ -24,7 +25,8 @@ page_header([
   <div class="container game-shell gp-stack" id="stack-root"
        data-game-key="<?= e($gameKey) ?>"
        data-bests="<?= e(json_encode($stackBests, JSON_UNESCAPED_UNICODE)) ?>"
-       data-boss-target="<?= $stackBossTarget ?>">
+       data-boss-target="<?= $stackBossTarget ?>"
+       data-boss-elite="<?= $stackBossElite ?>">
 
     <?php if (!current_user()): ?>
     <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong>
@@ -75,7 +77,7 @@ page_header([
       </div>
       <button type="button" class="btn btn-ghost btn-sm" id="stack-full" aria-pressed="false" hidden>⛶ Vollbild</button>
       <span class="stack-hint">Tippen, klicken oder Leertaste setzt den Block.</span>
-      <span class="stack-hint stack-boss-goal" id="stack-boss-goal" hidden>Boss-Ziel: <strong id="stack-boss-target"><?= $stackBossTarget ?></strong> Blöcke</span>
+      <span class="stack-hint stack-boss-goal" id="stack-boss-goal" hidden>Boss-Ziel: <strong id="stack-boss-target"><?= $stackBossTarget ?></strong> Blöcke · Meister ab <strong id="stack-boss-elite"><?= $stackBossElite ?></strong></span>
     </div>
 
     <div class="stack-stage">
@@ -93,7 +95,7 @@ page_header([
         <li><span><strong>Drei perfekte Treffer in Folge</strong> lassen die Plattform wieder wachsen (bis zur Startbreite).</span></li>
         <li><span>Verfehlt der Block den Turm oder wird er zu schmal, ist die Runde vorbei. Jeder Block zählt einen Punkt.</span></li>
         <li><span><strong>Schwer</strong> läuft schneller und bringt 25 % mehr Punkte, <strong>Leicht</strong> 25 % weniger – die Bestwerte werden je Stufe getrennt geführt.</span></li>
-        <li><span><strong>Boss:</strong> schnellerer Block und ein festes Blockziel. Wer das Ziel erreicht, gewinnt die Runde.</span></li>
+        <li><span><strong>Boss:</strong> deutlich schnellerer Block, schmalere Todesschwelle und endlos spielbar. Ab 20 Blöcken ist der Boss bezwungen, ab 100 gibt es den Meister-Erfolg.</span></li>
       </ul>
       <p class="stack-tip"><?= icon("info", 13) ?> Jede Runde wird serverseitig aus dem Seed und deinen Tipps nachgespielt – der Punktewert lässt sich also nicht fälschen.</p>
     </aside>

@@ -6,7 +6,7 @@ NEXUS Arcade ist eine Browsergaming-Plattform mit fünfzehn Spielen, täglicher 
 
 - **Fünfzehn Spiele:** Sudoku, Tic-Tac-Toe (Bot und 1v1), Memory, 2048, Schach (Stockfish-Bot, Bot-Elo, Zeitkontrollen, 1v1 und Elo), Blockfill, Labyrinth malen, Block Blast, Flattervogel, Wörtle, Vier gewinnt, Reversi (Bot und 1v1), Stack Tower, Kronendoku und Gleiswerk.
 - **Tägliche Challenge:** ein Versuch pro Tag und Spiel, serverseitiger Seed, drei feste Level bei Blockfill, drei Rätsel bei Kronendoku und Gleiswerk, automatische Wertung nach dem letzten Level, schnellste Serverzeit gewinnt, Tages- und Serienbonus sowie Tagesrangliste.
-- **Erfolge:** 91 Achievements inklusive Daily-, Schach-, Boss- und Minispiel-Erfolgen, XP-Belohnungen und Freischalt-Hinweisen.
+- **Erfolge:** 94 Achievements inklusive Daily-, Schach-, Boss- und Minispiel-Erfolgen, XP-Belohnungen und Freischalt-Hinweisen. Flattervogel und Stack Tower laufen im Boss-Modus endlos: 20 Röhren/Blöcke bezwingen den Boss, 100 bringen den Meister-Erfolg. Wer alle drei Boss-Ziele schafft (Sudoku sowie 100 Röhren/Blöcke), erhält den Erfolg „Boss-Bezwinger“ und damit den gleichnamigen Titel.
 - **Quests:** ein festes tägliches Login-Geschenk mit Serie plus zwei rotierende Tagesziele aus fünf; wöchentlich drei rotierende Ziele aus fünf. Fortschritt aus den gespielten Runden, Punkte- und XP-Belohnung zum Abholen im Dashboard.
 - **Fortschritt:** Punkte, XP, Level, globale, spielbezogene und Freundes-Ranglisten sowie persönliche Bestwerte.
 - **Shop & Premium:** Punkte-Shop für Kosmetik, Tipp-Marken und Premium-Spiele. Flattervogel schaltet ab Level 5 für 1.000 Punkte frei; ausgegebene Punkte senken nur das Shop-Guthaben, nicht Level oder Rang.
@@ -366,7 +366,7 @@ Unter **Admin → 🎛 Shop** lassen sich die Shop-Produkte ohne Codeänderung p
 - **Bosse:** Boss-Modus, Preis und Mindestlevel – nur für Spiele mit echtem Boss-Modus (Sudoku, Flattervogel und Stack Tower).
 - **Kosmetik und Tipp-Pakete:** Preis, Mindestlevel und „Im Verkauf“ jeweils pro Artikel.
 
-Die Spiele- und Boss-Werte stehen in der `games`-Tabelle. Die Boss-Modi für Flattervogel und Stack Tower samt zugehörigen Erfolgen aktiviert `database/migrate-store_6-boss-games.sql`; für den statischen Katalog speichert `store_catalog_overrides` nur Abweichungen; eine fehlende Zeile oder `NULL` bei Preis/Level bedeutet Code-Standard, „Standard“ löscht die Anpassung. Dafür `php scripts/migrate.php` ausführen.
+Die Spiele- und Boss-Werte stehen in der `games`-Tabelle. Die Boss-Modi für Flattervogel und Stack Tower samt zugehörigen Erfolgen aktiviert `database/migrate-store_6-boss-games.sql`; die Endlosziele und 100er-Erfolge ergänzt `database/migrate-store_7-boss-endless.sql`; den Capstone-Erfolg „Boss-Bezwinger“ und den verdienten Titel `database/migrate-store_8-boss-title.sql`. Für den statischen Katalog speichert `store_catalog_overrides` nur Abweichungen. Der Titel wird über den Erfolg vergeben und ist standardmäßig nicht im Verkauf; im Admin-Menü lässt er sich ein- und ausschalten. Eine fehlende Zeile oder `NULL` bei Preis/Level bedeutet Code-Standard, „Standard“ löscht die Anpassung. Dafür `php scripts/migrate.php` ausführen.
 
 Änderungen gelten für neue Käufe; bestehende Freischaltungen und ausgerüstete Kosmetik bleiben erhalten. Ein deaktivierter Artikel verschwindet für Nicht-Besitzer aus dem Shop, bleibt aber für Besitzer sichtbar und nutzbar. Preissenkungen erstatten keine Punkte.
 

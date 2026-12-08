@@ -46,6 +46,7 @@
     } catch (e) { return {}; }
   })();
   const BOSS_TARGET = Math.max(0, parseInt(root.getAttribute('data-boss-target') || '0', 10) || 0);
+  const BOSS_ELITE = Math.max(0, parseInt(root.getAttribute('data-boss-elite') || '0', 10) || 0);
   // Vorrat an Röhrenlücken, die schon bekannt sind (für das breite Vollbild).
   const AHEAD_PIPES = 8;
 
@@ -70,6 +71,8 @@
     y: 0, vy: 0,
     pipes: [], frame: 0, flaps: [], pendingFlap: false, score: 0,
     bossTarget: BOSS_TARGET,
+    bossElite: BOSS_ELITE,
+    limitReached: false,
     startedAt: 0,
     best: 0,
     acc: 0, last: 0,
@@ -146,6 +149,7 @@
     S.flaps = [];
     S.pendingFlap = false;
     S.score = 0;
+    S.limitReached = false;
     S.acc = 0;
     S.last = 0;
     S.rng = createRng(S.seed);
@@ -165,6 +169,8 @@
     const goal = $('flappy-boss-goal');
     const target = $('flappy-boss-target');
     if (target) target.textContent = String(S.bossTarget || 0);
+    const elite = $('flappy-boss-elite');
+    if (elite) elite.textContent = String(S.bossElite || 0);
     if (goal) goal.hidden = S.difficulty !== 'boss' || !(S.bossTarget > 0);
   }
 
@@ -210,10 +216,6 @@
       if (!p.passed && p.x + pipeW <= birdX - birdR) {
         p.passed = true;
         S.score++;
-        if (S.difficulty === 'boss' && S.bossTarget > 0 && S.score >= S.bossTarget) {
-          finishBoss();
-          return;
-        }
         updateHud();
       }
     }
@@ -234,6 +236,13 @@
     }
 
     S.frame++;
+    // Dasselbe harte Limit wie im Server-Replay: Der Client darf nicht über
+    // max_frames hinauslaufen, sonst wäre ein langer Flug nicht wertbar.
+    if (c.max_frames > 0 && S.frame >= c.max_frames) {
+      S.limitReached = true;
+      die();
+      return;
+    }
   }
 
   function die() {
@@ -247,15 +256,6 @@
       S.best = S.score;
       try { localStorage.setItem(bestKey(), String(S.best)); } catch (e) { /* gesperrt */ }
     }
-    updateHud();
-    draw();
-    finishRun();
-  }
-
-  /** Boss-Ziel erreicht: Runde sofort beenden und regulär werten. */
-  function finishBoss() {
-    if (S.phase !== 'running') return;
-    S.phase = 'over';
     updateHud();
     draw();
     finishRun();
@@ -295,7 +295,7 @@
     const bossWon = boss && !!(awarded && awarded.won);
     const bossTargetReached = boss && S.bossTarget > 0 && S.score >= S.bossTarget;
     const bossTitle = bossWon
-      ? 'Boss bezwungen'
+      ? (S.bossElite > 0 && S.score >= S.bossElite ? 'Boss-Meister' : 'Boss bezwungen')
       : (bossTargetReached ? 'Boss-Ziel erreicht – nicht bestätigt' : 'Boss-Runde beendet');
     const actions = [];
     if (!S.daily) {
@@ -310,10 +310,13 @@
       dailyRank: true,
       tone: boss ? (bossWon ? 'win' : 'neutral') : (awarded && awarded.personal_best ? 'win' : 'neutral'),
       title: S.daily ? 'Tages-Challenge beendet' : (boss ? bossTitle : 'Runde beendet'),
-      subtitle: 'Röhren: ' + S.score,
+      subtitle: 'Röhren: ' + S.score + (S.limitReached ? ' · Rundenlimit' : ''),
       stats: [
         { label: 'Röhren', value: S.score },
-        ...(boss ? [{ label: 'Boss-Ziel', value: S.bossTarget }] : []),
+        ...(boss ? [
+          { label: 'Boss-Ziel', value: S.bossTarget },
+          { label: 'Meister ab', value: S.bossElite },
+        ] : []),
         { label: bestFact, value: S.best },
       ],
       rewardHtml: Result.rewardHtml(awarded),
@@ -366,6 +369,7 @@
           seed = res.seed >>> 0;
           if (res.config) cfg = res.config;
           if (res.config && Number(res.config.boss_target) > 0) S.bossTarget = Number(res.config.boss_target);
+          if (res.config && Number(res.config.boss_elite) > 0) S.bossElite = Number(res.config.boss_elite);
           if (res.difficulty) S.difficulty = res.difficulty;
           S.daily = !!res.daily;
           applyBests(res.bests);

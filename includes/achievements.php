@@ -94,8 +94,33 @@ function eval_achievement_condition(PDO $pdo, int $userId, string $type, int $va
         return false;
     }
 
+    // Alle drei Boss-Ziele: Sudoku-Boss, 100 Röhren Flattervogel und
+    // 100 Blöcke Stack Tower. Der Erfolg schaltet den Boss-Titel frei.
+    if ($type === 'bossall') {
+        $n = (int)db_val(
+            "SELECT COUNT(DISTINCT a.ach_key)
+               FROM user_achievements ua
+               JOIN achievements a ON a.id = ua.achievement_id
+              WHERE ua.user_id = ?
+                AND a.ach_key IN ('boss_sudoku', 'boss100_flappy', 'boss100_stack')",
+            [$userId]
+        );
+        return $n >= 3;
+    }
+
     // Spezialtypen: "gamecount:<key>" / "gamecount_hard:<key>" / "auxmax:<key>"
-    //               "gameplays:<key>" / "flagcount:<key>:<bit>" / "boss:<key>"
+    //               "gameplays:<key>" / "flagcount:<key>:<bit>"
+    //               "boss:<key>" (Sieg) / "bossmax:<key>" (höchste Boss-Wertung)
+    if (str_starts_with($type, 'bossmax:')) {
+        $key = substr($type, strlen('bossmax:'));
+        if ($key === '') return false;
+        $n = (int)db_val(
+            'SELECT COALESCE(MAX(gs.score_value), 0) FROM game_scores gs JOIN games g ON g.id = gs.game_id
+              WHERE gs.user_id = ? AND g.game_key = ? AND gs.difficulty = "boss"',
+            [$userId, $key]
+        );
+        return $n >= $value;
+    }
     if (str_starts_with($type, 'boss:')) {
         $key = substr($type, strlen('boss:'));
         if ($key === '') return false;
@@ -157,6 +182,15 @@ function eval_achievement_condition(PDO $pdo, int $userId, string $type, int $va
 }
 
 /**
+ * Dauerhafte Kosmetik-Items, die ein Erfolg zusätzlich freischaltet.
+ * @return array<string,string>
+ */
+function achievement_reward_items(): array
+{
+    return ['boss_all' => 'title_boss'];
+}
+
+/**
  * Achievement freischalten (idempotent) inkl. Bonus-Punkte/XP.
  * Muss innerhalb einer laufenden Transaktion ODER autocommit aufgerufen werden.
  */
@@ -169,6 +203,17 @@ function unlock_achievement(PDO $pdo, int $userId, string $achKey, string $reaso
                           VALUES (?, ?, NOW())');
     $ins->execute([$userId, $ach['id']]);
     if ($ins->rowCount() === 0) return; // bereits freigeschaltet
+
+    $rewardItem = achievement_reward_items()[$achKey] ?? null;
+    if ($rewardItem !== null && db_table_exists('user_entitlements')) {
+        $item = store_static_item($rewardItem);
+        if ($item !== null && ($item['kind'] ?? '') === 'cosmetic') {
+            $pdo->prepare(
+                'INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at)
+                 VALUES (?, ?, "cosmetic", 0, NOW())'
+            )->execute([$userId, $rewardItem]);
+        }
+    }
 
     $pts = (int)$ach['points_reward'];
     $xp  = (int)$ach['xp_reward'];
@@ -188,7 +233,7 @@ function unlock_achievement(PDO $pdo, int $userId, string $achKey, string $reaso
  */
 function achievement_game_key(string $conditionType): ?string
 {
-    foreach (['gameplays:', 'gamecount_hard:', 'gamecount:', 'gamemaxscore:', 'auxmax:', 'boss:'] as $prefix) {
+    foreach (['gameplays:', 'gamecount_hard:', 'gamecount:', 'gamemaxscore:', 'auxmax:', 'boss:', 'bossmax:'] as $prefix) {
         if (str_starts_with($conditionType, $prefix)) {
             $key = substr($conditionType, strlen($prefix));
             return $key !== '' ? $key : null;

@@ -1774,7 +1774,11 @@ function score_flappy(array $session, array $result, int $serverDuration): array
 
     $flaps = $result['flaps'] ?? null;
     if (!is_array($flaps)) json_error('Flügelschläge fehlen – Ergebnis nicht prüfbar.');
-    if (count($flaps) > 1200) json_error('Zu viele Flügelschläge.');
+    // Endlose Boss-Runden dürfen bis zum Frame-Limit laufen; ein Schlag pro
+    // Frame ist die technische Obergrenze. Der Puffer begrenzt die Replay-
+    // Arbeit, ohne legitime lange Flüge abzulehnen.
+    $maxFlaps = max(1200, intdiv((int)$cfg['max_frames'], 8));
+    if (count($flaps) > $maxFlaps) json_error('Zu viele Flügelschläge.');
 
     $list = [];
     $prev = -1;
@@ -1806,6 +1810,9 @@ function score_flappy(array $session, array $result, int $serverDuration): array
 
     $isBoss = $difficulty === 'boss';
     $bossTarget = $isBoss ? max(1, (int)($cfg['boss_target'] ?? 1)) : 0;
+    $bossElite = $isBoss ? max(0, (int)($cfg['boss_elite'] ?? 0)) : 0;
+    // Die Boss-Runde endet erst mit dem Absturz. Die Siegmarke entscheidet
+    // nur über Sieg/Erfolg; Punkte und Bestwert zählen darüber hinaus weiter.
     $won    = $isBoss ? ($pipes >= $bossTarget) : ($pipes >= 10);
     // Leicht bringt 75 %, Schwer 125 %, Boss 150 % – sonst wäre eine leichtere
     // Stufe für Punkte immer die bessere Wahl.
@@ -1840,7 +1847,7 @@ function score_flappy(array $session, array $result, int $serverDuration): array
         'detail'      => [
             'pipes' => $pipes, 'frames' => $frames, 'duration' => $seconds,
             'flaps' => count($list), 'seed' => $seed, 'difficulty' => $difficulty,
-            'boss' => $isBoss, 'boss_target' => $bossTarget,
+            'boss' => $isBoss, 'boss_target' => $bossTarget, 'boss_elite' => $bossElite,
             'daily' => daily_session_date($session) !== null, 'verified' => 'server',
         ],
         'outcome'     => $won ? 'win' : 'loss',
@@ -1921,6 +1928,9 @@ function score_stack(array $session, array $result, int $serverDuration): array
     $perfect = (int)$replay['perfect'];
     $isBoss = $difficulty === 'boss';
     $bossTarget = $isBoss ? max(1, (int)($cfg['boss_target'] ?? 1)) : 0;
+    $bossElite = $isBoss ? max(0, (int)($cfg['boss_elite'] ?? 0)) : 0;
+    // Die Boss-Runde endet erst mit Fehlwurf oder zu schmalem Turm. Die
+    // Siegmarke entscheidet nur über Sieg/Erfolg; der Turm darf weiterwachsen.
     $won     = $isBoss ? ($blocks >= $bossTarget) : ($blocks >= 10);
 
     // Leicht bringt 80 %, Schwer 125 %, Boss 150 % – sonst wäre eine leichtere
@@ -1967,7 +1977,7 @@ function score_stack(array $session, array $result, int $serverDuration): array
             'grows' => $grows, 'max_streak' => $maxStreak,
             'duration' => (int)ceil($frames / max(1, (int)$cfg['fps'])),
             'died' => (bool)$replay['died'], 'narrow' => (bool)$replay['narrow'],
-            'boss' => $isBoss, 'boss_target' => $bossTarget,
+            'boss' => $isBoss, 'boss_target' => $bossTarget, 'boss_elite' => $bossElite,
             'seed' => $seed, 'difficulty' => $difficulty,
             'daily' => daily_session_date($session) !== null, 'verified' => 'server',
         ],

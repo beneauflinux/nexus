@@ -47,6 +47,7 @@
     } catch (e) { return {}; }
   })();
   const BOSS_TARGET = Math.max(0, parseInt(root.getAttribute('data-boss-target') || '0', 10) || 0);
+  const BOSS_ELITE = Math.max(0, parseInt(root.getAttribute('data-boss-elite') || '0', 10) || 0);
 
   // Virtuelle Zeichenfläche (die Bühne ist 9:16).
   const VW = 360;
@@ -81,6 +82,7 @@
     streak: 0, grows: 0, growMsg: 0,
     best: 0,
     bossTarget: BOSS_TARGET,
+    bossElite: BOSS_ELITE,
     startedAt: 0,
     acc: 0, last: 0, time: 0,
     dpr: 1,
@@ -229,6 +231,8 @@
     const goal = $('stack-boss-goal');
     const target = $('stack-boss-target');
     if (target) target.textContent = String(S.bossTarget || 0);
+    const elite = $('stack-boss-elite');
+    if (elite) elite.textContent = String(S.bossElite || 0);
     if (goal) goal.hidden = S.difficulty !== 'boss' || !(S.bossTarget > 0);
   }
 
@@ -290,11 +294,6 @@
       S.level++;
       updateHud();
 
-      if (S.difficulty === 'boss' && S.bossTarget > 0 && S.level - 1 >= S.bossTarget) {
-        endRun('boss');
-        return;
-      }
-
       const wNow = S.fp[axis + '1'] - S.fp[axis + '0'];
       if (wNow < S.cfg.min_width) { endRun('narrow'); return; }
       if (S.level - 1 >= S.cfg.max_blocks) { endRun('tall'); return; }
@@ -305,6 +304,12 @@
 
     S.t++;
     S.frame++;
+    // Dasselbe harte Limit wie im Server-Replay: Der Client darf nicht über
+    // max_frames hinauslaufen, sonst wäre ein langer Turm nicht wertbar.
+    if (S.cfg.max_frames > 0 && S.frame >= S.cfg.max_frames) {
+      endRun('limit');
+      return;
+    }
   }
 
   // ---------------------------------------------------------------- Abschluss
@@ -357,12 +362,16 @@
       miss: S.daily ? 'Tages-Challenge beendet' : 'Turm beendet',
       narrow: 'Turm zu schmal',
       tall: 'Turm gebaut',
-      boss: 'Boss bezwungen',
+      limit: 'Rundenlimit erreicht',
     };
-    const bossReason = reason === 'boss';
-    const bossWon = bossReason && !!(awarded && awarded.won);
-    const title = bossReason
-      ? (bossWon ? 'Boss bezwungen' : 'Boss-Ziel erreicht – nicht bestätigt')
+    const boss = S.difficulty === 'boss';
+    const score = Math.max(0, S.level - 1);
+    const bossWon = boss && !!(awarded && awarded.won);
+    const bossTargetReached = boss && S.bossTarget > 0 && score >= S.bossTarget;
+    const title = boss
+      ? (bossWon
+          ? (S.bossElite > 0 && score >= S.bossElite ? 'Boss-Meister' : 'Boss bezwungen')
+          : (bossTargetReached ? 'Boss-Ziel erreicht – nicht bestätigt' : 'Boss-Runde beendet'))
       : (titles[reason] || 'Turm beendet');
     const actions = [];
     if (S.daily) {
@@ -377,12 +386,15 @@
       difficulty: S.difficulty,
       daily: S.daily,
       dailyRank: true,
-      tone: reason === 'tall' || bossWon ? 'win' : (bossReason ? 'neutral' : 'loss'),
+      tone: boss ? (bossWon ? 'win' : 'neutral') : (reason === 'tall' ? 'win' : 'loss'),
       title: title,
-      subtitle: 'Blöcke: ' + Math.max(0, S.level - 1),
+      subtitle: 'Blöcke: ' + Math.max(0, S.level - 1) + (reason === 'limit' ? ' · Rundenlimit' : ''),
       stats: [
         { label: 'Blöcke', value: Math.max(0, S.level - 1) },
-        ...(S.difficulty === 'boss' ? [{ label: 'Boss-Ziel', value: S.bossTarget }] : []),
+        ...(S.difficulty === 'boss' ? [
+          { label: 'Boss-Ziel', value: S.bossTarget },
+          { label: 'Meister ab', value: S.bossElite },
+        ] : []),
         { label: 'Perfekt', value: S.perfect },
         { label: 'Wachstum', value: S.grows },
         { label: 'Bestwert', value: S.best },
@@ -477,6 +489,7 @@
           seed = res.seed >>> 0;
           if (res.config) cfg = res.config;
           if (res.config && Number(res.config.boss_target) > 0) S.bossTarget = Number(res.config.boss_target);
+          if (res.config && Number(res.config.boss_elite) > 0) S.bossElite = Number(res.config.boss_elite);
           if (res.difficulty) S.difficulty = res.difficulty;
           S.daily = !!res.daily;
           if (S.daily) { loadDailyMeta(); syncDiffButtons(); }

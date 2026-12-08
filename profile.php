@@ -429,7 +429,7 @@ page_header([
             <div class="profile-edit-head">
               <div>
                 <h3 id="profile-edit-title">Profil bearbeiten</h3>
-                <p class="text-muted" style="margin:4px 0 0; font-size:.88rem;">Wähle aus, was du aus deinen gekauften Kosmetik-Artikeln tragen möchtest.</p>
+                <p class="text-muted" style="margin:4px 0 0; font-size:.88rem;">Wähle aus, was du aus deinen freigeschalteten Kosmetik-Artikeln tragen möchtest.</p>
               </div>
               <a class="btn btn-ghost btn-sm" href="<?= url('profile.php') ?>" data-profile-edit-close aria-label="Schließen"><?= icon('close', 15) ?></a>
             </div>
@@ -539,8 +539,8 @@ page_header([
 
             <?php if (!$hasOwnedExtras): ?>
             <p class="text-muted" style="font-size:.85rem; margin:16px 0 0;">
-              Noch keine gekauften Extras – Rahmen, Themes, Titel und Namenseffekte findest du im
-              <a href="<?= url('shop.php?tab=style') ?>">Punkte-Shop</a>.
+              Noch keine freigeschalteten Extras – Rahmen, Themes, Titel und Namenseffekte findest du im
+              <a href="<?= url('shop.php?tab=style') ?>">Punkte-Shop</a> oder als Erfolgsbelohnung.
             </p>
             <?php endif; ?>
 
