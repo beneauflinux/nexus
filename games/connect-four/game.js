@@ -329,6 +329,10 @@
       els.hudDiff.textContent = 'Tages-Challenge';
       els.diffGroup.querySelectorAll('.diff-btn').forEach(function (b) { b.disabled = true; });
     } else {
+      // Direktlink aus der Rangliste (?difficulty=hard) übernimmt die Stufe.
+      if (Platform.difficultyFromUrl) {
+        S.difficulty = Platform.difficultyFromUrl(['easy', 'medium', 'hard'], S.difficulty);
+      }
       els.hudDiff.textContent = DIFF_LABELS[S.difficulty];
     }
     renderStats();

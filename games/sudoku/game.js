@@ -741,7 +741,10 @@
         S.loaded = true;
         const bossStart = new URLSearchParams(location.search).get('boss') === '1'
             && root.querySelector('#diff-picker .diff-btn[data-diff="boss"]') !== null;
-        newGame(bossStart ? 'boss' : 'easy', true);
+        // Direktlink aus der Rangliste (?difficulty=hard) übernimmt die Stufe.
+        const ladder = ['easy', 'medium', 'hard'];
+        if (root.querySelector('#diff-picker .diff-btn[data-diff="boss"]')) ladder.push('boss');
+        newGame(bossStart ? 'boss' : P.difficultyFromUrl(ladder, 'easy'), true);
     })();
 
 })();

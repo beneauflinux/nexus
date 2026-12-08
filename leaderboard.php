@@ -361,9 +361,24 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                 <a class="btn btn-primary btn-sm" href="<?= url('friends.php') ?>">Spieler finden</a>
             </div>
         <?php elseif (!$rows): ?>
+            <?php
+            // Direkt ins gewählte Spiel und in die gewählte Stufe springen,
+            // statt nur die Spieleliste zu öffnen.
+            $playHref = url('games.php');
+            $playDiff = '';
+            if ($board === 'game' && $game) {
+                $playDiff = valid_difficulty($difficulty, $allowBoss) ? (string)$difficulty : '';
+                $playHref = game_url((string)$game['game_key']);
+                if ($playDiff !== '') {
+                    $playHref .= '?difficulty=' . rawurlencode($playDiff);
+                    // Flappy, Stack und Sudoku starten den Boss über ?boss=1.
+                    if ($playDiff === 'boss') $playHref .= '&boss=1';
+                }
+            }
+            ?>
             <div class="empty-state">
-                <p>Noch keine Einträge in dieser Rangliste.</p>
-                <a class="btn btn-primary btn-sm" href="<?= url('games.php') ?>">Jetzt spielen</a>
+                <p>Noch keine Einträge in dieser Rangliste<?= $board === 'game' && $game ? ' für ' . e($game['name']) . ($playDiff !== '' ? ' (' . e(difficulty_label($playDiff)) . ')' : '') : '' ?>.</p>
+                <a class="btn btn-primary btn-sm" href="<?= e($playHref) ?>">Jetzt spielen</a>
             </div>
         <?php else: ?>
         <div class="card" style="padding:0; overflow:hidden;">

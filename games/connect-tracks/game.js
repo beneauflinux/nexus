@@ -1388,7 +1388,7 @@
       startRun(entry && entry.difficulty ? entry.difficulty : 'medium', true);
     } else {
       if (wantsDaily && P.isGuest) P.toast('Die Tages-Challenge ist nur für angemeldete Spieler.', 'info');
-      startRun('medium', false);
+      startRun(P.difficultyFromUrl(['easy', 'medium', 'hard'], 'medium'), false);
     }
   }
 

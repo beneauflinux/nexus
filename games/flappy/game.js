@@ -682,6 +682,8 @@
     });
   }
 
+  // Direktlink aus der Rangliste (?difficulty=hard) übernimmt die Stufe.
+  if (!S.daily) S.difficulty = P.difficultyFromUrl(['easy', 'medium', 'hard'], S.difficulty);
   const bossStart = !DAILY && new URLSearchParams(location.search).get('boss') === '1'
     && root.querySelector('#flappy-diff .diff-btn[data-diff="boss"]') !== null;
   if (bossStart) S.difficulty = 'boss';

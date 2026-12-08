@@ -1383,7 +1383,7 @@
         // Offener Versuch: startRun() holt den Server-Fortschritt zurück.
         startRun(entry && entry.difficulty ? entry.difficulty : 'medium', true);
       } else {
-        startRun('medium');
+        startRun(P.difficultyFromUrl(['easy', 'medium', 'hard'], 'medium'));
       }
     }
   })();

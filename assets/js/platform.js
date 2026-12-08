@@ -35,6 +35,20 @@
     return Platform.apiBase.replace(/\/api\/?$/, '') + '/' + String(path || '').replace(/^\/+/, '');
   };
 
+  /**
+   * Gewünschte Schwierigkeit aus der URL (?difficulty=hard).
+   * Die Rangliste verlinkt "Jetzt spielen" mit der gewählten Stufe; unbekannte
+   * oder nicht erlaubte Werte fallen auf den Standard zurück.
+   */
+  Platform.difficultyFromUrl = function (allowed, fallback) {
+    const valid = Array.isArray(allowed) ? allowed : [];
+    let wanted = '';
+    try {
+      wanted = String(new URLSearchParams(window.location.search).get('difficulty') || '').toLowerCase();
+    } catch (e) { wanted = ''; }
+    return valid.indexOf(wanted) !== -1 ? wanted : fallback;
+  };
+
   // ---------------------------------------------------------------- fetch helper
 
   async function api(path, data, method) {

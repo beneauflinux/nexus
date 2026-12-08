@@ -322,6 +322,11 @@
     const root = document.querySelector('.gp-tictactoe');
     if (!root) return;
 
+    // Direktlink aus der Rangliste (?difficulty=hard) übernimmt die Stufe.
+    if (Platform.difficultyFromUrl) {
+      S.difficulty = Platform.difficultyFromUrl(['easy', 'medium', 'hard'], S.difficulty);
+    }
+
     els = {
       hudDiff: root.querySelector('#ttt-hud-diff'),
       hudRound: root.querySelector('#ttt-hud-round'),

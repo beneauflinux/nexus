@@ -987,6 +987,8 @@
   }
 
   S.daily = !P.isGuest && new URLSearchParams(location.search).get('daily') === '1';
+  // Direktlink aus der Rangliste (?difficulty=hard) übernimmt die Stufe.
+  if (!S.daily) S.difficulty = P.difficultyFromUrl(['easy', 'medium', 'hard'], S.difficulty);
   const bossStart = !S.daily && new URLSearchParams(location.search).get('boss') === '1'
     && root.querySelector('#stack-diff .diff-btn[data-diff="boss"]') !== null;
   if (bossStart) S.difficulty = 'boss';

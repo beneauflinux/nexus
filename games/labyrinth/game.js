@@ -1093,6 +1093,6 @@
       }
     } catch (err) { /* ohne Spielstand neu starten */ }
 
-    if (!resumed) startRun('medium');
+    if (!resumed) startRun(P.difficultyFromUrl(['easy', 'medium', 'hard'], 'medium'));
   })();
 })();

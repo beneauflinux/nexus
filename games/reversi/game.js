@@ -314,6 +314,11 @@
     const root = document.querySelector('.gp-reversi');
     if (!root) return;
 
+    // Direktlink aus der Rangliste (?difficulty=hard) übernimmt die Stufe.
+    if (Platform.difficultyFromUrl) {
+      S.difficulty = Platform.difficultyFromUrl(['easy', 'medium', 'hard'], S.difficulty);
+    }
+
     els = {
       hudDiff: root.querySelector('#rv-hud-diff'),
       hudRound: root.querySelector('#rv-hud-round'),

@@ -718,6 +718,15 @@
     if (!$('chess-board')) return;
     bind();
     loadPrefs();
+    // Direktlink aus der Rangliste (?difficulty=hard) übernimmt die Stufe.
+    if (P.difficultyFromUrl) {
+      const urlDiff = P.difficultyFromUrl(['easy', 'medium', 'hard'], S.diff);
+      if (urlDiff !== S.diff) {
+        S.diff = urlDiff;
+        S.advanced = false;
+        S.elo = DIFF_ELO[S.diff];
+      }
+    }
     initSelfAssessment();
 
     S.board = UI.createBoard(el.board, { onSquare: onSquare });

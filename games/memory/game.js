@@ -116,6 +116,11 @@
     };
     if (!el.grid || !el.setup || !el.game) return;
 
+    // Direktlink aus der Rangliste (?difficulty=hard) übernimmt die Stufe.
+    if (P.difficultyFromUrl) settings.diff = P.difficultyFromUrl(Object.keys(DIFFS), settings.diff);
+    const diffChip = el.diffChips.querySelector('.gp-chip[data-diff="' + settings.diff + '"]');
+    if (diffChip) selectChip(el.diffChips, diffChip);
+
     renderSetupHint();
 
     // Setup-Chips: Event-Delegation (Kartenset)
