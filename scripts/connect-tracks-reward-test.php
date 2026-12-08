@@ -160,9 +160,10 @@ function http_test(string $baseUrl, PDO $pdo): void
                        VALUES (?, ?, ?, "1990-01-01", NOW())')
             ->execute([$capName, $capName . '@example.test', password_hash($capPassword, PASSWORD_DEFAULT)]);
         $capUser = (int)$pdo->lastInsertId();
-        $pdo->prepare('INSERT INTO user_stats (user_id, total_points) VALUES (?, 2995)')->execute([$capUser]);
+        $capStart = POINTS_DAILY_CAP - 5;
+        $pdo->prepare('INSERT INTO user_stats (user_id, total_points) VALUES (?, ?)')->execute([$capUser, $capStart]);
         $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, created_at)
-                       VALUES (?, 2995, "Test-Tageslimit", NOW())')->execute([$capUser]);
+                       VALUES (?, ?, "Test-Tageslimit", NOW())')->execute([$capUser, $capStart]);
         $pdo->prepare('INSERT INTO user_daily_streaks (user_id, current_streak, longest_streak, last_date)
                        VALUES (?, 2, 2, DATE_SUB(CURDATE(), INTERVAL 1 DAY))')->execute([$capUser]);
 
