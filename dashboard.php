@@ -226,6 +226,8 @@ page_header([
             </div>
         </section>
 
+        <?= points_cap_card((int)$user['id']) ?>
+
         <?php if ($dailyItems): ?>
         <section class="card daily-card dashboard-daily">
             <div class="card-head">

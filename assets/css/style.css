@@ -279,6 +279,44 @@ ul, ol { padding-left: 1.2rem; }
   font-weight: 500;
 }
 
+/* Tageslimit (Dashboard und eigenes Profil) */
+.cap-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 24px;
+}
+.cap-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+}
+.cap-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+.cap-card-count { color: var(--muted); font-size: 0.82rem; }
+.cap-card-count strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.cap-progress { height: 8px; }
+.cap-card-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.cap-card-left { color: var(--green); font-weight: 600; }
+.cap-card.is-full .cap-card-left { color: var(--amber); }
+.cap-card.is-full .cap-progress .bar { background: var(--amber); }
+.cap-card-reset strong { color: var(--text-dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+
 /* ------------------------------------------------------------------ Buttons */
 
 .btn {

@@ -530,6 +530,66 @@ function points_cap_reset(int $userId): void
 }
 
 /**
+ * Stand des Tageslimits für die Anzeige.
+ *
+ * Eine Quelle für Dashboard und Profil: heute gezählte Punkte, freie Punkte,
+ * Füllstand und Sekunden bis Mitternacht (Serverzeit).
+ *
+ * @return array{earned:int,limit:int,remaining:int,percent:int,reached:bool,ends_in:int}
+ */
+function points_cap_status(int $userId): array
+{
+    $limit = max(0, (int)POINTS_DAILY_CAP);
+    $earned = max(0, points_earned_today($userId));
+    $remaining = max(0, $limit - $earned);
+
+    return [
+        'earned'    => $earned,
+        'limit'     => $limit,
+        'remaining' => $remaining,
+        'percent'   => $limit > 0 ? min(100, (int)round($earned / $limit * 100)) : 0,
+        'reached'   => $limit > 0 && $remaining === 0,
+        'ends_in'   => daily_ends_in(),
+    ];
+}
+
+/**
+ * Karte „Tageslimit“ für Dashboard und eigenes Profil.
+ *
+ * Zeigt, wie viele Punkte heute zählen, wie viele noch frei sind und wann das
+ * Limit zurückgesetzt wird. Die Restzeit zählt daily.js live herunter.
+ */
+function points_cap_card(int $userId): string
+{
+    $cap = points_cap_status($userId);
+    $full = $cap['reached'];
+    $countdown = '<strong data-countdown data-ends-in="' . (int)$cap['ends_in'] . '">'
+        . e(format_remaining((int)$cap['ends_in'])) . '</strong>';
+
+    ob_start();
+    ?>
+    <section class="cap-card card<?= $full ? ' is-full' : '' ?>" aria-label="Tageslimit">
+        <div class="cap-card-head">
+            <span class="cap-card-title"><?= icon('coin', 15) ?> Tageslimit</span>
+            <span class="cap-card-count"><strong><?= nf($cap['earned']) ?></strong> von <?= nf($cap['limit']) ?> Punkten heute gezählt</span>
+        </div>
+        <div class="progress cap-progress" role="progressbar" aria-valuemin="0" aria-valuemax="<?= (int)$cap['limit'] ?>" aria-valuenow="<?= (int)$cap['earned'] ?>" aria-label="Heute gezählte Punkte">
+            <div class="bar" style="width:<?= (int)$cap['percent'] ?>%"></div>
+        </div>
+        <div class="cap-card-foot">
+            <span class="cap-card-left">
+                <?= $full
+                    ? 'Limit erreicht – bis Mitternacht zählt jede Runde nur den Mindestpunkt.'
+                    : nf($cap['remaining']) . ' Punkte noch frei.' ?>
+            </span>
+            <span class="cap-card-reset">Zurücksetzen um Mitternacht · in <?= $countdown ?></span>
+        </div>
+    </section>
+    <?php
+    return (string)ob_get_clean();
+}
+
+/**
  * Tageslimit auf eine Belohnung anwenden.
  *
  * Das Minimum ist explizit: normale Partien sichern mindestens einen Punkt,

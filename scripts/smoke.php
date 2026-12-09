@@ -3972,7 +3972,18 @@ try {
         str_contains($questPage, '<span class="scoreline-label">Siege</span>')
         && preg_match('~\d+ S / \d+ N / \d+ U~u', $questPage) === 1,
         'Scoreline=' . substr_count($questPage, 'scoreline-item'));
+    // Tageslimit: Dashboard und eigenes Profil zeigen denselben Stand.
+    $capPattern = '~<strong>[\d.]+</strong> von [\d.]+ Punkten heute gezählt~u';
+    check('Dashboard zeigt das Tageslimit mit Tagesstand, Rest und Reset',
+        preg_match($capPattern, $questPage) === 1
+        && str_contains($questPage, 'Punkte noch frei')
+        && str_contains($questPage, 'Zurücksetzen um Mitternacht'),
+        'Tagesstand=' . (preg_match($capPattern, $questPage) === 1 ? 'ja' : 'nein'));
     $profilePage = $clientA->request('GET', '/profile.php')['body'];
+    check('Eigenes Profil zeigt dasselbe Tageslimit',
+        preg_match($capPattern, $profilePage) === 1
+        && str_contains($profilePage, 'Zurücksetzen um Mitternacht'),
+        'Tagesstand=' . (preg_match($capPattern, $profilePage) === 1 ? 'ja' : 'nein'));
     check('Profil zeigt dieselbe Sieg-Niederlage-Bilanz',
         str_contains($profilePage, '<span class="scoreline-label">Siege</span>')
         && preg_match('~\d+ S / \d+ N / \d+ U~u', $profilePage) === 1,

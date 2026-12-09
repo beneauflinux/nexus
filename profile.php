@@ -187,7 +187,7 @@ if ($error) $alerts .= '<div class="alert alert-error">' . icon('alert', 15) . '
 page_header([
     'title' => e($profile['username']) . ' – Profil | ' . APP_NAME,
     'nav'   => 'profile',
-    'js'    => ['assets/js/versus-picker.js'],
+    'js'    => ['assets/js/versus-picker.js', 'assets/js/daily.js'],
 ]);
 ?>
 
@@ -275,6 +275,10 @@ page_header([
                 <span class="scoreline-label">Erfolge</span>
             </div>
         </section>
+
+        <?php if ($isOwn): ?>
+        <?= points_cap_card((int)$profile['id']) ?>
+        <?php endif; ?>
 
         <!-- Schach-Elo -->
         <?php $chessElo = chess_ratings_public((int)$profile['id']); ?>
