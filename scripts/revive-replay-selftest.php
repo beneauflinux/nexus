@@ -130,6 +130,113 @@ revive_check('Stack: unter 25 keine Chance', $below['died'] === true && (int)$be
 $tooMany = stack_replay($stackSeed, $dropsMiss, 'medium', [1, 2, 3]);
 revive_check('Stack: drei Chancen abgelehnt', $tooMany['ok'] === false, json_encode($tooMany));
 
+/**
+ * Treffer bauen, die den Turm schneiden: je Block der beste Frame, der knapp
+ * neben „perfekt“ liegt. So wird die Plattform schmal wie im echten Spiel.
+ *
+ * @return array{drops:int[],level:int,side:int,fp:array{x0:int,x1:int,z0:int,z1:int}}
+ */
+function revive_cut_drops(int $seed, int $target, array $cfg): array
+{
+    $fp   = stack_base_footprint($cfg);
+    $rng  = $seed & 0xFFFFFFFF;
+    $side = rng2048_next($rng) < 0.5 ? 1 : -1;
+    $level = 1;
+    $frame = 0;
+    $drops = [];
+
+    while ($level <= $target) {
+        $s    = stack_block_setup($level, $fp, $cfg, $side);
+        $axis = $s['axis'];
+        $lo   = (int)$fp[$axis . '0'];
+        $hi   = (int)$fp[$axis . '1'];
+        $w    = $hi - $lo;
+
+        // Bester Frame unterhalb des Perfekt-Fensters: kleinster Schnitt.
+        $bestT  = -1;
+        $bestOv = 0;
+        for ($t = 0; $t < 20000; $t++) {
+            $p   = stack_position((int)$s['side'], (int)$s['speed'], $t, (int)$s['R']);
+            $bLo = $p - intdiv($w, 2);
+            $ov  = min($hi, $bLo + $w) - max($lo, $bLo);
+            if ($ov > $bestOv && $ov < $w - (int)$s['tol']) {
+                $bestOv = $ov;
+                $bestT  = $t;
+            }
+        }
+        if ($bestT < 0) {
+            throw new RuntimeException('Kein knapper Treffer gefunden');
+        }
+
+        $p   = stack_position((int)$s['side'], (int)$s['speed'], $bestT, (int)$s['R']);
+        $bLo = $p - intdiv($w, 2);
+        $fp[$axis . '0'] = max($lo, $bLo);
+        $fp[$axis . '1'] = min($hi, $bLo + $w);
+
+        $drops[] = $frame + $bestT;
+        $frame   = $frame + $bestT + 1;
+        $level++;
+        $side = -$side;
+
+        if ((int)$fp[$axis . '1'] - (int)$fp[$axis . '0'] < (int)$cfg['min_width']) {
+            throw new RuntimeException('Turm wird vor Block ' . $target . ' zu schmal');
+        }
+    }
+
+    return ['drops' => $drops, 'level' => $level, 'side' => $side, 'fp' => $fp];
+}
+
+// Nach der Chance muss die Plattform wieder so groß wie am Anfang sein.
+$cfgStack = stack_config('medium');
+$cut = null;
+try {
+    $cut = revive_cut_drops($stackSeed, 25, $cfgStack);
+} catch (RuntimeException $e) {
+    $cut = null;
+}
+revive_check('Stack: schmaler 25er-Turm aufgebaut', $cut !== null,
+    $cut === null ? 'Aufbau fehlgeschlagen' : 'Breite x=' . (int)$cut['fp']['x1'] - (int)$cut['fp']['x0']
+        . ' z=' . (int)$cut['fp']['z1'] - (int)$cut['fp']['z0']);
+
+if ($cut !== null) {
+    $missCut = end($cut['drops']) + 7;
+    $dropsCut = array_merge($cut['drops'], [$missCut]);
+    $cutBase = stack_replay($stackSeed, $dropsCut, 'medium');
+    revive_check('Stack: schmaler Turm endet bei 25 mit Fehlwurf',
+        $cutBase['blocks'] === 25 && $cutBase['died'] === true
+            && (int)$cutBase['frames'] === $missCut + 1,
+        json_encode($cutBase));
+    $missCutFrame = (int)$cutBase['frames'] - 1;
+
+    // Perfekter Tipp für die volle Startplattform: Er ist nur dann perfekt,
+    // wenn die Plattform nach der Chance wieder die Startbreite hat.
+    $fresh  = stack_base_footprint($cfgStack);
+    $next   = stack_block_setup($cut['level'], $fresh, $cfgStack, $cut['side']);
+    $nLo    = (int)$fresh[$next['axis'] . '0'];
+    $nHi    = (int)$fresh[$next['axis'] . '1'];
+    $nHalf  = intdiv((int)$next['width'], 2);
+    $perfectT = -1;
+    for ($t = 0; $t < 4000; $t++) {
+        $p   = stack_position((int)$next['side'], (int)$next['speed'], $t, (int)$next['R']);
+        $bLo = $p - $nHalf;
+        $ov  = min($nHi, $bLo + (int)$next['width']) - max($nLo, $bLo);
+        if ($ov >= (int)$next['width'] - (int)$next['tol']) {
+            $perfectT = $t;
+            break;
+        }
+    }
+    revive_check('Stack: perfekter Frame für die Startplattform gefunden', $perfectT >= 0);
+
+    if ($perfectT >= 0) {
+        $afterDrop = $missCutFrame + 1 + $perfectT;
+        $after = stack_replay($stackSeed, array_merge($dropsCut, [$afterDrop]), 'medium', [$missCutFrame]);
+        revive_check('Stack: Plattform nach der Chance wieder in Startgröße',
+            $after['ok'] && $after['blocks'] === 26 && $after['died'] === false
+                && (int)$after['perfect'] === (int)$cutBase['perfect'] + 1,
+            json_encode($after));
+    }
+}
+
 // ---------------------------------------------------------------- Flattervogel
 
 /**

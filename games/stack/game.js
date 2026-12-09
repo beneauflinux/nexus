@@ -194,11 +194,16 @@
     S.p = position(S.side, speed, 0, R);
   }
 
-  function resetRun() {
+  /** Plattform in der Startgröße – beim Rundenstart und nach einer Extra-Chance. */
+  function resetFootprint() {
     const half = Math.floor((S.cfg.base_w || 1000) / 2);
     S.fp = { x0: -half, x1: half, z0: -half, z1: half };
+  }
+
+  function resetRun() {
+    resetFootprint();
     S.level = 1;
-    S.blocks = [{ x0: -half, x1: half, z0: -half, z1: half, hue: hueFor(0) }];
+    S.blocks = [{ x0: S.fp.x0, x1: S.fp.x1, z0: S.fp.z0, z1: S.fp.z1, hue: hueFor(0) }];
     S.frame = 0;
     S.t = 0;
     S.drops = [];
@@ -390,7 +395,7 @@
       tone: 'neutral',
       title: 'Noch ein Versuch',
       subtitle: 'Du hast ' + score + ' Blöcke gestapelt.',
-      note: 'Du startest wieder bei ' + score + ' Blöcken – mit einem vollen neuen Block. Die Extra-Chance ab '
+      note: 'Du startest wieder bei ' + score + ' Blöcken – mit einer neuen Plattform in voller Startgröße. Die Extra-Chance ab '
         + mark + ' Blöcken gilt einmal pro Runde.',
       stats: [
         { label: 'Blöcke', value: score },
@@ -413,6 +418,9 @@
 
     S.revives.push(S.frame);
     S.streak = 0;
+    // Die Plattform beginnt wieder in der Startgröße: Der neue Block ist so
+    // breit wie der Grundblock, nicht so schmal wie der geschnittene Turm.
+    resetFootprint();
     startBlock();
     S.t = 0;
     S.p = position(S.side, S.speed, 0, S.R);

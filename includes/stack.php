@@ -113,6 +113,18 @@ function stack_config(?string $difficulty = null): array
 }
 
 /**
+ * Fußabdruck des Grundblocks – die Startgröße der Plattform.
+ *
+ * @return array{x0:int,x1:int,z0:int,z1:int}
+ */
+function stack_base_footprint(array $cfg): array
+{
+    $half = intdiv((int)$cfg['base_w'], 2);
+
+    return ['x0' => -$half, 'x1' => $half, 'z0' => -$half, 'z1' => $half];
+}
+
+/**
  * Bewegungsdaten des schwebenden Blocks.
  *
  * @param int   $level 1 = erster schwebender Block
@@ -212,7 +224,6 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium', ar
     $maxFrames = (int)$cfg['max_frames'];
     $maxBlocks = (int)$cfg['max_blocks'];
     $minWidth  = (int)$cfg['min_width'];
-    $half      = intdiv((int)$cfg['base_w'], 2);
 
     // Tipps als Set; doppelte oder unsortierte Frames sind ungültig.
     $dropSet = [];
@@ -255,7 +266,7 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium', ar
     $side = rng2048_next($rng) < 0.5 ? 1 : -1;
     $lastDrop = $prev;
 
-    $fp = ['x0' => -$half, 'x1' => $half, 'z0' => -$half, 'z1' => $half];
+    $fp = stack_base_footprint($cfg);
 
     $level    = 1;
     $blocks   = 0;
@@ -305,9 +316,10 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium', ar
                     }
                 }
                 if ($revive) {
-                    // Neuer, voller Block auf derselben Stufe. Die Serie
-                    // beginnt nach dem Fehlwurf wieder bei null.
+                    // Neuer, voller Block auf derselben Stufe: Die Plattform
+                    // beginnt wieder in der Startgröße, die Serie bei null.
                     $streak = 0;
+                    $fp = stack_base_footprint($cfg);
                     $s = stack_block_setup($level, $fp, $cfg, $side);
                     $t = 0;
                     continue;
