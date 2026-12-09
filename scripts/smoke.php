@@ -3880,16 +3880,16 @@ try {
     $userQ = smoke_user($questName);
     $activeDefs = quest_active_definitions();
     check(
-        'Drei Tages- und drei Wochenziele',
-        count(array_filter($activeDefs, fn($d) => $d['scope'] === 'daily')) === 3
-        && count(array_filter($activeDefs, fn($d) => $d['scope'] === 'weekly')) === 3
+        'Vier Tages- und vier Wochenziele',
+        count(array_filter($activeDefs, fn($d) => $d['scope'] === 'daily')) === 4
+        && count(array_filter($activeDefs, fn($d) => $d['scope'] === 'weekly')) === 4
     );
     check('Aktive Quest-Schlüssel eindeutig',
         count(array_unique(array_column($activeDefs, 'key'))) === count($activeDefs));
     check('Login-Geschenk ist Teil der Tagesziele', in_array('d_login', array_column($activeDefs, 'key'), true));
 
     $overview = quest_overview($userQ);
-    check('Übersicht liefert alle sechs Quests', count($overview['daily']) === 3 && count($overview['weekly']) === 3);
+    check('Übersicht liefert alle acht Quests', count($overview['daily']) === 4 && count($overview['weekly']) === 4);
     $loginGift = null;
     foreach ($overview['daily'] as $item) {
         if ($item['key'] === 'd_login') {
@@ -3911,7 +3911,8 @@ try {
         'quest'      => 'd_login',
     ]);
     check('Login-Geschenk per HTTP abgeholt',
-        str_contains($claimPage['body'], 'Tägliches Geschenk') && str_contains($claimPage['body'], 'Serie 1'),
+        str_contains($claimPage['body'], 'Tägliches Geschenk')
+        && str_contains($claimPage['body'], 'abgeholt: +10 Punkte, +15 XP'),
         'HTTP ' . $claimPage['code']);
     $afterPoints = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userQ]);
     $afterXp     = (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userQ]);
@@ -3952,19 +3953,20 @@ try {
 
     $questPage = $clientA->request('GET', '/dashboard.php')['body'];
     check('Dashboard zeigt die Quest-Karte', str_contains($questPage, 'id="quests"') && str_contains($questPage, '>Quests<'));
-    check('Navigation zeigt den Tagesziel-Zähler', preg_match('~class="nav-quest[^"]*"[^>]*>.*?\d/3~su', $questPage) === 1);
+    check('Navigation zeigt den Tagesziel-Zähler', preg_match('~class="nav-quest[^"]*"[^>]*>.*?\d/4~su', $questPage) === 1);
     check('Startseite ist nur noch über das Logo verlinkt',
         preg_match('~>\s*Home\s*</a>~u', $questPage) === 0
         && preg_match(
             '~<a\b(?=[^>]*\bhref="[^"]*index\.php")(?=[^>]*\bclass="[^"]*\bbrand\b)(?=[^>]*\baria-label="NEXUS Arcade – zur Startseite")[^>]*>~u',
             $questPage
         ) === 1);
-    check('Dashboard listet sechs Quests', substr_count($questPage, 'class="quest-item') === 6,
+    check('Dashboard listet acht Quests', substr_count($questPage, 'class="quest-item') === 8,
         'gefunden=' . substr_count($questPage, 'class="quest-item'));
+    check('Login-Geschenk zeigt keine Serie', !str_contains($questPage, 'quest-gift-streak'));
     check('Dashboard zeigt das Login-Geschenk',
         str_contains($questPage, 'Tägliches Geschenk') && str_contains($questPage, 'is-gift'));
     check('Dashboard erklärt die wechselnden Ziele',
-        str_contains($questPage, 'zwei wechselnde Ziele'));
+        str_contains($questPage, 'drei wechselnde Ziele'));
 
     // Profil und Dashboard teilen dieselbe Bilanz-Karte: Siege, Niederlagen und
     // Unentschieden stehen zusammen in einer Karte statt in drei Einzelkarten.

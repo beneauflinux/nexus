@@ -132,9 +132,6 @@ if ($isOwn) {
                     'points' => (int)$claimed['points_awarded'],
                     'xp'     => (int)$claimed['xp_awarded'],
                 ];
-                if ($doneDef['key'] === 'd_login') {
-                    $questFlash['streak'] = quest_login_streak((int)$profile['id'])['current'];
-                }
             }
         }
     }
@@ -435,7 +432,7 @@ page_header([
         <?php if ($isOwn && $quests): ?>
         <section class="card quest-card mb-3" id="quests">
             <?php if ($questFlash): ?>
-            <div class="alert alert-success"><?= icon('check', 15) ?> Quest „<?= e($questFlash['title']) ?>“ abgeholt: +<?= nf($questFlash['points']) ?> Punkte, +<?= nf($questFlash['xp']) ?> XP<?php if (isset($questFlash['streak'])): ?> · Serie <?= nf($questFlash['streak']) ?> Tage<?php endif; ?>.</div>
+            <div class="alert alert-success"><?= icon('check', 15) ?> Quest „<?= e($questFlash['title']) ?>“ abgeholt: +<?= nf($questFlash['points']) ?> Punkte, +<?= nf($questFlash['xp']) ?> XP.</div>
             <?php endif; ?>
             <?php if ($questError): ?>
             <div class="alert alert-danger"><?= e($questError) ?></div>
@@ -443,11 +440,11 @@ page_header([
             <div class="card-head">
                 <div>
                     <h2>Quests</h2>
-                    <p class="card-sub">Dein Login-Geschenk plus zwei wechselnde Ziele am Tag, drei wechselnde Ziele in der Woche.</p>
+                    <p class="card-sub">Dein Login-Geschenk plus drei wechselnde Ziele am Tag, vier wechselnde Ziele in der Woche.</p>
                 </div>
                 <div class="quest-meta">
-                    <span class="daily-chip"><?= icon('check', 12) ?> <strong><?= $quests['daily_done'] ?>/3</strong> heute</span>
-                    <span class="daily-chip"><?= icon('calendar', 12) ?> <strong><?= $quests['weekly_done'] ?>/3</strong> diese Woche</span>
+                    <span class="daily-chip"><?= icon('check', 12) ?> <strong><?= $quests['daily_done'] ?>/<?= count($quests['daily']) ?></strong> heute</span>
+                    <span class="daily-chip"><?= icon('calendar', 12) ?> <strong><?= $quests['weekly_done'] ?>/<?= count($quests['weekly']) ?></strong> diese Woche</span>
                 </div>
             </div>
 
@@ -456,22 +453,19 @@ page_header([
             <?php foreach ($questItems as $q): ?>
             <?php $isLoginGift = $q['key'] === 'd_login'; ?>
             <div class="quest-item<?= $q['done'] ? ' is-done' : '' ?><?= $isLoginGift ? ' is-gift' : '' ?>">
-                <span class="quest-icon"><?= icon($isLoginGift ? 'flame' : 'target', 15) ?></span>
+                <span class="quest-icon"><?= icon($isLoginGift ? 'coin' : 'target', 15) ?></span>
                 <div class="quest-info">
                     <strong><?= e($q['title']) ?></strong>
                     <span><?= e($q['desc']) ?></span>
-                    <?php if ($isLoginGift): ?>
-                        <div class="quest-gift-streak"><?= icon('flame', 12) ?> Serie <?= nf($q['login_streak']) ?> Tage</div>
-                    <?php else: ?>
+                    <?php if (!$isLoginGift): ?>
                         <div class="progress quest-bar"><div class="bar" style="width:<?= (int)$q['pct'] ?>%"></div></div>
                     <?php endif; ?>
                 </div>
                 <div class="quest-side">
                     <?php if ($isLoginGift): ?>
                         <?php if ($q['claimed']): ?>
-                            <span class="quest-done"><?= icon('check', 12) ?> Abgeholt · Serie <?= nf($q['login_streak']) ?></span>
+                            <span class="quest-done"><?= icon('check', 12) ?> Abgeholt</span>
                         <?php else: ?>
-                            <span class="quest-count">Heute Tag <?= nf($q['login_next_streak']) ?></span>
                             <form method="post" action="<?= url('dashboard.php') ?>">
                                 <?= csrf_field() ?>
                                 <input type="hidden" name="action" value="claim_quest">

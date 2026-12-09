@@ -1,6 +1,6 @@
 <?php
 /**
- * Quests: ein festes Login-Geschenk, zwei rotierende Tagesziele und drei
+ * Quests: ein festes Login-Geschenk, drei rotierende Tagesziele und vier
  * rotierende Wochenziele.
  * ============================================================================
  * Der Fortschritt wird aus den vorhandenen Daten berechnet (game_scores,
@@ -19,12 +19,11 @@ declare(strict_types=1);
  * Alle Quest-Definitionen.
  *
  * `fixed` kennzeichnet Ziele, die immer aktiv sind. `metric` bestimmt, woraus
- * der Fortschritt kommt. Die Login-Serie nutzt zusätzlich die Serienfelder.
+ * der Fortschritt kommt.
  *
  * @return array<int, array{key:string, scope:string, icon:string, title:string,
  *                          desc:string, metric:string, target:int, points:int,
- *                          xp:int, fixed?:bool, streak_step_points?:int,
- *                          streak_step_xp?:int, streak_cap?:int}>
+ *                          xp:int, fixed?:bool}>
  */
 function quest_definitions(): array
 {
@@ -41,9 +40,6 @@ function quest_definitions(): array
             'points' => 10,
             'xp'     => 15,
             'fixed'  => true,
-            'streak_step_points' => 2,
-            'streak_step_xp'     => 3,
-            'streak_cap'         => 6,
         ],
         // ---------------------------------------------------- Tagespool
         [
@@ -80,17 +76,6 @@ function quest_definitions(): array
             'xp'     => 35,
         ],
         [
-            'key'    => 'd_daily',
-            'scope'  => 'daily',
-            'icon'   => '📅',
-            'title'  => 'Daily geschafft',
-            'desc'   => 'Schließe heute 1 Tägliche Challenge ab.',
-            'metric' => 'daily_done',
-            'target' => 1,
-            'points' => 30,
-            'xp'     => 40,
-        ],
-        [
             'key'    => 'd_tile256',
             'scope'  => 'daily',
             'icon'   => '🔢',
@@ -100,6 +85,50 @@ function quest_definitions(): array
             'target' => 256,
             'points' => 40,
             'xp'     => 50,
+        ],
+        [
+            'key'    => 'd_mix3',
+            'scope'  => 'daily',
+            'icon'   => '🎲',
+            'title'  => 'Drei Spiele',
+            'desc'   => 'Spiele heute 3 verschiedene Spiele.',
+            'metric' => 'distinct_games',
+            'target' => 3,
+            'points' => 30,
+            'xp'     => 40,
+        ],
+        [
+            'key'    => 'd_wins3',
+            'scope'  => 'daily',
+            'icon'   => '🏆',
+            'title'  => 'Drei Siege',
+            'desc'   => 'Gewinne heute 3 Partien.',
+            'metric' => 'wins',
+            'target' => 3,
+            'points' => 35,
+            'xp'     => 50,
+        ],
+        [
+            'key'    => 'd_points',
+            'scope'  => 'daily',
+            'icon'   => '⭐',
+            'title'  => 'Punkte sammeln',
+            'desc'   => 'Sammle heute 60 Punkte in Spielen.',
+            'metric' => 'points_earned',
+            'target' => 60,
+            'points' => 30,
+            'xp'     => 45,
+        ],
+        [
+            'key'    => 'd_tile128',
+            'scope'  => 'daily',
+            'icon'   => '🔢',
+            'title'  => '128-Kachel',
+            'desc'   => 'Erreiche heute in 2048 die Kachel 128.',
+            'metric' => 'tile_2048',
+            'target' => 128,
+            'points' => 25,
+            'xp'     => 35,
         ],
         // --------------------------------------------------- Wochenpool
         [
@@ -157,6 +186,61 @@ function quest_definitions(): array
             'points' => 80,
             'xp'     => 120,
         ],
+        [
+            'key'    => 'w_rounds25',
+            'scope'  => 'weekly',
+            'icon'   => '🔁',
+            'title'  => '25 Runden',
+            'desc'   => 'Spiele diese Woche 25 Runden.',
+            'metric' => 'games',
+            'target' => 25,
+            'points' => 100,
+            'xp'     => 140,
+        ],
+        [
+            'key'    => 'w_mix6',
+            'scope'  => 'weekly',
+            'icon'   => '🧭',
+            'title'  => 'Sechs Spiele',
+            'desc'   => 'Spiele diese Woche 6 verschiedene Spiele.',
+            'metric' => 'distinct_games',
+            'target' => 6,
+            'points' => 90,
+            'xp'     => 130,
+        ],
+        [
+            'key'    => 'w_wins10',
+            'scope'  => 'weekly',
+            'icon'   => '🥇',
+            'title'  => 'Zehn Siege',
+            'desc'   => 'Gewinne diese Woche 10 Partien.',
+            'metric' => 'wins',
+            'target' => 10,
+            'points' => 110,
+            'xp'     => 150,
+        ],
+        [
+            'key'    => 'w_points400',
+            'scope'  => 'weekly',
+            'icon'   => '⭐',
+            'title'  => 'Punkteprofi',
+            'desc'   => 'Sammle diese Woche 400 Punkte in Spielen.',
+            'metric' => 'points_earned',
+            'target' => 400,
+            'points' => 100,
+            'xp'     => 140,
+        ],
+        [
+            'key'    => 'w_tile512',
+            'scope'  => 'weekly',
+            'icon'   => '🔢',
+            'title'  => '512-Kachel',
+            'desc'   => 'Erreiche diese Woche in 2048 die Kachel 512.',
+            'metric' => 'tile_2048',
+            'target' => 512,
+            'points' => 110,
+            'xp'     => 150,
+        ],
     ];
 }
 
@@ -202,8 +286,10 @@ function quest_period_ends(string $scope, ?string $reference = null): int
 /**
  * Aktive Ziele eines Zeitraums.
  *
- * Feste Ziele kommen zuerst. Aus dem Pool werden täglich 2 und wöchentlich 3
- * Ziele nach einem stabilen Hash ausgewählt; die Ausgabe bleibt in der
+ * Feste Ziele kommen zuerst. Aus dem Pool werden täglich 3 und wöchentlich 4
+ * Ziele nach einem stabilen Hash ausgewählt, höchstens eines pro Metrik, damit
+ * sich Ziele nicht doppeln (z. B. „Fünf Siege“ und „Zehn Siege“). Die Ausgabe
+ * bleibt in der
  * Reihenfolge der Definitionen, damit die Karten nicht innerhalb des
  * Zeitraums springen.
  *
@@ -236,8 +322,19 @@ function quest_active_definitions(?string $scope = null, ?string $reference = nu
             return $hashA <=> $hashB ?: strcmp($a['key'], $b['key']);
         });
 
-        $needed = $currentScope === 'weekly' ? 3 : 2;
-        $selected = array_slice($pool, 0, $needed);
+        $needed = $currentScope === 'weekly' ? 4 : 3;
+        $selected = [];
+        $usedMetrics = [];
+        foreach ($pool as $def) {
+            if (isset($usedMetrics[$def['metric']])) {
+                continue;
+            }
+            $selected[] = $def;
+            $usedMetrics[$def['metric']] = true;
+            if (count($selected) >= $needed) {
+                break;
+            }
+        }
         $selectedKeys = array_fill_keys(array_column($selected, 'key'), true);
 
         foreach ($defs as $def) {
@@ -324,65 +421,7 @@ function quest_progress_value(int $userId, array $def, ?string $reference = null
     return 0;
 }
 
-/**
- * Stand der Login-Geschenk-Serie.
- *
- * `current` zählt aufeinanderfolgende abgeholte Tage bis heute (falls heute
- * bereits abgeholt) bzw. bis gestern. `next_streak` ist der Tag, den die
- * nächste Abholung erreicht.
- *
- * @return array{current:int, claimed_today:bool, next_streak:int}
- */
-function quest_login_streak(int $userId, ?string $today = null): array
-{
-    $todayDate = quest_period_start('daily', $today);
-    $rows = dbq(
-        'SELECT period_start FROM user_quest_claims
-          WHERE user_id = ? AND quest_key = ? AND period_start <= ?
-          ORDER BY period_start DESC',
-        [$userId, 'd_login', $todayDate]
-    )->fetchAll();
 
-    $dates = [];
-    foreach ($rows as $row) {
-        $dates[(string)$row['period_start']] = true;
-    }
-
-    $claimedToday = isset($dates[$todayDate]);
-    $cursor = new DateTimeImmutable($todayDate . ' 00:00:00');
-    if (!$claimedToday) {
-        $cursor = $cursor->modify('-1 day');
-    }
-
-    $current = 0;
-    while (isset($dates[$cursor->format('Y-m-d')])) {
-        $current++;
-        $cursor = $cursor->modify('-1 day');
-    }
-
-    return [
-        'current'       => $current,
-        'claimed_today' => $claimedToday,
-        'next_streak'   => $claimedToday ? $current : $current + 1,
-    ];
-}
-
-/**
- * Belohnung des Login-Geschenks für einen Serientag.
- *
- * Die Basiswerte stehen in der Definition; ab Tag 2 steigt die Belohnung
- * pro vorangehendem Tag und ist nach `streak_cap` gedeckelt.
- *
- * @return array{points:int, xp:int}
- */
-function quest_login_reward(array $def, int $streak): array
-{
-    $steps = max(0, min((int)($def['streak_cap'] ?? 6), $streak - 1));
-    return [
-        'points' => (int)$def['points'] + $steps * (int)($def['streak_step_points'] ?? 2),
-        'xp'     => (int)$def['xp'] + $steps * (int)($def['streak_step_xp'] ?? 3),
-    ];
-}
 
 /**
  * Alle aktiven Quests mit Fortschritt, Zustand und Abhol-Status für die Anzeige.
@@ -397,7 +436,6 @@ function quest_overview(int $userId, ?string $reference = null): array
         $claims[$row['quest_key'] . '|' . $row['period_start']] = true;
     }
 
-    $loginStreak = quest_login_streak($userId, quest_period_start('daily', $reference));
     $out = [
         'daily' => [],
         'weekly' => [],
@@ -419,16 +457,6 @@ function quest_overview(int $userId, ?string $reference = null): array
             'claimed'  => $claimed,
             'pct'      => $def['target'] > 0 ? (int)round($progress / $def['target'] * 100) : 0,
         ];
-
-        if ($def['key'] === 'd_login') {
-            $rewardStreak = $claimed ? $loginStreak['current'] : $loginStreak['next_streak'];
-            $reward = quest_login_reward($def, max(1, $rewardStreak));
-            $item['points'] = $reward['points'];
-            $item['xp'] = $reward['xp'];
-            $item['login_streak'] = $loginStreak['current'];
-            $item['login_next_streak'] = $loginStreak['next_streak'];
-            $item['login_claimed_today'] = $loginStreak['claimed_today'];
-        }
 
         $out[$def['scope'] === 'weekly' ? 'weekly' : 'daily'][] = $item;
         if ($done) {
@@ -475,10 +503,9 @@ function quest_nav_summary(int $userId, ?string $reference = null): array
  * Belohnung abholen (idempotent pro Zeitraum).
  *
  * Es können nur Ziele abgeholt werden, die im aktuellen Zeitraum aktiv sind.
- * Das Login-Geschenk berechnet seine Belohnung aus der aktuellen Serie.
  *
  * @return array{ok:bool, error?:string, code?:string, already?:bool, points?:int, xp?:int,
- *               level?:int, level_up?:bool, streak?:int}
+ *               level?:int, level_up?:bool}
  */
 function quest_claim(int $userId, string $key): array
 {
@@ -501,12 +528,6 @@ function quest_claim(int $userId, string $key): array
             'points' => (int)$def['points'],
             'xp'     => (int)$def['xp'],
         ];
-        $streak = null;
-        if ($def['key'] === 'd_login') {
-            $streak = quest_login_streak($userId)['next_streak'];
-            $reward = quest_login_reward($def, $streak);
-        }
-
         $ins = dbq(
             'INSERT IGNORE INTO user_quest_claims (user_id, quest_key, period_start, points_awarded, xp_awarded)
              VALUES (?, ?, ?, ?, ?)',
@@ -535,17 +556,13 @@ function quest_claim(int $userId, string $key): array
         throw $e;
     }
 
-    $result = [
+    return [
         'ok'       => true,
         'points'   => $credit['points'],
         'xp'       => $credit['xp'],
         'level'    => $credit['new_level'],
         'level_up' => $credit['level_up'],
     ];
-    if ($streak !== null) {
-        $result['streak'] = $streak;
-    }
-    return $result;
 }
 
 /**

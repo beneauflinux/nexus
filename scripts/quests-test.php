@@ -6,7 +6,7 @@
  *   - feste und rotierende Tages-/Wochenziele,
  *   - deterministische Rotation und Wochenwechsel,
  *   - alle Fortschritts-Metriken inklusive points_earned,
- *   - Login-Serie, Serienbelohnung und Reset nach einer Lücke,
+ *   - Login-Geschenk ohne Serie und mit fester Belohnung,
  *   - Idempotenz, nur aktive Ziele und den Punkte-/XP-Ledger.
  *
  * Aufruf:
@@ -81,10 +81,10 @@ try {
     $dailyKeys = qt_keys($daily);
     $weeklyKeys = qt_keys($weekly);
 
-    qt_check('Täglich genau 3 aktive Ziele', count($daily) === 3, (string)count($daily));
-    qt_check('Wöchentlich genau 3 aktive Ziele', count($weekly) === 3, (string)count($weekly));
-    qt_check('Tagesziele ohne Duplikate', count(array_unique($dailyKeys)) === 3, implode(',', $dailyKeys));
-    qt_check('Wochenziele ohne Duplikate', count(array_unique($weeklyKeys)) === 3, implode(',', $weeklyKeys));
+    qt_check('Täglich genau 4 aktive Ziele', count($daily) === 4, (string)count($daily));
+    qt_check('Wöchentlich genau 4 aktive Ziele', count($weekly) === 4, (string)count($weekly));
+    qt_check('Tagesziele ohne Duplikate', count(array_unique($dailyKeys)) === 4, implode(',', $dailyKeys));
+    qt_check('Wochenziele ohne Duplikate', count(array_unique($weeklyKeys)) === 4, implode(',', $weeklyKeys));
     qt_check('Login-Geschenk ist immer aktiv', in_array('d_login', $dailyKeys, true), implode(',', $dailyKeys));
     qt_check('Wochenziele enthalten kein Login-Geschenk', !in_array('d_login', $weeklyKeys, true), implode(',', $weeklyKeys));
     qt_check(
@@ -104,7 +104,7 @@ try {
         }
     }
     $seenDaily = [];
-    for ($i = 0; $i < 14; $i++) {
+    for ($i = 0; $i < 28; $i++) {
         foreach (quest_active_definitions('daily', qt_date($i)) as $def) {
             if ($def['key'] !== 'd_login') {
                 $seenDaily[$def['key']] = true;
@@ -115,13 +115,13 @@ try {
     $seenDailyKeys = array_keys($seenDaily);
     sort($seenDailyKeys);
     qt_check(
-        'Über 14 Tage erscheinen alle Tagespool-Ziele',
+        'Über 28 Tage erscheinen alle Tagespool-Ziele',
         $seenDailyKeys === $dailyPool,
         implode(',', $seenDailyKeys)
     );
     qt_check(
-        'Täglich bleiben genau zwei Pool-Ziele aktiv',
-        count($poolKeys) === 2 && !in_array('d_login', $poolKeys, true),
+        'Täglich bleiben genau drei Pool-Ziele aktiv',
+        count($poolKeys) === 3 && !in_array('d_login', $poolKeys, true),
         implode(',', $poolKeys)
     );
 
@@ -132,7 +132,7 @@ try {
         }
     }
     $seenWeekly = [];
-    for ($i = 0; $i < 8; $i++) {
+    for ($i = 0; $i < 26; $i++) {
         $reference = date('Y-m-d', strtotime('+' . ($i * 7) . ' days'));
         foreach (quest_active_definitions('weekly', $reference) as $def) {
             $seenWeekly[$def['key']] = true;
@@ -142,9 +142,35 @@ try {
     $seenWeeklyKeys = array_keys($seenWeekly);
     sort($seenWeeklyKeys);
     qt_check(
-        'Über acht Wochen erscheinen alle Wochenpool-Ziele',
+        'Über 26 Wochen erscheinen alle Wochenpool-Ziele',
         $seenWeeklyKeys === $weeklyPool,
         implode(',', $seenWeeklyKeys)
+    );
+
+    $duplicateMetrics = [];
+    for ($i = 0; $i < 60; $i++) {
+        $seenMetrics = [];
+        foreach (quest_active_definitions('daily', qt_date($i)) as $def) {
+            if (isset($seenMetrics[$def['metric']])) {
+                $duplicateMetrics[] = qt_date($i) . ':' . $def['metric'];
+            }
+            $seenMetrics[$def['metric']] = true;
+        }
+    }
+    for ($i = 0; $i < 52; $i++) {
+        $reference = date('Y-m-d', strtotime('+' . ($i * 7) . ' days'));
+        $seenMetrics = [];
+        foreach (quest_active_definitions('weekly', $reference) as $def) {
+            if (isset($seenMetrics[$def['metric']])) {
+                $duplicateMetrics[] = $reference . ':' . $def['metric'];
+            }
+            $seenMetrics[$def['metric']] = true;
+        }
+    }
+    qt_check(
+        'Aktive Ziele haben je Zeitraum verschiedene Metriken',
+        $duplicateMetrics === [],
+        implode(',', array_slice($duplicateMetrics, 0, 6))
     );
 
     qt_check('Tageszeitraum ist der Referenztag', quest_period_start('daily', '2026-12-07') === '2026-12-07');
@@ -189,7 +215,7 @@ try {
     );
 
     $metricDefs = [];
-    foreach (['d_rounds', 'd_mix', 'd_win', 'd_daily', 'd_tile256', 'w_points'] as $key) {
+    foreach (['d_rounds', 'd_mix', 'd_win', 'd_wins3', 'd_points', 'd_tile128', 'd_tile256', 'w_daily', 'w_points'] as $key) {
         $metricDefs[$key] = quest_definition($key);
     }
     qt_check('Runden werden gezählt', quest_progress_value($metricUser, $metricDefs['d_rounds']) === 4,
@@ -198,16 +224,22 @@ try {
         (string)quest_progress_value($metricUser, $metricDefs['d_mix']));
     qt_check('Siege werden gezählt', quest_progress_value($metricUser, $metricDefs['d_win']) === 1,
         (string)quest_progress_value($metricUser, $metricDefs['d_win']));
-    qt_check('Daily-Abschluss wird gezählt', quest_progress_value($metricUser, $metricDefs['d_daily']) === 1,
-        (string)quest_progress_value($metricUser, $metricDefs['d_daily']));
+    qt_check('Drei-Siege-Ziel zählt den einen Sieg', quest_progress_value($metricUser, $metricDefs['d_wins3']) === 1,
+        (string)quest_progress_value($metricUser, $metricDefs['d_wins3']));
+    qt_check('Tagespunkte werden gezählt', quest_progress_value($metricUser, $metricDefs['d_points']) === 160,
+        (string)quest_progress_value($metricUser, $metricDefs['d_points']));
+    qt_check('Daily-Abschluss wird gezählt', quest_progress_value($metricUser, $metricDefs['w_daily']) === 1,
+        (string)quest_progress_value($metricUser, $metricDefs['w_daily']));
+    qt_check('128-Kachel wird gezählt', quest_progress_value($metricUser, $metricDefs['d_tile128']) === 256,
+        (string)quest_progress_value($metricUser, $metricDefs['d_tile128']));
     qt_check('2048-Kachel wird gezählt', quest_progress_value($metricUser, $metricDefs['d_tile256']) === 256,
         (string)quest_progress_value($metricUser, $metricDefs['d_tile256']));
     qt_check('Punkte aus Spielen werden gezählt', quest_progress_value($metricUser, $metricDefs['w_points']) === 160,
         (string)quest_progress_value($metricUser, $metricDefs['w_points']));
 
     $overview = quest_overview($metricUser);
-    qt_check('Übersicht liefert 3 Tages- und 3 Wochenziele',
-        count($overview['daily']) === 3 && count($overview['weekly']) === 3,
+    qt_check('Übersicht liefert 4 Tages- und 4 Wochenziele',
+        count($overview['daily']) === 4 && count($overview['weekly']) === 4,
         count($overview['daily']) . '/' . count($overview['weekly']));
     $overviewGift = null;
     foreach ($overview['daily'] as $item) {
@@ -221,14 +253,12 @@ try {
     qt_check('Tageszähler zählt das Login-Geschenk mit', $overview['daily_done'] >= 1,
         (string)$overview['daily_done']);
 
-    echo "\nLogin-Serie\n";
+    echo "\nLogin-Geschenk\n";
     $loginUser = qt_user();
-    $streak = quest_login_streak($loginUser);
-    qt_check('Ohne Abholung startet die Serie bei 0', $streak['current'] === 0 && $streak['next_streak'] === 1,
-        json_encode($streak));
     $first = quest_claim($loginUser, 'd_login');
-    qt_check('Erstes Login-Geschenk abgeholt', ($first['ok'] ?? false) === true && ($first['streak'] ?? 0) === 1,
+    qt_check('Erstes Login-Geschenk abgeholt', ($first['ok'] ?? false) === true,
         json_encode($first));
+    qt_check('Geschenk hat keine Serie', !array_key_exists('streak', $first), json_encode($first));
     qt_check('Tag 1 zahlt 10 Punkte und 15 XP',
         (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$loginUser]) === 10
         && (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$loginUser]) === 15);
@@ -246,44 +276,14 @@ try {
         (int)db_val('SELECT COALESCE(SUM(delta), 0) FROM point_transactions WHERE user_id = ?', [$loginUser])
             === (int)db_val('SELECT total_points - points_spent FROM user_stats WHERE user_id = ?', [$loginUser]));
 
-    $dayFourUser = qt_user();
-    qt_claim_days($dayFourUser, 3);
-    $dayFourStreak = quest_login_streak($dayFourUser);
-    qt_check('Drei Vortage ergeben Tag 4', $dayFourStreak['current'] === 3 && $dayFourStreak['next_streak'] === 4,
-        json_encode($dayFourStreak));
-    $dayFour = quest_claim($dayFourUser, 'd_login');
-    qt_check('Tag 4 zahlt 16 Punkte und 24 XP',
-        ($dayFour['ok'] ?? false) === true && ($dayFour['streak'] ?? 0) === 4
-        && (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$dayFourUser]) === 16
-        && (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$dayFourUser]) === 24,
-        json_encode($dayFour));
-
-    $gapUser = qt_user();
-    dbq(
-        'INSERT INTO user_quest_claims (user_id, quest_key, period_start, points_awarded, xp_awarded)
-         VALUES (?, ?, ?, 0, 0)',
-        [$gapUser, 'd_login', qt_date(-2)]
-    );
-    $gapStreak = quest_login_streak($gapUser);
-    qt_check('Lücke setzt die Serie zurück', $gapStreak['current'] === 0 && $gapStreak['next_streak'] === 1,
-        json_encode($gapStreak));
-    $gapClaim = quest_claim($gapUser, 'd_login');
-    qt_check('Nach einer Lücke gilt wieder Tag 1',
-        ($gapClaim['ok'] ?? false) === true && ($gapClaim['streak'] ?? 0) === 1
-        && (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$gapUser]) === 10,
-        json_encode($gapClaim));
-
-    $capUser = qt_user();
-    qt_claim_days($capUser, 10);
-    $capStreak = quest_login_streak($capUser);
-    qt_check('Lange Serie bleibt erhalten', $capStreak['current'] === 10 && $capStreak['next_streak'] === 11,
-        json_encode($capStreak));
-    $capClaim = quest_claim($capUser, 'd_login');
-    qt_check('Serienbonus ist ab Tag 7 gedeckelt',
-        ($capClaim['ok'] ?? false) === true
-        && (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$capUser]) === 22
-        && (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$capUser]) === 33,
-        json_encode($capClaim));
+    $longUser = qt_user();
+    qt_claim_days($longUser, 10);
+    $longClaim = quest_claim($longUser, 'd_login');
+    qt_check('Geschenk zahlt auch nach zehn Tagen 10 Punkte und 15 XP',
+        ($longClaim['ok'] ?? false) === true && !array_key_exists('streak', $longClaim)
+        && (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$longUser]) === 10
+        && (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$longUser]) === 15,
+        json_encode($longClaim));
 
     echo "\nAktive Ziele\n";
     $activeKeys = qt_keys(quest_active_definitions('daily', date('Y-m-d')));
@@ -321,10 +321,10 @@ try {
         }
     }
     qt_check('Abgeholtes Login-Geschenk ist in der Übersicht markiert',
-        $loginGift !== null && $loginGift['claimed'] === true && $loginGift['login_streak'] === 1,
+        $loginGift !== null && $loginGift['claimed'] === true && !isset($loginGift['login_streak']),
         json_encode($loginGift));
     qt_check('Navigation zählt das Login-Geschenk mit',
-        quest_nav_summary($loginUser)['total'] === 3 && quest_nav_summary($loginUser)['done'] >= 1,
+        quest_nav_summary($loginUser)['total'] === 4 && quest_nav_summary($loginUser)['done'] >= 1,
         json_encode(quest_nav_summary($loginUser)));
 } catch (Throwable $e) {
     qt_check('Quest-Test ohne Ausnahme', false, $e->getMessage());

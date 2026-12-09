@@ -2003,9 +2003,7 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
   background: var(--amber-soft);
 }
 .quest-item.is-gift .quest-icon,
-.quest-item.is-gift .quest-info strong,
-.quest-gift-streak { color: var(--amber); }
-.quest-gift-streak { display: flex; align-items: center; gap: 4px; margin-top: 5px; font-size: 0.72rem; font-weight: 600; }
+.quest-item.is-gift .quest-info strong { color: var(--amber); }
 .quest-item.is-gift .quest-count { color: var(--amber); }
 
 /* ------------------------------------------------------------------ Footer */
