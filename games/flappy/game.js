@@ -73,6 +73,9 @@
     bossTarget: BOSS_TARGET,
     bossElite: BOSS_ELITE,
     limitReached: false,
+    used25: false,       // Extra-Chance ab 25 Röhren
+    used60: false,       // Extra-Chance ab 60 Röhren
+    revives: [],         // Frames der genutzten Extra-Chancen
     startedAt: 0,
     best: 0,
     acc: 0, last: 0,
@@ -150,6 +153,9 @@
     S.pendingFlap = false;
     S.score = 0;
     S.limitReached = false;
+    S.used25 = false;
+    S.used60 = false;
+    S.revives = [];
     S.acc = 0;
     S.last = 0;
     S.rng = createRng(S.seed);
@@ -258,6 +264,7 @@
     }
     updateHud();
     draw();
+    if (!S.limitReached && showReviveOffer()) return;
     finishRun();
   }
 
@@ -275,7 +282,7 @@
     } else if (elapsed < MIN_SCORED_SECONDS) {
       note = 'Runde unter ' + MIN_SCORED_SECONDS + ' Sekunden – nicht gewertet.';
     } else {
-      awarded = await P.submitResult(S.token, { flaps: S.flaps });
+      awarded = await P.submitResult(S.token, { flaps: S.flaps, revives: S.revives });
       S.token = null;
       if (awarded) {
         // Der Server liefert die Bestwerte nach dem Speichern zurück – damit
@@ -287,6 +294,65 @@
     }
 
     showResult(awarded, note);
+  }
+
+  /**
+   * Extra-Chance anbieten: einmal ab 25 und einmal ab 60 Röhren.
+   * Gibt true zurück, wenn das Angebot angezeigt wurde.
+   */
+  function showReviveOffer() {
+    if (S.daily) return false;
+    // Am Frame-Limit ist kein Platz mehr für eine Fortsetzung.
+    if (S.cfg.max_frames > 0 && S.frame + 1 >= S.cfg.max_frames) return false;
+
+    let mark = 0;
+    if (S.score >= 25 && !S.used25) mark = 25;
+    else if (S.score >= 60 && !S.used60) mark = 60;
+    if (!mark) return false;
+
+    Result.show({
+      mount: resultMount,
+      gameKey: 'flappy',
+      difficulty: S.difficulty,
+      daily: false,
+      autoActions: false,
+      dismissible: false,
+      kicker: 'Extra Chance',
+      tone: 'neutral',
+      title: 'Noch ein Versuch',
+      subtitle: 'Du hast ' + S.score + ' Röhren geschafft.',
+      note: 'Du startest wieder bei ' + S.score + ' Röhren. Die Extra-Chance ab '
+        + mark + ' Röhren gilt einmal pro Runde.',
+      stats: [
+        { label: 'Röhren', value: S.score },
+        { label: 'Bestwert', value: S.best },
+      ],
+      actions: [
+        { label: 'Weiter bei ' + S.score, variant: 'primary', onClick: function () { reviveRun(mark); } },
+        { label: 'Aufgeben', onClick: finishRun },
+      ],
+    });
+    return true;
+  }
+
+  /** Nach der Extra-Chance weiterfliegen: neuer Start, Punkte bleiben. */
+  function reviveRun(mark) {
+    if (S.phase !== 'over' || S.revives.length >= 2) return;
+    if (mark === 25) S.used25 = true;
+    else if (mark === 60) S.used60 = true;
+    else return;
+
+    S.revives.push(S.frame);
+    S.y = S.cfg.bird_y * S.cfg.scale;
+    S.vy = 0;
+    S.pipes = [];
+    S.pendingFlap = false;
+    S.frame++;   // Der Todes-Frame wird nicht noch einmal simuliert.
+    S.acc = 0;
+    S.last = 0;
+    S.phase = 'running';
+    syncDiffButtons();
+    draw();
   }
 
   function showResult(awarded, note) {

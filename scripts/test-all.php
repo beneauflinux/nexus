@@ -5,8 +5,8 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 18 Gruppen: zuerst die internen Anker und die
- * Quest-Rotation, danach die Ablauftests:
+ * Der Lauf umfasst 19 Gruppen: zuerst die internen Anker, die Quest-Rotation
+ * und die Replay-Tests der Extra-Chancen, danach die Ablauftests:
  *
  *   - Smoke, Reversi, Admin-Login und Ledger-Korrektur,
  *   - Passwort-Reset, Labyrinth, Shop und Newsletter,
@@ -176,6 +176,7 @@ if ($url === '') {
 $tests = [
     ['Interne Anker',       'scripts/anchor-check.php'],
     ['Quest-Rotation',      'scripts/quests-test.php'],
+    ['Extra-Chancen-Replay', 'scripts/revive-replay-selftest.php'],
     ['Smoke (Kernabläufe)', 'scripts/smoke.php'],
     ['Reversi 1v1',         'scripts/reversi-vs-test.php'],
     ['Admin-Login',         'scripts/admin-login-test.php'],

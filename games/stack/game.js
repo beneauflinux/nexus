@@ -81,6 +81,9 @@
     perfect: 0, flash: 0, hue: 250,
     streak: 0, grows: 0, growMsg: 0,
     best: 0,
+    used25: false,       // Extra-Chance ab 25 Blöcken
+    used60: false,       // Extra-Chance ab 60 Blöcken
+    revives: [],         // Frames der genutzten Extra-Chancen
     bossTarget: BOSS_TARGET,
     bossElite: BOSS_ELITE,
     startedAt: 0,
@@ -205,6 +208,9 @@
     S.streak = 0;
     S.grows = 0;
     S.growMsg = 0;
+    S.used25 = false;
+    S.used60 = false;
+    S.revives = [];
     S.camValid = false;   // neue Runde beginnt wieder unten verankert
 
     S.rng = createRng(S.seed);
@@ -328,6 +334,7 @@
     }
     updateHud();
     draw();
+    if (reason === 'miss' && showReviveOffer()) return;
     finishRun(reason);
   }
 
@@ -343,7 +350,7 @@
     } else if (elapsed < MIN_SCORED_SECONDS) {
       note = 'Runde unter ' + MIN_SCORED_SECONDS + ' Sekunden – nicht gewertet.';
     } else {
-      awarded = await P.submitResult(S.token, { drops: S.drops });
+      awarded = await P.submitResult(S.token, { drops: S.drops, revives: S.revives });
       S.token = null;
       if (awarded) {
         // Der Server liefert die Bestwerte nach dem Speichern zurück – damit
@@ -355,6 +362,67 @@
     }
 
     showResult(awarded, note, reason);
+  }
+
+  /**
+   * Extra-Chance anbieten: einmal ab 25 und einmal ab 60 Blöcken.
+   * Gibt true zurück, wenn das Angebot angezeigt wurde.
+   */
+  function showReviveOffer() {
+    if (S.daily) return false;
+    // Am Frame-Limit ist kein Platz mehr für eine Fortsetzung.
+    if (S.cfg.max_frames > 0 && S.frame + 1 >= S.cfg.max_frames) return false;
+
+    const score = Math.max(0, S.level - 1);
+    let mark = 0;
+    if (score >= 25 && !S.used25) mark = 25;
+    else if (score >= 60 && !S.used60) mark = 60;
+    if (!mark) return false;
+
+    Result.show({
+      mount: resultMount,
+      gameKey: 'stack',
+      difficulty: S.difficulty,
+      daily: false,
+      autoActions: false,
+      dismissible: false,
+      kicker: 'Extra Chance',
+      tone: 'neutral',
+      title: 'Noch ein Versuch',
+      subtitle: 'Du hast ' + score + ' Blöcke gestapelt.',
+      note: 'Du startest wieder bei ' + score + ' Blöcken – mit einem vollen neuen Block. Die Extra-Chance ab '
+        + mark + ' Blöcken gilt einmal pro Runde.',
+      stats: [
+        { label: 'Blöcke', value: score },
+        { label: 'Bestwert', value: S.best },
+      ],
+      actions: [
+        { label: 'Weiter bei ' + score, variant: 'primary', onClick: function () { reviveRun(mark); } },
+        { label: 'Aufgeben', onClick: function () { finishRun('miss'); } },
+      ],
+    });
+    return true;
+  }
+
+  /** Nach der Extra-Chance weiterspielen: voller Block auf derselben Stufe. */
+  function reviveRun(mark) {
+    if (S.phase !== 'over' || S.revives.length >= 2) return;
+    if (mark === 25) S.used25 = true;
+    else if (mark === 60) S.used60 = true;
+    else return;
+
+    S.revives.push(S.frame);
+    S.streak = 0;
+    startBlock();
+    S.t = 0;
+    S.p = position(S.side, S.speed, 0, S.R);
+    S.pendingDrop = false;
+    S.frame++;   // Der Fehlwurf-Frame wird nicht noch einmal simuliert.
+    S.acc = 0;
+    S.last = 0;
+    S.phase = 'running';
+    syncDiffButtons();
+    draw();
   }
 
   function showResult(awarded, note, reason) {

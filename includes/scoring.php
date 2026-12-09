@@ -1802,6 +1802,38 @@ function score_maze(array $session, array $result, int $serverDuration): array
 }
 
 /**
+ * Frames, an denen der Client eine Extra-Chance genutzt hat.
+ *
+ * Höchstens zwei Marken (bei 25 und 60 erreichten Einheiten). Ob eine Marke
+ * greift, entscheidet das Replay: nur an einem echten Todes-Frame und nur,
+ * wenn die Stufe erreicht ist. Nicht genutzte Marken sind wirkungslos.
+ *
+ * @param mixed $raw       Rohwert aus dem Ergebnis
+ * @param int   $maxFrames Harte Obergrenze des Replays
+ * @return int[]
+ */
+function revive_frames($raw, int $maxFrames): array
+{
+    if ($raw === null) return [];
+    if (!is_array($raw)) json_error('Ungültige Extra-Chancen.');
+    if (count($raw) > 2) json_error('Zu viele Extra-Chancen.');
+
+    $list = [];
+    $prev = -1;
+    foreach ($raw as $v) {
+        if (!is_numeric($v)) json_error('Ungültige Extra-Chance.');
+        $frame = (int)$v;
+        if ($frame < 0 || $frame >= $maxFrames) {
+            json_error('Extra-Chance liegt außerhalb der Runde.');
+        }
+        if ($frame <= $prev) json_error('Extra-Chancen sind nicht aufsteigend.');
+        $list[] = $frame;
+        $prev = $frame;
+    }
+    return $list;
+}
+
+/**
  * Flattervogel: Endlos-Flug durch Röhren, vollständig serverseitig geprüft.
  *
  * Der Client sendet nur die Frames seiner Flügelschläge. Röhren, Kollision,
@@ -1849,7 +1881,12 @@ function score_flappy(array $session, array $result, int $serverDuration): array
 
     if ($serverDuration < 3) json_error('Ergebnis zu schnell eingereicht.');
 
-    $replay = flappy_replay($seed, $list, $difficulty);
+    // Extra-Chancen: höchstens zwei. Die Tages-Challenge bleibt bei einem
+    // Versuch und wertet deshalb ohne Extra-Chancen.
+    $revives = revive_frames($result['revives'] ?? null, (int)$cfg['max_frames']);
+    if (daily_session_date($session) !== null) $revives = [];
+
+    $replay = flappy_replay($seed, $list, $difficulty, $revives);
     if (!$replay['ok']) {
         json_error('Ergebnis nicht nachvollziehbar: ' . $replay['error'] . '.', 422);
     }
@@ -1903,7 +1940,7 @@ function score_flappy(array $session, array $result, int $serverDuration): array
         'reason'      => 'Flattervogel: ' . $pipes . ' Röhren' . ($isBoss ? ' (Boss)' : ''),
         'detail'      => [
             'pipes' => $pipes, 'frames' => $frames, 'duration' => $seconds,
-            'flaps' => count($list), 'seed' => $seed, 'difficulty' => $difficulty,
+            'flaps' => count($list), 'revives' => count($revives), 'seed' => $seed, 'difficulty' => $difficulty,
             'boss' => $isBoss, 'boss_target' => $bossTarget, 'boss_elite' => $bossElite,
             'daily' => daily_session_date($session) !== null, 'verified' => 'server',
         ],
@@ -1969,7 +2006,12 @@ function score_stack(array $session, array $result, int $serverDuration): array
 
     if ($serverDuration < 3) json_error('Ergebnis zu schnell eingereicht.');
 
-    $replay = stack_replay($seed, $drops, $difficulty);
+    // Extra-Chancen: höchstens zwei. Die Tages-Challenge bleibt bei einem
+    // Versuch und wertet deshalb ohne Extra-Chancen.
+    $revives = revive_frames($result['revives'] ?? null, (int)$cfg['max_frames']);
+    if (daily_session_date($session) !== null) $revives = [];
+
+    $replay = stack_replay($seed, $drops, $difficulty, $revives);
     if (!$replay['ok']) {
         json_error('Ergebnis nicht nachvollziehbar: ' . $replay['error'] . '.', 422);
     }
@@ -2034,6 +2076,7 @@ function score_stack(array $session, array $result, int $serverDuration): array
             'grows' => $grows, 'max_streak' => $maxStreak,
             'duration' => (int)ceil($frames / max(1, (int)$cfg['fps'])),
             'died' => (bool)$replay['died'], 'narrow' => (bool)$replay['narrow'],
+            'revives' => count($revives),
             'boss' => $isBoss, 'boss_target' => $bossTarget, 'boss_elite' => $bossElite,
             'seed' => $seed, 'difficulty' => $difficulty,
             'daily' => daily_session_date($session) !== null, 'verified' => 'server',

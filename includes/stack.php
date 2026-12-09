@@ -202,9 +202,10 @@ function stack_position(int $side, int $speed, int $t, int $R): int
  * @param int   $seed       Seed der Session
  * @param int[] $drops      Frames der Tipps (aufsteigend)
  * @param string $difficulty Schwierigkeitsgrad der Session
+ * @param int[] $revives    Frames, an denen eine Extra-Chance genutzt wurde
  * @return array{ok:bool,error?:string,blocks?:int,perfect?:int,frames?:int,died?:bool,narrow?:bool,width?:int}
  */
-function stack_replay(int $seed, array $drops, string $difficulty = 'medium'): array
+function stack_replay(int $seed, array $drops, string $difficulty = 'medium', array $revives = []): array
 {
     $cfg = stack_config($difficulty);
 
@@ -231,6 +232,24 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium'): a
         $prev = $f;
     }
 
+    // Extra-Chancen als Set; höchstens zwei und nur an Fehlwurf-Frames.
+    if (count($revives) > 2) {
+        return ['ok' => false, 'error' => 'Zu viele Extra-Chancen'];
+    }
+    $reviveSet = [];
+    $prevRevive = -1;
+    foreach ($revives as $f) {
+        $f = (int)$f;
+        if ($f < 0 || $f >= $maxFrames) {
+            return ['ok' => false, 'error' => 'Extra-Chance liegt außerhalb der Runde'];
+        }
+        if ($f <= $prevRevive) {
+            return ['ok' => false, 'error' => 'Extra-Chancen sind nicht aufsteigend'];
+        }
+        $reviveSet[$f] = true;
+        $prevRevive = $f;
+    }
+
     // Der Seed bestimmt nur, von welcher Seite der erste Block kommt.
     $rng  = $seed & 0xFFFFFFFF;
     $side = rng2048_next($rng) < 0.5 ? 1 : -1;
@@ -249,6 +268,8 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium'): a
     $grows    = 0;   // so oft wurde die Plattform vergrößert
     $frames   = 0;
     $t        = 0;
+    $used25   = false;   // Extra-Chance ab 25 Blöcken
+    $used60   = false;   // Extra-Chance ab 60 Blöcken
 
     $s = stack_block_setup($level, $fp, $cfg, $side);
 
@@ -270,6 +291,27 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium'): a
             $ov  = $oHi - $oLo;
 
             if ($ov <= 0) {
+                // Extra-Chance: einmal ab 25 und einmal ab 60 Blöcken. Der
+                // Fehlwurf bleibt in der Aufzeichnung, damit Client und
+                // Replay dieselbe Stelle fortsetzen.
+                $revive = false;
+                if (isset($reviveSet[$frame])) {
+                    if ($blocks >= 25 && !$used25) {
+                        $used25 = true;
+                        $revive = true;
+                    } elseif ($blocks >= 60 && !$used60) {
+                        $used60 = true;
+                        $revive = true;
+                    }
+                }
+                if ($revive) {
+                    // Neuer, voller Block auf derselben Stufe. Die Serie
+                    // beginnt nach dem Fehlwurf wieder bei null.
+                    $streak = 0;
+                    $s = stack_block_setup($level, $fp, $cfg, $side);
+                    $t = 0;
+                    continue;
+                }
                 // Turm komplett verfehlt – die Runde endet mit diesem Tipp.
                 $died = true;
                 break;

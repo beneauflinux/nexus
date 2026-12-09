@@ -122,9 +122,10 @@ function flappy_personal_bests(int $userId): array
  * @param int    $seed       Seed der Session
  * @param int[]  $flaps      Frames mit Flügelschlag (aufsteigend)
  * @param string $difficulty Schwierigkeitsgrad der Session
+ * @param int[]  $revives    Frames, an denen eine Extra-Chance genutzt wurde
  * @return array{ok:bool,error?:string,pipes?:int,frames?:int,died?:bool}
  */
-function flappy_replay(int $seed, array $flaps, string $difficulty = 'medium'): array
+function flappy_replay(int $seed, array $flaps, string $difficulty = 'medium', array $revives = []): array
 {
     $cfg = flappy_config($difficulty);
 
@@ -155,6 +156,24 @@ function flappy_replay(int $seed, array $flaps, string $difficulty = 'medium'): 
         $flapSet[$f] = true;
     }
 
+    // Extra-Chancen als Set; höchstens zwei und nur an Todes-Frames.
+    if (count($revives) > 2) {
+        return ['ok' => false, 'error' => 'Zu viele Extra-Chancen'];
+    }
+    $reviveSet = [];
+    $prevRevive = -1;
+    foreach ($revives as $f) {
+        $f = (int)$f;
+        if ($f < 0 || $f >= $maxFrames) {
+            return ['ok' => false, 'error' => 'Extra-Chance liegt außerhalb der Runde'];
+        }
+        if ($f <= $prevRevive) {
+            return ['ok' => false, 'error' => 'Extra-Chancen sind nicht aufsteigend'];
+        }
+        $reviveSet[$f] = true;
+        $prevRevive = $f;
+    }
+
     $rng    = $seed & 0xFFFFFFFF;
     $y      = (int)$cfg['bird_y'] * $scale;
     $vy     = 0;
@@ -162,6 +181,8 @@ function flappy_replay(int $seed, array $flaps, string $difficulty = 'medium'): 
     $passed = 0;
     $frames = 0;
     $died   = false;
+    $used25 = false;   // Extra-Chance ab 25 Röhren
+    $used60 = false;   // Extra-Chance ab 60 Röhren
 
     for ($frame = 0; $frame < $maxFrames; $frame++) {
         $frames = $frame + 1;
@@ -197,18 +218,41 @@ function flappy_replay(int $seed, array $flaps, string $difficulty = 'medium'): 
         $left   = $birdX - $birdR;
         $right  = $birdX + $birdR;
 
-        if ($bottom >= $floorY || $top <= 0) {
-            $died = true;
-            break;
-        }
-
-        foreach ($pipes as $p) {
-            if ($right > $p['x'] && $left < $p['x'] + $pipeW) {
-                if ($top < $p['gap'] || $bottom > $p['gap'] + $gapH) {
-                    $died = true;
-                    break 2;
+        $hit = $bottom >= $floorY || $top <= 0;
+        if (!$hit) {
+            foreach ($pipes as $p) {
+                if ($right > $p['x'] && $left < $p['x'] + $pipeW) {
+                    if ($top < $p['gap'] || $bottom > $p['gap'] + $gapH) {
+                        $hit = true;
+                        break;
+                    }
                 }
             }
+        }
+
+        if ($hit) {
+            // Extra-Chance: einmal ab 25 und einmal ab 60 Röhren. Der
+            // Todes-Frame bleibt in der Aufzeichnung, damit der Client und
+            // dieses Replay dieselbe Stelle fortsetzen.
+            $revive = false;
+            if (isset($reviveSet[$frame])) {
+                if ($passed >= 25 && !$used25) {
+                    $used25 = true;
+                    $revive = true;
+                } elseif ($passed >= 60 && !$used60) {
+                    $used60 = true;
+                    $revive = true;
+                }
+            }
+            if ($revive) {
+                // Zurück an den Start: neue Röhren, Punkte und Frame bleiben.
+                $y = (int)$cfg['bird_y'] * $scale;
+                $vy = 0;
+                $pipes = [];
+                continue;
+            }
+            $died = true;
+            break;
         }
     }
 
