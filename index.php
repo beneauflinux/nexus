@@ -88,7 +88,7 @@ page_header(['title' => APP_NAME . ' – Spiele im Browser, Fortschritt in deine
                     <?php if (!$user): ?>
                     <a class="btn btn-ghost btn-lg" href="<?= url('register.php') ?>">Kostenlos registrieren</a>
                     <?php else: ?>
-                    <a class="btn btn-ghost btn-lg" href="<?= url('dashboard.php') ?>">Zum Dashboard</a>
+                    <a class="btn btn-ghost btn-lg" href="<?= url('profile.php') ?>">Zum Profil</a>
                     <?php endif; ?>
                 </div>
                 <div class="hero-meta">
@@ -150,7 +150,7 @@ page_header(['title' => APP_NAME . ' – Spiele im Browser, Fortschritt in deine
                     <h2>Weiter spielen</h2>
                     <p class="sub">Deine letzten Partien.</p>
                 </div>
-                <a class="link-more" href="<?= url('dashboard.php') ?>">Zum Dashboard <?= icon('arrow-right', 14) ?></a>
+                <a class="link-more" href="<?= url('profile.php') ?>">Zum Profil <?= icon('arrow-right', 14) ?></a>
             </div>
             <div class="games-grid games-grid--three">
                 <?php foreach ($recentlyPlayed as $g): ?>

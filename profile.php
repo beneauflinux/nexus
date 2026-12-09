@@ -105,6 +105,99 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
 [$lvl, $xpIn, $xpNeed, $xpPct] = level_from_xp((int)$profile['total_xp']);
 $rank = 1 + (int)db_val('SELECT COUNT(*) FROM user_stats WHERE total_points > ?', [(int)$profile['total_points']]);
 
+// ---- Eigene Übersicht: Tages-Challenges, Quests und Spielstände ----
+// Das Profil ist für angemeldete Spieler zugleich die Übersicht; die frühere
+// dashboard.php leitet hierher um. Quest-Formulare posten weiterhin auf
+// dashboard.php, damit alte Links und die Buchung gleich bleiben.
+$quests = null;
+$questFlash = null;
+$questError = null;
+$dailyStreak = ['current' => 0, 'longest' => 0, 'last_date' => null];
+$dailyEndsIn = 0;
+$dailyItems = [];
+$saves = [];
+$showWelcome = $isOwn && isset($_GET['welcome']);
+if ($isOwn) {
+    if (isset($_GET['qdone'])) {
+        $doneDef = quest_definition((string)$_GET['qdone']);
+        if ($doneDef) {
+            $claimed = db_row(
+                'SELECT points_awarded, xp_awarded FROM user_quest_claims
+                  WHERE user_id = ? AND quest_key = ? AND period_start = ?',
+                [(int)$profile['id'], $doneDef['key'], quest_period_start($doneDef['scope'])]
+            );
+            if ($claimed) {
+                $questFlash = [
+                    'title'  => $doneDef['title'],
+                    'points' => (int)$claimed['points_awarded'],
+                    'xp'     => (int)$claimed['xp_awarded'],
+                ];
+                if ($doneDef['key'] === 'd_login') {
+                    $questFlash['streak'] = quest_login_streak((int)$profile['id'])['current'];
+                }
+            }
+        }
+    }
+    if (isset($_GET['qerr'])) {
+        $questError = quest_claim_error_message((string)$_GET['qerr']);
+    }
+
+    $quests = quest_overview((int)$profile['id']);
+
+    $dailyStreak = daily_streak((int)$profile['id']);
+    $dailyEndsIn = daily_ends_in();
+    foreach (daily_games() as $key => $cfg) {
+        $challenge = daily_challenge($key);
+        if (!$challenge) continue;
+        $attempt  = daily_attempt((int)$profile['id'], $key, (string)$challenge['challenge_date']);
+        if ($attempt) $attempt = daily_attempt_view($attempt);
+        $finished = $attempt && $attempt['finished_at'] !== null;
+        $dailyGame = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$key]);
+        $locked = $dailyGame !== null && !store_game_unlocked((int)$profile['id'], $dailyGame);
+        $resultText = null;
+        if ($finished && $key === 'connect-four') {
+            $cfResult = daily_connect_four_result($attempt);
+            $resultText = $cfResult['label'] . ($cfResult['won'] ? ' · ' . daily_connect_four_time($cfResult) : '');
+        }
+        $dailyItems[] = [
+            'key'        => $key,
+            'label'      => $cfg['label'],
+            'icon'       => game_icon($key),
+            'cover_key'  => $key,
+            'difficulty' => (string)$challenge['difficulty'],
+            'locked'     => $locked,
+            'unlock_price' => $locked ? (int)($dailyGame['unlock_price'] ?? 0) : 0,
+            'started'    => (bool)$attempt,
+            'finished'   => $finished,
+            'score'      => $finished ? (int)$attempt['score_value'] : null,
+            'score_text' => $finished ? daily_value($key, (int)$attempt['score_value']) : null,
+            'score_label'=> (string)$cfg['score_label'],
+            'result_text'=> $resultText,
+            'levels'     => (int)($cfg['levels'] ?? 0),
+            'points'     => $finished ? (int)$attempt['points'] : null,
+            'rank'       => $finished
+                ? daily_rank($key, (string)$challenge['challenge_date'], $attempt)
+                : null,
+            'assisted'   => $finished && !empty($attempt['assisted']),
+            'url'        => game_url($key),
+        ];
+    }
+
+    // Gespeicherte Premium-Spielstände erst nach der Freischaltung anbieten:
+    // Sonst führt "Fortsetzen" nur zur Paywall.
+    $saves = dbq(
+        'SELECT g.id, g.game_key, g.name, g.is_premium, sav.updated_at
+           FROM game_saves sav JOIN games g ON g.id = sav.game_id
+          WHERE sav.user_id = ?
+          ORDER BY sav.updated_at DESC',
+        [(int)$profile['id']]
+    )->fetchAll();
+    $saves = array_values(array_filter(
+        $saves,
+        fn(array $s): bool => store_game_unlocked((int)$profile['id'], $s)
+    ));
+}
+
 // Bestwerte pro Spiel
 $games = dbq('SELECT * FROM games WHERE is_active = 1 ORDER BY sort_order')->fetchAll();
 
@@ -278,6 +371,153 @@ page_header([
 
         <?php if ($isOwn): ?>
         <?= points_cap_card((int)$profile['id']) ?>
+        <?php endif; ?>
+
+        <?php if ($showWelcome): ?>
+        <div class="alert alert-success"><?= icon('check', 15) ?> Willkommen bei <?= e(APP_NAME) ?>, <?= e($profile['username']) ?>. Starte dein erstes Spiel und sammle Punkte.</div>
+        <?php endif; ?>
+
+        <?php if ($isOwn && $dailyItems): ?>
+        <section class="card daily-card mb-3">
+            <div class="card-head">
+                <div>
+                    <h2>Tägliche Challenges</h2>
+                    <p class="card-sub">Ein Versuch pro Tag, Wertung nach dem letzten Level.</p>
+                </div>
+                <div class="daily-meta">
+                    <span class="daily-chip"><?= icon('flame', 13) ?> <strong><?= nf($dailyStreak['current']) ?></strong> Tage Serie</span>
+                    <span class="daily-chip"><?= icon('clock', 13) ?> Endet in <strong data-countdown data-ends-in="<?= $dailyEndsIn ?>"><?= e(format_remaining((int)$dailyEndsIn)) ?></strong></span>
+                </div>
+            </div>
+            <div class="daily-list">
+                <?php foreach ($dailyItems as $d): ?>
+                <div class="daily-item">
+                    <span class="dash-game-mark" aria-hidden="true"><?= game_art((string)$d['cover_key']) ?></span>
+                    <div class="daily-info">
+                        <strong><?= e($d['label']) ?> <span class="badge badge-<?= e($d['difficulty']) ?>"><?= e(difficulty_label($d['difficulty'])) ?></span></strong>
+                        <span>
+                            <?php if ($d['finished']): ?>
+                                Gewertet<?= $d['rank'] ? ' · Rang #' . nf($d['rank']) : '' ?><?= $d['assisted'] ? ' · Tipp-Hilfe' : '' ?>
+                                <?php if ($d['result_text'] !== null): ?>
+                                    · <?= e($d['result_text']) ?>
+                                <?php else: ?>
+                                    · <?= e($d['score_text']) ?> <?= e($d['score_label']) ?> · <?= nf($d['points']) ?> Punkte
+                                <?php endif; ?>
+                            <?php elseif ($d['locked']): ?>
+                                Premium-Spiel – zum Spielen freischalten
+                            <?php elseif ($d['started']): ?>
+                                Versuch läuft – heute nicht neu startbar
+                            <?php else: ?>
+                                Noch offen – <?= $d['levels'] > 0 ? (int)$d['levels'] . ' Level, Wertung automatisch' : 'jetzt deinen Versuch starten' ?>
+                            <?php endif; ?>
+                        </span>
+                    </div>
+                    <div class="daily-result">
+                        <?php if ($d['locked']): ?>
+                            <span class="badge badge-ach"><?= icon('lock', 11) ?> Premium<?= $d['unlock_price'] > 0 ? ' · ' . nf($d['unlock_price']) . ' Punkte' : '' ?></span>
+                            <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>?daily=1">Freischalten</a>
+                        <?php elseif ($d['finished']): ?>
+                            <span class="daily-score"><?= e($d['result_text'] ?? $d['score_text']) ?></span>
+                            <a class="btn btn-ghost btn-sm" href="<?= url('daily.php?game=' . urlencode($d['key'])) ?>">Rangliste</a>
+                        <?php elseif ($d['started']): ?>
+                            <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>?daily=1">Fortsetzen <?= icon('play', 12) ?></a>
+                        <?php else: ?>
+                            <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>?daily=1">Spielen <?= icon('play', 12) ?></a>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <?php endforeach; ?>
+            </div>
+            <a class="daily-more" href="<?= url('daily.php') ?>">Zur Tagesrangliste <?= icon('arrow-right', 13) ?></a>
+        </section>
+        <?php endif; ?>
+
+        <?php if ($isOwn && $quests): ?>
+        <section class="card quest-card mb-3" id="quests">
+            <?php if ($questFlash): ?>
+            <div class="alert alert-success"><?= icon('check', 15) ?> Quest „<?= e($questFlash['title']) ?>“ abgeholt: +<?= nf($questFlash['points']) ?> Punkte, +<?= nf($questFlash['xp']) ?> XP<?php if (isset($questFlash['streak'])): ?> · Serie <?= nf($questFlash['streak']) ?> Tage<?php endif; ?>.</div>
+            <?php endif; ?>
+            <?php if ($questError): ?>
+            <div class="alert alert-danger"><?= e($questError) ?></div>
+            <?php endif; ?>
+            <div class="card-head">
+                <div>
+                    <h2>Quests</h2>
+                    <p class="card-sub">Dein Login-Geschenk plus zwei wechselnde Ziele am Tag, drei wechselnde Ziele in der Woche.</p>
+                </div>
+                <div class="quest-meta">
+                    <span class="daily-chip"><?= icon('check', 12) ?> <strong><?= $quests['daily_done'] ?>/3</strong> heute</span>
+                    <span class="daily-chip"><?= icon('calendar', 12) ?> <strong><?= $quests['weekly_done'] ?>/3</strong> diese Woche</span>
+                </div>
+            </div>
+
+            <?php foreach ([['Heute', $quests['daily'], $quests['day_ends_in']], ['Diese Woche', $quests['weekly'], $quests['week_ends_in']]] as [$questGroup, $questItems, $questEndsIn]): ?>
+            <h3 class="quest-group"><?= e($questGroup) ?> <span>· endet in <?= e(format_remaining((int)$questEndsIn)) ?></span></h3>
+            <?php foreach ($questItems as $q): ?>
+            <?php $isLoginGift = $q['key'] === 'd_login'; ?>
+            <div class="quest-item<?= $q['done'] ? ' is-done' : '' ?><?= $isLoginGift ? ' is-gift' : '' ?>">
+                <span class="quest-icon"><?= icon($isLoginGift ? 'flame' : 'target', 15) ?></span>
+                <div class="quest-info">
+                    <strong><?= e($q['title']) ?></strong>
+                    <span><?= e($q['desc']) ?></span>
+                    <?php if ($isLoginGift): ?>
+                        <div class="quest-gift-streak"><?= icon('flame', 12) ?> Serie <?= nf($q['login_streak']) ?> Tage</div>
+                    <?php else: ?>
+                        <div class="progress quest-bar"><div class="bar" style="width:<?= (int)$q['pct'] ?>%"></div></div>
+                    <?php endif; ?>
+                </div>
+                <div class="quest-side">
+                    <?php if ($isLoginGift): ?>
+                        <?php if ($q['claimed']): ?>
+                            <span class="quest-done"><?= icon('check', 12) ?> Abgeholt · Serie <?= nf($q['login_streak']) ?></span>
+                        <?php else: ?>
+                            <span class="quest-count">Heute Tag <?= nf($q['login_next_streak']) ?></span>
+                            <form method="post" action="<?= url('dashboard.php') ?>">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="action" value="claim_quest">
+                                <input type="hidden" name="quest" value="<?= e($q['key']) ?>">
+                                <button type="submit" class="btn btn-primary btn-sm">Abholen</button>
+                            </form>
+                            <span class="quest-reward">+<?= nf($q['xp']) ?> XP · +<?= nf($q['points']) ?> P</span>
+                        <?php endif; ?>
+                    <?php else: ?>
+                        <span class="quest-count"><?= nf($q['progress']) ?> / <?= nf($q['target']) ?></span>
+                        <?php if ($q['claimed']): ?>
+                            <span class="quest-done"><?= icon('check', 12) ?> Abgeholt</span>
+                        <?php elseif ($q['done']): ?>
+                            <form method="post" action="<?= url('dashboard.php') ?>">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="action" value="claim_quest">
+                                <input type="hidden" name="quest" value="<?= e($q['key']) ?>">
+                                <button type="submit" class="btn btn-primary btn-sm">Abholen</button>
+                            </form>
+                        <?php else: ?>
+                            <span class="quest-reward">+<?= nf($q['xp']) ?> XP · +<?= nf($q['points']) ?> P</span>
+                        <?php endif; ?>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php endforeach; ?>
+            <?php endforeach; ?>
+        </section>
+        <?php endif; ?>
+
+        <?php if ($isOwn && $saves): ?>
+        <section class="card mb-3">
+            <div class="card-head">
+                <h2>Spielstände</h2>
+            </div>
+            <?php foreach ($saves as $s): ?>
+            <div class="rail-save">
+                <span class="dash-game-mark" aria-hidden="true"><?= game_art((string)$s['game_key']) ?></span>
+                <div>
+                    <strong><?= e($s['name']) ?></strong>
+                    <span><?= time_ago($s['updated_at']) ?></span>
+                </div>
+                <a class="btn btn-secondary btn-sm" href="<?= game_url($s['game_key']) ?>">Fortsetzen</a>
+            </div>
+            <?php endforeach; ?>
+        </section>
         <?php endif; ?>
 
         <!-- Schach-Elo -->

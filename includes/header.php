@@ -89,11 +89,10 @@ function page_header(array $opts = []): void
             <li><a href="<?= url('leaderboard.php') ?>"<?= $navCommunity ? ' class="active" aria-current="page"' : '' ?>>Community</a></li>
 
             <?php if ($user): ?>
-            <li class="nav-mobile-only nav-mobile-divider"><a href="<?= url('dashboard.php') ?>"<?= $accountNav('dashboard') ?>>Dashboard</a></li>
+            <li class="nav-mobile-only nav-mobile-divider"><a href="<?= url('profile.php') ?>"<?= $accountNav('profile') ?>>Profil</a></li>
             <li class="nav-mobile-only"><a href="<?= url('daily.php') ?>"<?= $accountNav('daily') ?>>Tägliche Challenge</a></li>
             <li class="nav-mobile-only"><a href="<?= url('friends.php') ?>"<?= $accountNav('friends') ?>>Freunde</a></li>
             <li class="nav-mobile-only"><a href="<?= url('shop.php') ?>"<?= $accountNav('shop') ?>>Punkte-Shop</a></li>
-            <li class="nav-mobile-only"><a href="<?= url('profile.php') ?>"<?= $accountNav('profile') ?>>Profil</a></li>
             <li class="nav-mobile-only"><a href="<?= url('settings.php') ?>"<?= $accountNav('settings') ?>>Einstellungen</a></li>
             <?php if (($user['role'] ?? 'user') === 'admin'): ?>
             <li class="nav-mobile-only"><a href="<?= url('admin/index.php') ?>"<?= $accountNav('admin') ?>>Admin</a></li>
@@ -123,7 +122,7 @@ function page_header(array $opts = []): void
 
             <?php if ($user): ?>
                 <?php if ((int)$questNav['total'] > 0): ?>
-                <a class="nav-quest<?= (int)$questNav['done'] >= (int)$questNav['total'] ? ' is-complete' : '' ?>" href="<?= url('dashboard.php') ?>#quests" title="Tagesquests: <?= (int)$questNav['done'] ?> von <?= (int)$questNav['total'] ?> abgeschlossen">
+                <a class="nav-quest<?= (int)$questNav['done'] >= (int)$questNav['total'] ? ' is-complete' : '' ?>" href="<?= url('profile.php') ?>#quests" title="Tagesquests: <?= (int)$questNav['done'] ?> von <?= (int)$questNav['total'] ?> abgeschlossen">
                     <?= icon('target', 15) ?><span><?= (int)$questNav['done'] ?>/<?= (int)$questNav['total'] ?></span>
                 </a>
                 <?php endif; ?>
@@ -145,14 +144,13 @@ function page_header(array $opts = []): void
                             <span>Level <?= (int)$lvl ?> · <?= nf($balance) ?> Punkte</span>
                         </div>
                         <nav aria-label="Konto">
-                            <a href="<?= url('dashboard.php') ?>"<?= $accountNav('dashboard') ?>><?= icon('home') ?> Dashboard</a>
+                            <a href="<?= url('profile.php') ?>"<?= $accountNav('profile') ?>><?= icon('user') ?> Profil</a>
                             <a href="<?= url('daily.php') ?>"<?= $accountNav('daily') ?>><?= icon('calendar') ?> Tägliche Challenge</a>
                             <a href="<?= url('friends.php') ?>"<?= $accountNav('friends') ?>><?= icon('users') ?> Freunde</a>
                             <a href="<?= url('shop.php') ?>"<?= $accountNav('shop') ?>><?= icon('store') ?> Punkte-Shop</a>
-                            <a href="<?= url('profile.php') ?>"<?= $accountNav('profile') ?>><?= icon('user') ?> Profil</a>
                             <a href="<?= url('settings.php') ?>"<?= $accountNav('settings') ?>><?= icon('settings') ?> Einstellungen</a>
                             <?php if ($questNav['total'] > 0): ?>
-                            <a href="<?= url('dashboard.php') ?>#quests"><?= icon('target') ?> Quests <span style="margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums;"><?= (int)$questNav['done'] ?>/<?= (int)$questNav['total'] ?></span></a>
+                            <a href="<?= url('profile.php') ?>#quests"><?= icon('target') ?> Quests <span style="margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums;"><?= (int)$questNav['done'] ?>/<?= (int)$questNav['total'] ?></span></a>
                             <?php endif; ?>
                             <?php if (($user['role'] ?? 'user') === 'admin'): ?>
                             <a href="<?= url('admin/index.php') ?>"<?= $accountNav('admin') ?>><?= icon('shield') ?> Admin</a>
@@ -214,7 +212,6 @@ function page_footer(): void
                     <nav aria-label="Gemeinschaft">
                         <a href="<?= url('friends.php') ?>">Freunde</a>
                         <a href="<?= url('profile.php') ?>">Profil</a>
-                        <a href="<?= url('dashboard.php') ?>">Dashboard</a>
                         <a href="<?= url('leaderboard.php?board=friends') ?>">Freundes-Rangliste</a>
                     </nav>
                 </div>

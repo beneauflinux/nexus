@@ -78,7 +78,7 @@ final class Client
      * @param array<string,mixed>|null $json JSON-Body (API)
      * @return array{code:int, url:string, body:string}
      */
-    public function request(string $method, string $path, ?array $post = null, ?array $json = null): array
+    public function request(string $method, string $path, ?array $post = null, ?array $json = null, bool $follow = true): array
     {
         $headers = ['X-Requested-With: fetch'];
         if ($this->csrf !== '') $headers[] = 'X-CSRF-Token: ' . $this->csrf;
@@ -86,7 +86,7 @@ final class Client
         $ch = curl_init($this->base . $path);
         $opts = [
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_FOLLOWLOCATION => $follow,
             CURLOPT_COOKIEJAR      => $this->jar,
             CURLOPT_COOKIEFILE     => $this->jar,
             CURLOPT_TIMEOUT        => 30,
@@ -96,8 +96,15 @@ final class Client
             $opts[CURLOPT_CUSTOMREQUEST] = $method;
             $opts[CURLOPT_POSTFIELDS]    = json_encode($json);
         } elseif ($post !== null) {
-            $opts[CURLOPT_CUSTOMREQUEST] = $method;
-            $opts[CURLOPT_POSTFIELDS]    = http_build_query($post);
+            // Echte POST-Option: Nach einem Redirect macht cURL (wie ein
+            // Browser) mit GET weiter. CUSTOMREQUEST würde das Formular an
+            // die Zielseite erneut senden.
+            if ($method === 'POST') {
+                $opts[CURLOPT_POST] = true;
+            } else {
+                $opts[CURLOPT_CUSTOMREQUEST] = $method;
+            }
+            $opts[CURLOPT_POSTFIELDS] = http_build_query($post);
         } elseif ($method !== 'GET') {
             $opts[CURLOPT_CUSTOMREQUEST] = $method;
         }
@@ -189,9 +196,9 @@ try {
     ok($loggedIn, 'Login führt nicht zurück auf login.php');
 
     $dash = $admin->get('/dashboard.php');
-    ok(str_contains($dash['url'], '/dashboard.php'), 'Dashboard bleibt erreichbar', $dash['url']);
-    ok(str_contains($dash['body'], 'Dashboard') && !str_contains($dash['body'], 'Willkommen zurück'),
-        'Dashboard wird gerendert', 'Seite wirkt wie das Login-Formular');
+    ok(str_contains($dash['url'], '/profile.php'), 'Übersicht leitet aufs Profil', $dash['url']);
+    ok(str_contains($dash['body'], 'Dein Profil') && !str_contains($dash['body'], 'Willkommen zurück'),
+        'Profil wird gerendert', 'Seite wirkt wie das Login-Formular');
 
     $panel = $admin->get('/admin/index.php');
     ok(str_contains($panel['body'], 'Live-Abgleich'), 'Admin-Panel zeigt den Live-Abgleich');
@@ -216,12 +223,13 @@ try {
         'Admin-Übersicht zeigt Tageslimit und Reset', 'HTTP ' . $userList['code']);
 
     preg_match('/name="csrf_token" value="([^"]+)"/', $userList['body'], $csrfMatch);
+    // Ohne Redirect-Verfolgung, damit die 302-Antwort selbst prüfbar bleibt.
     $resetResponse = $admin->request('POST', '/admin/users.php', [
         'csrf_token' => $csrfMatch[1] ?? $admin->csrf,
         'action'     => 'reset_cap',
         'user_id'    => $userId,
         'back'       => '?q=' . urlencode($userName) . '&page=1',
-    ]);
+    ], null, false);
     ok($resetResponse['code'] === 302,
         'Reset leitet nach Erfolg zurück', 'HTTP ' . $resetResponse['code']);
     ok(points_earned_today($userId) === 0, 'Reset gibt das Tageslimit wieder frei');

@@ -307,9 +307,11 @@ function admin_subnav(string $active): string
     $html = '<div class="admin-subnav">';
     foreach ($items as [$key, $label, $ico, $path]) {
         $inner = icon($ico, 14) . ' ' . e($label);
+        // Reine Tabs statt Buttons: Ein Button-Rahmen wird von der
+        // Grundlinie der Leiste unten abgeschnitten.
         $html .= $key === $active
             ? '<span class="admin-subnav-active">' . $inner . '</span>'
-            : '<a class="btn btn-ghost btn-sm" href="' . url($path) . '">' . $inner . '</a>';
+            : '<a href="' . url($path) . '">' . $inner . '</a>';
     }
     return $html . '</div>';
 }

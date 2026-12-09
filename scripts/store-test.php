@@ -948,9 +948,9 @@ try {
         && str_contains($gamesPageB['body'], 'Spiele-Bibliothek')
         && !str_contains($gamesPageB['body'], 'Weiterspielen'));
     $dashPageB = $clientB->request('GET', '/dashboard.php');
-    st_check('Gesperrter Premium-Spielstand fehlt im Dashboard',
+    st_check('Gesperrter Premium-Spielstand fehlt in der Übersicht',
         (int)$dashPageB['code'] === 200
-        && str_contains($dashPageB['body'], 'Dein Fortschritt')
+        && str_contains($dashPageB['body'], 'Dein Profil')
         && !str_contains($dashPageB['body'], '💾 Spielstände'));
 
     // Aufräum-Migration mit einem echten offenen Altversuch prüfen: Die
