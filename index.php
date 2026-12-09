@@ -20,12 +20,24 @@ $gamesWithStats = dbq(
 
 $popular = $gamesWithStats;
 usort($popular, fn($a, $b) => ((int)$b['units'] <=> (int)$a['units']) ?: ((int)$b['plays'] <=> (int)$a['plays']));
-$popular = array_slice($popular, 0, 5);
-$featured = $popular[0] ?? null;
-$morePopular = array_slice($popular, 1);
-$featuredUnits = $featured ? (int)($featured['units'] ?? $featured['plays'] ?? 0) : 0;
-$featuredMulti = $featured && in_array((string)$featured['game_key'], ['maze', 'blockfill', 'meowdoku', 'connect-tracks'], true) && $featuredUnits > 0;
-$featuredLabel = $featured && in_array((string)$featured['game_key'], ['meowdoku', 'connect-tracks'], true) ? 'Rätsel' : ($featuredMulti ? 'Level' : 'Partien');
+$heroGames = array_slice($popular, 0, 5);
+$morePopular = array_slice($popular, count($heroGames));
+
+// ---- Hero-Rotation: die fünf meistgespielten Spiele ----
+// Alle Platten liegen übereinander; assets/js/home.js blendet sie im Wechsel
+// ein. Ohne JavaScript bleibt die erste Platte sichtbar.
+$heroSlides = [];
+foreach ($heroGames as $g) {
+    $units = (int)($g['units'] ?? $g['plays'] ?? 0);
+    $multi = in_array((string)$g['game_key'], ['maze', 'blockfill', 'meowdoku', 'connect-tracks'], true) && $units > 0;
+    $heroSlides[] = [
+        'game'  => $g,
+        'units' => $units,
+        'label' => in_array((string)$g['game_key'], ['meowdoku', 'connect-tracks'], true)
+            ? 'Rätsel'
+            : ($multi ? 'Level' : 'Partien'),
+    ];
+}
 
 // ---- Kategorien aus dem echten Katalog ----
 $categories = [];
@@ -67,7 +79,10 @@ if ($user) {
     foreach ($saves as $k) $hasSave[$k] = true;
 }
 
-page_header(['title' => APP_NAME . ' – Spiele im Browser, Fortschritt in deinem Konto']);
+page_header([
+    'title' => APP_NAME . ' – Spiele im Browser, Fortschritt in deinem Konto',
+    'js'    => ['assets/js/home.js'],
+]);
 ?>
 
 <main>
@@ -98,22 +113,43 @@ page_header(['title' => APP_NAME . ' – Spiele im Browser, Fortschritt in deine
                 </div>
             </div>
 
-            <?php if ($featured): ?>
-            <div class="hero-feature">
-                <a class="feature-plate" href="<?= game_url((string)$featured['game_key']) ?>">
-                    <div class="feature-art"><?= game_art((string)$featured['cover_key']) ?></div>
-                    <div class="feature-body">
-                        <span class="feature-kicker">Meistgespielt</span>
-                        <div class="feature-title-row">
-                            <h2><?= e($featured['name']) ?></h2>
-                            <span class="feature-cat"><?= e($featured['category']) ?></span>
+            <?php if ($heroSlides): ?>
+            <div class="hero-feature" data-hero-rotation>
+                <div class="feature-stack">
+                    <?php foreach ($heroSlides as $i => $slide): $g = $slide['game']; ?>
+                    <a class="feature-plate feature-slide<?= $i === 0 ? ' is-active' : '' ?>"
+                       href="<?= game_url((string)$g['game_key']) ?>"
+                       data-hero-slide
+                       aria-hidden="<?= $i === 0 ? 'false' : 'true' ?>">
+                        <div class="feature-art"><?= game_art((string)$g['cover_key']) ?></div>
+                        <div class="feature-body">
+                            <span class="feature-kicker">Meistgespielt</span>
+                            <div class="feature-title-row">
+                                <h2><?= e($g['name']) ?></h2>
+                                <span class="feature-cat"><?= e($g['category']) ?></span>
+                            </div>
+                            <div class="feature-foot">
+                                <span><?= nf($slide['units']) ?> <?= e($slide['label']) ?></span>
+                                <span class="feature-play">Spielen <?= icon('arrow-right', 14) ?></span>
+                            </div>
                         </div>
-                        <div class="feature-foot">
-                            <span><?= nf($featuredUnits) ?> <?= $featuredLabel ?></span>
-                            <span class="feature-play">Spielen <?= icon('arrow-right', 14) ?></span>
-                        </div>
+                    </a>
+                    <?php endforeach; ?>
+                </div>
+
+                <?php if (count($heroSlides) > 1): ?>
+                <div class="hero-controls">
+                    <div class="hero-dots" role="group" aria-label="Spiele im Fokus">
+                        <?php foreach ($heroSlides as $i => $slide): ?>
+                        <button type="button" class="hero-dot<?= $i === 0 ? ' is-active' : '' ?>"
+                                data-hero-dot="<?= $i ?>"
+                                aria-label="<?= e($slide['game']['name']) ?> zeigen"
+                                aria-current="<?= $i === 0 ? 'true' : 'false' ?>"></button>
+                        <?php endforeach; ?>
                     </div>
-                </a>
+                    <button type="button" class="hero-pause" data-hero-pause aria-pressed="false" aria-label="Rotation pausieren">Pause</button>
+                </div>
+                <?php endif; ?>
             </div>
             <?php endif; ?>
         </div>
@@ -161,6 +197,7 @@ page_header(['title' => APP_NAME . ' – Spiele im Browser, Fortschritt in deine
     </section>
     <?php endif; ?>
 
+    <?php if ($morePopular): ?>
     <section class="section">
         <div class="container">
             <div class="section-head">
@@ -171,18 +208,15 @@ page_header(['title' => APP_NAME . ' – Spiele im Browser, Fortschritt in deine
                 <a class="link-more" href="<?= url('games.php') ?>">Alle <?= nf($totalGames) ?> Spiele <?= icon('arrow-right', 14) ?></a>
             </div>
 
-            <?php if ($morePopular): ?>
             <div class="games-grid games-grid--home">
                 <?= game_card($morePopular[0], ['plays' => (int)$morePopular[0]['plays'], 'units' => (int)$morePopular[0]['units']], null, null, 'featured') ?>
                 <?php foreach (array_slice($morePopular, 1) as $g): ?>
                     <?= game_card($g, ['plays' => (int)$g['plays'], 'units' => (int)$g['units']]) ?>
                 <?php endforeach; ?>
             </div>
-            <?php else: ?>
-            <p class="empty-state">Noch keine Spiele veröffentlicht.</p>
-            <?php endif; ?>
         </div>
     </section>
+    <?php endif; ?>
 
     <section class="section section-band" id="kategorien">
         <div class="container">

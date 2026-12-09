@@ -861,6 +861,61 @@ select.input { cursor: pointer; }
 .hero-meta .icon { width: 14px; height: 14px; color: var(--text-dim); }
 
 .hero-feature { min-width: 0; }
+.feature-stack { display: grid; }
+.feature-slide {
+  grid-area: 1 / 1;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(8px) scale(0.995);
+  transition: opacity 0.65s ease, transform 0.65s ease, visibility 0.65s;
+}
+.feature-slide.is-active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+}
+.hero-controls {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  min-height: 18px;
+}
+[data-hero-rotation].is-live .hero-controls { display: flex; }
+.hero-dots { display: flex; align-items: center; gap: 4px; }
+.hero-dot {
+  width: 24px;
+  height: 18px;
+  padding: 7px 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.hero-dot::before {
+  content: '';
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  transition: background 0.2s ease, width 0.2s ease;
+  width: 100%;
+}
+.hero-dot.is-active::before { background: var(--green); }
+.hero-dot:hover::before { background: var(--text-dim); }
+.hero-dot.is-active:hover::before { background: var(--green); }
+.hero-pause {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+.hero-pause:hover { color: var(--text); }
 .feature-plate {
   display: block;
   overflow: hidden;
@@ -919,6 +974,11 @@ select.input { cursor: pointer; }
 }
 .feature-play { display: inline-flex; align-items: center; gap: 5px; color: var(--green); font-weight: 600; }
 .feature-play .icon { width: 14px; height: 14px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .feature-slide { transition: none; transform: none; }
+  .hero-dot::before { transition: none; }
+}
 
 /* ------------------------------------------------------------------ Game art plates */
 
