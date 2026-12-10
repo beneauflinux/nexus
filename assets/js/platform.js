@@ -568,7 +568,16 @@
     const close = function (choice) {
       setCookieChoice(choice);
       bar.classList.remove('open');
-      setTimeout(function () { bar.remove(); }, 250);
+      setTimeout(function () {
+        bar.remove();
+        // Erst nach dem Cookie-Hinweis zeigen, sonst überdeckt der Stapel
+        // beider Balken auf schmalen Bildschirmen die Spielkarte.
+        if (installRequested) {
+          const kind = installRequested;
+          installRequested = null;
+          showInstallBanner(kind);
+        }
+      }, 250);
     };
 
     if (loggedIn) {
@@ -610,6 +619,7 @@
 
     bar.appendChild(text);
     bar.appendChild(actions);
+    hideInstallBanner(); // niemals beide Balken gleichzeitig stapeln
     document.body.appendChild(bar);
     requestAnimationFrame(function () { bar.classList.add('open'); });
   }
@@ -626,6 +636,7 @@
   const INSTALL_RETRY_DAYS = 14;                // Nach Ablehnen frühestens so oft wieder fragen
 
   let deferredInstallEvent = null;
+  let installRequested = null; // Anfrage wartet auf das Ende des Cookie-Hinweises
 
   function installBase() {
     let base = '';
@@ -682,6 +693,11 @@
    */
   function showInstallBanner(kind) {
     if (!document.body || isStandalone() || document.getElementById('install-banner')) return;
+    // Cookie-Hinweis hat Vorrang (wird nach dem Schließen erneut angefordert).
+    if (document.getElementById('cookie-notice')) {
+      installRequested = kind;
+      return;
+    }
 
     const bar = document.createElement('div');
     bar.id = 'install-banner';
@@ -724,6 +740,7 @@
         dismissInstall();
       });
       bar.appendChild(btn);
+      bar.classList.add('has-action'); // kompakte Darstellung ohne Beschreibung
     }
 
     const close = document.createElement('button');
@@ -735,11 +752,6 @@
     bar.appendChild(close);
 
     document.body.appendChild(bar);
-    // Über dem Cookie-Hinweis stapeln, falls beide gleichzeitig sichtbar sind
-    const cookieBar = document.getElementById('cookie-notice');
-    if (cookieBar) {
-      bar.style.bottom = Math.round(cookieBar.getBoundingClientRect().height + 34) + 'px';
-    }
     requestAnimationFrame(function () { bar.classList.add('open'); });
   }
 

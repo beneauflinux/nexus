@@ -2641,7 +2641,9 @@ body.consent-open { overflow: hidden; }
   .hero { padding: 48px 0 56px; }
   .hero-grid { grid-template-columns: 1fr; }
   .hero h1 { max-width: 18ch; }
-  .hero-feature { max-width: 560px; }
+  /* Spielkarte zuerst: Auf schmalen Bildschirmen liegt sie oben und bleibt
+     frei vom festen Installationsbanner am unteren Rand. */
+  .hero-feature { order: -1; max-width: 560px; }
   .profile-view .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .dashboard-grid { grid-template-columns: 1fr; }
   .dashboard-split { grid-template-columns: 1fr; }
@@ -2767,11 +2769,14 @@ body.consent-open { overflow: hidden; }
   #cookie-notice { flex-direction: column; align-items: stretch; }
   #cookie-notice .btn { width: 100%; }
   .cookie-notice-actions { flex-direction: column; align-items: stretch; }
-  #install-banner { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; grid-template-areas: "icon copy close" "btn btn btn"; align-items: start; gap: 9px 10px; }
-  .install-icon { grid-area: icon; }
+  /* Kompakt: Ohne Icon und Beschreibung bleibt das Banner flach und deckt die
+     Spielkarte darüber nicht ab. */
+  #install-banner { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "copy btn close"; align-items: center; gap: 8px 10px; padding: 10px 12px; }
+  .install-icon { display: none; }
   .install-copy { grid-area: copy; }
+  #install-banner.has-action .install-copy span { display: none; }
   .install-close { grid-area: close; justify-self: end; }
-  #install-banner .btn { grid-area: btn; width: 100%; }
+  #install-banner .btn { grid-area: btn; width: auto; white-space: nowrap; padding: 0 14px; }
   .pe-tile { flex: 1 1 42%; max-width: none; }
   .profile-head { flex-direction: column; align-items: flex-start; gap: 12px; }
   .profile-head .ph-info { width: 100%; min-width: 0; }
