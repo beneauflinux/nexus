@@ -302,6 +302,139 @@ try {
         (int)(store_service_catalog()['username_change']['price'] ?? 0) === 500);
     st_check('Benutzername-Änderung ist kein Shop-Artikel', store_item('username_change') === null);
 
+    // -------------------------------------------------------------- 1b. Sets & Boss-Belohnungen
+    $copperSet = store_set_item('set_copper');
+    st_check('Kupfer-Set bündelt die vier Kupfer-Teile',
+        $copperSet !== null
+        && array_column($copperSet['items'], 'key') === ['avatar_copper', 'frame_copper', 'theme_copper', 'effect_copper']);
+    st_check('Kupfer-Set kostet 1.700 statt 2.050 Punkte',
+        (int)$copperSet['price'] === 1700
+        && (int)$copperSet['value'] === 2050
+        && (int)$copperSet['savings'] === 350
+        && (int)$copperSet['min_level'] === 14);
+    $cosmosSet = store_set_item('set_cosmos');
+    st_check('Kosmos-Set ist ebenfalls vollständig und günstiger',
+        $cosmosSet !== null && (int)$cosmosSet['savings'] === 1200 && (int)$cosmosSet['min_level'] === 30);
+
+    // Regression: Ein Admin kann einzelne Preise stark senken. Der Setpreis
+    // muss dann mitgehen und darf nie über dem aktuellen Einzelwert liegen.
+    $pdoSet = db();
+    $pdoSet->beginTransaction();
+    try {
+        foreach (['avatar_copper', 'frame_copper', 'theme_copper', 'effect_copper'] as $copperKey) {
+            dbq(
+                'INSERT INTO store_catalog_overrides (item_key, price, min_level, is_active, updated_by, updated_at)
+                 VALUES (?, 1, 1, 1, NULL, NOW())
+                 ON DUPLICATE KEY UPDATE price = VALUES(price), min_level = VALUES(min_level),
+                    is_active = VALUES(is_active), updated_by = NULL, updated_at = NOW()',
+                [$copperKey]
+            );
+        }
+        store_clear_cache();
+        $cheapSet = store_set_item('set_copper');
+        st_check('Admin-Preise machen das Set nicht teurer',
+            $cheapSet !== null
+            && (int)$cheapSet['value'] === 4
+            && (int)$cheapSet['price'] === 1
+            && (int)$cheapSet['savings'] === 3
+            && !empty($cheapSet['is_active']));
+    } finally {
+        if ($pdoSet->inTransaction()) $pdoSet->rollBack();
+        store_clear_cache();
+    }
+
+    // Auch der tatsächliche Kauf muss mit aktiven Admin-Preisen funktionieren.
+    $copperKeys = ['avatar_copper', 'frame_copper', 'theme_copper', 'effect_copper'];
+    $copperOverrideBackup = [];
+    foreach ($copperKeys as $copperKey) {
+        $copperOverrideBackup[$copperKey] = db_row(
+            'SELECT item_key, price, min_level, is_active, updated_by, updated_at
+               FROM store_catalog_overrides WHERE item_key = ?',
+            [$copperKey]
+        );
+    }
+    $cheapBuyer = st_user('setcheap', 10000, 30);
+    $createdIds[] = $cheapBuyer['id'];
+    try {
+        foreach ($copperKeys as $copperKey) {
+            dbq(
+                'INSERT INTO store_catalog_overrides (item_key, price, min_level, is_active, updated_by, updated_at)
+                 VALUES (?, 100, 1, 1, NULL, NOW())
+                 ON DUPLICATE KEY UPDATE price = VALUES(price), min_level = VALUES(min_level),
+                    is_active = VALUES(is_active), updated_by = NULL, updated_at = NOW()',
+                [$copperKey]
+            );
+        }
+        store_clear_cache();
+        $r = store_buy_set(st_fetch($cheapBuyer['id']), 'set_copper');
+        st_check('Set-Kauf mit Admin-Preisen bucht den berechneten Preis',
+            !empty($r['ok']) && (int)($r['price'] ?? 0) === 50 && (int)($r['saved'] ?? 0) === 350
+            && st_spent($cheapBuyer['id']) === 50 && st_balance($cheapBuyer['id']) === 9950);
+        st_check('Set-Kauf mit Admin-Preisen schaltet alle vier Teile frei',
+            count(store_owned($cheapBuyer['id'], 'cosmetic')) === 4
+            && (int)db_val(
+                'SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND item_key IN (?, ?, ?, ?)',
+                array_merge([$cheapBuyer['id']], $copperKeys)
+            ) === 4);
+    } finally {
+        foreach ($copperKeys as $copperKey) {
+            dbq('DELETE FROM store_catalog_overrides WHERE item_key = ?', [$copperKey]);
+            $row = $copperOverrideBackup[$copperKey];
+            if ($row) {
+                dbq(
+                    'INSERT INTO store_catalog_overrides (item_key, price, min_level, is_active, updated_by, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?)',
+                    [$row['item_key'], $row['price'], $row['min_level'], $row['is_active'], $row['updated_by'], $row['updated_at']]
+                );
+            }
+        }
+        store_clear_cache();
+    }
+
+    $setBuyer = st_user('set', 10000, 30);
+    $createdIds[] = $setBuyer['id'];
+    $r = store_buy_set(st_fetch($setBuyer['id']), 'set_copper');
+    st_check('Kupfer-Set wird zum Setpreis gekauft',
+        !empty($r['ok']) && (int)($r['price'] ?? 0) === 1700
+        && st_spent($setBuyer['id']) === 1700 && st_balance($setBuyer['id']) === 8300);
+    st_check('Kupfer-Set schaltet alle vier Teile frei und rüstet sie aus',
+        (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_color"', [$setBuyer['id']]) === 'avatar_copper'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_frame"', [$setBuyer['id']]) === 'frame_copper'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "profile_theme"', [$setBuyer['id']]) === 'theme_copper'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "name_effect"', [$setBuyer['id']]) === 'effect_copper'
+        && (string)db_val('SELECT avatar FROM users WHERE id = ?', [$setBuyer['id']]) === 'c7');
+    st_check('Set-Kauf erzeugt genau eine Set-Buchung',
+        (int)db_val('SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND delta = -1700 AND reason = "Shop: Set: Kupfer-Set"', [$setBuyer['id']]) === 1);
+
+    $partialBuyer = st_user('setpart', 10000, 30);
+    $createdIds[] = $partialBuyer['id'];
+    $r = store_buy_entitlement(st_fetch($partialBuyer['id']), 'avatar_copper');
+    st_check('Einzelnes Kupfer-Teil vor dem Set gekauft', !empty($r['ok']) && st_spent($partialBuyer['id']) === 300);
+    $r = store_buy_set(st_fetch($partialBuyer['id']), 'set_copper');
+    st_check('Vervollständigung rechnet das vorhandene Teil an',
+        !empty($r['ok']) && (int)($r['price'] ?? 0) === 1400
+        && (int)($r['saved'] ?? 0) === 350
+        && st_spent($partialBuyer['id']) === 1700);
+    st_check('Vervollständigtes Set lässt sich erneut anlegen',
+        !empty(store_equip_set(st_fetch($partialBuyer['id']), 'set_copper')['ok'])
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_frame"', [$partialBuyer['id']]) === 'frame_copper');
+
+    $earnedKeys = ['title_boss', 'title_sudoku_boss', 'frame_flappy_boss', 'frame_stack_boss', 'effect_snake_boss'];
+    $earnedOk = true;
+    foreach ($earnedKeys as $earnedKey) {
+        $earnedItem = store_static_item($earnedKey);
+        if ($earnedItem === null || empty($earnedItem['earned_only']) || !empty($earnedItem['is_active'])) $earnedOk = false;
+    }
+    st_check('Boss-Kosmetik ist verdient und grundsätzlich nicht aktiv', $earnedOk);
+    $r = store_buy_entitlement(st_fetch($setBuyer['id']), 'frame_flappy_boss');
+    st_check('Boss-Kosmetik lässt sich nicht kaufen',
+        empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'Boss-Sieg'));
+    st_check('Noch keine Spiel-Cosmetics im Katalog',
+        store_cosmetics_for_game('snake') === [] && store_cosmetics_for_game('flappy') === []);
+    st_check('Spiel-Cosmetic-Erkennung ist vorbereitet',
+        store_is_game_cosmetic(['kind' => 'cosmetic', 'game_key' => 'snake'])
+        && !store_is_game_cosmetic(['kind' => 'cosmetic', 'game_key' => '']));
+
     // -------------------------------------------------------------- 2./3./4. Kaufregeln
     $a = st_user('a', 10000, 30);
     $createdIds[] = $a['id'];
@@ -382,6 +515,15 @@ try {
         && !str_contains($profile, 'value="password"'));
     $shopHtml = $clientA->request('GET', '/shop.php?tab=hints')['body'];
     st_check('Shop zeigt Tipp-Pakete', str_contains($shopHtml, '1 Tipp') && str_contains($shopHtml, 'Tipp-Marken'));
+    $styleHtml = $clientA->request('GET', '/shop.php?tab=style')['body'];
+    st_check('Shop zeigt Set-Karten mit Ersparnis',
+        str_contains($styleHtml, 'id="set-set_copper"')
+        && str_contains($styleHtml, 'Kupfer-Set')
+        && str_contains($styleHtml, 'Du sparst'));
+    st_check('Shop zeigt Boss-Belohnungen getrennt vom Verkauf',
+        str_contains($styleHtml, 'Boss-Belohnungen')
+        && str_contains($styleHtml, 'Röhren-Pilot')
+        && !str_contains($styleHtml, 'id="item-frame_flappy_boss"'));
     st_check('Lebenszeitpunkte bleiben nach Ausgaben unverändert', (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$a['id']]) === 10000);
     $unownedAvatar = $clientA->postForm('/profile.php', ['action' => 'avatar', 'preset' => 'c2']);
     st_check('Profilformular weist ungekaufte Avatarfarbe ab',
@@ -1253,7 +1395,10 @@ try {
         && str_contains($adminPage['body'], 'Flattervogel')
         && str_contains($adminPage['body'], 'Polarlicht')
         && str_contains($adminPage['body'], 'Tipp-Pakete')
-        && str_contains($adminPage['body'], 'Benutzername ändern'));
+        && str_contains($adminPage['body'], 'Benutzername ändern')
+        && str_contains($adminPage['body'], 'id="sets"')
+        && str_contains($adminPage['body'], 'Kupfer-Set')
+        && str_contains($adminPage['body'], 'Setpreis'));
 
     $guestAdmin = new StoreClient($baseUrl);
     $guestAdminPage = $guestAdmin->request('GET', '/admin/store.php', null, false, false);

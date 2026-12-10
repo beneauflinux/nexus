@@ -31,6 +31,12 @@ function store_free_avatar_presets(): array
  *
  * avatar_value ist der Wert, der aus Kompatibilitätsgründen in users.avatar
  * gespeichert wird. Die Item-Schlüssel sind länger und stabil.
+ *
+ * Künftige Spiel-Cosmetics bekommen zusätzlich `game_key` (z. B. snake oder
+ * flappy). Dadurch lassen sie sich später einem Spiel zuordnen, ohne die
+ * bestehenden Slots oder Profilseiten umzubauen. Aktuell gibt es bewusst
+ * noch keine solchen Artikel; store_cosmetics_for_game() ist die Abfrage
+ * dafür.
  */
 function store_cosmetic_catalog(): array
 {
@@ -44,7 +50,7 @@ function store_cosmetic_catalog(): array
         ],
         'avatar_copper' => [
             'key' => 'avatar_copper', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
-            'name' => 'Kupfer', 'description' => 'Warmer Kupferton mit metallischem Schimmer.',
+            'name' => 'Kupfer-Avatar', 'description' => 'Warmer Kupferton mit metallischem Schimmer.',
             'price' => 300, 'min_level' => 6, 'avatar_value' => 'c7',
             'css_class' => 'c7', 'icon' => '🟠',
         ],
@@ -87,7 +93,7 @@ function store_cosmetic_catalog(): array
         ],
         'frame_copper' => [
             'key' => 'frame_copper', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
-            'name' => 'Kupfer-Rahmen', 'description' => 'Geflochtener Kupferring mit hellem Metallschimmer.',
+            'name' => 'Kupfer-Rahmen', 'description' => 'Polierter Kupferring mit warmer Patina und hellen Lichtkanten.',
             'price' => 250, 'min_level' => 5, 'css_class' => 'frame-copper', 'icon' => '🟤',
         ],
         'frame_silver' => [
@@ -124,7 +130,7 @@ function store_cosmetic_catalog(): array
         ],
         'theme_copper' => [
             'key' => 'theme_copper', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
-            'name' => 'Kupfer', 'description' => 'Warme Kupfertöne für dein Profil.',
+            'name' => 'Kupfer-Theme', 'description' => 'Warme Kupfertöne für dein Profil.',
             'price' => 600, 'min_level' => 10, 'css_class' => 'theme-copper', 'icon' => '🟤',
         ],
         'theme_matrix' => [
@@ -169,14 +175,43 @@ function store_cosmetic_catalog(): array
             'name' => 'Nexus-Legende', 'description' => 'Der höchste Style-Titel der Arcade.',
             'price' => 1800, 'min_level' => 30, 'title_text' => 'Nexus-Legende', 'icon' => '👑',
         ],
-        // Wird über die drei Boss-Erfolge verdient, nicht über den Shop.
-        // Der Admin kann den Titel im Shop-Menü trotzdem verwalten.
+        // Verdiente Boss-Belohnungen. `earned_only` verhindert den Verkauf
+        // auch dann, wenn ein alter Admin-Override "aktiv" gespeichert hat.
         'title_boss' => [
             'key' => 'title_boss', 'kind' => 'cosmetic', 'slot' => 'title',
             'name' => 'Boss-Bezwinger',
-            'description' => 'Für alle, die Sudoku sowie 100 Röhren Flattervogel und 100 Blöcke Stack Tower im Boss-Modus geschafft haben.',
+            'description' => 'Für alle, die Sudoku sowie 100 Röhren Flattervogel, 100 Blöcke Stack Tower und 100 Futter Snake im Boss-Modus geschafft haben.',
             'price' => 2500, 'min_level' => 30, 'title_text' => 'Boss-Bezwinger', 'icon' => '👹',
-            'is_active' => false,
+            'is_active' => false, 'earned_only' => true,
+            'reward_hint' => 'Alle vier Boss-Ziele schaffen',
+        ],
+        'title_sudoku_boss' => [
+            'key' => 'title_sudoku_boss', 'kind' => 'cosmetic', 'slot' => 'title',
+            'name' => 'Sudoku-Meister', 'description' => 'Belohnung für den Sieg im Sudoku-Boss.',
+            'price' => 1200, 'min_level' => 1, 'title_text' => 'Sudoku-Meister', 'icon' => '🧩',
+            'is_active' => false, 'earned_only' => true,
+            'reward_hint' => 'Sudoku-Boss besiegen',
+        ],
+        'frame_flappy_boss' => [
+            'key' => 'frame_flappy_boss', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Röhren-Pilot', 'description' => 'Belohnung für den Sieg im Flattervogel-Boss.',
+            'price' => 1500, 'min_level' => 1, 'css_class' => 'frame-flappy-boss', 'icon' => '🟢',
+            'is_active' => false, 'earned_only' => true,
+            'reward_hint' => 'Flattervogel-Boss besiegen',
+        ],
+        'frame_stack_boss' => [
+            'key' => 'frame_stack_boss', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Turm-Bezwinger', 'description' => 'Belohnung für den Sieg im Stack-Tower-Boss.',
+            'price' => 1800, 'min_level' => 1, 'css_class' => 'frame-stack-boss', 'icon' => '🧱',
+            'is_active' => false, 'earned_only' => true,
+            'reward_hint' => 'Stack-Tower-Boss besiegen',
+        ],
+        'effect_snake_boss' => [
+            'key' => 'effect_snake_boss', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Schlangen-Aura', 'description' => 'Belohnung für den Sieg im Snake-Boss.',
+            'price' => 2000, 'min_level' => 1, 'css_class' => 'name-effect-snake-boss', 'icon' => '🐍',
+            'is_active' => false, 'earned_only' => true,
+            'reward_hint' => 'Snake-Boss besiegen',
         ],
 
         // ---------------------------------------------------- Namenseffekte
@@ -211,6 +246,39 @@ function store_cosmetic_catalog(): array
             'key' => 'showcase_pin', 'kind' => 'cosmetic', 'slot' => 'showcase',
             'name' => 'Lieblingsspiel-Pin', 'description' => 'Zeigt dein gewähltes Lieblingsspiel im Profil und oben in der Spiele-Bibliothek.',
             'price' => 250, 'min_level' => 6, 'icon' => '📌',
+        ],
+    ];
+}
+
+/**
+ * Themen-Sets aus dem statischen Kosmetik-Katalog.
+ *
+ * `discount` ist der feste Rabatt. Der Setpreis wird aus dem aktuellen Wert
+ * der Einzelteile abzüglich dieses Rabatts berechnet; es gibt bewusst keinen
+ * zweiten, festen Preis, der nach Admin-Änderungen veralten könnte.
+ *
+ * Ein Set ist kein eigenes Entitlement: Es schaltet die enthaltenen
+ * Kosmetik-Artikel frei. Bereits besessene Teile werden mit ihrem Einzelpreis
+ * angerechnet. So kostet das Vervollständigen nie mehr als der Setpreis.
+ */
+function store_set_catalog(): array
+{
+    return [
+        'set_copper' => [
+            'key' => 'set_copper', 'kind' => 'set',
+            'name' => 'Kupfer-Set',
+            'description' => 'Alle vier Kupfer-Akzente: Avatarfarbe, Rahmen, Profil-Theme und Namenseffekt.',
+            'discount' => 350,
+            'items' => ['avatar_copper', 'frame_copper', 'theme_copper', 'effect_copper'],
+            'icon' => '🟤',
+        ],
+        'set_cosmos' => [
+            'key' => 'set_cosmos', 'kind' => 'set',
+            'name' => 'Kosmos-Set',
+            'description' => 'Dunkler Kosmos für Avatar, Rahmen, Profil und Namen.',
+            'discount' => 1200,
+            'items' => ['avatar_void', 'frame_aurora', 'theme_cosmos', 'effect_prism'],
+            'icon' => '🌌',
         ],
     ];
 }
@@ -320,9 +388,14 @@ function store_apply_catalog_overrides(array $catalog): array
 {
     $overrides = store_catalog_overrides();
     foreach ($catalog as $key => $item) {
+        // Verdiente Belohnungen sind grundsätzlich nicht käuflich. Ein alter
+        // Override darf sie deshalb auch nicht versehentlich aktivieren.
+        if (!empty($item['earned_only'])) {
+            $item['is_active'] = false;
+            $catalog[$key] = $item;
+            continue;
+        }
         $override = $overrides[$key] ?? null;
-        // Ein Item kann standardmäßig aus dem Verkauf sein (z. B. der verdiente
-        // Boss-Titel); ein Admin-Override darf das jederzeit umschalten.
         $item['is_active'] = $override === null
             ? (bool)($item['is_active'] ?? true)
             : (bool)$override['is_active'];
@@ -351,6 +424,156 @@ function store_static_item(string $key): ?array
 {
     $catalog = store_static_catalog();
     return $catalog[$key] ?? null;
+}
+
+/** Gehört ein Katalogartikel zu einem bestimmten Spiel? */
+function store_is_game_cosmetic(array $item): bool
+{
+    return ($item['kind'] ?? '') === 'cosmetic' && (string)($item['game_key'] ?? '') !== '';
+}
+
+/**
+ * Global sichtbare Artikel: Spiel-Cosmetics bleiben draußen.
+ *
+ * Dadurch können künftige Snake-/Flattervogel-Items nicht versehentlich im
+ * allgemeinen Shop oder im Profil-Editor auftauchen. Die Spielseite lädt sie
+ * gezielt über store_cosmetics_for_game().
+ */
+function store_global_catalog(): array
+{
+    $out = [];
+    foreach (store_static_catalog() as $key => $item) {
+        if (store_is_game_cosmetic($item)) continue;
+        $out[$key] = $item;
+    }
+    return $out;
+}
+
+/**
+ * Künftige Spiel-Cosmetics: Artikel mit gesetztem game_key.
+ *
+ * Noch absichtlich ohne Einträge. Sobald z. B. ein Snake-Skin dazukommt,
+ * reicht `game_key => 'snake'` im Katalog; die Spielseite kann die Artikel
+ * über diese Funktion laden, ohne den globalen Profil-Editor zu verändern.
+ */
+function store_cosmetics_for_game(string $gameKey): array
+{
+    if ($gameKey === '') return [];
+    $out = [];
+    foreach (store_static_catalog() as $key => $item) {
+        if (($item['kind'] ?? '') === 'cosmetic' && (string)($item['game_key'] ?? '') === $gameKey) {
+            $out[$key] = $item;
+        }
+    }
+    return $out;
+}
+
+/** Alle verdienten, grundsätzlich nicht käuflichen Kosmetik-Artikel. */
+function store_earned_cosmetics(): array
+{
+    $out = [];
+    foreach (store_global_catalog() as $key => $item) {
+        if (($item['kind'] ?? '') === 'cosmetic' && !empty($item['earned_only'])) {
+            $out[$key] = $item;
+        }
+    }
+    return $out;
+}
+
+/**
+ * Ein Set mit aufgelösten Einzelartikeln und berechneten Werten.
+ * Gibt null zurück, wenn ein Teil fehlt, kein Cosmetic ist, verdient wird oder
+ * zu einem Spiel gehört. Inaktive Teile bleiben enthalten, setzen aber
+ * is_active auf false.
+ */
+function store_set_item(string $setKey): ?array
+{
+    $set = store_set_catalog()[$setKey] ?? null;
+    if ($set === null) return null;
+
+    $items = [];
+    $value = 0;
+    $minLevel = 1;
+    $active = true;
+    foreach ((array)($set['items'] ?? []) as $itemKey) {
+        $item = store_static_item((string)$itemKey);
+        if ($item === null
+            || ($item['kind'] ?? '') !== 'cosmetic'
+            || !empty($item['earned_only'])
+            || store_is_game_cosmetic($item)) {
+            return null;
+        }
+        $items[] = $item;
+        $value += max(0, (int)($item['price'] ?? 0));
+        $minLevel = max($minLevel, (int)($item['min_level'] ?? 1));
+        if (empty($item['is_active'])) $active = false;
+    }
+    if (!$items) return null;
+
+    // Der Rabatt ist die einzige Preisquelle; der Setpreis folgt den aktuellen
+    // Einzelpreisen. So kann eine Admin-Preisänderung das Set niemals teurer
+    // machen als seine Teile.
+    $discount = max(0, (int)($set['discount'] ?? 0));
+    $price = max(1, $value - $discount);
+    $savings = max(0, $value - $price);
+
+    $set['items'] = $items;
+    $set['value'] = $value;
+    $set['price'] = $price;
+    $set['savings'] = $savings;
+    $set['min_level'] = $minLevel;
+    $set['is_active'] = $active && $savings > 0;
+    return $set;
+}
+
+/** Alle Sets, deren Einzelteile aktuell im Verkauf sind. */
+function store_active_sets(): array
+{
+    $out = [];
+    foreach (array_keys(store_set_catalog()) as $setKey) {
+        $set = store_set_item((string)$setKey);
+        if ($set !== null && $set['is_active']) {
+            $out[(string)$setKey] = $set;
+        }
+    }
+    return $out;
+}
+
+/**
+ * Besitz- und Kaufzustand eines Sets in einem Durchlauf.
+ *
+ * Der Setpreis gilt für alle Teile. Bereits gekaufte Teile werden mit ihrem
+ * Einzelpreis angerechnet; `saved` ist der Rabatt auf die noch fehlenden Teile.
+ *
+ * @return array{owned:array<string,array>,missing:array<string,array>,price:int,saved:int,all_owned:bool}
+ */
+function store_set_purchase_state(int $userId, array $set): array
+{
+    $ownedKeys = array_fill_keys(array_keys(store_owned($userId, 'cosmetic')), true);
+    $owned = [];
+    $missing = [];
+    $ownedValue = 0;
+    $missingValue = 0;
+    foreach ((array)($set['items'] ?? []) as $item) {
+        $key = (string)($item['key'] ?? '');
+        if ($key === '') continue;
+        if (isset($ownedKeys[$key])) {
+            $owned[$key] = $item;
+            $ownedValue += max(0, (int)($item['price'] ?? 0));
+        } else {
+            $missing[$key] = $item;
+            $missingValue += max(0, (int)($item['price'] ?? 0));
+        }
+    }
+
+    $price = max(0, (int)($set['price'] ?? 0) - $ownedValue);
+    return [
+        'owned' => $owned,
+        'missing' => $missing,
+        'price' => $price,
+        'saved' => max(0, $missingValue - $price),
+        'all_owned' => !$missing,
+    ];
 }
 
 /**
@@ -469,7 +692,7 @@ function store_item(string $key): ?array
 /** Alle Shop-Items; deaktivierte sind enthalten und werden erst in shop.php gefiltert. */
 function store_all_catalog(): array
 {
-    return store_static_catalog() + store_game_items(false) + store_game_items(true);
+    return store_global_catalog() + store_game_items(false) + store_game_items(true);
 }
 
 // ---------------------------------------------------------------- Guthaben
@@ -653,7 +876,7 @@ function store_clear_cache(): void
 function store_avatar_allowed(int $userId, string $preset): bool
 {
     if (in_array($preset, store_free_avatar_presets(), true)) return true;
-    foreach (store_cosmetic_catalog() as $item) {
+    foreach (store_global_catalog() as $item) {
         if (($item['slot'] ?? '') === 'avatar_color' && ($item['avatar_value'] ?? '') === $preset) {
             return user_owns($userId, (string)$item['key']);
         }
@@ -664,7 +887,7 @@ function store_avatar_allowed(int $userId, string $preset): bool
 /** Katalog-Item zu einem gespeicherten Avatar-Wert (a1–a6, c1–c6). */
 function store_avatar_item_for_value(string $preset): ?array
 {
-    foreach (store_cosmetic_catalog() as $item) {
+    foreach (store_global_catalog() as $item) {
         if (($item['slot'] ?? '') === 'avatar_color' && ($item['avatar_value'] ?? '') === $preset) {
             return $item;
         }
@@ -676,7 +899,7 @@ function store_avatar_item_for_value(string $preset): ?array
 function store_available_avatars(int $userId): array
 {
     $out = store_free_avatar_presets();
-    foreach (store_cosmetic_catalog() as $item) {
+    foreach (store_global_catalog() as $item) {
         if (($item['slot'] ?? '') !== 'avatar_color') continue;
         if (user_owns($userId, (string)$item['key'])) $out[] = (string)$item['avatar_value'];
     }
@@ -713,6 +936,12 @@ function store_buy_entitlement(array $user, string $itemKey): array
     $item = store_item($itemKey);
     if (!$item || !in_array($item['kind'] ?? '', ['cosmetic', 'game', 'boss'], true)) {
         return ['ok' => false, 'error' => 'Dieser Artikel ist nicht verfügbar.'];
+    }
+    if (store_is_game_cosmetic($item)) {
+        return ['ok' => false, 'error' => 'Spiel-Cosmetics sind noch nicht im Verkauf.'];
+    }
+    if (!empty($item['earned_only'])) {
+        return ['ok' => false, 'error' => 'Diese Belohnung erhältst du nur über einen Boss-Sieg.'];
     }
     if (array_key_exists('is_active', $item) && !$item['is_active']) {
         return ['ok' => false, 'error' => 'Dieser Artikel ist derzeit nicht im Verkauf.'];
@@ -775,6 +1004,110 @@ function store_buy_entitlement(array $user, string $itemKey): array
     }
 }
 
+/**
+ * Ein Set kaufen. Bereits besessene Teile werden angerechnet; alle übrigen
+ * Teile werden in einer Transaktion freigeschaltet und direkt ausgerüstet.
+ *
+ * @return array{ok:bool,message?:string,error?:string,price?:int,saved?:int}
+ */
+function store_buy_set(array $user, string $setKey): array
+{
+    $set = store_set_item($setKey);
+    if ($set === null || empty($set['is_active'])) {
+        return ['ok' => false, 'error' => 'Dieses Set ist derzeit nicht verfügbar.'];
+    }
+
+    $userId = (int)$user['id'];
+    if (store_user_level_by_id($userId) < (int)$set['min_level']) {
+        return ['ok' => false, 'error' => 'Dafür brauchst du Level ' . (int)$set['min_level'] . '.'];
+    }
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        // Gleiche Sperre wie beim Einzelkauf: Set und Einzelteile dürfen nicht
+        // parallel doppelt abgerechnet werden.
+        $pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$userId]);
+
+        $state = store_set_purchase_state($userId, $set);
+        if ($state['all_owned']) {
+            $pdo->rollBack();
+            return ['ok' => false, 'error' => 'Du besitzt bereits alle Teile dieses Sets.'];
+        }
+
+        $missing = $state['missing'];
+        $price = $state['price'];
+        if ($price > 0) {
+            $spent = spend_points($pdo, $userId, $price, 'Set: ' . (string)$set['name']);
+            if (!$spent['ok']) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => (string)($spent['error'] ?? 'Kauf fehlgeschlagen.')];
+            }
+        }
+
+        $insert = $pdo->prepare(
+            'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at)
+             VALUES (?, ?, "cosmetic", ?, NOW())'
+        );
+        foreach ($missing as $item) {
+            // Der gezahlte Setpreis steht als eine Buchung im Ledger. Eine
+            // künstliche Aufteilung auf die Einzelteile wird nirgends gelesen.
+            $insert->execute([$userId, (string)$item['key'], 0]);
+        }
+
+        foreach ($set['items'] as $item) {
+            store_equip_internal($pdo, $userId, $item);
+        }
+
+        $pdo->commit();
+        store_clear_cache();
+
+        $saved = $state['saved'];
+        $message = (string)$set['name'] . ' freigeschaltet.';
+        if ($saved > 0) {
+            $message = (string)$set['name'] . ' freigeschaltet – ' . nf($saved) . ' Punkte gespart.';
+        }
+        return ['ok' => true, 'message' => $message, 'price' => $price, 'saved' => $saved];
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        if ((string)$e->getCode() === '23000') {
+            return ['ok' => false, 'error' => 'Ein Teil dieses Sets besitzt du bereits.'];
+        }
+        error_log('[GamingPlatform] store buy set: ' . $e->getMessage());
+        return ['ok' => false, 'error' => 'Set konnte nicht freigeschaltet werden.'];
+    }
+}
+
+/** Alle Teile eines bereits vollständigen Sets ausrüsten. */
+function store_equip_set(array $user, string $setKey): array
+{
+    $set = store_set_item($setKey);
+    if ($set === null) {
+        return ['ok' => false, 'error' => 'Dieses Set ist nicht verfügbar.'];
+    }
+
+    $userId = (int)$user['id'];
+    $state = store_set_purchase_state($userId, $set);
+    if (!$state['all_owned']) {
+        return ['ok' => false, 'error' => 'Dafür fehlen dir noch ' . count($state['missing']) . ' Teile des Sets.'];
+    }
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        foreach ($set['items'] as $item) {
+            store_equip_internal($pdo, $userId, $item);
+        }
+        $pdo->commit();
+        store_clear_cache();
+        return ['ok' => true, 'message' => (string)$set['name'] . ' angelegt.'];
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('[GamingPlatform] store equip set: ' . $e->getMessage());
+        return ['ok' => false, 'error' => 'Set konnte nicht angelegt werden.'];
+    }
+}
+
 /** Tipp-Paket kaufen. */
 function store_buy_consumable(array $user, string $itemKey): array
 {
@@ -821,6 +1154,9 @@ function store_equip_cosmetic(array $user, string $itemKey): array
     $item = store_static_item($itemKey);
     if (!$item || ($item['kind'] ?? '') !== 'cosmetic') {
         return ['ok' => false, 'error' => 'Dieser Artikel ist nicht ausrüstbar.'];
+    }
+    if (store_is_game_cosmetic($item)) {
+        return ['ok' => false, 'error' => 'Spiel-Cosmetics können noch nicht global ausgerüstet werden.'];
     }
     $userId = (int)$user['id'];
     if (!user_owns($userId, $itemKey)) {

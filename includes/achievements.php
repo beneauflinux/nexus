@@ -224,7 +224,13 @@ function eval_achievement_condition(PDO $pdo, int $userId, string $type, int $va
  */
 function achievement_reward_items(): array
 {
-    return ['boss_all' => 'title_boss'];
+    return [
+        'boss_sudoku' => 'title_sudoku_boss',
+        'boss_flappy' => 'frame_flappy_boss',
+        'boss_stack'  => 'frame_stack_boss',
+        'boss_snake'  => 'effect_snake_boss',
+        'boss_all'    => 'title_boss',
+    ];
 }
 
 /**

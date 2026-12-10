@@ -336,6 +336,18 @@ try {
         str_contains($titleMigration, "'boss_all'")
         && str_contains($titleMigration, "'bossall'")
         && achievement_reward_items()['boss_all'] === 'title_boss');
+    $bossRewardMap = achievement_reward_items();
+    boss_check('Jeder Boss-Erfolg hat eine eigene Kosmetik',
+        ($bossRewardMap['boss_sudoku'] ?? '') === 'title_sudoku_boss'
+        && ($bossRewardMap['boss_flappy'] ?? '') === 'frame_flappy_boss'
+        && ($bossRewardMap['boss_stack'] ?? '') === 'frame_stack_boss'
+        && ($bossRewardMap['boss_snake'] ?? '') === 'effect_snake_boss');
+    $bossCosmeticMigration = (string)file_get_contents(APP_ROOT . '/database/migrate-store_99999-boss-cosmetics.sql');
+    boss_check('Boss-Kosmetik-Migration zieht bestehende Erfolge nach',
+        str_contains($bossCosmeticMigration, 'title_sudoku_boss')
+        && str_contains($bossCosmeticMigration, 'frame_flappy_boss')
+        && str_contains($bossCosmeticMigration, 'frame_stack_boss')
+        && str_contains($bossCosmeticMigration, 'effect_snake_boss'));
     $snakeMigration = (string)file_get_contents(APP_ROOT . '/database/migrate-store_99-snake.sql');
     boss_check('Snake-Migration ergänzt Spiel, Boss-Erfolge und Boss-Titel',
         str_contains($snakeMigration, "'snake'")
@@ -466,14 +478,47 @@ try {
         in_array('boss_all', $newKeys, true));
     $titleItem = store_static_item('title_boss');
     boss_check('Boss-Bezwinger-Erfolg schaltet den Boss-Titel frei', user_owns($userId, 'title_boss'));
+    foreach ([
+        'title_sudoku_boss' => 'Sudoku-Titel',
+        'frame_flappy_boss' => 'Flattervogel-Rahmen',
+        'frame_stack_boss' => 'Stack-Rahmen',
+        'effect_snake_boss' => 'Snake-Effekt',
+    ] as $rewardItemKey => $rewardLabel) {
+        boss_check('Boss-Erfolg schaltet ' . $rewardLabel . ' frei', user_owns($userId, $rewardItemKey));
+    }
     $titlePurchase = store_buy_entitlement(db_row('SELECT * FROM users WHERE id = ?', [$userId]), 'title_boss');
     boss_check('Boss-Titel ist ohne Admin-Freigabe nicht käuflich',
         empty($titlePurchase['ok'])
-        && str_contains((string)($titlePurchase['error'] ?? ''), 'nicht im Verkauf'));
+        && str_contains((string)($titlePurchase['error'] ?? ''), 'Boss-Sieg'));
+    $earnedPurchase = store_buy_entitlement(db_row('SELECT * FROM users WHERE id = ?', [$userId]), 'frame_flappy_boss');
+    boss_check('Boss-Rahmen ist auch als Besitzer nicht nachkaufbar',
+        empty($earnedPurchase['ok'])
+        && str_contains((string)($earnedPurchase['error'] ?? ''), 'Boss-Sieg'));
     boss_check('Boss-Titel ist ein Titel und standardmäßig nicht im Verkauf',
         $titleItem !== null
         && (string)($titleItem['slot'] ?? '') === 'title'
-        && empty($titleItem['is_active']));
+        && empty($titleItem['is_active'])
+        && !empty($titleItem['earned_only']));
+    foreach (['title_sudoku_boss', 'frame_flappy_boss', 'frame_stack_boss', 'effect_snake_boss'] as $rewardItemKey) {
+        $rewardItem = store_static_item($rewardItemKey);
+        boss_check('Boss-Kosmetik ' . $rewardItemKey . ' ist nicht im Verkauf',
+            $rewardItem !== null && !empty($rewardItem['earned_only']) && empty($rewardItem['is_active']));
+    }
+
+    // Die Nachzieh-Migration wirklich ausführen: Belohnung entfernen, SQL
+    // laufen lassen und prüfen, dass der bestehende Erfolg sie wiederherstellt.
+    dbq('DELETE FROM user_entitlements WHERE user_id = ? AND item_key = ?', [$userId, 'frame_flappy_boss']);
+    $backfillSql = (string)preg_replace('/^\s*--.*$/m', '', $bossCosmeticMigration);
+    $backfillStatements = array_filter(array_map('trim', explode(';', $backfillSql)));
+    foreach ($backfillStatements as $statement) db()->exec($statement);
+    boss_check('Boss-Kosmetik-Migration stellt bestehende Erfolge wieder her',
+        user_owns($userId, 'frame_flappy_boss'));
+    foreach ($backfillStatements as $statement) db()->exec($statement);
+    boss_check('Boss-Kosmetik-Migration bleibt idempotent',
+        (int)db_val(
+            'SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key = ?',
+            [$userId, 'frame_flappy_boss']
+        ) === 1);
     boss_check('Boss-Erfolg wird dem richtigen Spiel zugeordnet',
         achievement_game_key('boss:flappy') === 'flappy'
         && achievement_game_key('boss:stack') === 'stack'

@@ -577,26 +577,71 @@ select.input { cursor: pointer; }
 .avatar.c7 { background: linear-gradient(135deg, #d98a4f 0%, #b87333 55%, #8a4a22 100%); color: #1d0f06; }
 
 .avatar.frame-bronze { box-shadow: 0 0 0 2px #b7794b, inset 0 0 0 1px rgba(255,255,255,.18); }
-/* Kupfer-Rahmen als geflochtenes Kabel: helle und dunkle Kupferlitzen heben
-   sich auch vom Kupfer-Avatar und vom Kupfer-Theme ab. */
+/* Kupfer-Rahmen: polierter Ring mit dunkler Patina, warmen Lichtkanten und
+   einem schmalen Glanzbogen. Die Abstufungen bleiben auch auf kleinen
+   Profilbildern sichtbar und heben sich vom Kupfer-Avatar ab. */
 .avatar.frame-copper {
   position: relative;
-  box-shadow: inset 0 0 0 1px #2a1207, 0 0 14px rgba(242, 179, 116, .45);
+  isolation: isolate;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 240, 218, .7),
+    inset 0 0 7px rgba(43, 18, 5, .55),
+    0 0 0 1px #351708,
+    0 0 0 3px #8a4a22,
+    0 0 0 4px #d98a4f,
+    0 0 0 5px #f6c08c,
+    0 0 0 6px #6b3517,
+    0 4px 12px rgba(0, 0, 0, .35),
+    0 0 18px rgba(226, 142, 73, .28);
 }
-.avatar.frame-copper::before {
+.avatar.frame-copper::before,
+.avatar.frame-stack-boss::before {
   content: "";
   position: absolute;
   inset: -7%;
   border-radius: 50%;
-  background: repeating-conic-gradient(from 0deg, #f6c08c 0deg 8deg, #8a4a22 8deg 16deg);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(88% - 0.5px), #000 88%);
-  mask: radial-gradient(farthest-side, transparent calc(88% - 0.5px), #000 88%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2.5px));
   pointer-events: none;
+  opacity: .85;
+}
+.avatar.frame-copper::before {
+  background: conic-gradient(from 215deg,
+    rgba(255, 245, 230, 0) 0deg,
+    rgba(255, 245, 230, .72) 18deg,
+    rgba(255, 245, 230, .08) 42deg,
+    rgba(72, 32, 12, .28) 115deg,
+    rgba(255, 226, 190, .38) 190deg,
+    rgba(72, 32, 12, .25) 245deg,
+    rgba(255, 238, 214, .45) 320deg,
+    rgba(255, 245, 230, 0) 360deg);
 }
 .avatar.frame-silver { box-shadow: 0 0 0 2px #c3cad4, inset 0 0 0 1px rgba(255,255,255,.24); }
 .avatar.frame-gold { box-shadow: 0 0 0 2px #e0b64f, inset 0 0 0 1px rgba(255,255,255,.24); }
 .avatar.frame-neon { box-shadow: 0 0 0 2px var(--green), inset 0 0 0 1px rgba(255,255,255,.24); }
 .avatar.frame-aurora { box-shadow: 0 0 0 2px var(--green), 0 0 0 4px rgba(88,166,255,.25), inset 0 0 0 1px rgba(255,255,255,.24); }
+.avatar.frame-flappy-boss {
+  box-shadow:
+    inset 0 0 0 1px rgba(220, 252, 231, .55),
+    0 0 0 2px #052e16,
+    0 0 0 4px #22c55e,
+    0 0 0 5px #86efac,
+    0 0 0 7px #166534,
+    0 0 16px rgba(34, 197, 94, .3);
+}
+.avatar.frame-stack-boss {
+  position: relative;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 247, 237, .5),
+    0 0 0 2px #451a03,
+    0 0 0 4px #b45309,
+    0 0 0 5px #fbbf24,
+    0 0 0 7px #78350f,
+    0 0 16px rgba(245, 158, 11, .3);
+}
+.avatar.frame-stack-boss::before {
+  background: repeating-conic-gradient(from 0deg, #fbbf24 0deg 8deg, #78350f 8deg 12deg, rgba(251, 191, 36, .12) 12deg 24deg);
+}
 
 .online-dot {
   display: inline-block;
@@ -1944,6 +1989,7 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .name-effect-pulse { animation: name-pulse 2.8s ease-in-out infinite; }
 .name-effect-prism { background: linear-gradient(90deg, var(--green), var(--blue), var(--amber), var(--green)); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 5s linear infinite; }
 .name-effect-copper { background: linear-gradient(90deg, #f0c08a, #b87333, #8a4a22, #f0c08a); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 7s linear infinite; }
+.name-effect-snake-boss { background: linear-gradient(90deg, #bbf7d0, #22c55e 30%, #facc15 55%, #22c55e 75%, #bbf7d0); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 6s linear infinite; filter: drop-shadow(0 0 8px rgba(34, 197, 94, .35)); }
 @keyframes name-pulse { 0%, 100% { text-shadow: 0 0 0 rgba(54, 211, 153, 0); } 50% { text-shadow: 0 0 14px rgba(54, 211, 153, 0.55); } }
 @keyframes name-prism { to { background-position: 200% center; } }
 
@@ -2342,6 +2388,127 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .shop-empty { padding: 36px 24px; }
 .shop-footnote { margin: 24px 0 0; color: var(--muted); font-size: 0.76rem; }
 
+/* Sets: zwei breite Karten mit Einzelteilen, Preisvergleich und Rabatt. */
+.shop-sets { margin: 8px 0 12px; }
+.shop-set-heading, .shop-reward-heading { margin: 8px 0 16px; }
+.shop-set-heading h2, .shop-reward-heading h2 {
+  display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1.05rem;
+}
+.shop-set-heading h2 span, .shop-reward-heading h2 span {
+  color: var(--muted); font-size: 0.72rem; font-weight: 600;
+}
+.shop-set-heading p, .shop-reward-heading p { max-width: 680px; margin: 4px 0 0; font-size: 0.84rem; }
+.shop-set-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.shop-set-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 18px;
+  overflow: hidden;
+  padding: 18px;
+}
+.shop-set-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 12% 18%, rgba(217, 138, 79, 0.12), transparent 38%);
+}
+.shop-set-cosmos::before {
+  background: radial-gradient(circle at 12% 18%, rgba(88, 166, 255, 0.14), transparent 38%),
+    radial-gradient(circle at 88% 84%, rgba(167, 139, 250, 0.1), transparent 42%);
+}
+.shop-set-visual {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 168px;
+  padding: 14px;
+  border: 1px solid rgba(217, 138, 79, 0.3);
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(92, 47, 23, 0.5), rgba(28, 20, 16, 0.55));
+}
+.shop-set-cosmos .shop-set-visual {
+  border-color: rgba(88, 166, 255, 0.28);
+  background: linear-gradient(145deg, rgba(24, 46, 73, 0.65), rgba(19, 22, 32, 0.6));
+}
+.shop-set-emblem { font-size: 2.2rem; line-height: 1; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .35)); }
+.shop-set-pieces { display: grid; grid-template-columns: repeat(2, 34px); gap: 6px; }
+.shop-set-piece {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
+  font-size: 1rem;
+  opacity: 0.62;
+}
+.shop-set-piece.is-owned { border-color: rgba(54, 211, 153, 0.55); opacity: 1; box-shadow: inset 0 0 8px rgba(54, 211, 153, 0.12); }
+.shop-set-count { color: var(--muted); font-size: 0.7rem; }
+.shop-set-body { position: relative; z-index: 1; min-width: 0; }
+.shop-set-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.shop-set-head h3 { margin: 0; font-size: 1.18rem; }
+.shop-set-desc { margin: 6px 0 10px; font-size: 0.8rem; }
+.shop-set-items { display: grid; gap: 5px; margin: 0 0 12px; padding: 0; list-style: none; }
+.shop-set-items li { display: flex; justify-content: space-between; gap: 10px; color: var(--text-dim); font-size: 0.76rem; }
+.shop-set-items li span:last-child { flex: none; color: var(--muted); white-space: nowrap; }
+.shop-set-items li.is-owned span:last-child { color: var(--green); }
+.shop-set-price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.shop-set-value { color: var(--muted); font-size: 0.76rem; text-decoration: line-through; }
+.shop-set-price strong { font-size: 1.14rem; }
+.shop-set-saving { color: var(--green); font-size: 0.76rem; font-weight: 600; }
+.shop-set-note { margin: 10px 0 0; color: var(--text-dim); font-size: 0.76rem; }
+.shop-set-note.is-complete { display: flex; align-items: center; gap: 5px; color: var(--green); }
+.shop-set-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.shop-set-sub { color: var(--muted); font-size: 0.72rem; }
+
+/* Boss-Belohnungen: sichtbar, aber ausdrücklich nicht im Verkauf. */
+.shop-reward-teaser {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid rgba(240, 180, 91, 0.28);
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: var(--text);
+}
+.shop-reward-teaser:hover { border-color: rgba(240, 180, 91, 0.55); }
+.shop-reward-teaser-icon { display: flex; flex: none; color: var(--amber); }
+.shop-reward-teaser-text { min-width: 0; }
+.shop-reward-teaser strong { display: block; font-size: 0.86rem; }
+.shop-reward-teaser small { display: block; margin-top: 2px; color: var(--text-dim); font-size: 0.76rem; }
+.shop-reward-teaser-link { display: flex; align-items: center; gap: 4px; margin-left: auto; color: var(--amber); font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
+.shop-rewards { margin: 32px 0 8px; }
+.shop-reward-heading h2 span { padding: 3px 7px; border: 1px solid var(--border); border-radius: 999px; }
+.shop-reward-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.shop-reward-card { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.shop-reward-card.is-owned { border-color: rgba(54, 211, 153, 0.45); }
+.shop-reward-preview { display: grid; place-items: center; min-height: 96px; padding: 14px; border-bottom: 1px solid var(--border); background: var(--bg-soft); }
+.shop-reward-body { display: flex; flex: 1; flex-direction: column; gap: 8px; padding: 13px 14px; }
+.shop-reward-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.shop-reward-head h3 { margin: 0; font-size: 0.94rem; }
+.shop-reward-head .badge { flex: none; font-size: 0.65rem; }
+.shop-reward-body p { flex: 1; margin: 0; font-size: 0.78rem; }
+.shop-reward-locked { color: var(--muted); font-size: 0.72rem; }
+
+@media (max-width: 760px) {
+  .shop-set-grid { grid-template-columns: 1fr; }
+  .shop-set-card { grid-template-columns: 1fr; gap: 14px; padding: 16px; }
+  .shop-set-visual { min-height: 124px; }
+  .shop-set-pieces { grid-template-columns: repeat(4, 34px); }
+  .shop-set-actions .btn { flex: 1; }
+  .shop-reward-teaser { flex-wrap: wrap; }
+  .shop-reward-teaser-link { margin-left: 30px; }
+}
+
 .pinned-game {
   display: flex;
   align-items: center;
@@ -2594,6 +2761,7 @@ body.consent-open { overflow: hidden; }
 .admin-store-boss-fields label { display: flex; align-items: center; gap: 0.3rem; color: var(--muted); font-size: 0.68rem; }
 .admin-store-form { display: inline-block; margin: 0 0.25rem 0.25rem 0; }
 .admin-store-hint { display: block; margin-top: 2px; color: var(--muted); font-size: 0.68rem; }
+.admin-store-set-note { margin: 10px 14px 14px; }
 .admin-store-group { margin: 1.1rem 1.2rem 0.4rem; color: var(--muted); font-size: 0.8rem; font-weight: 600; }
 .admin-analytics-teaser { margin-top: 20px; padding: 0; overflow: hidden; }
 .an-teaser-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; background: var(--border); }

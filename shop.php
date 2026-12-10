@@ -29,6 +29,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'boss'       => 'boss',
     ][(string)($item['kind'] ?? '')] ?? 'style';
 
+    if ($action === 'buy_set' || $action === 'equip_set') {
+        $result = $action === 'buy_set'
+            ? store_buy_set($user, $itemKey)
+            : store_equip_set($user, $itemKey);
+        $_SESSION['store_flash'] = [
+            'type'    => !empty($result['ok']) ? 'success' : 'error',
+            'message' => (string)($result['message'] ?? $result['error'] ?? 'Aktion fehlgeschlagen.'),
+        ];
+        redirect('shop.php?tab=style#set-' . rawurlencode($itemKey));
+    }
+
     if ($action === 'buy' && $item !== null) {
         $result = (($item['kind'] ?? '') === 'consumable')
             ? store_buy_consumable($user, $itemKey)
@@ -83,6 +94,7 @@ if (!empty($_SESSION['store_flash'])) {
 }
 
 $owned = store_owned($userId);
+$earnedCosmetics = store_earned_cosmetics();
 $catalog = store_all_catalog();
 // Admin-deaktivierte Artikel verschwinden aus dem Verkauf, bleiben aber für
 // Besitzer sichtbar und nutzbar.
@@ -90,6 +102,9 @@ $catalog = array_filter($catalog, static function (array $item) use ($owned): bo
     if (($item['is_active'] ?? true)) return true;
     return isset($owned[(string)($item['key'] ?? '')]);
 });
+// Verdiente Boss-Kosmetik erscheint im eigenen Belohnungsbereich, nicht im
+// normalen Verkaufsraster und nicht in den Set-Karten.
+$catalog = array_filter($catalog, static fn(array $item): bool => empty($item['earned_only']));
 $equipped = store_equipped($userId);
 $balance = user_points_balance($userId);
 $lifetime = (int)$user['total_points'];
@@ -105,6 +120,8 @@ if ($tab === 'games' && ($_GET['daily'] ?? '') === '1') {
     $candidate = trim((string)($_GET['game'] ?? ''));
     if ($candidate !== '' && daily_config($candidate) !== null) $returnDaily = $candidate;
 }
+
+$sets = store_active_sets();
 
 $groups = [
     'style' => array_filter($catalog, fn($i) => ($i['kind'] ?? '') === 'cosmetic'),
@@ -196,6 +213,100 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
     <section class="shop-note">
       <strong>Premium-Spiele:</strong> Einmal freischalten, dauerhaft spielen. Der Mindestlevel gilt beim Kauf – danach bleibt der Zugang bestehen.
     </section>
+    <?php endif; ?>
+
+    <?php if ($tab === 'style' && $sets): ?>
+    <section class="shop-sets" aria-labelledby="shop-sets-title">
+      <div class="shop-set-heading">
+        <div>
+          <h2 id="shop-sets-title">Sets <span><?= count($sets) ?></span></h2>
+          <p class="text-muted">Mehrere passende Teile zusammen – günstiger als einzeln. Bereits gekaufte Teile werden angerechnet.</p>
+        </div>
+      </div>
+      <div class="shop-set-grid">
+        <?php foreach ($sets as $setKey => $set):
+            $setState = store_set_purchase_state($userId, $set);
+            $ownedParts = $setState['owned'];
+            $ownedCount = count($ownedParts);
+            $partCount = count($set['items']);
+            $allOwned = $setState['all_owned'];
+            $effectivePrice = $setState['price'];
+            $savedNow = $setState['saved'];
+            $setLocked = $level < (int)$set['min_level'];
+            $setTooPoor = !$allOwned && $balance < $effectivePrice;
+            $visualKey = str_starts_with((string)$setKey, 'set_') ? substr((string)$setKey, 4) : (string)$setKey;
+        ?>
+        <article class="card shop-set-card shop-set-<?= e($visualKey) ?>" id="set-<?= e((string)$setKey) ?>">
+          <div class="shop-set-visual" aria-hidden="true">
+            <span class="shop-set-emblem"><?= e((string)$set['icon']) ?></span>
+            <span class="shop-set-pieces">
+              <?php foreach ($set['items'] as $setItem): ?>
+              <span class="shop-set-piece<?= isset($ownedParts[(string)$setItem['key']]) ? ' is-owned' : '' ?>" title="<?= e((string)$setItem['name']) ?>"><?= e((string)($setItem['icon'] ?? '•')) ?></span>
+              <?php endforeach; ?>
+            </span>
+            <span class="shop-set-count"><?= $ownedCount ?>/<?= $partCount ?> Teile</span>
+          </div>
+          <div class="shop-set-body">
+            <div class="shop-set-head">
+              <h3><?= e((string)$set['name']) ?></h3>
+              <span class="badge badge-cat">Set</span>
+            </div>
+            <p class="text-muted shop-set-desc"><?= e((string)$set['description']) ?></p>
+            <ul class="shop-set-items">
+              <?php foreach ($set['items'] as $setItem):
+                  $partOwned = isset($ownedParts[(string)$setItem['key']]);
+              ?>
+              <li class="<?= $partOwned ? 'is-owned' : '' ?>">
+                <span><?= e((string)($setItem['icon'] ?? '•')) ?> <?= e((string)$setItem['name']) ?></span>
+                <span><?= $partOwned ? icon('check', 11) . ' Dabei' : nf((int)$setItem['price']) . ' P.' ?></span>
+              </li>
+              <?php endforeach; ?>
+            </ul>
+            <div class="shop-set-price">
+              <span class="shop-set-value">Einzeln: <?= nf((int)$set['value']) ?> P.</span>
+              <strong><?= nf((int)$set['price']) ?> P.</strong>
+              <span class="shop-set-saving">Du sparst <?= nf((int)$set['savings']) ?> P.</span>
+            </div>
+            <?php if ($ownedCount > 0 && !$allOwned): ?>
+            <p class="shop-set-note"><?= $ownedCount ?> von <?= $partCount ?> Teilen hast du schon. Für den Rest zahlst du <strong><?= nf($effectivePrice) ?> Punkte</strong>.</p>
+            <?php elseif ($allOwned): ?>
+            <p class="shop-set-note is-complete"><?= icon('check', 12) ?> Alle <?= $partCount ?> Teile freigeschaltet.</p>
+            <?php endif; ?>
+            <div class="shop-set-actions">
+              <?php if ($allOwned): ?>
+              <form method="post" action="<?= url('shop.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="equip_set">
+                <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
+                <button class="btn btn-primary btn-sm" type="submit">Set anlegen</button>
+              </form>
+              <?php else: ?>
+              <form method="post" action="<?= url('shop.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="buy_set">
+                <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
+                <button class="btn btn-primary btn-sm" type="submit" <?= $setLocked || $setTooPoor ? 'disabled' : '' ?>>
+                  <?= $setLocked ? 'Ab Level ' . (int)$set['min_level'] : ($setTooPoor ? 'Zu wenig Punkte' : 'Set kaufen – ' . nf($effectivePrice) . ' P.') ?>
+                </button>
+              </form>
+              <?php if ($savedNow > 0): ?>
+              <span class="shop-set-sub">Noch <?= nf($savedNow) ?> P. günstiger</span>
+              <?php endif; ?>
+              <?php endif; ?>
+            </div>
+          </div>
+        </article>
+        <?php endforeach; ?>
+      </div>
+    </section>
+    <?php endif; ?>
+
+    <?php if ($tab === 'style' && $earnedCosmetics): ?>
+    <a class="shop-reward-teaser" href="#shop-rewards-title">
+      <span class="shop-reward-teaser-icon"><?= icon('trophy', 18) ?></span>
+      <span class="shop-reward-teaser-text"><strong>Boss-Belohnungen</strong><small><?= count($earnedCosmetics) ?> Extras, die du nur durch Boss-Siege bekommst.</small></span>
+      <span class="shop-reward-teaser-link">Ansehen <?= icon('arrow-right', 13) ?></span>
+    </a>
     <?php endif; ?>
 
     <?php $items = $groups[$tab]; ?>
@@ -316,6 +427,40 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
       <?php endforeach; ?>
     </div>
     <?php endforeach; ?>
+    <?php endif; ?>
+
+    <?php if ($tab === 'style' && $earnedCosmetics): ?>
+    <section class="shop-rewards" aria-labelledby="shop-rewards-title">
+      <div class="shop-reward-heading">
+        <div>
+          <h2 id="shop-rewards-title">Boss-Belohnungen <span>Nicht im Verkauf</span></h2>
+          <p class="text-muted">Diese Extras gibt es nur für Boss-Siege. Sie lassen sich nicht kaufen.</p>
+        </div>
+      </div>
+      <div class="shop-reward-grid">
+        <?php foreach ($earnedCosmetics as $rewardKey => $reward):
+            $rewardOwned = isset($owned[(string)$rewardKey]);
+        ?>
+        <article class="card shop-reward-card<?= $rewardOwned ? ' is-owned' : '' ?>">
+          <div class="shop-reward-preview"><?= store_cosmetic_preview($reward) ?></div>
+          <div class="shop-reward-body">
+            <div class="shop-reward-head">
+              <h3><?= e((string)$reward['name']) ?></h3>
+              <span class="badge <?= $rewardOwned ? 'badge-ach' : 'badge-boss' ?>">
+                <?= $rewardOwned ? icon('check', 11) . ' Freigeschaltet' : icon('lock', 11) . ' Gesperrt' ?>
+              </span>
+            </div>
+            <p class="text-muted"><?= e((string)($reward['reward_hint'] ?? 'Einen Boss besiegen')) ?></p>
+            <?php if ($rewardOwned): ?>
+            <a class="btn btn-ghost btn-sm" href="<?= url('profile.php?edit=1') ?>">Im Profil anlegen</a>
+            <?php else: ?>
+            <span class="shop-reward-locked">Wird beim Boss-Sieg automatisch freigeschaltet.</span>
+            <?php endif; ?>
+          </div>
+        </article>
+        <?php endforeach; ?>
+      </div>
+    </section>
     <?php endif; ?>
 
     <div class="shop-footnote text-muted">

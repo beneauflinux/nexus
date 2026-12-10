@@ -120,6 +120,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($item === null) {
             admin_store_redirect('err', 'Shop-Artikel nicht gefunden.');
         }
+        if (!empty($item['earned_only'])) {
+            admin_store_redirect('err', $item['name'] . ': Diese Belohnung wird nur über einen Boss-Sieg vergeben.');
+        }
 
         if ($action === 'reset_item') {
             dbq('DELETE FROM store_catalog_overrides WHERE item_key = ?', [$key]);
@@ -195,6 +198,11 @@ $games = dbq('SELECT * FROM games WHERE is_active = 1 ORDER BY sort_order, name'
 $catalog = store_static_catalog();
 $defaults = store_cosmetic_catalog() + store_consumable_catalog();
 $overrides = store_catalog_overrides();
+$setCatalog = [];
+foreach (array_keys(store_set_catalog()) as $setKey) {
+    $set = store_set_item((string)$setKey);
+    if ($set !== null) $setCatalog[$setKey] = $set;
+}
 $serviceDefaults = store_service_catalog();
 $services = [];
 foreach (array_keys($serviceDefaults) as $serviceKey) {
@@ -299,6 +307,22 @@ function admin_store_render_item_row(string $key, array $item, array $default, b
     $level = (int)($item['min_level'] ?? 1);
     $active = !empty($item['is_active']);
     $disabled = $enabled ? '' : ' disabled';
+    if (!empty($item['earned_only'])) {
+        ?>
+        <tr>
+            <td data-label="Artikel">
+                <strong><?= e((string)($item['name'] ?? $key)) ?></strong>
+                <span class="admin-store-key"><?= e($key) ?></span>
+                <span class="badge badge-boss"><?= icon('trophy', 10) ?> Nur verdienbar</span>
+            </td>
+            <td data-label="Preis">–</td>
+            <td data-label="Level">–</td>
+            <td data-label="Verkauf">Nein</td>
+            <td><span class="admin-store-hint">Wird über einen Boss-Sieg freigeschaltet.</span></td>
+        </tr>
+        <?php
+        return;
+    }
     ?>
     <tr>
         <td data-label="Artikel">
@@ -414,6 +438,7 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
     <div class="alert alert-info">
         Änderungen gelten für neue Käufe. Bestehende Freischaltungen und ausgerüstete Kosmetik bleiben erhalten;
         deaktivierte Artikel verschwinden nur für Nicht-Besitzer aus dem Verkauf. Preissenkungen erstatten keine Punkte.
+        Boss-Belohnungen sind grundsätzlich nicht käuflich und lassen sich hier nicht aktivieren.
         Der Preis für Benutzername-Änderungen gilt ab der zweiten Änderung; die erste bleibt kostenlos.
     </div>
 
@@ -442,6 +467,49 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
             </table>
         </div>
     </div>
+
+    <?php if ($setCatalog): ?>
+    <div class="card admin-store-card" id="sets">
+        <div class="admin-card-head">
+            <h2><?= icon('spark', 16) ?> Sets</h2>
+            <span class="text-muted admin-store-caption">Setpreis folgt den aktuellen Einzelpreisen</span>
+        </div>
+        <div class="table-scroll">
+            <table class="lb-table admin-table admin-store-table">
+                <thead>
+                    <tr>
+                        <th>Set</th>
+                        <th>Teile</th>
+                        <th>Einzelwert</th>
+                        <th>Setpreis</th>
+                        <th>Rabatt</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($setCatalog as $setKey => $set): ?>
+                    <tr>
+                        <td data-label="Set">
+                            <strong><?= e((string)$set['name']) ?></strong>
+                            <span class="admin-store-key"><?= e((string)$setKey) ?></span>
+                        </td>
+                        <td data-label="Teile"><?= count($set['items']) ?></td>
+                        <td data-label="Einzelwert"><?= nf((int)$set['value']) ?> P.</td>
+                        <td data-label="Setpreis"><?= nf((int)$set['price']) ?> P.</td>
+                        <td data-label="Rabatt"><?= nf((int)$set['savings']) ?> P.</td>
+                        <td data-label="Status">
+                            <span class="badge <?= !empty($set['is_active']) ? 'badge-ach' : 'badge-cat' ?>">
+                                <?= !empty($set['is_active']) ? 'Im Verkauf' : 'Nicht verfügbar' ?>
+                            </span>
+                        </td>
+                    </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <p class="admin-store-hint admin-store-set-note">Sets werden im Code zusammengestellt. Änderungen an den Einzelpreisen passen den Setpreis automatisch an; der Rabatt bleibt fest.</p>
+    </div>
+    <?php endif; ?>
 
     <div class="card admin-store-card" id="kosmetik">
         <div class="admin-card-head">
