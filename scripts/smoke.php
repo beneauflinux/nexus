@@ -2874,6 +2874,150 @@ JS
     }
 }
 
+/**
+ * Browser: Stack-Runde beenden und den Ergebnis-Hub mit dem X schließen.
+ *
+ * Danach müssen Start und Schwierigkeitswahl wieder nutzbar sein. Der Test
+ * wählt „Schwer“ und startet eine neue Runde.
+ *
+ * @return array{hub:array,closed:array,restart:array,running:array}|array{error:string}|null
+ *         null = kein Browser gefunden
+ */
+function smoke_stack_result_close(string $baseUrl): ?array
+{
+    $chrome = smoke_chrome();
+    if ($chrome === null) return null;
+
+    $port = smoke_cdp_free_port();
+    $profile = sys_get_temp_dir() . '/nx_smoke_stackclose_' . bin2hex(random_bytes(4));
+    $log = sys_get_temp_dir() . '/nx_smoke_stackclose_' . bin2hex(random_bytes(4)) . '.log';
+    @mkdir($profile, 0700, true);
+    $proc = null;
+    $cdp = null;
+
+    try {
+        $proc = smoke_cdp_start($chrome, $port, $profile, $log);
+        $cdp = new ChromeCdp(smoke_cdp_page_target($port, $log));
+        $cdp->call('Page.enable');
+        $cdp->call('Runtime.enable');
+        $cdp->call('Emulation.setDeviceMetricsOverride', [
+            'width' => 390,
+            'height' => 844,
+            'deviceScaleFactor' => 1,
+            'mobile' => true,
+        ]);
+        $cdp->call('Emulation.setTouchEmulationEnabled', [
+            'enabled' => true,
+            'maxTouchPoints' => 5,
+        ]);
+        $cdp->navigate($baseUrl . '/games/stack/', '/games/stack/');
+        $cdp->evaluate("(function(){ var c = document.getElementById('cookie-notice'); if (c) c.remove(); return 'ok'; })()");
+
+        // Runde starten und den Block in festen Abständen fallen lassen.
+        $cdp->evaluate("document.getElementById('stack-start').click(); 'ok'");
+        usleep(400000);
+
+        $hub = null;
+        $probeHub = <<<'JS'
+(() => {
+  const hub = document.querySelector('.result-hub');
+  return hub ? {
+    close: !!document.querySelector('.result-hub-close'),
+    startDisabled: document.getElementById('stack-start').disabled,
+  } : null;
+})()
+JS;
+        for ($i = 0; $i < 24; $i++) {
+            $cdp->evaluate(<<<'JS'
+(() => {
+  const canvas = document.getElementById('stack-canvas');
+  const rect = canvas.getBoundingClientRect();
+  canvas.dispatchEvent(new PointerEvent('pointerdown', {
+    bubbles: true, cancelable: true,
+    clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2,
+    pointerId: 1, pointerType: 'mouse', isPrimary: true,
+  }));
+  return true;
+})()
+JS
+            );
+            usleep(140000);
+            if ($i % 4 === 3) {
+                $probe = $cdp->evaluate($probeHub);
+                if (is_array($probe)) { $hub = $probe; break; }
+            }
+        }
+        if ($hub === null) {
+            $deadline = microtime(true) + 4;
+            while (microtime(true) < $deadline) {
+                $probe = $cdp->evaluate($probeHub);
+                if (is_array($probe)) { $hub = $probe; break; }
+                usleep(150000);
+            }
+        }
+        if ($hub === null) {
+            return ['error' => 'Stack-Runde endete nicht im Ergebnis-Hub.'];
+        }
+
+        $clicked = $cdp->evaluate(
+            "(function(){ var b = document.querySelector('.result-hub-close'); if (!b) return false; b.click(); return true; })()"
+        );
+        if ($clicked !== true) {
+            return ['error' => 'X im Ergebnis-Hub fehlt.'];
+        }
+        usleep(300000);
+
+        $closed = $cdp->evaluate(<<<'JS'
+(() => {
+  const start = document.getElementById('stack-start');
+  const diffs = [...document.querySelectorAll('#stack-diff .diff-btn')];
+  return {
+    open: GameResult.isOpen(),
+    startDisabled: !!start.disabled,
+    diffCount: diffs.length,
+    diffDisabled: diffs.filter((b) => b.disabled).length,
+  };
+})()
+JS
+        );
+        if (!is_array($closed)) {
+            return ['error' => 'Status nach dem Schließen nicht lesbar.'];
+        }
+
+        $restart = $cdp->evaluate(<<<'JS'
+(() => {
+  const hard = [...document.querySelectorAll('#stack-diff .diff-btn')]
+    .find((b) => b.textContent.trim() === 'Schwer');
+  if (!hard || hard.disabled) return { ok: false, reason: 'Schwer nicht wählbar' };
+  hard.click();
+  document.getElementById('stack-start').click();
+  return { ok: true, startDisabled: document.getElementById('stack-start').disabled };
+})()
+JS
+        );
+        usleep(400000);
+        $running = $cdp->evaluate(
+            "(() => ({ disabled: document.getElementById('stack-start').disabled, hub: GameResult.isOpen() }))()"
+        );
+
+        return [
+            'hub' => $hub,
+            'closed' => $closed,
+            'restart' => $restart,
+            'running' => $running,
+        ];
+    } catch (Throwable $e) {
+        return ['error' => $e->getMessage()];
+    } finally {
+        if ($cdp instanceof ChromeCdp) {
+            // Sauber herunterfahren, damit Chrome das Profil freigibt.
+            try { $cdp->call('Browser.close'); } catch (Throwable $e) { /* Prozess wird ohnehin beendet */ }
+            $cdp->close();
+        }
+        smoke_cdp_stop($proc, $profile, $log);
+    }
+}
+
 /** Partie-Zustand direkt aus der DB (nur für Testmanipulation). */
 function match_state_row(int $matchId): array
 {
@@ -3603,6 +3747,24 @@ try {
         $stAssets['meta'] === asset_version() && ctype_digit((string)$stAssets['meta']),
         'meta=' . ($stAssets['meta'] ?? 'fehlt') . ' · erwartet=' . asset_version()
     );
+
+    echo "\nStack: Ergebnis-Hub mit dem X schließen\n";
+    $stackClose = smoke_stack_result_close($baseUrl);
+    if ($stackClose === null) {
+        skip('Stack: X schließt den Ergebnis-Hub', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+    } elseif (isset($stackClose['error'])) {
+        check('Stack: X schließt den Ergebnis-Hub', false, (string)$stackClose['error']);
+    } else {
+        check('Stack: Ergebnis-Hub lässt sich mit dem X schließen',
+            !empty($stackClose['hub']['close'])
+            && ($stackClose['closed']['open'] ?? true) === false);
+        check('Stack: Start und Schwierigkeit sind danach nutzbar',
+            empty($stackClose['closed']['startDisabled'])
+            && (int)($stackClose['closed']['diffDisabled'] ?? 1) === 0
+            && !empty($stackClose['restart']['ok'])
+            && !empty($stackClose['running']['disabled'])
+            && empty($stackClose['running']['hub']));
+    }
 
     echo "\nStartseite: Installationsbanner auf 390 px\n";
     $heroBanner = smoke_hero_install_banner($baseUrl);
