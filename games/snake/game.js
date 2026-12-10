@@ -1,7 +1,9 @@
 /**
  * NEXUS Arcade – Snake
  * ============================================================
- * Gitter-Schlange mit Futter, drei Stufen und Boss-Hindernissen.
+ * Quadratisches Gitter mit zwei Versionen:
+ *   Original – nur Äpfel.
+ *   Extra    – Goldäpfel und Regenbogen-Früchte als Superfoods.
  *
  * Die Simulation ist bit-identisch zu snake_replay() in includes/snake.php:
  * feste Ticks, Ganzzahl-Gitter und dieselbe mulberry32-Reihe. Der Server
@@ -34,6 +36,16 @@
   const LS_BEST_PREFIX = 'nexus_snake_best_';
   const MIN_SCORED_SECONDS = 3;
   const DIFF_LABELS = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer', boss: 'Boss' };
+  const VARIANT_LABELS = (function () {
+    const labels = { original: 'Original', extra: 'Extra' };
+    root.querySelectorAll('#snake-variants [data-variant]').forEach(function (btn) {
+      const key = btn.getAttribute('data-variant');
+      const title = btn.querySelector('.variant-title');
+      if (key && title && title.textContent.trim()) labels[key] = title.textContent.trim();
+    });
+    return labels;
+  })();
+  const SUPER_BONUS = { gold: 5, rainbow: 15 };
   const DELTA = {
     up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0],
   };
@@ -48,14 +60,16 @@
   const BOSS_ELITE = Math.max(0, parseInt(root.getAttribute('data-boss-elite') || '0', 10) || 0);
 
   const FALLBACK = {
-    cols: 18, rows: 26,
-    start_x: 9, start_y: 13, start_len: 3, start_dir: 'right',
+    cols: 22, rows: 22,
+    start_x: 11, start_y: 11, start_len: 3, start_dir: 'right',
     tps: 8, max_ticks: 18000, max_moves: 5000,
     obstacles: [], boss_target: 0, boss_elite: 0,
+    variant: 'original', superfoods: false,
   };
 
   const S = {
     difficulty: 'medium',
+    variant: 'original',
     daily: false,
     cfg: FALLBACK,
     seed: 0,
@@ -65,9 +79,13 @@
     body: [],             // Kopf zuerst, Schwanz zuletzt
     dir: 'right',
     queue: [],
-    food: null,
+    food: null,           // [x, y, type]
+    spawnIndex: 1,
     obstacles: {},
     score: 0,
+    bonus: 0,
+    gold: 0,
+    rainbow: 0,
     ticks: 0,
     moves: [],
     best: 0,
@@ -81,28 +99,43 @@
     pointerStart: null,
   };
 
-  function bestKey() { return LS_BEST_PREFIX + S.difficulty; }
+  function bestKey() { return LS_BEST_PREFIX + S.variant + '_' + S.difficulty; }
+  function variantLabel() { return VARIANT_LABELS[S.variant] || 'Original'; }
 
   function loadBest() {
     if (!P.isGuest) {
-      S.best = Math.max(0, parseInt(serverBests[S.difficulty] || '0', 10) || 0);
+      const group = serverBests[S.variant] && typeof serverBests[S.variant] === 'object'
+        ? serverBests[S.variant]
+        : {};
+      S.best = Math.max(0, parseInt(group[S.difficulty] || '0', 10) || 0);
       return;
     }
-    try { S.best = parseInt(localStorage.getItem(bestKey()) || '0', 10) || 0; }
-    catch (e) { S.best = 0; /* gesperrt */ }
+    try {
+      let raw = localStorage.getItem(bestKey());
+      // Alter lokaler Bestwert nur für Original übernehmen.
+      if (raw === null && S.variant === 'original') {
+        raw = localStorage.getItem(LS_BEST_PREFIX + S.difficulty);
+      }
+      S.best = parseInt(raw || '0', 10) || 0;
+    } catch (e) { S.best = 0; /* gesperrt */ }
   }
 
   function applyBests(bests) {
     if (!bests || typeof bests !== 'object') return;
-    ['easy', 'medium', 'hard', 'boss'].forEach(function (difficulty) {
-      const value = parseInt(bests[difficulty], 10);
-      if (Number.isFinite(value) && value >= 0) serverBests[difficulty] = value;
+    // Neue Form: { original: {...}, extra: {...} }; alte flache Antwort bleibt gültig.
+    const groups = (bests.original || bests.extra) ? bests : { original: bests };
+    ['original', 'extra'].forEach(function (variant) {
+      const group = groups[variant];
+      if (!group || typeof group !== 'object') return;
+      serverBests[variant] = serverBests[variant] || {};
+      ['easy', 'medium', 'hard', 'boss'].forEach(function (difficulty) {
+        const value = parseInt(group[difficulty], 10);
+        if (Number.isFinite(value) && value >= 0) serverBests[variant][difficulty] = value;
+      });
     });
     loadBest();
     updateHud();
   }
-
-  loadBest();
 
   // ---------------------------------------------------------------- RNG
 
@@ -119,6 +152,14 @@
 
   function opposite(dir) {
     return { up: 'down', down: 'up', left: 'right', right: 'left' }[dir] || '';
+  }
+
+  /** Gegenstandsart – MUSS zu snake_food_type() in PHP passen. */
+  function foodType(index) {
+    if (S.variant !== 'extra') return 'apple';
+    if (index > 0 && index % 20 === 0) return 'rainbow';
+    if (index > 0 && index % 7 === 0) return 'gold';
+    return 'apple';
   }
 
   function obstacleMap() {
@@ -146,7 +187,8 @@
     let index = Math.floor(S.rng() * free.length);
     if (!Number.isFinite(index) || index < 0) index = 0;
     if (index >= free.length) index = free.length - 1;
-    return free[index];
+    const cell = free[index];
+    return [cell[0], cell[1], foodType(S.spawnIndex)];
   }
 
   function resetRun() {
@@ -154,17 +196,21 @@
     S.body = [];
     const startLen = Math.max(1, parseInt(S.cfg.start_len, 10) || 3);
     for (let i = 0; i < startLen; i++) {
-      S.body.push([(parseInt(S.cfg.start_x, 10) || 9) - i, parseInt(S.cfg.start_y, 10) || 13]);
+      S.body.push([(parseInt(S.cfg.start_x, 10) || 11) - i, parseInt(S.cfg.start_y, 10) || 11]);
     }
     S.dir = S.cfg.start_dir === 'up' || S.cfg.start_dir === 'down'
       || S.cfg.start_dir === 'left' || S.cfg.start_dir === 'right'
       ? S.cfg.start_dir : 'right';
     S.queue = [];
     S.score = 0;
+    S.bonus = 0;
+    S.gold = 0;
+    S.rainbow = 0;
     S.ticks = 0;
     S.moves = [];
     S.filled = false;
     S.limit = false;
+    S.spawnIndex = 1;
     S.rng = createRng(S.seed | 0);
     S.food = spawnFood();
     updateHud();
@@ -175,11 +221,11 @@
     const score = $('snake-score');
     const length = $('snake-length');
     const best = $('snake-best');
-    const label = $('snake-best-label');
     if (score) score.textContent = String(S.score);
     if (length) length.textContent = String(S.body.length);
     if (best) best.textContent = String(S.best);
-    if (label) label.textContent = 'Bestwert · ' + (DIFF_LABELS[S.difficulty] || 'Mittel');
+    const meta = $('snake-best-meta');
+    if (meta) meta.textContent = variantLabel() + ' · ' + (DIFF_LABELS[S.difficulty] || 'Mittel');
 
     const bossLine = $('snake-boss');
     if (bossLine) bossLine.hidden = S.difficulty !== 'boss';
@@ -197,7 +243,7 @@
     }
   }
 
-  // ---------------------------------------------------------------- Stufe
+  // ---------------------------------------------------------------- Stufe & Version
 
   function syncDiffButtons() {
     const group = $('snake-diff');
@@ -214,8 +260,26 @@
         if (locked) b.setAttribute('tabindex', '-1'); else b.removeAttribute('tabindex');
       }
     });
-    const goal = $('snake-boss-goal');
-    if (goal) goal.hidden = S.difficulty !== 'boss';
+    syncVariantButtons();
+  }
+
+  function syncVariantButtons() {
+    const group = $('snake-variants');
+    if (!group) return;
+    const locked = S.daily || S.phase !== 'idle';
+    group.querySelectorAll('.variant-btn').forEach(function (b) {
+      const on = b.getAttribute('data-variant') === S.variant;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.disabled = locked;
+      if (locked) {
+        b.setAttribute('title', S.daily
+          ? 'Die Tages-Challenge läuft in der Original-Version.'
+          : 'Während einer Runde nicht wechselbar.');
+      } else {
+        b.removeAttribute('title');
+      }
+    });
   }
 
   function updatePauseButton() {
@@ -243,12 +307,17 @@
 
     if (!P.isGuest) {
       try {
-        const res = await P.post('/snake-start.php', { difficulty: S.difficulty, daily: S.daily });
+        const res = await P.post('/snake-start.php', {
+          difficulty: S.difficulty,
+          variant: S.variant,
+          daily: S.daily,
+        });
         if (res && res.ok && res.token) {
           token = res.token;
           seed = res.seed >>> 0;
           if (res.config) cfg = res.config;
           if (res.difficulty) S.difficulty = res.difficulty;
+          if (res.variant) S.variant = res.variant === 'extra' ? 'extra' : 'original';
           S.daily = !!res.daily;
           if (res.config && Number(res.config.boss_target) > 0) S.bossTarget = Number(res.config.boss_target);
           if (res.config && Number(res.config.boss_elite) > 0) S.bossElite = Number(res.config.boss_elite);
@@ -336,6 +405,10 @@
           ? (S.bossElite > 0 && S.score >= S.bossElite ? 'Boss-Meister' : 'Boss bezwungen')
           : 'Boss-Runde beendet')
         : 'Runde beendet');
+    const superCount = S.gold + S.rainbow;
+    const flavor = S.variant === 'extra'
+      ? 'Extra · Superfoods: ' + superCount + ' · Bonus: +' + S.bonus
+      : 'Original · nur Äpfel';
 
     const actions = [];
     if (!S.daily) actions.push({ label: 'Neue Runde', variant: 'primary', onClick: toIdle });
@@ -348,20 +421,24 @@
       dailyRank: true,
       tone: boss ? (bossWon ? 'win' : 'neutral') : (won ? 'win' : 'loss'),
       title: title,
-      subtitle: 'Futter: ' + S.score + (S.limit ? ' · Rundenlimit' : '') + (S.filled ? ' · Feld voll' : ''),
+      subtitle: 'Futter: ' + S.score + ' · ' + flavor
+        + (S.limit ? ' · Rundenlimit' : '') + (S.filled ? ' · Feld voll' : ''),
       stats: [
         { label: 'Futter', value: S.score },
         { label: 'Länge', value: S.body.length },
+        ...(S.variant === 'extra' ? [{ label: 'Superfoods', value: superCount }] : []),
+        ...(S.bonus > 0 ? [{ label: 'Bonus', value: '+' + S.bonus }] : []),
+        { label: 'Version', value: variantLabel() },
         ...(boss ? [
           { label: 'Boss-Ziel', value: S.bossTarget },
           { label: 'Meister ab', value: S.bossElite },
         ] : []),
-        { label: 'Bestwert · ' + (DIFF_LABELS[S.difficulty] || 'Mittel'), value: S.best },
+        { label: 'Bestwert · ' + variantLabel() + ' · ' + (DIFF_LABELS[S.difficulty] || 'Mittel'), value: S.best },
       ],
       rewardHtml: Result.rewardHtml(awarded),
       note: note,
       actions: actions,
-      // Nach dem X zurück ins Startmenü: Stufe wählen und neue Runde starten.
+      // Nach dem X zurück ins Startmenü: Stufe/Version wählen und neu starten.
       onClose: function () { S.daily = false; toIdle(); },
     });
   }
@@ -467,7 +544,22 @@
 
     S.body.unshift([nx, ny]);
     if (eat) {
+      const type = S.food[2] || 'apple';
       S.score++;
+      if (type === 'gold') {
+        S.gold++;
+        S.bonus += SUPER_BONUS.gold;
+      } else if (type === 'rainbow') {
+        S.rainbow++;
+        S.bonus += SUPER_BONUS.rainbow;
+        // Die Regenbogen-Frucht kürzt die Schlange um zwei Felder.
+        let removed = 0;
+        while (removed < 2 && S.body.length > 3) {
+          S.body.pop();
+          removed++;
+        }
+      }
+      S.spawnIndex++;
       S.food = spawnFood();
       if (!S.food) {
         S.filled = true;
@@ -515,12 +607,10 @@
 
   // ---------------------------------------------------------------- Rendering
 
-  const stage = root.querySelector('.snake-stage');
-
   function fitCanvas() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.round(canvas.clientWidth || 360);
-    const h = Math.round(canvas.clientHeight || 520);
+    const h = Math.round(canvas.clientHeight || 360);
     S.dpr = dpr;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
@@ -542,12 +632,206 @@
     ctx.closePath();
   }
 
+  /** Klassischer Apfel mit Stiel und Blatt; Gold und Regenbogen als Varianten. */
+  function drawFood(cx, cy, cell, type, pulse) {
+    const r = cell * 0.37 + pulse * cell * 0.02;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, .28)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + r * 0.82, r * 0.8, r * 0.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    let fill;
+    if (type === 'rainbow') {
+      if (typeof ctx.createConicGradient === 'function') {
+        fill = ctx.createConicGradient(-Math.PI / 2, cx, cy);
+        ['#f87171', '#fbbf24', '#4ade80', '#38bdf8', '#a78bfa', '#f472b6', '#f87171']
+          .forEach(function (color, i) { fill.addColorStop(i / 6, color); });
+      } else {
+        fill = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+        fill.addColorStop(0, '#f472b6');
+        fill.addColorStop(0.5, '#fbbf24');
+        fill.addColorStop(1, '#38bdf8');
+      }
+      ctx.shadowColor = 'rgba(244, 114, 182, .75)';
+      ctx.shadowBlur = 9 + pulse * 7;
+    } else if (type === 'gold') {
+      fill = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.45, r * 0.12, cx, cy, r * 1.15);
+      fill.addColorStop(0, '#fef9c3');
+      fill.addColorStop(0.45, '#facc15');
+      fill.addColorStop(1, '#b45309');
+      ctx.shadowColor = 'rgba(250, 204, 21, .8)';
+      ctx.shadowBlur = 10 + pulse * 7;
+    } else {
+      fill = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.45, r * 0.12, cx, cy, r * 1.15);
+      fill.addColorStop(0, '#fca5a5');
+      fill.addColorStop(0.35, '#ef4444');
+      fill.addColorStop(1, '#991b1b');
+      ctx.shadowColor = 'rgba(239, 68, 68, .5)';
+      ctx.shadowBlur = 5 + pulse * 4;
+    }
+
+    // Apfelkörper: zwei Bögen mit leichter Delle oben.
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r * 0.22);
+    ctx.bezierCurveTo(cx - r * 1.18, cy - r * 1.05, cx - r * 1.12, cy + r * 0.82, cx, cy + r * 0.96);
+    ctx.bezierCurveTo(cx + r * 1.12, cy + r * 0.82, cx + r * 1.18, cy - r * 1.05, cx, cy - r * 0.22);
+    ctx.fill();
+    ctx.restore();
+
+    // Stiel
+    ctx.strokeStyle = type === 'gold' ? '#92400e' : '#78350f';
+    ctx.lineWidth = Math.max(1.2, cell * 0.07);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r * 0.7);
+    ctx.quadraticCurveTo(cx + r * 0.1, cy - r * 1.12, cx + r * 0.3, cy - r * 1.24);
+    ctx.stroke();
+
+    // Blatt
+    ctx.fillStyle = type === 'gold' ? '#fde68a' : '#4ade80';
+    ctx.beginPath();
+    ctx.ellipse(cx + r * 0.5, cy - r * 1.04, r * 0.36, r * 0.17, -0.55, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glanz
+    ctx.fillStyle = 'rgba(255, 255, 255, .55)';
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.38, cy - r * 0.3, r * 0.17, r * 0.3, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Funkeln für Superfoods
+    if (type !== 'apple') {
+      const spark = r * (0.9 + pulse * 0.15);
+      ctx.strokeStyle = 'rgba(255, 255, 255, .9)';
+      ctx.lineWidth = Math.max(1, cell * 0.055);
+      ctx.lineCap = 'round';
+      [[1, -1], [-1, 1]].forEach(function (dir) {
+        const sx = cx + dir[0] * spark;
+        const sy = cy + dir[1] * spark * 0.75;
+        ctx.beginPath();
+        ctx.moveTo(sx - cell * 0.07, sy);
+        ctx.lineTo(sx + cell * 0.07, sy);
+        ctx.moveTo(sx, sy - cell * 0.07);
+        ctx.lineTo(sx, sy + cell * 0.07);
+        ctx.stroke();
+      });
+    }
+  }
+
+  /** Schlange als durchgehender Körper mit Kopf, Augen und Zunge. */
+  function drawSnake(cell, ox, oy) {
+    if (!S.body.length) return;
+
+    const points = S.body.map(function (seg) {
+      return [ox + (seg[0] + 0.5) * cell, oy + (seg[1] + 0.5) * cell];
+    });
+
+    function trace() {
+      ctx.beginPath();
+      ctx.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+    }
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Dunkle Kontur
+    trace();
+    ctx.strokeStyle = '#14532d';
+    ctx.lineWidth = cell * 0.84;
+    ctx.stroke();
+
+    // Körperverlauf von hell (oben) nach sattgrün (unten)
+    const bodyGradient = ctx.createLinearGradient(0, oy, 0, oy + S.cfg.rows * cell);
+    bodyGradient.addColorStop(0, '#a7f3d0');
+    bodyGradient.addColorStop(0.45, '#4ade80');
+    bodyGradient.addColorStop(1, '#22c55e');
+    trace();
+    ctx.strokeStyle = bodyGradient;
+    ctx.lineWidth = cell * 0.66;
+    ctx.stroke();
+
+    // Rückenlinie als Glanz
+    trace();
+    ctx.strokeStyle = 'rgba(236, 253, 245, .38)';
+    ctx.lineWidth = Math.max(1, cell * 0.15);
+    ctx.stroke();
+
+    // Segmentnähte auf geraden Stücken – klassischer Schlangen-Look.
+    for (let i = 1; i < S.body.length - 1; i++) {
+      const a = points[i - 1], p = points[i], b = points[i + 1];
+      const inX = Math.sign(p[0] - a[0]), inY = Math.sign(p[1] - a[1]);
+      const outX = Math.sign(b[0] - p[0]), outY = Math.sign(b[1] - p[1]);
+      if (inX !== outX || inY !== outY) continue;
+      const nx = -outY, ny = outX;
+      ctx.strokeStyle = 'rgba(6, 78, 59, .32)';
+      ctx.lineWidth = Math.max(1, cell * 0.05);
+      ctx.beginPath();
+      ctx.moveTo(p[0] - nx * cell * 0.25, p[1] - ny * cell * 0.25);
+      ctx.lineTo(p[0] + nx * cell * 0.25, p[1] + ny * cell * 0.25);
+      ctx.stroke();
+    }
+
+    // Schuppenpunkte
+    for (let i = 2; i < S.body.length; i += 2) {
+      const p = points[i];
+      ctx.fillStyle = 'rgba(20, 83, 45, .2)';
+      ctx.beginPath();
+      ctx.arc(p[0], p[1] + cell * 0.08, Math.max(1, cell * 0.09), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Kopf
+    const head = points[0];
+    ctx.fillStyle = '#86efac';
+    ctx.strokeStyle = '#14532d';
+    ctx.lineWidth = Math.max(1.4, cell * 0.09);
+    ctx.beginPath();
+    ctx.arc(head[0], head[1], cell * 0.46, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    const d = DELTA[S.dir] || DELTA.right;
+    const side = [-d[1], d[0]];
+    [-1, 1].forEach(function (sign) {
+      const ex = head[0] + d[0] * cell * 0.12 + side[0] * cell * 0.18 * sign;
+      const ey = head[1] + d[1] * cell * 0.12 + side[1] * cell * 0.18 * sign;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(ex, ey, Math.max(1.8, cell * 0.115), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(ex + d[0] * cell * 0.04, ey + d[1] * cell * 0.04, Math.max(1, cell * 0.06), 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Zunge
+    if (S.phase === 'running' && Math.sin(performance.now() / 170) > 0.2) {
+      const tx = head[0] + d[0] * cell * 0.44;
+      const ty = head[1] + d[1] * cell * 0.44;
+      ctx.strokeStyle = '#fb7185';
+      ctx.lineWidth = Math.max(1, cell * 0.055);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(head[0] + d[0] * cell * 0.3, head[1] + d[1] * cell * 0.3);
+      ctx.lineTo(tx, ty);
+      ctx.lineTo(tx + d[0] * cell * 0.12 + side[0] * cell * 0.1, ty + d[1] * cell * 0.12 + side[1] * cell * 0.1);
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(tx + d[0] * cell * 0.12 - side[0] * cell * 0.1, ty + d[1] * cell * 0.12 - side[1] * cell * 0.1);
+      ctx.stroke();
+    }
+  }
+
   function draw() {
     const dpr = S.dpr || 1;
     const W = canvas.width / dpr;
     const H = canvas.height / dpr;
-    const cols = Math.max(1, parseInt(S.cfg.cols, 10) || 18);
-    const rows = Math.max(1, parseInt(S.cfg.rows, 10) || 26);
+    const cols = Math.max(1, parseInt(S.cfg.cols, 10) || 22);
+    const rows = Math.max(1, parseInt(S.cfg.rows, 10) || 22);
     const cell = Math.min(W / cols, H / rows);
     const boardW = cell * cols;
     const boardH = cell * rows;
@@ -557,19 +841,30 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
+    // Hintergrund
     const sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, '#081426');
-    sky.addColorStop(0.6, '#0b1f2c');
-    sky.addColorStop(1, '#071a16');
+    sky.addColorStop(0, '#071b14');
+    sky.addColorStop(0.55, '#0a241a');
+    sky.addColorStop(1, '#04120d');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, H);
 
     // Spielfeld
-    ctx.fillStyle = 'rgba(5, 24, 26, .82)';
-    roundRect(ox - 2, oy - 2, boardW + 4, boardH + 4, 12);
+    ctx.fillStyle = 'rgba(4, 26, 18, .92)';
+    roundRect(ox - 2, oy - 2, boardW + 4, boardH + 4, Math.max(8, cell * 0.6));
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(134, 239, 172, .085)';
+    // Klassisches Schachbrett, sehr dezent
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        if ((x + y) % 2 !== 0) continue;
+        ctx.fillStyle = 'rgba(134, 239, 172, .035)';
+        ctx.fillRect(ox + x * cell, oy + y * cell, cell, cell);
+      }
+    }
+
+    // Gitterlinien
+    ctx.strokeStyle = 'rgba(134, 239, 172, .055)';
     ctx.lineWidth = 1;
     for (let x = 1; x < cols; x++) {
       ctx.beginPath();
@@ -584,85 +879,64 @@
       ctx.stroke();
     }
 
+    // Wand
+    ctx.strokeStyle = 'rgba(74, 222, 128, .32)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ox + 1, oy + 1, boardW - 2, boardH - 2);
+
     // Hindernisse
     Object.keys(S.obstacles).forEach(function (key) {
       const parts = key.split(',');
       const x = parseInt(parts[0], 10);
       const y = parseInt(parts[1], 10);
-      ctx.fillStyle = '#5b2434';
-      roundRect(ox + x * cell + 1, oy + y * cell + 1, cell - 2, cell - 2, 3);
+      const px = ox + x * cell;
+      const py = oy + y * cell;
+      ctx.fillStyle = '#4c1d2b';
+      roundRect(px + 1, py + 1, cell - 2, cell - 2, Math.max(2, cell * 0.18));
       ctx.fill();
-      ctx.fillStyle = 'rgba(251, 113, 133, .25)';
-      roundRect(ox + x * cell + 4, oy + y * cell + 4, Math.max(2, cell - 8), Math.max(2, cell - 8), 2);
+      ctx.strokeStyle = 'rgba(251, 113, 133, .4)';
+      ctx.lineWidth = 1;
+      roundRect(px + 1.5, py + 1.5, cell - 3, cell - 3, Math.max(2, cell * 0.18));
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(251, 113, 133, .28)';
+      ctx.beginPath();
+      ctx.moveTo(px + cell / 2, py + cell * 0.28);
+      ctx.lineTo(px + cell * 0.72, py + cell / 2);
+      ctx.lineTo(px + cell / 2, py + cell * 0.72);
+      ctx.lineTo(px + cell * 0.28, py + cell / 2);
+      ctx.closePath();
       ctx.fill();
     });
 
     // Futter
     if (S.food) {
-      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 180);
-      const fx = ox + S.food[0] * cell + cell / 2;
-      const fy = oy + S.food[1] * cell + cell / 2;
-      ctx.save();
-      ctx.shadowColor = 'rgba(251, 191, 36, .85)';
-      ctx.shadowBlur = 8 + pulse * 7;
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath();
-      ctx.arc(fx, fy, cell * 0.29 + pulse * cell * 0.03, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-      ctx.fillStyle = '#fef3c7';
-      ctx.beginPath();
-      ctx.arc(fx - cell * 0.08, fy - cell * 0.1, cell * 0.08, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Schlange vom Schwanz zum Kopf zeichnen
-    for (let i = S.body.length - 1; i >= 0; i--) {
-      const seg = S.body[i];
-      const isHead = i === 0;
-      ctx.fillStyle = isHead ? '#86efac' : (i % 2 ? '#34d399' : '#22c58b');
-      roundRect(
-        ox + seg[0] * cell + (isHead ? 1 : cell * 0.09),
-        oy + seg[1] * cell + (isHead ? 1 : cell * 0.09),
-        cell - (isHead ? 2 : cell * 0.18),
-        cell - (isHead ? 2 : cell * 0.18),
-        isHead ? cell * 0.34 : cell * 0.28
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 190);
+      drawFood(
+        ox + S.food[0] * cell + cell / 2,
+        oy + S.food[1] * cell + cell / 2,
+        cell,
+        S.food[2] || 'apple',
+        pulse
       );
-      ctx.fill();
     }
 
-    // Augen
-    if (S.body.length) {
-      const head = S.body[0];
-      const hx = ox + head[0] * cell + cell / 2;
-      const hy = oy + head[1] * cell + cell / 2;
-      const off = cell * 0.19;
-      const forward = DELTA[S.dir] || DELTA.right;
-      const side = [-forward[1], forward[0]];
-      [-1, 1].forEach(function (sign) {
-        const ex = hx + side[0] * off * sign + forward[0] * cell * 0.12;
-        const ey = hy + side[1] * off * sign + forward[1] * cell * 0.12;
-        ctx.fillStyle = '#07130e';
-        ctx.beginPath();
-        ctx.arc(ex, ey, Math.max(1.3, cell * 0.075), 0, Math.PI * 2);
-        ctx.fill();
-      });
-    }
+    drawSnake(cell, ox, oy);
 
     // Start-/Pause-Hinweis
     if (S.phase === 'idle' || S.phase === 'starting') {
-      ctx.fillStyle = 'rgba(4, 12, 22, .64)';
-      roundRect(W / 2 - Math.min(150, W / 2 - 10), H / 2 - 42, Math.min(300, W - 20), 84, 12);
+      ctx.fillStyle = 'rgba(3, 15, 10, .7)';
+      roundRect(W / 2 - Math.min(150, W / 2 - 10), H / 2 - 48, Math.min(300, W - 20), 96, 12);
       ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.font = '800 20px Manrope, Inter, sans-serif';
-      ctx.fillText('Snake starten', W / 2, H / 2 - 4);
+      ctx.fillText('Snake starten', W / 2, H / 2 - 10);
       ctx.fillStyle = 'rgba(255, 255, 255, .72)';
-      ctx.font = '500 14px Inter, sans-serif';
-      ctx.fillText('Pfeile · WASD · Wischen', W / 2, H / 2 + 22);
+      ctx.font = '500 13px Inter, sans-serif';
+      ctx.fillText(variantLabel() + ' · 22 × 22', W / 2, H / 2 + 12);
+      ctx.fillText('Pfeile · WASD · Wischen', W / 2, H / 2 + 32);
     } else if (S.phase === 'paused') {
-      ctx.fillStyle = 'rgba(4, 12, 22, .7)';
+      ctx.fillStyle = 'rgba(3, 15, 10, .74)';
       ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
@@ -794,11 +1068,68 @@
     });
   }
 
+  const variantGroup = $('snake-variants');
+  if (variantGroup) {
+    variantGroup.addEventListener('click', function (ev) {
+      const btn = ev.target.closest('.variant-btn');
+      if (!btn || btn.disabled) return;
+      const next = btn.getAttribute('data-variant');
+      if (next !== 'original' && next !== 'extra') return;
+      if (S.phase !== 'idle' || S.daily) return;
+      S.variant = next;
+      loadBest();
+      updateHud();
+      syncVariantButtons();
+      draw();
+    });
+  }
+
   S.daily = !P.isGuest && new URLSearchParams(location.search).get('daily') === '1';
-  if (!S.daily) S.difficulty = P.difficultyFromUrl(['easy', 'medium', 'hard'], S.difficulty);
+  if (!S.daily) {
+    S.difficulty = P.difficultyFromUrl(['easy', 'medium', 'hard'], S.difficulty);
+    const wantedVariant = new URLSearchParams(location.search).get('variant');
+    if (wantedVariant === 'extra' || wantedVariant === 'original') S.variant = wantedVariant;
+  }
   const bossStart = !S.daily && new URLSearchParams(location.search).get('boss') === '1'
     && root.querySelector('#snake-diff .diff-btn[data-diff="boss"]') !== null;
   if (bossStart) S.difficulty = 'boss';
+  // Erst nach Stufe und Version aus der URL laden, sonst zeigt ein Direktlink
+  // kurz (und ohne JavaScript dauerhaft) den Bestwert von Mittel/Original.
+  loadBest();
+
+  // ---------------------------------------------------------------- E2E-Hook
+  // Nur mit ?e2e=1 aktiv: Die Browserprüfung steuert die Runde wie ein Spieler
+  // und liest den Rundenstand. Die Wertung bleibt vollständig serverseitig.
+  if (root.getAttribute('data-e2e') === '1'
+      && new URLSearchParams(location.search).get('e2e') === '1') {
+    window.__snakeE2E = {
+      state: function () {
+        return {
+          phase: S.phase,
+          seed: S.seed,
+          score: S.score,
+          ticks: S.ticks,
+          length: S.body.length,
+          variant: S.variant,
+          difficulty: S.difficulty,
+          daily: S.daily,
+          dir: S.dir,
+          queue: S.queue.length,
+          body: S.body.map(function (seg) { return [seg[0], seg[1]]; }),
+          food: S.food ? [S.food[0], S.food[1], S.food[2]] : null,
+          obstacles: (Array.isArray(S.cfg.obstacles) ? S.cfg.obstacles : []).map(function (c) {
+            return [Number(c[0]), Number(c[1])];
+          }),
+          cols: Number(S.cfg.cols) || 22,
+          rows: Number(S.cfg.rows) || 22,
+          moves: S.moves.slice(),
+          bonus: S.bonus,
+          gold: S.gold,
+          rainbow: S.rainbow,
+        };
+      },
+    };
+  }
 
   syncDiffButtons();
   updatePauseButton();

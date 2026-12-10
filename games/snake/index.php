@@ -10,9 +10,14 @@ $snakeUser = current_user();
 $snakeBossOwned = $snakeUser && store_boss_unlocked((int)$snakeUser['id'], $game);
 $snakeBossTarget = (int)(snake_config('boss')['boss_target'] ?? 0);
 $snakeBossElite = (int)(snake_config('boss')['boss_elite'] ?? 0);
-$snakeBests = $snakeUser
-    ? snake_personal_bests((int)$snakeUser['id'])
-    : ['easy' => 0, 'medium' => 0, 'hard' => 0, 'boss' => 0];
+$snakeBests = snake_personal_bests_all($snakeUser ? (int)$snakeUser['id'] : 0);
+$snakeE2E = getenv('NEXUS_E2E') === '1' ? '1' : '0';
+$snakeInitialVariant = snake_variant((string)($_GET['variant'] ?? 'original'));
+$snakeInitialDifficulty = (string)($_GET['difficulty'] ?? 'medium');
+if (!in_array($snakeInitialDifficulty, ['easy', 'medium', 'hard'], true)
+    && !($snakeInitialDifficulty === 'boss' && $snakeBossOwned && ($_GET['boss'] ?? '') === '1')) {
+    $snakeInitialDifficulty = 'medium';
+}
 
 page_header([
     'title' => $game['name'] . ' – Nexus Arcade',
@@ -25,6 +30,7 @@ page_header([
   <div class="container game-shell gp-snake" id="snake-root"
        data-game-key="<?= e($gameKey) ?>"
        data-bests="<?= e(json_encode($snakeBests, JSON_UNESCAPED_UNICODE)) ?>"
+       data-e2e="<?= $snakeE2E ?>"
        data-boss-target="<?= $snakeBossTarget ?>"
        data-boss-elite="<?= $snakeBossElite ?>">
 
@@ -52,13 +58,25 @@ page_header([
     <div class="game-topbar">
       <div>
         <h1><span class="game-title-art" aria-hidden="true"><?= game_art("snake") ?></span> <?= e($game['name']) ?></h1>
-        <p class="snake-sub">Führe die Schlange zum Futter. Jeder Bissen macht sie länger – weiche Wand, Körper und im Boss den Hindernissen aus.</p>
+        <p class="snake-sub">Führe die Schlange zum Futter. Jeder Bissen macht sie länger – weiche Wand, Körper und im Boss den Hindernissen aus. Wähle <strong>Original</strong> für das klassische Spiel oder <strong>Extra</strong> für Superfoods.</p>
       </div>
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Futter</span><span class="hud-value" id="snake-score">0</span></div>
         <div class="hud-item"><span class="hud-label">Länge</span><span class="hud-value" id="snake-length">3</span></div>
-        <div class="hud-item"><span class="hud-label" id="snake-best-label">Bestwert · Mittel</span><span class="hud-value" id="snake-best"><?= (int)($snakeBests['medium'] ?? 0) ?></span></div>
+        <div class="hud-item"><span class="hud-label">Bestwert<span class="hud-sublabel" id="snake-best-meta"><?= e(snake_variant_label($snakeInitialVariant)) ?> · <?= e(difficulty_label($snakeInitialDifficulty)) ?></span></span><span class="hud-value" id="snake-best"><?= (int)($snakeBests[$snakeInitialVariant][$snakeInitialDifficulty] ?? 0) ?></span></div>
       </div>
+    </div>
+
+    <div class="snake-versions" id="snake-variants" role="group" aria-label="Spielversion">
+      <?php foreach (snake_variants() as $vkey => $vmeta):
+        $active = $vkey === $snakeInitialVariant;
+      ?>
+      <button type="button" class="variant-btn<?= $active ? ' active' : '' ?>"
+              data-variant="<?= e($vkey) ?>" aria-pressed="<?= $active ? 'true' : 'false' ?>">
+        <span class="variant-title"><?= e($vmeta['label']) ?></span>
+        <span class="variant-sub"><?= e($vmeta['short']) ?></span>
+      </button>
+      <?php endforeach; ?>
     </div>
 
     <div class="snake-toolbar">
@@ -81,8 +99,8 @@ page_header([
     </div>
 
     <div class="snake-stage">
-      <canvas id="snake-canvas" class="snake-canvas" width="360" height="520"
-              aria-label="Snake: Spielfeld mit Schlange und Futter. Pfeiltasten, Wischen oder die Richtungstasten steuern die Schlange."></canvas>
+      <canvas id="snake-canvas" class="snake-canvas" width="480" height="480"
+              aria-label="Snake: quadratisches Spielfeld mit Schlange und Futter. Pfeiltasten, Wischen oder die Richtungstasten steuern die Schlange."></canvas>
     </div>
 
     <div class="snake-boss" id="snake-boss" hidden>
@@ -103,14 +121,15 @@ page_header([
     <aside class="snake-side">
       <h2 class="snake-side-title">So funktioniert's</h2>
       <ul class="snake-rules">
-        <li><span>Steuere die Schlange mit <strong>Pfeiltasten, WASD, Wischen</strong> oder den Richtungstasten.</span></li>
-        <li><span>Jedes Futter macht die Schlange um ein Feld länger und zählt einen Punkt.</span></li>
+        <li><span>Das Feld ist <strong>22 × 22</strong> Felder groß. Steuere die Schlange mit <strong>Pfeiltasten, WASD, Wischen</strong> oder den Richtungstasten.</span></li>
+        <li><span><strong>Original:</strong> Nur Äpfel. Jeder Apfel macht die Schlange um ein Feld länger und zählt ein Futter.</span></li>
+        <li><span><strong>Extra:</strong> Jeder 7. Gegenstand ist ein <strong>Goldapfel</strong> (+5 Bonuspunkte), jeder 20. eine <strong>Regenbogen-Frucht</strong> (+15 Bonuspunkte, kürzt die Schlange um zwei Felder). Beide zählen als ein Futter.</span></li>
         <li><span>Wand, eigener Körper oder ein Hindernis beenden die Runde. Eine 180°-Wendung ist nicht möglich.</span></li>
         <li><span><strong>Schwer</strong> läuft schneller und bringt 25 % mehr Punkte, <strong>Leicht</strong> 20 % weniger – die Bestwerte werden je Stufe getrennt geführt.</span></li>
         <li><span><strong>Boss:</strong> schnellere Schlange und feste Hindernisse. Ab 20 Futter ist der Boss bezwungen, ab 100 gibt es den Meister-Erfolg. Die Runde läuft weiter.</span></li>
-        <li><span><strong>Pause</strong> hält die Zeit an; im Hintergrund pausiert das Spiel automatisch.</span></li>
+        <li><span><strong>Tages-Challenge:</strong> immer Original, damit alle dieselben Bedingungen haben. <strong>Pause</strong> hält die Zeit an; im Hintergrund pausiert das Spiel automatisch.</span></li>
       </ul>
-      <p class="snake-tip"><?= icon("info", 13) ?> Jede Runde wird serverseitig aus dem Seed und deinen Richtungswechseln nachgespielt – der Punktewert lässt sich also nicht fälschen.</p>
+      <p class="snake-tip"><?= icon("info", 13) ?> Jede Runde wird serverseitig aus dem Seed und deinen Richtungswechseln nachgespielt – Futter, Superfoods und Punkte lassen sich also nicht fälschen.</p>
     </aside>
 
   </div>

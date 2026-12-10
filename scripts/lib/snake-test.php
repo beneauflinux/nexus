@@ -12,9 +12,10 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../includes/snake.php';
 
 /** Startzustand für den Autopiloten. */
-function snake_test_initial(int $seed, string $difficulty = 'medium'): array
+function snake_test_initial(int $seed, string $difficulty = 'medium', string $variant = 'original'): array
 {
-    $cfg = snake_config($difficulty);
+    $variant = snake_variant($variant);
+    $cfg = snake_config($difficulty, $variant);
     $obstacles = snake_obstacle_map($cfg);
 
     $body = [];
@@ -26,21 +27,28 @@ function snake_test_initial(int $seed, string $difficulty = 'medium'): array
     foreach ($body as $seg) $blocked[$seg[0] . ',' . $seg[1]] = true;
 
     $rng = $seed & 0xFFFFFFFF;
+    $spawnIndex = 1;
     $food = snake_spawn_food($rng, (int)$cfg['cols'], (int)$cfg['rows'], $blocked);
 
     return [
-        'cfg'       => $cfg,
-        'cols'      => (int)$cfg['cols'],
-        'rows'      => (int)$cfg['rows'],
-        'obstacles' => $obstacles,
-        'body'      => $body,
-        'dir'       => (string)$cfg['start_dir'],
-        'food'      => $food,
-        'rng'       => $rng,
-        'food_eaten'=> 0,
-        'ticks'     => 0,
-        'dead'      => false,
-        'filled'    => false,
+        'cfg'         => $cfg,
+        'variant'     => $variant,
+        'cols'        => (int)$cfg['cols'],
+        'rows'        => (int)$cfg['rows'],
+        'obstacles'   => $obstacles,
+        'body'        => $body,
+        'dir'         => (string)$cfg['start_dir'],
+        'food'        => $food,
+        'food_type'   => snake_food_type($variant, $spawnIndex),
+        'spawn_index' => $spawnIndex,
+        'rng'         => $rng,
+        'food_eaten'  => 0,
+        'bonus'       => 0,
+        'gold'        => 0,
+        'rainbow'     => 0,
+        'ticks'       => 0,
+        'dead'        => false,
+        'filled'      => false,
     ];
 }
 
@@ -85,10 +93,25 @@ function snake_test_step(array &$st, ?string $turn = null): void
 
     array_unshift($st['body'], [$nx, $ny]);
     if ($eat) {
+        $type = (string)($st['food_type'] ?? 'apple');
         $st['food_eaten']++;
+        $st['bonus'] += snake_food_bonus($type);
+        if ($type === 'gold') $st['gold']++;
+        if ($type === 'rainbow') {
+            $st['rainbow']++;
+            $removed = 0;
+            while ($removed < 2 && count($st['body']) > 3) {
+                array_pop($st['body']);
+                $removed++;
+            }
+        }
+        $st['spawn_index']++;
         $blocked = $st['obstacles'];
         foreach ($st['body'] as $seg) $blocked[$seg[0] . ',' . $seg[1]] = true;
         $st['food'] = snake_spawn_food($st['rng'], $st['cols'], $st['rows'], $blocked);
+        $st['food_type'] = $st['food'] !== null
+            ? snake_food_type((string)$st['variant'], (int)$st['spawn_index'])
+            : 'apple';
         if ($st['food'] === null) $st['filled'] = true;
     } else {
         array_pop($st['body']);
@@ -209,9 +232,9 @@ function snake_test_choose(array $st): string
  *
  * @return list<array{tick:int,dir:string}>
  */
-function snake_test_autopilot(int $seed, string $difficulty, int $targetFood): array
+function snake_test_autopilot(int $seed, string $difficulty, int $targetFood, string $variant = 'original'): array
 {
-    $st = snake_test_initial($seed, $difficulty);
+    $st = snake_test_initial($seed, $difficulty, $variant);
     $moves = [];
     $limit = (int)$st['cfg']['max_ticks'];
 

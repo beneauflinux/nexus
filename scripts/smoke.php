@@ -3644,9 +3644,11 @@ try {
     $snSeed = (int)($snStart['seed'] ?? 0);
     check('Runde gestartet', $snToken !== '' && isset($snStart['config']), (string)($snStart['error'] ?? ''));
     check('Snake-Konfiguration geliefert',
-        (int)($snStart['config']['cols'] ?? 0) === 18
-        && (int)($snStart['config']['rows'] ?? 0) === 26
-        && (int)($snStart['config']['tps'] ?? 0) === 8);
+        (int)($snStart['config']['cols'] ?? 0) === 22
+        && (int)($snStart['config']['rows'] ?? 0) === 22
+        && (int)($snStart['config']['tps'] ?? 0) === 8
+        && ($snStart['config']['variant'] ?? '') === 'original'
+        && ($snStart['config']['superfoods'] ?? true) === false);
 
     $snMoves = snake_test_autopilot($snSeed, 'medium', 12);
     $snReplay = snake_replay($snSeed, $snMoves, 'medium');
@@ -3661,7 +3663,7 @@ try {
         && (int)($snSubmit['score_value'] ?? -1) === (int)($snReplay['food'] ?? -2),
         (string)($snSubmit['error'] ?? ''));
     check('Bestwert gespeichert',
-        (int)($snSubmit['bests']['medium'] ?? -1) === (int)($snReplay['food'] ?? -2),
+        (int)($snSubmit['bests']['original']['medium'] ?? -1) === (int)($snReplay['food'] ?? -2),
         json_encode($snSubmit['bests'] ?? null));
     check('Punkte für Snake', (int)($snSubmit['points'] ?? 0) > 0, 'points=' . ($snSubmit['points'] ?? 'fehlt'));
 

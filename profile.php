@@ -210,6 +210,33 @@ if ($showcaseEquipped) {
 $bests = [];
 foreach ($games as $g) {
     $assistFilter = $g['game_key'] === 'sudoku' ? ' AND assisted = 0' : '';
+    // Snake führt Original und Extra getrennt. Beide Versionen bekommen eine
+    // eigene Zeile, damit Extra-Runden nicht aus dem Profil verschwinden.
+    if ($g['game_key'] === 'snake') {
+        $rows = dbq(
+            'SELECT variant, MAX(score_value) AS best, COUNT(*) AS rounds
+               FROM game_scores WHERE user_id = ? AND game_id = ?
+              GROUP BY variant',
+            [$profile['id'], $g['id']]
+        )->fetchAll();
+        $variantOrder = array_flip(array_keys(snake_variants()));
+        usort($rows, static function (array $a, array $b) use ($variantOrder): int {
+            $va = $variantOrder[snake_variant((string)($a['variant'] ?? 'original'))] ?? 99;
+            $vb = $variantOrder[snake_variant((string)($b['variant'] ?? 'original'))] ?? 99;
+            return $va <=> $vb;
+        });
+        foreach ($rows as $row) {
+            $rowVariant = snake_variant((string)($row['variant'] ?? 'original'));
+            $bests[$g['id'] . ':' . $rowVariant] = [
+                'game' => $g,
+                'label' => $g['name'] . ' · ' . snake_variant_label($rowVariant),
+                'variant' => $rowVariant,
+                'value' => nf((int)($row['best'] ?? 0)),
+                'rounds' => (int)($row['rounds'] ?? 0),
+            ];
+        }
+        continue;
+    }
     if ($g['score_mode'] === 'sum') {
         $val = db_val('SELECT COALESCE(SUM(points_earned), 0) FROM game_scores WHERE user_id = ? AND game_id = ?' . $assistFilter, [$profile['id'], $g['id']]);
         if ((int)$val <= 0) continue;
@@ -546,10 +573,13 @@ page_header([
                     <div class="table-scroll">
                     <table class="lb-table">
                         <tbody>
-                        <?php foreach ($bests as $b): ?>
+                        <?php foreach ($bests as $b):
+                            $bestHref = game_url($b['game']['game_key']);
+                            if (!empty($b['variant'])) $bestHref .= '?variant=' . rawurlencode((string)$b['variant']);
+                        ?>
                             <tr>
                                 <td class="cell-mark"><span class="dash-game-mark" aria-hidden="true"><?= game_art((string)$b['game']['cover_key']) ?></span></td>
-                                <td><a href="<?= game_url($b['game']['game_key']) ?>"><strong><?= e($b['game']['name']) ?></strong></a><br>
+                                <td><a href="<?= e($bestHref) ?>"><strong><?= e($b['label'] ?? $b['game']['name']) ?></strong></a><br>
                                     <span class="text-muted cell-label"><?= (int)$b['rounds'] ?> Partien · <?= e($b['game']['score_label']) ?></span></td>
                                 <td class="cell-num"><strong><?= $b['value'] ?></strong></td>
                             </tr>

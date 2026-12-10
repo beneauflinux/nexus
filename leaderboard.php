@@ -5,6 +5,7 @@ $user = current_user();
 $board = $_GET['board'] ?? 'global';          // global | game | friends
 $gameKey = $_GET['game'] ?? '';
 $difficulty = $_GET['difficulty'] ?? '';
+$variant = 'original';
 
 // Schach hat keine eigene Elo-Rangliste mehr; alte Links fallen auf Global zurück.
 if ($board === 'chess') $board = 'global';
@@ -19,6 +20,9 @@ if ($board === 'game' && !$game) {
     // Kein Spiel gewählt → erstes Spiel als Standard
     $game = db_row('SELECT * FROM games WHERE is_active = 1 ORDER BY sort_order LIMIT 1');
     $gameKey = $game['game_key'] ?? '';
+}
+if (($game['game_key'] ?? '') === 'snake') {
+    $variant = snake_variant((string)($_GET['variant'] ?? 'original'));
 }
 
 // ------------------------------------------------------------------ Freundes-IDs
@@ -176,9 +180,13 @@ if ($board === 'global') {
     // Gekaufte Sudoku-Tipps sind Hilfe: Sie erscheinen nicht in der
     // unassisted Bestenliste und werden auch nicht zum persönlichen Bestwert.
     $assistFilter = $game['game_key'] === 'sudoku' ? ' AND gs.assisted = 0' : '';
+    // Snake hält Original und Extra getrennt, damit die Extra-Superfoods
+    // die klassische Bestenliste nicht verändern.
+    $variantFilter = $game['game_key'] === 'snake' ? ' AND gs.variant = ?' : '';
 
     $params = [$game['id']];
     if ($diffFilter !== '') $params[] = $difficulty;
+    if ($variantFilter !== '') $params[] = $variant;
 
     $rows = dbq(
         // LEFT JOIN: Scores ohne user_stats-Zeile bleiben in der Rangliste sichtbar.
@@ -187,7 +195,7 @@ if ($board === 'global') {
            FROM game_scores gs
            JOIN users u ON u.id = gs.user_id
       LEFT JOIN user_stats s ON s.user_id = u.id
-          WHERE gs.game_id = ? $diffFilter $assistFilter
+          WHERE gs.game_id = ? $diffFilter $variantFilter $assistFilter
           GROUP BY u.id, u.username, u.avatar, s.level
           ORDER BY best " . ($game['score_direction'] === 'asc' ? 'ASC' : 'DESC') . ", u.username
           LIMIT 100",
@@ -197,25 +205,30 @@ if ($board === 'global') {
 
     if ($user) {
         $myParams = array_merge([$user['id'], $game['id']], $diffFilter !== '' ? [$difficulty] : []);
+        if ($variantFilter !== '') $myParams[] = $variant;
         $myVal = db_val(
-            "SELECT $agg FROM game_scores gs WHERE gs.user_id = ? AND gs.game_id = ? $diffFilter $assistFilter",
+            "SELECT $agg FROM game_scores gs WHERE gs.user_id = ? AND gs.game_id = ? $diffFilter $variantFilter $assistFilter",
             $myParams
         );
         if ($myVal !== null) {
             $cmp = $game['score_direction'] === 'asc' ? '<' : '>';
             $betterParams = array_merge([$game['id'], $myVal, (int)$user['id']], $diffFilter !== '' ? [$difficulty] : []);
+            if ($variantFilter !== '') $betterParams[] = $variant;
             $countBetter = (int)db_val(
                 "SELECT COUNT(DISTINCT gs.user_id) FROM game_scores gs
-                  WHERE gs.game_id = ? AND gs.score_value $cmp ? AND gs.user_id != ? $diffFilter $assistFilter",
+                  WHERE gs.game_id = ? AND gs.score_value $cmp ? AND gs.user_id != ? $diffFilter $variantFilter $assistFilter",
                 $betterParams
             );
             $ownRank = $countBetter + 1;
+            $roundsSql = 'SELECT COUNT(*) FROM game_scores WHERE user_id = ? AND game_id = ?';
+            $roundsParams = [$user['id'], $game['id']];
+            if ($game['game_key'] === 'snake') { $roundsSql .= ' AND variant = ?'; $roundsParams[] = $variant; }
             $ownRow = [
                 'username' => $user['username'],
                 'avatar'   => $user['avatar'],
                 'level'    => $user['level'],
                 'best'     => $myVal,
-                'rounds'   => (int)db_val('SELECT COUNT(*) FROM game_scores WHERE user_id = ? AND game_id = ?', [$user['id'], $game['id']]),
+                'rounds'   => (int)db_val($roundsSql, $roundsParams),
             ];
         }
     }
@@ -338,6 +351,15 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                 <?php endforeach; ?>
             </select>
             </label>
+            <?php if (($game['game_key'] ?? '') === 'snake'): ?>
+            <label class="filter-field"><span>Version</span>
+            <select class="input" name="variant" onchange="this.form.submit()">
+                <?php foreach (snake_variants() as $vkey => $vmeta): ?>
+                <option value="<?= e($vkey) ?>" <?= $variant === $vkey ? 'selected' : '' ?>><?= e($vmeta['label']) ?></option>
+                <?php endforeach; ?>
+            </select>
+            </label>
+            <?php endif; ?>
             <label class="filter-field"><span>Schwierigkeit</span>
             <select class="input" name="difficulty" onchange="this.form.submit()">
                 <option value="">Alle Schwierigkeiten</option>
@@ -352,6 +374,8 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
         </form>
         <?php if (($game['game_key'] ?? '') === 'sudoku'): ?>
         <p class="lb-note"><?= icon('info', 13) ?> Läufe mit gekauften Sudoku-Tipps werden hier nicht als unassisted Bestwert gewertet.</p>
+        <?php elseif (($game['game_key'] ?? '') === 'snake'): ?>
+        <p class="lb-note"><?= icon('info', 13) ?> Original und Extra haben getrennte Ranglisten. In beiden zählt nur die Menge Futter – Goldapfel- und Regenbogen-Bonus verbessern den Platz nicht.</p>
         <?php endif; ?>
         <?php endif; ?>
 
@@ -369,11 +393,12 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
             if ($board === 'game' && $game) {
                 $playDiff = valid_difficulty($difficulty, $allowBoss) ? (string)$difficulty : '';
                 $playHref = game_url((string)$game['game_key']);
-                if ($playDiff !== '') {
-                    $playHref .= '?difficulty=' . rawurlencode($playDiff);
-                    // Flappy, Stack und Sudoku starten den Boss über ?boss=1.
-                    if ($playDiff === 'boss') $playHref .= '&boss=1';
-                }
+                $playQuery = [];
+                if ($playDiff !== '') $playQuery[] = 'difficulty=' . rawurlencode($playDiff);
+                if (($game['game_key'] ?? '') === 'snake') $playQuery[] = 'variant=' . rawurlencode($variant);
+                if ($playQuery) $playHref .= '?' . implode('&', $playQuery);
+                // Flappy, Stack und Sudoku starten den Boss über ?boss=1.
+                if ($playDiff === 'boss') $playHref .= '&boss=1';
             }
             ?>
             <div class="empty-state">
@@ -452,7 +477,7 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                 <strong>Deine Position</strong>
                 <span>
                     <?php if ($board === 'game'): ?>
-                        in <?= e($game['name']) ?><?= valid_difficulty($difficulty, $allowBoss) ? ' (' . difficulty_label($difficulty) . ')' : '' ?>
+                        in <?= e($game['name']) ?><?= ($game['game_key'] ?? '') === 'snake' ? ' · ' . e(snake_variant_label($variant)) : '' ?><?= valid_difficulty($difficulty, $allowBoss) ? ' (' . difficulty_label($difficulty) . ')' : '' ?>
                     <?php else: ?>
                         mit <?= nf($user['total_points']) ?> Punkten<?= $sortKey !== 'points' ? ' · sortiert nach ' . e($sortCols[$sortKey]) : '' ?>
                     <?php endif; ?>

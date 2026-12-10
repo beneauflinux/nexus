@@ -194,6 +194,27 @@ function eval_achievement_condition(PDO $pdo, int $userId, string $type, int $va
                           [$userId, $key]);
         return $n >= $value;
     }
+    // Höchster Wert einer Spielversion, z. B. "variantmax:snake:original".
+    if (str_starts_with($type, 'variantmax:')) {
+        $rest = substr($type, strlen('variantmax:'));
+        $parts = explode(':', $rest, 2);
+        if (count($parts) !== 2 || $parts[0] === '' || $parts[1] === '') return false;
+        $n = (int)db_val(
+            'SELECT COALESCE(MAX(gs.score_value), 0)
+               FROM game_scores gs JOIN games g ON g.id = gs.game_id
+              WHERE gs.user_id = ? AND g.game_key = ? AND gs.variant = ?',
+            [$userId, $parts[0], $parts[1]]
+        );
+        return $n >= $value;
+    }
+    // Summe aller Werte eines Spiels, z. B. "sumscore:snake" für 500 Futter.
+    if (str_starts_with($type, 'sumscore:')) {
+        $key = substr($type, strlen('sumscore:'));
+        $n = (int)db_val('SELECT COALESCE(SUM(gs.score_value), 0) FROM game_scores gs JOIN games g ON g.id = gs.game_id
+                          WHERE gs.user_id = ? AND g.game_key = ?',
+                          [$userId, $key]);
+        return $n >= $value;
+    }
     return false;
 }
 
@@ -249,7 +270,12 @@ function unlock_achievement(PDO $pdo, int $userId, string $achKey, string $reaso
  */
 function achievement_game_key(string $conditionType): ?string
 {
-    foreach (['gameplays:', 'gamecount_hard:', 'gamecount:', 'gamemaxscore:', 'auxmax:', 'boss:', 'bossmax:'] as $prefix) {
+    // variantmax:<key>:<version> – das Spiel steht vor dem zweiten Doppelpunkt.
+    if (str_starts_with($conditionType, 'variantmax:')) {
+        $parts = explode(':', substr($conditionType, strlen('variantmax:')), 2);
+        return $parts[0] !== '' ? $parts[0] : null;
+    }
+    foreach (['gameplays:', 'gamecount_hard:', 'gamecount:', 'gamemaxscore:', 'sumscore:', 'auxmax:', 'boss:', 'bossmax:'] as $prefix) {
         if (str_starts_with($conditionType, $prefix)) {
             $key = substr($conditionType, strlen($prefix));
             return $key !== '' ? $key : null;

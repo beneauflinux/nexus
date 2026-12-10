@@ -238,6 +238,11 @@ function daily_meta(string $gameKey, string $date, int $seed): array
     if (in_array($gameKey, ['blockfill', 'meowdoku', 'connect-tracks', 'flappy', 'wordle', 'sudoku', 'stack', 'snake'], true)) {
         $meta['seed'] = $seed;
     }
+    // Snake spielt die Tages-Challenge immer in der Original-Version,
+    // damit alle dieselben Bedingungen haben.
+    if ($gameKey === 'snake') {
+        $meta['variant'] = 'original';
+    }
     if ($gameKey === 'blockfill' || $gameKey === 'meowdoku' || $gameKey === 'connect-tracks') {
         $cfg = daily_config($gameKey);
         $meta['levels'] = [];

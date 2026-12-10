@@ -118,13 +118,19 @@ function apply_record_rewards(PDO $pdo, array $session, array $eval): array
         && ($session['score_direction'] ?? '') === 'desc';
     if (!$isBestDesc || !valid_difficulty($difficulty)) return $eval;
 
+    // Snake führt Original und Extra getrennt. Alle anderen Spiele haben
+    // genau eine Version und behalten damit den bisherigen Pfad.
+    $variant = $gameKey === 'snake'
+        ? snake_variant((string)($eval['variant'] ?? 'original'))
+        : 'original';
+
     // P zählt auch frühere Daily-Runden; die aktuelle Daily-Runde ist nur von
     // Multiplier und Allzeit-Bonus ausgeschlossen (E = false).
     $stmt = $pdo->prepare(
         'SELECT COALESCE(MAX(score_value), 0) FROM game_scores
-          WHERE user_id = ? AND game_id = ? AND difficulty = ? AND assisted = 0'
+          WHERE user_id = ? AND game_id = ? AND difficulty = ? AND variant = ? AND assisted = 0'
     );
-    $stmt->execute([$userId, $gameId, $difficulty]);
+    $stmt->execute([$userId, $gameId, $difficulty, $variant]);
     $previousBest = (int)$stmt->fetchColumn();
 
     $personal = $previousBest > 0 && $score > $previousBest;
@@ -138,9 +144,9 @@ function apply_record_rewards(PDO $pdo, array $session, array $eval): array
         'SELECT COALESCE(MAX(score_value), 0) AS world_best,
                 COALESCE(MAX(CASE WHEN user_id <> ? THEN score_value END), 0) AS other_best
            FROM game_scores
-          WHERE game_id = ? AND difficulty = ? AND assisted = 0'
+          WHERE game_id = ? AND difficulty = ? AND variant = ? AND assisted = 0'
     );
-    $stmt->execute([$userId, $gameId, $difficulty]);
+    $stmt->execute([$userId, $gameId, $difficulty, $variant]);
     $worldRow = $stmt->fetch();
     $worldBest = (int)($worldRow['world_best'] ?? 0);
     $otherBest = (int)($worldRow['other_best'] ?? 0);
@@ -332,11 +338,14 @@ function evaluate_and_award(string $token, array $result): array
         // Score-Eintrag soll trotzdem die komplette Runde zeigen.
         $earnedPoints = (int)($eval['already_points'] ?? 0) + (int)$eval['points'];
         $earnedXp     = (int)($eval['already_xp'] ?? 0) + (int)$eval['xp'];
+        $scoreVariant = $session['game_key'] === 'snake'
+            ? snake_variant((string)($eval['variant'] ?? 'original'))
+            : 'original';
         $pdo->prepare('INSERT INTO game_scores
-                          (user_id, game_id, difficulty, score_value, aux_value, won, assisted, points_earned, xp_earned, detail, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())')
+                          (user_id, game_id, difficulty, variant, score_value, aux_value, won, assisted, points_earned, xp_earned, detail, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())')
             ->execute([
-                $user['id'], $session['game_id'], $session['difficulty'],
+                $user['id'], $session['game_id'], $session['difficulty'], $scoreVariant,
                 $eval['score_value'], $eval['aux_value'],
                 $eval['won'] ? 1 : 0, $eval['assisted'] ?? 0, $earnedPoints, $earnedXp,
                 json_encode($eval['detail'], JSON_UNESCAPED_UNICODE),
@@ -441,7 +450,7 @@ function evaluate_and_award(string $token, array $result): array
         } elseif ($session['game_key'] === 'stack') {
             $response['bests'] = stack_personal_bests((int)$user['id']);
         } elseif ($session['game_key'] === 'snake') {
-            $response['bests'] = snake_personal_bests((int)$user['id']);
+            $response['bests'] = snake_personal_bests_all((int)$user['id']);
         } elseif ($session['game_key'] === 'g2048' || $session['game_key'] === 'blockblast') {
             $response['best'] = game_personal_best((int)$user['id'], (string)$session['game_key']);
         }
@@ -2164,6 +2173,8 @@ function score_stack(array $session, array $result, int $serverDuration): array
  *  4 = mindestens 50 Futter
  *  8 = Feld vollständig gefüllt
  * 16 = Boss besiegt
+ * 32 = Goldapfel gegessen (Extra)
+ * 64 = Regenbogen-Frucht gegessen (Extra)
  */
 function score_snake(array $session, array $result, int $serverDuration): array
 {
@@ -2179,9 +2190,12 @@ function score_snake(array $session, array $result, int $serverDuration): array
     $seed = validate_int($state['seed'] ?? null, 0, 4294967295, 'Seed');
     $difficulty = (string)($session['difficulty'] ?? 'medium');
     if ($difficulty !== 'boss' && !valid_difficulty($difficulty)) $difficulty = 'medium';
-    $cfg = snake_config($difficulty);
+    $variant = snake_variant((string)($state['variant'] ?? 'original'));
+    $isDaily = daily_session_date($session) !== null;
+    if ($isDaily) $variant = 'original';
+    $cfg = snake_config($difficulty, $variant);
 
-    if (daily_session_date($session) !== null) {
+    if ($isDaily) {
         $challenge = daily_challenge('snake');
         if (!$challenge || (int)$challenge['seed'] !== $seed) {
             json_error('Der Seed gehört nicht zur Tages-Challenge.', 422);
@@ -2208,7 +2222,7 @@ function score_snake(array $session, array $result, int $serverDuration): array
 
     if ($serverDuration < 3) json_error('Ergebnis zu schnell eingereicht.');
 
-    $replay = snake_replay($seed, $moves, $difficulty);
+    $replay = snake_replay($seed, $moves, $difficulty, $variant);
     if (!$replay['ok']) {
         json_error('Ergebnis nicht nachvollziehbar: ' . $replay['error'] . '.', 422);
     }
@@ -2225,8 +2239,9 @@ function score_snake(array $session, array $result, int $serverDuration): array
     $won = $isBoss ? ($food >= $bossTarget) : ($food >= 10);
 
     // 10 Punkte je Futter, ab 20 Futter zusätzlich 20; die Stufe skaliert.
-    $points = (int)round(($food * 10 + ($food >= 20 ? 20 : 0)) * snake_points_factor($difficulty));
-    $points = max(0, min(300, $points));
+    // Extra-Gegenstände bringen einen kleinen Bonus obendrauf.
+    $bonus = (int)($replay['bonus'] ?? 0);
+    $points = snake_points($food, $bonus, $difficulty);
 
     $flags = 0;
     if ($food >= 10) $flags |= 1;
@@ -2234,6 +2249,8 @@ function score_snake(array $session, array $result, int $serverDuration): array
     if ($food >= 50) $flags |= 4;
     if (!empty($replay['filled'])) $flags |= 8;
     if ($won && $isBoss) $flags |= 16;
+    if ((int)($replay['gold'] ?? 0) > 0) $flags |= 32;
+    if ((int)($replay['rainbow'] ?? 0) > 0) $flags |= 64;
 
     // Boss behält den bisherigen Medium-Fallback und den per-game Vergleich;
     // Normal-/Daily-Runden werden ausschließlich vom zentralen Helper bewertet.
@@ -2242,8 +2259,8 @@ function score_snake(array $session, array $result, int $serverDuration): array
         $prevBest = (int)db_val(
             'SELECT COALESCE(MAX(gs.score_value), 0) FROM game_scores gs
                JOIN games g ON g.id = gs.game_id
-              WHERE gs.user_id = ? AND g.game_key = "snake" AND gs.difficulty = ?',
-            [(int)$session['user_id'], 'medium']
+              WHERE gs.user_id = ? AND g.game_key = "snake" AND gs.difficulty = ? AND gs.variant = ?',
+            [(int)$session['user_id'], 'medium', $variant]
         );
         $personalBest = $prevBest > 0 && $food > $prevBest;
     }
@@ -2254,18 +2271,22 @@ function score_snake(array $session, array $result, int $serverDuration): array
         'score_value' => $food,
         'aux_value'   => $flags,
         'won'         => $won,
-        'reason'      => 'Snake: ' . $food . ' Futter' . ($isBoss ? ' (Boss)' : ''),
+        'reason'      => 'Snake: ' . $food . ' Futter' . ($variant === 'extra' ? ' (Extra)' : '') . ($isBoss ? ' (Boss)' : ''),
         'detail'      => [
             'food' => $food, 'length' => (int)$replay['length'],
             'ticks' => $ticks, 'duration' => (int)ceil($ticks / max(1, (int)$cfg['tps'])),
             'died' => (bool)$replay['died'], 'filled' => (bool)$replay['filled'],
             'limit' => (bool)($replay['limit'] ?? false),
             'seed' => $seed, 'difficulty' => $difficulty,
+            'variant' => $variant, 'bonus' => $bonus,
+            'gold' => (int)($replay['gold'] ?? 0),
+            'rainbow' => (int)($replay['rainbow'] ?? 0),
             'boss' => $isBoss, 'boss_target' => $bossTarget, 'boss_elite' => $bossElite,
-            'daily' => daily_session_date($session) !== null, 'verified' => 'server',
+            'daily' => $isDaily, 'verified' => 'server',
         ],
         'outcome'     => $won ? 'win' : 'loss',
         'personal_best' => $personalBest,
+        'variant'     => $variant,
     ];
 }
 

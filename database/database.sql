@@ -195,6 +195,7 @@ CREATE TABLE game_scores (
   user_id       INT UNSIGNED    NOT NULL,
   game_id       INT UNSIGNED    NOT NULL,
   difficulty    ENUM('easy','medium','hard','boss') NOT NULL DEFAULT 'easy',
+  variant       VARCHAR(16)     NOT NULL DEFAULT 'original', -- Spielversion (Snake: original/extra)
   score_value   INT             NOT NULL DEFAULT 0,   -- Leaderboard-Wert (Zeit, Punkte, Score)
   aux_value     INT             NULL,                 -- Zusatzmetrik (z.B. höchste 2048-Kachel)
   won           TINYINT(1)      NOT NULL DEFAULT 0,
@@ -208,6 +209,7 @@ CREATE TABLE game_scores (
   CONSTRAINT fk_scores_game FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE CASCADE,
   KEY idx_scores_user_game (user_id, game_id),
   KEY idx_scores_lb (game_id, difficulty, score_value),
+  KEY idx_scores_lb_variant (game_id, variant, difficulty, score_value),
   KEY idx_scores_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -649,9 +651,15 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('boss_all', 'Boss-Bezwinger', 'Besiege Sudoku sowie 100 Röhren Flattervogel, 100 Blöcke Stack Tower und 100 Futter Snake im Boss-Modus.', '🏆', 'bossall', 1, 500, 500, 86),
 ('snake_first',      'Erste Schlange',      'Spiele deine erste Runde Snake.',                       '🐍', 'gameplays:snake',     1,  30,  30, 87),
 ('snake_10',         'Zehn Bissen',         'Sammle in einer Runde 10 Futter.',                      '🍎', 'gamemaxscore:snake', 10,  70,  70, 88),
-('snake_25',         'Lange Schlange',      'Sammle in einer Runde 25 Futter.',                      '📏', 'gamemaxscore:snake', 25, 120, 120, 89),
+('snake_25',         'Lange Schlange',      'Sammle in einer Runde 25 Futter.',                      '🍏', 'gamemaxscore:snake', 25, 120, 120, 89),
 ('boss_snake',       'Boss: Snake',         'Erreiche im Boss-Modus von Snake 20 Futter.',           '👹', 'boss:snake',          1, 150, 150, 90),
-('boss100_snake',    'Boss-Meister: Snake', 'Sammle im Boss-Modus von Snake 100 Futter.',            '👑', 'bossmax:snake',     100, 300, 300, 91)
+('boss100_snake',    'Boss-Meister: Snake', 'Sammle im Boss-Modus von Snake 100 Futter.',            '👑', 'bossmax:snake',     100, 300, 300, 91),
+('snake_50',         'Fünfzig Bissen',      'Sammle in einer Runde 50 Futter.',                       '🏆', 'gamemaxscore:snake', 50, 200, 200, 92),
+('snake_gold',       'Goldjäger',           'Sammle in der Extra-Version einen Goldapfel.',          '🌟', 'flagcount:snake:32',  1,  60,  60, 93),
+('snake_rainbow',    'Regenbogen',          'Sammle in der Extra-Version eine Regenbogen-Frucht.',   '🌈', 'flagcount:snake:64',  1, 100, 100, 94),
+('snake_purist',     'Purist',              'Sammle 25 Futter in der Original-Version.',             '🍃', 'variantmax:snake:original', 25, 150, 150, 95),
+('snake_extra25',    'Extra-Läufer',        'Sammle 25 Futter in der Extra-Version.',                '✨', 'variantmax:snake:extra', 25, 150, 150, 96),
+('snake_food500',    'Futtersammler',       'Sammle insgesamt 500 Futter in Snake.',                 '📦', 'sumscore:snake',    500, 250, 250, 97)
 ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description),
   icon = VALUES(icon), condition_type = VALUES(condition_type), condition_value = VALUES(condition_value),
   points_reward = VALUES(points_reward), xp_reward = VALUES(xp_reward), sort_order = VALUES(sort_order);

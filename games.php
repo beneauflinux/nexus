@@ -26,6 +26,7 @@ if ($user) {
                 MAX(gs.score_value) AS max_v, MIN(gs.score_value) AS min_v, SUM(gs.points_earned) AS sum_v
            FROM game_scores gs JOIN games g ON g.id = gs.game_id
           WHERE gs.user_id = ? AND (g.game_key <> "sudoku" OR gs.assisted = 0)
+            AND (g.game_key <> "snake" OR gs.variant = "original")
           GROUP BY g.id',
         [$user['id']]
     )->fetchAll();
@@ -37,6 +38,28 @@ if ($user) {
             $myBests[$r['id']] = ['label' => $r['score_label'], 'value' => (int)$r['min_v']];
         } else {
             $myBests[$r['id']] = ['label' => $r['score_label'], 'value' => (int)$r['max_v']];
+        }
+    }
+
+    // Snake zeigt beide Versionen kompakt auf der Karte, damit
+    // Extra-Bestwerte nicht unsichtbar werden.
+    $snakeGame = db_row('SELECT id, score_label FROM games WHERE game_key = "snake"');
+    if ($snakeGame) {
+        $snakeRows = dbq(
+            'SELECT variant, MAX(score_value) AS best
+               FROM game_scores WHERE user_id = ? AND game_id = ?
+              GROUP BY variant',
+            [$user['id'], (int)$snakeGame['id']]
+        )->fetchAll();
+        $snakeParts = [];
+        foreach ($snakeRows as $snakeRow) {
+            $snakeParts[snake_variant((string)($snakeRow['variant'] ?? 'original'))] = (int)($snakeRow['best'] ?? 0);
+        }
+        if ($snakeParts) {
+            $bits = [];
+            if (isset($snakeParts['original'])) $bits[] = 'Orig. ' . nf($snakeParts['original']);
+            if (isset($snakeParts['extra'])) $bits[] = 'Extra ' . nf($snakeParts['extra']);
+            $myBests[(int)$snakeGame['id']] = ['label' => $snakeGame['score_label'], 'value' => implode(' · ', $bits)];
         }
     }
 
@@ -178,7 +201,7 @@ page_header([
              data-initial-q="<?= e($initialQuery) ?>">
             <?php foreach ($games as $g):
                 $best = $myBests[$g['id']] ?? null;
-                $bestText = $best ? nf($best['value']) : null;
+                $bestText = $best ? (is_string($best['value']) ? $best['value'] : nf($best['value'])) : null;
                 if ($best && $g['game_key'] === 'sudoku') $bestText = format_time((int)$best['value']);
                 $haystack = mb_strtolower($g['name'] . ' ' . $g['description'] . ' ' . $g['category']);
             ?>
