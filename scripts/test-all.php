@@ -5,10 +5,10 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 22 Gruppen: zuerst die internen Anker, die Quest-Rotation
+ * Der Lauf umfasst 23 Gruppen: zuerst die internen Anker, die Quest-Rotation
  * und die Replay-Tests der Extra-Chancen, danach die Ablauftests:
  *
- *   - Smoke, Reversi, Admin-Login und Ledger-Korrektur,
+ *   - Smoke, Kontakt, Reversi, Admin-Login und Ledger-Korrektur,
  *   - Passwort-Reset, Labyrinth, Shop und Newsletter,
  *   - Kronendoku, Gleiswerk und ihre Belohnungspfade,
  *   - Snake-Simulation und Snake-E2E,
@@ -187,6 +187,7 @@ $tests = [
     ['Snake (E2E)',         'scripts/snake-e2e-test.php'],
     ['Snake (Browser)',     'scripts/snake-browser-test.php'],
     ['Reversi 1v1',         'scripts/reversi-vs-test.php'],
+    ['Kontakt',             'scripts/contact-test.php'],
     ['Admin-Login',         'scripts/admin-login-test.php'],
     ['Ledger-Korrektur',    'scripts/admin-ledger-fix-test.php'],
     ['Passwort-Reset',      'scripts/password-reset-test.php'],

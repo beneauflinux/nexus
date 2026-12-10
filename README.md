@@ -399,6 +399,14 @@ Alle Zeitstempel, die **vor** dieser Umstellung geschrieben wurden, stehen desha
 └── sw.js           Service Worker
 ```
 
+## Kontakt
+
+- Das öffentliche Kontaktformular liegt unter `kontakt.php`. Gäste und angemeldete Nutzer können direkt eine Anfrage senden. Angemeldete Nutzer bekommen Name und E-Mail vorbefüllt.
+- Anfragen werden in `contact_requests` gespeichert und im Admin-Bereich unter `admin/kontakt.php` angezeigt. Der Tab zeigt neue Anfragen mit Zähler; Öffnen markiert sie als gelesen, danach kann der Admin sie als erledigt markieren, wieder öffnen oder löschen. Antworten laufen über den `mailto:`-Link des Absenders.
+- Das Formular prüft alle Angaben serverseitig, nutzt CSRF, einen Honeypot, eine Mindestzeit und ein Limit von drei Anfragen pro Stunde bzw. einer pro Minute pro IP-Hash. Die Best-Effort-Mail an `info@duopen.de` enthält nur die Anfrage-ID und den Admin-Link, keine Kontaktdaten oder Nachricht; die Anfrage bleibt auch bei einem Mailfehler gespeichert.
+- Die IP wird nur als SHA-256-Hash gespeichert. Der Hash wird nach 30 Tagen geleert, erledigte Anfragen werden nach 180 Tagen gelöscht, nicht erledigte spätestens nach 365 Tagen. Das Aufräumen läuft zusätzlich über `php scripts/contact-cleanup.php` (z. B. täglich per Plesk-Cron).
+- Nach dem Deploy `php scripts/migrate.php` ausführen. Der Ablauf wird mit `NEXUS_TEST_DB=1 php scripts/contact-test.php [URL]` geprüft und läuft im Gesamttest mit.
+
 ## Sicherheit
 
 - `includes/config.php` niemals committen oder weitergeben.

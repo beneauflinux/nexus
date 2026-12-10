@@ -12,13 +12,14 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
 <div class="container section legal-page">
     <div class="section-head">
         <h1>Datenschutzerklärung</h1>
-        <p class="sub">Informationen zur Verarbeitung personenbezogener Daten (DSGVO) · Stand: 06.12.2026</p>
+        <p class="sub">Informationen zur Verarbeitung personenbezogener Daten (DSGVO) · Stand: 10.12.2026</p>
     </div>
     <div class="card legal-card">
         <h2>1. Verantwortlicher</h2>
         <p>
             <?= legal_operator_html() ?><br>
-            E-Mail: <?= legal_contact_link() ?>
+            E-Mail: <?= legal_contact_link() ?><br>
+            <?= legal_contact_page_link('Zum Kontaktformular') ?>
         </p>
 
         <h2>2. Geltungsbereich und Mindestalter</h2>
@@ -38,6 +39,7 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
             <li><b>Soziale Daten:</b> Freundschaften, Spieleinladungen und Partien mit anderen Nutzern.</li>
             <li><b>Technische Daten:</b> Zeitpunkt der letzten Aktivität (Online-Anzeige). Zur Abwehr von Login-Angriffen speichern wir fehlgeschlagene Login-Versuche mit IP-Adresse und Zeitpunkt für maximal 24 Stunden. Server- und Fehlerprotokolle können technisch bedingt IP-Adressen enthalten und werden nur zur Sicherheit und Fehleranalyse verarbeitet.</li>
             <li><b>Newsletter:</b> Wenn du dich in den Einstellungen freiwillig für den Newsletter entscheidest: E-Mail-Adresse, Status (angefragt, aktiv oder abgemeldet), Zeitpunkt der Anmeldung, der letzten Bestätigungsmail, der Bestätigung und der Abmeldung, Status und Zeitpunkte der Willkommensmail einschließlich Fehlversuchen sowie die IP-Adresse, von der die Anmeldung ausgelöst wurde, zum Nachweis deiner Einwilligung. Der Versand erfolgt über das Postfach <code>newsletter@duopen.de</code>. Der Bestätigungslink ist 30 Tage gültig. Nach der Bestätigung senden wir einmalig eine Willkommensmail.</li>
+            <li><b>Kontaktanfragen:</b> Wenn du das Kontaktformular nutzt: Name, E-Mail-Adresse, gewähltes Thema, Betreff, Nachricht, Zeitpunkt der Anfrage und ein pseudonymer Hash deiner IP-Adresse zur Abwehr von Missbrauch. Die Angaben nutzen wir ausschließlich zur Bearbeitung deiner Anfrage. Der IP-Hash wird nach 30 Tagen geleert; erledigte Anfragen werden spätestens nach 6 Monaten, nicht erledigte Anfragen spätestens nach 12 Monaten nach Eingang gelöscht, sofern keine gesetzlichen Aufbewahrungspflichten bestehen. Bei Löschung deines Kontos werden verknüpfte Kontaktanfragen ebenfalls gelöscht.</li>
             <li><b>Lokale Browserdaten:</b> Für Gäste werden Spielstände, Bestwerte und Einstellungen im <code>localStorage</code> deines Browsers gespeichert. Diese Daten verbleiben auf deinem Gerät und werden nicht an uns übertragen.</li>
         </ul>
 
@@ -88,8 +90,8 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
 
         <h2>6. Rechtsgrundlagen</h2>
         <ul>
-            <li><b>Art. 6 Abs. 1 lit. b DSGVO:</b> Account, Spielbetrieb, Spielstände, Punkte, Freundschaften und 1v1-Partien – erforderlich für die von dir genutzte Plattform.</li>
-            <li><b>Art. 6 Abs. 1 lit. f DSGVO:</b> Login-Schutz, Fehlerprotokolle und Missbrauchsprävention – berechtigtes Interesse an einem sicheren Betrieb.</li>
+            <li><b>Art. 6 Abs. 1 lit. b DSGVO:</b> Account, Spielbetrieb, Spielstände, Punkte, Freundschaften, 1v1-Partien sowie Kontaktanfragen zu deinem Konto – erforderlich für die von dir genutzte Plattform.</li>
+            <li><b>Art. 6 Abs. 1 lit. f DSGVO:</b> Login-Schutz, Fehlerprotokolle, Missbrauchsprävention und die Bearbeitung allgemeiner Kontaktanfragen – berechtigtes Interesse an einem sicheren Betrieb und an der Beantwortung von Anfragen.</li>
             <li><b>Art. 6 Abs. 1 lit. a DSGVO:</b> anonyme Nutzungsstatistik und Newsletter – ausschließlich auf Grundlage deiner ausdrücklichen Einwilligung. Diese kannst du jederzeit mit Wirkung für die Zukunft widerrufen.</li>
             <li><b>Art. 6 Abs. 1 lit. c DSGVO:</b> Aufbewahrung, soweit gesetzliche Pflichten bestehen.</li>
         </ul>
@@ -130,6 +132,7 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
             <li><b>Account- und Spieldaten:</b> solange dein Account besteht. Bei Löschung des Accounts werden die zugehörigen Daten entfernt.</li>
             <li><b>Geburtsdatum und Einwilligungszeitpunkte:</b> solange der Account besteht, um die Altersfreigabe und die Einwilligung nachweisen zu können.</li>
             <li><b>Newsletter:</b> E-Mail-Adresse und Einwilligungs-IP werden bis zur Abmeldung gespeichert. Bei einer Abmeldung werden beide gelöscht; Status und Abmeldezeitpunkt bleiben bis zur Löschung des Kontos, damit kein weiterer Versand erfolgt. Nicht bestätigte Anmeldungen werden nach 30 Tagen spätestens bei der nächsten Newsletter-Anmeldung oder beim nächsten Admin-Versand gelöscht. Mit der Löschung des Kontos wird auch der Newsletter-Datensatz entfernt.</li>
+            <li><b>Kontaktanfragen:</b> bis zur Erledigung, höchstens 12 Monate nach Eingang. Erledigte Anfragen werden spätestens nach 6 Monaten gelöscht; der IP-Hash wird nach 30 Tagen geleert. Bei Löschung deines Kontos werden verknüpfte Anfragen sofort gelöscht.</li>
             <li><b>Statistik-Rohdaten:</b> maximal 90 Tage; danach anonyme Tages-Aggregate ohne Personenbezug.</li>
             <li><b>Login-Sperrversuche:</b> maximal 24 Stunden.</li>
             <li><b>Session-Cookie:</b> bis zum Schließen des Browsers. <b>Remember-Me-Cookie:</b> 30 Tage.</li>
@@ -158,7 +161,7 @@ page_header(['title' => 'Datenschutz – ' . APP_NAME]);
         <p>
             Für die Löschung kannst du direkt die Funktion in den Einstellungen nutzen (siehe Abschnitt 10).
             Wende dich für Auskunft, Berichtigung oder Löschung ansonsten einfach per E-Mail an
-            <?= legal_contact_link() ?>.
+            <?= legal_contact_link() ?> oder nutze das <?= legal_contact_page_link() ?>.
             Zuständige Aufsichtsbehörde ist das Bayerische Landesamt für Datenschutzaufsicht
             (BayLDA), Promenade 18, 91522 Ansbach.
         </p>

@@ -72,7 +72,7 @@ try {
 
 $requiredTables = ['users', 'user_stats', 'games', 'game_scores', 'game_saves', 'game_sessions',
                    'point_transactions', 'xp_transactions', 'friendships', 'remember_tokens',
-                   'login_attempts', 'achievements', 'user_achievements', 'leaderboard_cache',
+                   'login_attempts', 'contact_requests', 'achievements', 'user_achievements', 'leaderboard_cache',
                    'game_rooms', 'game_invitations', 'game_participants', 'multiplayer_matches',
                    'chess_ratings', 'chess_rating_history', 'analytics_pageviews', 'analytics_daily',
                    'daily_challenges', 'daily_attempts', 'user_daily_streaks', 'user_quest_claims',

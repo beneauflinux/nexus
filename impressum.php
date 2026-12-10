@@ -21,7 +21,8 @@ page_header(['title' => 'Impressum – ' . APP_NAME]);
         <p><?= legal_operator_html() ?></p>
 
         <h2>Kontakt</h2>
-        <p>E-Mail: <?= legal_contact_link() ?></p>
+        <p>E-Mail: <?= legal_contact_link() ?><br>
+        <?= legal_contact_page_link('Zum Kontaktformular') ?></p>
 
         <h2>Haftung für Inhalte</h2>
         <p>

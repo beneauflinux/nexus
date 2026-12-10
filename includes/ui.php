@@ -308,14 +308,20 @@ function admin_subnav(string $active): string
     $items = [
         ['index', 'Übersicht', 'home', 'admin/index.php'],
         ['users', 'Nutzer', 'users', 'admin/users.php'],
+        ['contact', 'Kontakt', 'mail', 'admin/kontakt.php'],
         ['newsletter', 'Newsletter', 'mail', 'admin/newsletter.php'],
         ['analytics', 'Analyse', 'chart', 'admin/analytics.php'],
         ['store', 'Shop', 'store', 'admin/store.php'],
         ['check', 'System-Check', 'shield', 'admin/check.php'],
     ];
+    $newContacts = contact_new_count();
     $html = '<div class="admin-subnav">';
     foreach ($items as [$key, $label, $ico, $path]) {
         $inner = icon($ico, 14) . ' ' . e($label);
+        if ($key === 'contact' && $newContacts > 0) {
+            $inner .= ' <span class="admin-subnav-count" aria-label="'
+                . e(nf($newContacts)) . ' neue Kontaktanfragen">' . nf($newContacts) . '</span>';
+        }
         // Reine Tabs statt Buttons: Ein Button-Rahmen wird von der
         // Grundlinie der Leiste unten abgeschnitten.
         $html .= $key === $active

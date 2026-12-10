@@ -221,6 +221,7 @@ function page_footer(): void
                         <a href="<?= url('impressum.php') ?>">Impressum</a>
                         <a href="<?= url('nutzungsbedingungen.php') ?>">Nutzungsbedingungen</a>
                         <a href="<?= url('datenschutz.php') ?>">Datenschutz</a>
+                        <a href="<?= url('kontakt.php') ?>">Kontakt</a>
                         <?php if (is_admin()): ?>
                         <a href="<?= url('check.php') ?>">System-Check</a>
                         <?php endif; ?>
@@ -234,6 +235,7 @@ function page_footer(): void
                 <a href="<?= url('impressum.php') ?>">Impressum</a>
                 <a href="<?= url('datenschutz.php') ?>">Datenschutz</a>
                 <a href="<?= url('nutzungsbedingungen.php') ?>">Nutzungsbedingungen</a>
+                <a href="<?= url('kontakt.php') ?>">Kontakt</a>
             </nav>
         </div>
     </div>

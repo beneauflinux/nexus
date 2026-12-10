@@ -15,6 +15,7 @@ $stats = [
     'sessions' => (int)db_val('SELECT COUNT(*) FROM game_sessions'),
     'scores'   => (int)db_val('SELECT COUNT(*) FROM game_scores'),
     'matches'  => (int)db_val('SELECT COUNT(*) FROM multiplayer_matches WHERE status = "finished"'),
+    'contact_new' => contact_new_count(),
 ];
 
 // ------------------------------------------------------------------ Letzte Registrierungen
@@ -88,6 +89,11 @@ page_header(['title' => 'Admin – ' . APP_NAME, 'nav' => 'admin']);
         <div class="stat-card"><span class="stat-icon"><?= icon('gamepad', 18) ?></span><span class="stat-value"><?= nf($stats['sessions']) ?></span><span class="stat-label">Spielstarts</span></div>
         <div class="stat-card"><span class="stat-icon"><?= icon('trophy', 18) ?></span><span class="stat-value"><?= nf($stats['scores']) ?></span><span class="stat-label">Ergebnisse</span></div>
         <div class="stat-card"><span class="stat-icon"><?= icon('target', 18) ?></span><span class="stat-value"><?= nf($stats['matches']) ?></span><span class="stat-label">1v1-Partien</span></div>
+        <a class="stat-card stat-card-link" href="<?= url('admin/kontakt.php?status=new') ?>" title="Offene Kontaktanfragen ansehen">
+            <span class="stat-icon"><?= icon('mail', 18) ?></span>
+            <span class="stat-value"><?= nf($stats['contact_new']) ?></span>
+            <span class="stat-label">Offene Kontaktanfragen</span>
+        </a>
     </div>
 
     <div class="card" style="margin-top:1rem;">

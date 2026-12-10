@@ -12,7 +12,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- Alte Tabellen entfernen (in FK-Abhängigkeits-Reihenfolge)
 -- --------------------------------------------------------------------------
 DROP TABLE IF EXISTS multiplayer_matches, game_participants, game_invitations,
-  newsletter_campaign_recipients, newsletter_campaigns, newsletter_subscribers, game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts, password_resets,
+  newsletter_campaign_recipients, newsletter_campaigns, newsletter_subscribers, game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts, contact_requests, password_resets,
   remember_tokens, friendships, xp_transactions, point_transactions, game_sessions,
   user_showcase, user_consumables, user_cosmetic_equipment, user_entitlements, store_catalog_overrides,
   chess_rating_history, chess_ratings, game_saves, game_scores, games, user_stats, users,
@@ -363,6 +363,34 @@ CREATE TABLE login_attempts (
   PRIMARY KEY (id),
   KEY idx_la_lookup (ip, username, attempted_at),
   KEY idx_la_time (attempted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Kontaktanfragen über das öffentliche Kontaktformular
+-- --------------------------------------------------------------------------
+CREATE TABLE contact_requests (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id     INT UNSIGNED    NULL DEFAULT NULL,
+  name        VARCHAR(120)    NOT NULL,
+  email       VARCHAR(190)    NOT NULL,
+  topic       VARCHAR(32)     NOT NULL DEFAULT 'general',
+  subject     VARCHAR(160)    NOT NULL,
+  message     TEXT            NOT NULL,
+  status      ENUM('new','read','done') NOT NULL DEFAULT 'new',
+  ip_hash     CHAR(64)        NOT NULL DEFAULT '',
+  created_at  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  read_at     DATETIME        NULL DEFAULT NULL,
+  handled_at  DATETIME        NULL DEFAULT NULL,
+  handled_by  INT UNSIGNED    NULL DEFAULT NULL,
+  PRIMARY KEY (id),
+  KEY idx_contact_status (status, created_at),
+  KEY idx_contact_ip (ip_hash, created_at),
+  KEY idx_contact_email (email),
+  KEY idx_contact_created (created_at),
+  CONSTRAINT fk_contact_user
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_contact_handler
+    FOREIGN KEY (handled_by) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------------------------

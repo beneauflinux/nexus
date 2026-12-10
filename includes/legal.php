@@ -26,10 +26,23 @@ function legal_contact_link(): string
     return '<a href="mailto:' . e(LEGAL_EMAIL) . '">' . e(LEGAL_EMAIL) . '</a>';
 }
 
+/** URL des öffentlichen Kontaktformulars. */
+function contact_page_url(): string
+{
+    return url('kontakt.php');
+}
+
+/** Link zum Kontaktformular für die Rechtstexte. */
+function legal_contact_page_link(string $label = 'Kontaktformular'): string
+{
+    return '<a href="' . e(contact_page_url()) . '">' . e($label) . '</a>';
+}
+
 /** Name, Anschrift und E-Mail als Block für die AGB. */
 function legal_contact_block_html(): string
 {
-    return legal_operator_html() . '<br>' . legal_contact_link();
+    return legal_operator_html() . '<br>' . legal_contact_link()
+        . '<br>' . legal_contact_page_link('Zum Kontaktformular');
 }
 
 /** Einwilligungstext für Registrierung und Bestandsnutzer-Popup. */

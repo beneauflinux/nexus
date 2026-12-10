@@ -11,7 +11,7 @@ page_header(['title' => 'Nutzungsbedingungen – ' . APP_NAME]);
 <div class="container section legal-page">
     <div class="section-head">
         <h1>Nutzungsbedingungen</h1>
-        <p class="sub">Regeln für die Nutzung von <?= e(APP_NAME) ?> · Stand: 06.12.2026</p>
+        <p class="sub">Regeln für die Nutzung von <?= e(APP_NAME) ?> · Stand: 10.12.2026</p>
     </div>
     <div class="card legal-card">
         <h2>1. Geltungsbereich</h2>
@@ -99,7 +99,7 @@ page_header(['title' => 'Nutzungsbedingungen – ' . APP_NAME]);
         <h2>9. Kündigung und Löschung des Accounts</h2>
         <p>
             Du kannst die Löschung deines Accounts jederzeit per E-Mail an
-            <?= legal_contact_link() ?> verlangen
+            <?= legal_contact_link() ?> oder über das <?= legal_contact_page_link() ?> verlangen
             oder sie selbst in den Einstellungen unter „Konto löschen“ auslösen.
             Diese Selbstlöschung wirkt <b>sofort und endgültig</b> – ohne Wartezeit und ohne Frist:
             Nach Bestätigung mit Passwort und dem Wort „LÖSCHEN“ wird der Account samt Punkten,
