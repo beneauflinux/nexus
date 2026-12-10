@@ -219,12 +219,14 @@ try {
         [$userId, $stackId]
     );
     $dailyToken = daily_start('stack');
-    $dailySession = db_row('SELECT id, state_json FROM game_sessions WHERE token = ?', [$dailyToken]);
+    $dailySession = db_row('SELECT id, difficulty, state_json FROM game_sessions WHERE token = ?', [$dailyToken]);
     $dailyState = json_decode((string)($dailySession['state_json'] ?? ''), true);
+    // Die Tages-Challenge rotiert die Stufe; der Replay folgt der Session.
+    $dailyDifficulty = (string)($dailySession['difficulty'] ?? 'medium');
     dbq('UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL 30 SECOND) WHERE token = ?', [$dailyToken]);
-    $dailyDrops = e2e_stack_drops((int)($dailyState['seed'] ?? 0), 2, 'medium');
-    $dailyReplay = stack_replay((int)($dailyState['seed'] ?? 0), $dailyDrops, 'medium');
-    $dailyBase = (int)round(((int)$dailyReplay['blocks'] * 6 + (int)$dailyReplay['perfect'] * 4) * 1.0);
+    $dailyDrops = e2e_stack_drops((int)($dailyState['seed'] ?? 0), 2, $dailyDifficulty);
+    $dailyReplay = stack_replay((int)($dailyState['seed'] ?? 0), $dailyDrops, $dailyDifficulty);
+    $dailyBase = (int)round(((int)$dailyReplay['blocks'] * 6 + (int)$dailyReplay['perfect'] * 4) * stack_points_factor($dailyDifficulty));
     $dailyExpected = $dailyBase + min(60, (int)floor($dailyBase * 0.2));
     $dailyResponse = evaluate_and_award($dailyToken, ['drops' => $dailyDrops]);
 

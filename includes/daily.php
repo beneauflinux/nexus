@@ -30,7 +30,6 @@ function daily_games(): array
         $catalog = [
         'blockfill' => [
             'label'        => 'Blockfill',
-            'difficulty'   => 'medium',
             'order'        => 'asc',
             'score_label'  => 'Zeit',
             'value_format' => 'time',
@@ -38,7 +37,6 @@ function daily_games(): array
         ],
         'meowdoku' => [
             'label'        => 'Kronendoku',
-            'difficulty'   => 'medium',
             'order'        => 'asc',
             'score_label'  => 'Zeit',
             'value_format' => 'time',
@@ -48,7 +46,6 @@ function daily_games(): array
         ],
         'connect-tracks' => [
             'label'        => 'Gleiswerk',
-            'difficulty'   => 'medium',
             'order'        => 'asc',
             'score_label'  => 'Zeit',
             'value_format' => 'time',
@@ -58,21 +55,18 @@ function daily_games(): array
         ],
         'flappy' => [
             'label'        => 'Flattervogel',
-            'difficulty'   => 'medium',
             'order'        => 'desc',
             'score_label'  => 'Röhren',
             'value_format' => 'number',
         ],
         'stack' => [
             'label'        => 'Stack Tower',
-            'difficulty'   => 'medium',
             'order'        => 'desc',
             'score_label'  => 'Blöcke',
             'value_format' => 'number',
         ],
         'sudoku' => [
             'label'        => 'Sudoku',
-            'difficulty'   => 'medium',
             'order'        => 'asc',
             'score_label'  => 'Zeit',
             'value_format' => 'time',
@@ -81,14 +75,12 @@ function daily_games(): array
         ],
         'wordle' => [
             'label'        => 'Wörtle',
-            'difficulty'   => 'medium',
             'order'        => 'asc',
             'score_label'  => 'Versuche',
             'value_format' => 'number',
         ],
         'connect-four' => [
             'label'        => 'Vier gewinnt',
-            'difficulty'   => 'medium',
             'order'        => 'desc',
             'score_label'  => 'Ergebnis',
             'value_format' => 'result',
@@ -112,6 +104,19 @@ function daily_games(): array
 function daily_config(string $gameKey): ?array
 {
     return daily_games()[$gameKey] ?? null;
+}
+
+/**
+ * Schwierigkeit einer Tages-Challenge: rotiert täglich zwischen Leicht,
+ * Mittel und Schwer. Boss ist bewusst ausgenommen – die Tages-Challenge
+ * bleibt eine faire Runde für alle.
+ */
+function daily_difficulty(string $date): string
+{
+    $levels = ['easy', 'medium', 'hard'];
+    $day = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+    $index = $day ? (int)$day->format('z') : (int)date('z', strtotime($date));
+    return $levels[$index % count($levels)];
 }
 
 /** Anzeige eines Daily-Werts (Zeit oder Zahl). */
@@ -212,7 +217,7 @@ function daily_challenge(string $gameKey): ?array
         dbq(
             'INSERT INTO daily_challenges (challenge_date, game_key, difficulty, seed, created_at)
              VALUES (?, ?, ?, ?, NOW())',
-            [$date, $gameKey, $cfg['difficulty'], random_int(0, 4294967295)]
+            [$date, $gameKey, daily_difficulty($date), random_int(0, 4294967295)]
         );
     } catch (PDOException $e) {
         // Paralleler Request hat die Zeile bereits angelegt – unten neu lesen.

@@ -3559,7 +3559,8 @@ try {
         (string)($stDaily['error'] ?? '')
     );
 
-    $stDailyDrops = smoke_stack_drops((int)($stDaily['seed'] ?? 0), 6, 'medium');
+    // Die Tages-Challenge rotiert die Stufe; Start-API und Session liefern sie.
+    $stDailyDrops = smoke_stack_drops((int)($stDaily['seed'] ?? 0), 6, (string)($stDaily['difficulty'] ?? 'medium'));
     dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 30 SECOND WHERE token = ?', [$stDailyToken]);
     $stDailySubmit = $clientA->api('POST', '/api/submit-score.php', ['token' => $stDailyToken, 'result' => ['drops' => $stDailyDrops]]);
     check('Daily gewertet', ($stDailySubmit['ok'] ?? false) === true, (string)($stDailySubmit['error'] ?? ''));

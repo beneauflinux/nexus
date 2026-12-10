@@ -478,6 +478,8 @@
       rewardHtml: Result.rewardHtml(awarded),
       note: note,
       actions: actions,
+      // Nach dem X zurück ins Startmenü: Stufe wählen und neue Runde starten.
+      onClose: function () { S.daily = false; toIdle(); },
     });
   }
 
@@ -541,6 +543,7 @@
         label: 'Normale Runde',
         onClick: function () { S.daily = false; toIdle(); },
       }],
+      onClose: function () { S.daily = false; toIdle(); },
     });
   }
 
