@@ -374,6 +374,8 @@
    * Gibt true zurück, wenn das Angebot angezeigt wurde.
    */
   function showReviveOffer() {
+    // Extra-Chance gibt es nur im Boss-Modus.
+    if (S.difficulty !== 'boss') return false;
     if (S.daily) return false;
     // Am Frame-Limit ist kein Platz mehr für eine Fortsetzung.
     if (S.cfg.max_frames > 0 && S.frame + 1 >= S.cfg.max_frames) return false;
@@ -412,6 +414,7 @@
   /** Nach der Extra-Chance weiterspielen: voller Block auf derselben Stufe. */
   function reviveRun(mark) {
     if (S.phase !== 'over' || S.revives.length >= 2) return;
+    if (S.difficulty !== 'boss') return;
     if (mark === 25) S.used25 = true;
     else if (mark === 60) S.used60 = true;
     else return;

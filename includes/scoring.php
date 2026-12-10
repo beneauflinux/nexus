@@ -1955,10 +1955,10 @@ function score_flappy(array $session, array $result, int $serverDuration): array
 
     if ($serverDuration < 3) json_error('Ergebnis zu schnell eingereicht.');
 
-    // Extra-Chancen: höchstens zwei. Die Tages-Challenge bleibt bei einem
-    // Versuch und wertet deshalb ohne Extra-Chancen.
+    // Extra-Chancen: höchstens zwei, nur im Boss-Modus. Die Tages-Challenge
+    // bleibt bei einem Versuch und wertet deshalb ohne Extra-Chancen.
     $revives = revive_frames($result['revives'] ?? null, (int)$cfg['max_frames']);
-    if (daily_session_date($session) !== null) $revives = [];
+    if ($difficulty !== 'boss' || daily_session_date($session) !== null) $revives = [];
 
     $replay = flappy_replay($seed, $list, $difficulty, $revives);
     if (!$replay['ok']) {
@@ -2080,10 +2080,10 @@ function score_stack(array $session, array $result, int $serverDuration): array
 
     if ($serverDuration < 3) json_error('Ergebnis zu schnell eingereicht.');
 
-    // Extra-Chancen: höchstens zwei. Die Tages-Challenge bleibt bei einem
-    // Versuch und wertet deshalb ohne Extra-Chancen.
+    // Extra-Chancen: höchstens zwei, nur im Boss-Modus. Die Tages-Challenge
+    // bleibt bei einem Versuch und wertet deshalb ohne Extra-Chancen.
     $revives = revive_frames($result['revives'] ?? null, (int)$cfg['max_frames']);
-    if (daily_session_date($session) !== null) $revives = [];
+    if ($difficulty !== 'boss' || daily_session_date($session) !== null) $revives = [];
 
     $replay = stack_replay($seed, $drops, $difficulty, $revives);
     if (!$replay['ok']) {
