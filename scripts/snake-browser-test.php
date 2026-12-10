@@ -111,7 +111,7 @@ function sb_chrome_start(string $chrome, int $port, string $profile, string $log
 
 function sb_page_target(int $port, string $log): string
 {
-    // In der CI startet Chrome langsamer als auf einem Arbeitsplatz.
+    // Etwas mehr Luft für langsame CI-Rechner.
     $deadline = microtime(true) + 30;
     while (microtime(true) < $deadline) {
         $ch = curl_init('http://127.0.0.1:' . $port . '/json/list');
@@ -306,6 +306,9 @@ try {
     $run = null;
     $roundAttempts = 3;
     for ($roundAttempt = 1; $roundAttempt <= $roundAttempts; $roundAttempt++) {
+        // Je Runde neu setzen: Sonst bewerten die Prüfungen unten ein
+        // Ergebnis aus einem früheren Anlauf.
+        $run = null;
         if ($roundAttempt > 1) {
             // Neue Spielseite: Die nächste Runde bekommt einen neuen Seed.
             $cdp->navigate($baseUrl . '/games/snake/?e2e=1&difficulty=hard&variant=extra', '/games/snake/');
@@ -407,7 +410,7 @@ try {
         . '   clearInterval(timer);'
         . '   window.__snakeRun = Object.assign({ done: true, score: st.score, ticks: st.ticks, seed: st.seed,'
         . '     difficulty: st.difficulty, variant: st.variant, moves: st.moves, bonus: st.bonus,'
-        . '     gold: st.gold, rainbow: st.rainbow }, extra || {});'
+        . '     gold: st.gold, rainbow: st.rainbow, target: TARGET }, extra || {});'
         . ' }'
         . ' timer = setInterval(function () {'
         . '   var st;'
@@ -439,9 +442,10 @@ try {
             }
             break;
         }
-        // Ab 20 Futter sind Goldapfel und Regenbogen-Frucht im Plan. Eine
-        // kürzere Runde sagt nichts über die Extra-Version aus.
-        if ((int)($run['score'] ?? 0) >= 20) break;
+        // Ab dem Ziel aus dem Autopiloten (20 Futter) liegen Goldapfel und
+        // Regenbogen-Frucht im Plan. Eine kürzere Runde sagt nichts über die
+        // Extra-Version aus.
+        if ((int)($run['score'] ?? 0) >= (int)($run['target'] ?? 20)) break;
         echo "  … Runde {$roundAttempt}: nur " . (int)($run['score'] ?? 0)
             . " Futter – nächster Versuch.\n";
     }
