@@ -5,6 +5,7 @@
  *  - einheitliche Darstellung von Ergebnis, Statistiken, Belohnung und Aktionen
  *  - Fokus wandert in den Dialog, bleibt dort und kehrt danach zurück
  *  - Hintergrund wird inert; die Seite scrollt nicht weiter
+ *  - × oben rechts schließt den Hub
  *  - Rangliste, Tagesrangliste und Gast-Hinweis kommen aus einer Quelle
  *
  * Verwendung:
@@ -23,7 +24,7 @@
  *     actions: [{ label: 'Neues Spiel', variant: 'primary', onClick: … }],
  *     autoActions: true,          // Rangliste/Daily/Gast/Übersicht anhängen
  *     mount: element,             // z. B. Fullscreen-Bühne; Standard body
- *     dismissible: false          // Escape schließt Ergebnisse nicht versehentlich
+ *     dismissible: false          // Escape und X bleiben gesperrt (z. B. Extra-Chance)
  *   });
  *
  *   GameResult.hide();
@@ -228,6 +229,7 @@
   function show(opts) {
     opts = opts || {};
     if (active) active.close(false);
+    const closable = opts.dismissible !== false;
 
     const mount = opts.mount && document.contains(opts.mount) ? opts.mount : document.body;
     const previousFocus = document.activeElement;
@@ -240,6 +242,7 @@
       '<section class="result-hub" role="dialog" aria-modal="true" ' +
       'aria-labelledby="result-hub-title" aria-describedby="result-hub-sub" tabindex="-1" ' +
       'data-tone="' + (opts.tone || 'neutral') + '">' +
+      (closable ? '  <button type="button" class="result-hub-close" aria-label="Ergebnis schließen">✕</button>' : '') +
       '  <div class="result-hub-icon" aria-hidden="true">' + iconFor(opts.tone) + '</div>' +
       '  <p class="result-hub-kicker"></p>' +
       '  <h2 id="result-hub-title"></h2>' +
@@ -318,6 +321,11 @@
         if (target && document.contains(target)) target.focus({ preventScroll: true });
       }
       if (typeof opts.onClose === 'function') opts.onClose();
+    }
+
+    const closeButton = backdrop.querySelector('.result-hub-close');
+    if (closeButton) {
+      closeButton.addEventListener('click', function () { close(true); });
     }
 
     function focusables() {

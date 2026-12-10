@@ -90,6 +90,7 @@ html {
   scroll-behavior: smooth;
   scroll-padding-top: calc(var(--nav-h) + 20px);
   -webkit-text-size-adjust: 100%;
+  touch-action: manipulation; /* kein Doppeltipp-Zoom, Pinch bleibt erlaubt */
 }
 
 body {
@@ -875,6 +876,11 @@ select.input { cursor: pointer; }
   visibility: visible;
   pointer-events: auto;
   transform: none;
+  animation: feature-slide-in 0.6s cubic-bezier(0.22, 0.7, 0.2, 1) both;
+}
+@keyframes feature-slide-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.99); }
+  to { opacity: 1; transform: none; }
 }
 .hero-controls {
   display: none;
@@ -977,6 +983,7 @@ select.input { cursor: pointer; }
 
 @media (prefers-reduced-motion: reduce) {
   .feature-slide { transition: none; transform: none; }
+  .feature-slide.is-active { animation: none; }
   .hero-dot::before { transition: none; }
 }
 
@@ -1516,6 +1523,7 @@ select.input { cursor: pointer; }
 }
 .result-hub-backdrop[hidden] { display: none !important; }
 .result-hub {
+  position: relative;
   width: min(460px, 100%);
   margin: auto;
   padding: 28px;
@@ -1528,6 +1536,26 @@ select.input { cursor: pointer; }
   outline: none;
 }
 .result-hub:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 3px; }
+.result-hub-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.result-hub-close:hover { background: var(--surface-2); color: var(--text); }
+.result-hub-close:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
 .result-hub-icon {
   display: grid;
   place-items: center;
