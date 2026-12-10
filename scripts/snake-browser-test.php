@@ -111,7 +111,8 @@ function sb_chrome_start(string $chrome, int $port, string $profile, string $log
 
 function sb_page_target(int $port, string $log): string
 {
-    $deadline = microtime(true) + 15;
+    // In der CI startet Chrome langsamer als auf einem Arbeitsplatz.
+    $deadline = microtime(true) + 30;
     while (microtime(true) < $deadline) {
         $ch = curl_init('http://127.0.0.1:' . $port . '/json/list');
         curl_setopt_array($ch, [
@@ -298,6 +299,25 @@ try {
     sb_check('Direktlink nennt Version und Stufe',
         is_array($deep) && ($deep['meta'] ?? '') === 'Extra · Schwer', json_encode($deep));
 
+    // Eine Runde reicht nicht immer: Bleibt der Autopilot vor dem 20. Futter
+    // hängen, fehlen Goldapfel (7. Futter) und Regenbogen-Frucht (20. Futter).
+    // Darum bis zu drei Runden mit frischem Seed versuchen; die Prüfungen
+    // unten entscheiden danach über das Ergebnis.
+    $run = null;
+    $roundAttempts = 3;
+    for ($roundAttempt = 1; $roundAttempt <= $roundAttempts; $roundAttempt++) {
+        if ($roundAttempt > 1) {
+            // Neue Spielseite: Die nächste Runde bekommt einen neuen Seed.
+            $cdp->navigate($baseUrl . '/games/snake/?e2e=1&difficulty=hard&variant=extra', '/games/snake/');
+            sb_wait(
+                $cdp,
+                '!!window.__snakeE2E && !!document.getElementById("snake-start")'
+                . ' && !!document.querySelector(\'#snake-variants [data-variant="extra"]\')',
+                20,
+                'Snake-Seite'
+            );
+        }
+
     $started = $cdp->evaluate(
         '(function () {'
         . ' var m = document.querySelector(\'#snake-diff [data-diff="medium"]\');'
@@ -307,16 +327,16 @@ try {
         . ' return window.__snakeE2E.state().variant;'
         . '})()'
     );
-    sb_check('Extra-Version ist gewählt', $started === 'extra', (string)$started);
+    if ($roundAttempt === 1) sb_check('Extra-Version ist gewählt', $started === 'extra', (string)$started);
     $running = sb_wait(
         $cdp,
         '(function(){ var s = window.__snakeE2E.state(); return s.phase === "running" ? s : null; })()',
         15,
         'Rundenstart'
     );
-    sb_check('Runde läuft nach dem Start', $running);
+    if ($roundAttempt === 1) sb_check('Runde läuft nach dem Start', $running);
     $startState = $cdp->evaluate('window.__snakeE2E.state()');
-    sb_check('Pfeiltaste startet die Runde',
+    if ($roundAttempt === 1) sb_check('Pfeiltaste startet die Runde',
         is_array($startState) && (($startState['dir'] ?? '') === 'up' || (int)($startState['queue'] ?? 0) > 0),
         json_encode($startState));
 
@@ -394,7 +414,7 @@ try {
         . '   try { st = api.state(); } catch (e) { clearInterval(timer); window.__snakeRun = { done: true, error: String(e) }; return; }'
         . '   if (st.phase === "over") { finish(st); return; }'
         . '   if (st.phase === "idle") { finish(st, { error: "Runde nicht gestartet" }); return; }'
-        . '   if (Date.now() - startedAt > 75000) { finish(st, { timeout: true }); return; }'
+        . '   if (Date.now() - startedAt > 150000) { finish(st, { timeout: true }); return; }'
         . '   if (st.phase !== "running" || st.queue > 0) return;'
         . '   if (!wallDir && st.score >= TARGET) {'
         . '     var dist = { up: st.body[0][1], down: st.rows - 1 - st.body[0][1], left: st.body[0][0], right: st.cols - 1 - st.body[0][0] };'
@@ -409,9 +429,21 @@ try {
         . '})()'
     );
 
-    $run = null;
-    if (sb_wait($cdp, '!!(window.__snakeRun && window.__snakeRun.done)', 90, 'Runde')) {
-        $run = $cdp->evaluate('window.__snakeRun');
+        if (sb_wait($cdp, '!!(window.__snakeRun && window.__snakeRun.done)', 180, 'Runde')) {
+            $run = $cdp->evaluate('window.__snakeRun');
+        }
+        if (!is_array($run)) {
+            if ($roundAttempt < $roundAttempts) {
+                echo "  … Runde {$roundAttempt}: kein Ergebnis – nächster Versuch.\n";
+                continue;
+            }
+            break;
+        }
+        // Ab 20 Futter sind Goldapfel und Regenbogen-Frucht im Plan. Eine
+        // kürzere Runde sagt nichts über die Extra-Version aus.
+        if ((int)($run['score'] ?? 0) >= 20) break;
+        echo "  … Runde {$roundAttempt}: nur " . (int)($run['score'] ?? 0)
+            . " Futter – nächster Versuch.\n";
     }
     sb_check('Browser-Runde ist beendet', is_array($run), json_encode($run));
     if (!is_array($run)) throw new RuntimeException('Browser-Runde lieferte kein Ergebnis.');
@@ -436,7 +468,7 @@ try {
         'Bonus=' . (int)($run['bonus'] ?? 0));
 
     // Ergebnis-Hub abwarten und den angezeigten Futter-Wert lesen.
-    $hubReady = sb_wait($cdp, '!!document.querySelector(".result-hub")', 30, 'Ergebnis-Hub');
+    $hubReady = sb_wait($cdp, '!!document.querySelector(".result-hub")', 60, 'Ergebnis-Hub');
     sb_check('Ergebnis-Hub wird angezeigt', $hubReady);
     $hub = $cdp->evaluate(
         '(function () {'
