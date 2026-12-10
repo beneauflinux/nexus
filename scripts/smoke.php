@@ -2739,6 +2739,141 @@ HTML;
     }
 }
 
+/**
+ * Browser: Installationsbanner darf bei 390 px die Hero-Karte nicht überdecken.
+ *
+ * Der Test lädt die Startseite als Gast, fordert das Banner bei offenem
+ * Cookie-Hinweis an und misst die Überlappung mit der aktiven Hero-Karte –
+ * einmal solange der Hinweis offen ist und einmal nach dem Schließen.
+ *
+ * @return array{cookieOverlapPx:int,overlapPx:int,bannerVisible:bool,innerWidth:int}|array{error:string}|null
+ *         null = kein Browser gefunden
+ */
+function smoke_hero_install_banner(string $baseUrl): ?array
+{
+    $chrome = smoke_chrome();
+    if ($chrome === null) return null;
+
+    $port = smoke_cdp_free_port();
+    $profile = sys_get_temp_dir() . '/nx_smoke_hero_' . bin2hex(random_bytes(4));
+    $log = sys_get_temp_dir() . '/nx_smoke_hero_' . bin2hex(random_bytes(4)) . '.log';
+    @mkdir($profile, 0700, true);
+    $proc = null;
+    $cdp = null;
+
+    try {
+        $proc = smoke_cdp_start($chrome, $port, $profile, $log);
+        $cdp = new ChromeCdp(smoke_cdp_page_target($port, $log));
+        $cdp->call('Page.enable');
+        $cdp->call('Runtime.enable');
+        $cdp->call('Emulation.setDeviceMetricsOverride', [
+            'width' => 390,
+            'height' => 844,
+            'deviceScaleFactor' => 1,
+            'mobile' => true,
+        ]);
+        $cdp->call('Emulation.setTouchEmulationEnabled', [
+            'enabled' => true,
+            'maxTouchPoints' => 5,
+        ]);
+        $cdp->navigate($baseUrl . '/', '/');
+
+        $measure = <<<'JS'
+(() => {
+  const card = document.querySelector('.feature-slide.is-active');
+  const banner = document.getElementById('install-banner');
+  const rect = (el) => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom };
+  };
+  const c = rect(card), b = rect(banner);
+  const overlap = (c && b)
+    ? Math.max(0, Math.min(c.bottom, b.bottom) - Math.max(c.top, b.top))
+    : 0;
+  return {
+    cookieOpen: !!document.getElementById('cookie-notice'),
+    bannerVisible: !!banner && banner.classList.contains('open'),
+    card: c,
+    banner: b,
+    overlapPx: Math.round(overlap),
+    innerWidth: window.innerWidth,
+  };
+})()
+JS;
+
+        $state = null;
+        $deadline = microtime(true) + 10;
+        while (microtime(true) < $deadline) {
+            $probe = $cdp->evaluate($measure);
+            if (is_array($probe) && !empty($probe['cookieOpen']) && !empty($probe['card'])) {
+                $state = $probe;
+                break;
+            }
+            usleep(100000);
+        }
+        if ($state === null) {
+            return ['error' => 'Cookie-Hinweis oder Hero-Karte nicht gefunden.'];
+        }
+        if ((int)($state['innerWidth'] ?? 0) !== 390) {
+            return ['error' => 'Viewport ist nicht 390 px breit.'];
+        }
+
+        // Anfrage bei offenem Cookie-Hinweis: Das Banner darf die Karte nicht treffen.
+        $cdp->evaluate("Platform.showInstallBanner('android'); true");
+        usleep(400000);
+        $withCookie = $cdp->evaluate($measure);
+        if (!is_array($withCookie)) {
+            return ['error' => 'Messung bei offenem Cookie-Hinweis fehlgeschlagen.'];
+        }
+
+        $clicked = $cdp->evaluate(<<<'JS'
+(() => {
+  const btn = document.querySelector('#cookie-notice .cookie-notice-actions .btn');
+  if (!btn) return false;
+  btn.click();
+  return true;
+})()
+JS
+        );
+        if ($clicked !== true) {
+            return ['error' => 'Cookie-Hinweis ließ sich nicht schließen.'];
+        }
+
+        $after = null;
+        $deadline = microtime(true) + 8;
+        while (microtime(true) < $deadline) {
+            $probe = $cdp->evaluate($measure);
+            if (is_array($probe) && !empty($probe['bannerVisible'])) {
+                $after = $probe;
+                break;
+            }
+            usleep(100000);
+        }
+        if ($after === null) {
+            return ['error' => 'Installationsbanner erschien nach dem Cookie-Hinweis nicht.'];
+        }
+        usleep(300000); // Öffnungsanimation abwarten
+        $after = $cdp->evaluate($measure);
+
+        return [
+            'cookieOverlapPx' => (int)($withCookie['overlapPx'] ?? -1),
+            'overlapPx' => (int)($after['overlapPx'] ?? -1),
+            'bannerVisible' => !empty($after['bannerVisible']),
+            'innerWidth' => (int)($after['innerWidth'] ?? 0),
+        ];
+    } catch (Throwable $e) {
+        return ['error' => $e->getMessage()];
+    } finally {
+        if ($cdp instanceof ChromeCdp) {
+            // Sauber herunterfahren, damit Chrome das Profil freigibt.
+            try { $cdp->call('Browser.close'); } catch (Throwable $e) { /* Prozess wird ohnehin beendet */ }
+            $cdp->close();
+        }
+        smoke_cdp_stop($proc, $profile, $log);
+    }
+}
+
 /** Partie-Zustand direkt aus der DB (nur für Testmanipulation). */
 function match_state_row(int $matchId): array
 {
@@ -3467,6 +3602,22 @@ try {
         $stAssets['meta'] === asset_version() && ctype_digit((string)$stAssets['meta']),
         'meta=' . ($stAssets['meta'] ?? 'fehlt') . ' · erwartet=' . asset_version()
     );
+
+    echo "\nStartseite: Installationsbanner auf 390 px\n";
+    $heroBanner = smoke_hero_install_banner($baseUrl);
+    if ($heroBanner === null) {
+        skip('Installationsbanner und Hero-Karte auf 390 px', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+    } elseif (isset($heroBanner['error'])) {
+        check('Installationsbanner und Hero-Karte auf 390 px', false, (string)$heroBanner['error']);
+    } else {
+        check('Installationsbanner bleibt bei offenem Cookie-Hinweis von der Hero-Karte frei',
+            (int)($heroBanner['cookieOverlapPx'] ?? -1) === 0,
+            'Überlappung=' . ($heroBanner['cookieOverlapPx'] ?? '?') . ' px');
+        check('Installationsbanner überlappt die Hero-Karte auf 390 px nicht',
+            !empty($heroBanner['bannerVisible']) && (int)($heroBanner['overlapPx'] ?? -1) === 0,
+            'sichtbar=' . (!empty($heroBanner['bannerVisible']) ? 'ja' : 'nein')
+                . ' · Überlappung=' . ($heroBanner['overlapPx'] ?? '?') . ' px');
+    }
 
     echo "\nBestwerte 2048 / Block Blast\n";
 
