@@ -285,7 +285,7 @@ try {
     echo "\nProfil und Spielekarte\n";
     $profilePage = $client->request('GET', '/profile.php?u=' . rawurlencode($username))['body'];
     se_check('Profil zeigt Snake Original und Extra getrennt',
-        str_contains($profilePage, 'Snake · Original') && str_contains($profilePage, 'Snake · Extra'));
+        str_contains($profilePage, 'Schlange · Original') && str_contains($profilePage, 'Schlange · Extra'));
     $gamesPage = $client->request('GET', '/games.php')['body'];
     $cardBest = 'Orig. ' . nf((int)($deepOriginalBest[1] ?? -1))
         . ' · Extra ' . nf((int)($deepExtraBest[1] ?? -1));

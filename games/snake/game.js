@@ -293,7 +293,7 @@
 
   // ---------------------------------------------------------------- Start & Ende
 
-  async function startRun() {
+  async function startRun(startDir) {
     if (S.phase !== 'idle') return;
 
     S.phase = 'starting';
@@ -357,6 +357,8 @@
     syncDiffButtons();
     updatePauseButton();
     updateHud();
+    // Die Taste, die die Runde gestartet hat, gilt als erste Wendung.
+    if (typeof startDir === 'string') turn(startDir);
   }
 
   function die() {
@@ -511,6 +513,12 @@
     // damit die aufgezeichnete Reihenfolge nie eine verbotene Wendung enthält.
     if (S.queue.length >= 2) return;
     S.queue.push(dir);
+  }
+
+  /** Startet eine idle-Runde oder wendet die Richtung im laufenden Spiel an. */
+  function turnOrStart(dir) {
+    if (S.phase === 'idle') startRun(dir);
+    else turn(dir);
   }
 
   function tickOnce() {
@@ -930,7 +938,7 @@
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.font = '800 20px Manrope, Inter, sans-serif';
-      ctx.fillText('Snake starten', W / 2, H / 2 - 10);
+      ctx.fillText('Schlange starten', W / 2, H / 2 - 10);
       ctx.fillStyle = 'rgba(255, 255, 255, .72)';
       ctx.font = '500 13px Inter, sans-serif';
       ctx.fillText(variantLabel() + ' · 22 × 22', W / 2, H / 2 + 12);
@@ -999,7 +1007,7 @@
 
   canvas.addEventListener('pointercancel', function () { S.pointerStart = null; });
 
-  $('snake-start').addEventListener('click', startRun);
+  $('snake-start').addEventListener('click', function () { startRun(); });
   $('snake-pause').addEventListener('click', function () {
     if (S.phase === 'paused') setPaused(false);
     else setPaused(true);
@@ -1009,7 +1017,8 @@
   if (pad) {
     pad.addEventListener('click', function (ev) {
       const btn = ev.target.closest('[data-dir]');
-      if (btn) turn(btn.getAttribute('data-dir'));
+      if (!btn) return;
+      turnOrStart(btn.getAttribute('data-dir'));
     });
   }
 
@@ -1027,7 +1036,7 @@
     const dir = map[e.key];
     if (dir) {
       e.preventDefault();
-      turn(dir);
+      turnOrStart(dir);
     } else if (e.key === 'Escape' && S.phase === 'running') {
       e.preventDefault();
       setPaused(true);

@@ -3670,7 +3670,7 @@ try {
     $snPage = $clientA->request('GET', '/games/snake/')['body'];
     check('Spielseite lädt', strpos($snPage, 'snake-canvas') !== false && strpos($snPage, 'snake-start') !== false);
     $snGamesPage = $clientA->request('GET', '/games.php')['body'];
-    check('Snake in der Spieleübersicht', strpos($snGamesPage, 'Snake') !== false);
+    check('Schlange in der Spieleübersicht', strpos($snGamesPage, 'data-name="Schlange"') !== false);
     $snAssets = smoke_asset_versions($snPage, APP_ROOT);
     check('Snake-Assets tragen ihre Änderungszeit als Version',
         $snAssets['checked'] >= 2 && $snAssets['mismatches'] === [],

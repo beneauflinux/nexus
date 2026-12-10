@@ -81,6 +81,7 @@ page_header([
 
     <div class="snake-toolbar">
       <button type="button" class="btn btn-primary btn-sm" id="snake-start"><?= icon("play", 12) ?> Start</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="snake-pause" disabled>Pause</button>
       <div class="snake-diff" id="snake-diff" role="group" aria-label="Schwierigkeit">
         <button type="button" class="diff-btn" data-diff="easy">Leicht</button>
         <button type="button" class="diff-btn active" data-diff="medium" aria-pressed="true">Mittel</button>
@@ -93,14 +94,13 @@ page_header([
           <?php endif; ?>
         <?php endif; ?>
       </div>
-      <button type="button" class="btn btn-ghost btn-sm" id="snake-pause" disabled>Pause</button>
       <span class="snake-hint">Pfeiltasten, WASD, Wischen oder die Tasten unter dem Feld.</span>
       <span class="snake-hint snake-boss-goal" id="snake-boss-goal" hidden>Boss-Ziel: <strong id="snake-boss-target"><?= $snakeBossTarget ?></strong> Futter · Meister ab <strong id="snake-boss-elite"><?= $snakeBossElite ?></strong></span>
     </div>
 
     <div class="snake-stage">
       <canvas id="snake-canvas" class="snake-canvas" width="480" height="480"
-              aria-label="Snake: quadratisches Spielfeld mit Schlange und Futter. Pfeiltasten, Wischen oder die Richtungstasten steuern die Schlange."></canvas>
+              aria-label="Schlange: quadratisches Spielfeld mit Schlange und Futter. Pfeiltasten, Wischen oder die Richtungstasten steuern die Schlange."></canvas>
     </div>
 
     <div class="snake-boss" id="snake-boss" hidden>

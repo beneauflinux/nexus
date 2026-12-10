@@ -66,7 +66,7 @@ function daily_games(): array
             'value_format' => 'number',
         ],
         'snake' => [
-            'label'        => 'Snake',
+            'label'        => 'Schlange',
             'order'        => 'desc',
             'score_label'  => 'Futter',
             'value_format' => 'number',

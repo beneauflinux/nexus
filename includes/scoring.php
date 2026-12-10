@@ -2271,7 +2271,7 @@ function score_snake(array $session, array $result, int $serverDuration): array
         'score_value' => $food,
         'aux_value'   => $flags,
         'won'         => $won,
-        'reason'      => 'Snake: ' . $food . ' Futter' . ($variant === 'extra' ? ' (Extra)' : '') . ($isBoss ? ' (Boss)' : ''),
+        'reason'      => 'Schlange: ' . $food . ' Futter' . ($variant === 'extra' ? ' (Extra)' : '') . ($isBoss ? ' (Boss)' : ''),
         'detail'      => [
             'food' => $food, 'length' => (int)$replay['length'],
             'ticks' => $ticks, 'duration' => (int)ceil($ticks / max(1, (int)$cfg['tps'])),

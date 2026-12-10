@@ -303,7 +303,7 @@ try {
         . ' var m = document.querySelector(\'#snake-diff [data-diff="medium"]\');'
         . ' if (m) m.click();'
         . ' document.querySelector(\'#snake-variants [data-variant="extra"]\').click();'
-        . ' document.getElementById("snake-start").click();'
+        . ' document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));'
         . ' return window.__snakeE2E.state().variant;'
         . '})()'
     );
@@ -315,6 +315,10 @@ try {
         'Rundenstart'
     );
     sb_check('Runde läuft nach dem Start', $running);
+    $startState = $cdp->evaluate('window.__snakeE2E.state()');
+    sb_check('Pfeiltaste startet die Runde',
+        is_array($startState) && (($startState['dir'] ?? '') === 'up' || (int)($startState['queue'] ?? 0) > 0),
+        json_encode($startState));
 
     // Autopilot im Browser: BFS zum Futter, danach in die nächste Wand.
     // Die Tasten laufen über den echten keydown-Pfad der Spielseite.
