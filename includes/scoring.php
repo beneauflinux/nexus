@@ -26,6 +26,7 @@ require_once __DIR__ . '/maze.php';
 require_once __DIR__ . '/wordle.php';
 require_once __DIR__ . '/flappy.php';
 require_once __DIR__ . '/stack.php';
+require_once __DIR__ . '/snake.php';
 require_once __DIR__ . '/daily.php';
 
 // ------------------------------------------------------------------ Session
@@ -99,6 +100,7 @@ function apply_record_rewards(PDO $pdo, array $session, array $eval): array
     $units = [
         'stack'      => ['Block', 'Blöcke'],
         'flappy'     => ['Röhre', 'Röhren'],
+        'snake'      => ['Futter', 'Futter'],
         'g2048'      => ['Score', 'Score'],
         'blockblast' => ['Score', 'Score'],
     ];
@@ -292,6 +294,7 @@ function evaluate_and_award(string $token, array $result): array
             case 'maze':        $eval = score_maze($session, $result, $serverDuration); break;
             case 'flappy':      $eval = score_flappy($session, $result, $serverDuration); break;
             case 'stack':       $eval = score_stack($session, $result, $serverDuration); break;
+            case 'snake':       $eval = score_snake($session, $result, $serverDuration); break;
             case 'wordle':      $eval = score_wordle($session, $result, $serverDuration); break;
             case 'blockblast':  $eval = score_blockblast($session, $result, $serverDuration); break;
             default:
@@ -437,6 +440,8 @@ function evaluate_and_award(string $token, array $result): array
             $response['bests'] = flappy_personal_bests((int)$user['id']);
         } elseif ($session['game_key'] === 'stack') {
             $response['bests'] = stack_personal_bests((int)$user['id']);
+        } elseif ($session['game_key'] === 'snake') {
+            $response['bests'] = snake_personal_bests((int)$user['id']);
         } elseif ($session['game_key'] === 'g2048' || $session['game_key'] === 'blockblast') {
             $response['best'] = game_personal_best((int)$user['id'], (string)$session['game_key']);
         }
@@ -2139,6 +2144,124 @@ function score_stack(array $session, array $result, int $serverDuration): array
             'revives' => count($revives),
             'boss' => $isBoss, 'boss_target' => $bossTarget, 'boss_elite' => $bossElite,
             'seed' => $seed, 'difficulty' => $difficulty,
+            'daily' => daily_session_date($session) !== null, 'verified' => 'server',
+        ],
+        'outcome'     => $won ? 'win' : 'loss',
+        'personal_best' => $personalBest,
+    ];
+}
+
+/**
+ * Snake: Schlange, Futter und Kollisionen werden vollständig nachgespielt.
+ *
+ * Der Client sendet nur die Tick-Nummern seiner Richtungswechsel. Futter,
+ * Wachstum, Wand-/Selbst-/Hinderniskollisionen entstehen ausschließlich in
+ * snake_replay() aus dem Seed der Session.
+ *
+ * Flags (aux_value):
+ *  1 = mindestens 10 Futter
+ *  2 = mindestens 20 Futter
+ *  4 = mindestens 50 Futter
+ *  8 = Feld vollständig gefüllt
+ * 16 = Boss besiegt
+ */
+function score_snake(array $session, array $result, int $serverDuration): array
+{
+    $state = null;
+    if (!empty($session['state_json'])) {
+        $decoded = json_decode((string)$session['state_json'], true);
+        if (is_array($decoded) && isset($decoded['seed'])) $state = $decoded;
+    }
+    if ($state === null) {
+        json_error('Diese Runde wurde nicht serverseitig gestartet. Bitte starte eine neue Runde.', 409);
+    }
+
+    $seed = validate_int($state['seed'] ?? null, 0, 4294967295, 'Seed');
+    $difficulty = (string)($session['difficulty'] ?? 'medium');
+    if ($difficulty !== 'boss' && !valid_difficulty($difficulty)) $difficulty = 'medium';
+    $cfg = snake_config($difficulty);
+
+    if (daily_session_date($session) !== null) {
+        $challenge = daily_challenge('snake');
+        if (!$challenge || (int)$challenge['seed'] !== $seed) {
+            json_error('Der Seed gehört nicht zur Tages-Challenge.', 422);
+        }
+    }
+
+    $rawMoves = $result['moves'] ?? null;
+    if (!is_array($rawMoves)) json_error('Richtungswechsel fehlen – Ergebnis nicht prüfbar.');
+    if (count($rawMoves) > (int)$cfg['max_moves']) json_error('Zu viele Richtungswechsel.');
+
+    $moves = [];
+    $prev = 0;
+    foreach ($rawMoves as $raw) {
+        if (!is_array($raw)) json_error('Ungültige Richtungswechsel.');
+        if (!isset($raw['tick']) || !is_numeric($raw['tick'])) json_error('Tick fehlt.');
+        $tick = (int)$raw['tick'];
+        $dir = (string)($raw['dir'] ?? '');
+        if ($tick < 1 || $tick > (int)$cfg['max_ticks']) json_error('Richtungswechsel liegt außerhalb der Runde.');
+        if ($tick <= $prev) json_error('Richtungswechsel sind nicht aufsteigend.');
+        if (!in_array($dir, ['up', 'down', 'left', 'right'], true)) json_error('Unbekannte Richtung.');
+        $moves[] = ['tick' => $tick, 'dir' => $dir];
+        $prev = $tick;
+    }
+
+    if ($serverDuration < 3) json_error('Ergebnis zu schnell eingereicht.');
+
+    $replay = snake_replay($seed, $moves, $difficulty);
+    if (!$replay['ok']) {
+        json_error('Ergebnis nicht nachvollziehbar: ' . $replay['error'] . '.', 422);
+    }
+
+    $ticks = (int)$replay['ticks'];
+    if ($ticks > ($serverDuration + 5) * max(1, (int)$cfg['tps'])) {
+        json_error('Spieldauer unplausibel.', 422);
+    }
+
+    $food = (int)$replay['food'];
+    $isBoss = $difficulty === 'boss';
+    $bossTarget = $isBoss ? max(1, (int)($cfg['boss_target'] ?? 1)) : 0;
+    $bossElite = $isBoss ? max(0, (int)($cfg['boss_elite'] ?? 0)) : 0;
+    $won = $isBoss ? ($food >= $bossTarget) : ($food >= 10);
+
+    // 10 Punkte je Futter, ab 20 Futter zusätzlich 20; die Stufe skaliert.
+    $points = (int)round(($food * 10 + ($food >= 20 ? 20 : 0)) * snake_points_factor($difficulty));
+    $points = max(0, min(300, $points));
+
+    $flags = 0;
+    if ($food >= 10) $flags |= 1;
+    if ($food >= 20) $flags |= 2;
+    if ($food >= 50) $flags |= 4;
+    if (!empty($replay['filled'])) $flags |= 8;
+    if ($won && $isBoss) $flags |= 16;
+
+    // Boss behält den bisherigen Medium-Fallback und den per-game Vergleich;
+    // Normal-/Daily-Runden werden ausschließlich vom zentralen Helper bewertet.
+    $personalBest = false;
+    if ($isBoss) {
+        $prevBest = (int)db_val(
+            'SELECT COALESCE(MAX(gs.score_value), 0) FROM game_scores gs
+               JOIN games g ON g.id = gs.game_id
+              WHERE gs.user_id = ? AND g.game_key = "snake" AND gs.difficulty = ?',
+            [(int)$session['user_id'], 'medium']
+        );
+        $personalBest = $prevBest > 0 && $food > $prevBest;
+    }
+
+    return [
+        'points'      => $points,
+        'xp'          => (int)ceil($points / 2),
+        'score_value' => $food,
+        'aux_value'   => $flags,
+        'won'         => $won,
+        'reason'      => 'Snake: ' . $food . ' Futter' . ($isBoss ? ' (Boss)' : ''),
+        'detail'      => [
+            'food' => $food, 'length' => (int)$replay['length'],
+            'ticks' => $ticks, 'duration' => (int)ceil($ticks / max(1, (int)$cfg['tps'])),
+            'died' => (bool)$replay['died'], 'filled' => (bool)$replay['filled'],
+            'limit' => (bool)($replay['limit'] ?? false),
+            'seed' => $seed, 'difficulty' => $difficulty,
+            'boss' => $isBoss, 'boss_target' => $bossTarget, 'boss_elite' => $bossElite,
             'daily' => daily_session_date($session) !== null, 'verified' => 'server',
         ],
         'outcome'     => $won ? 'win' : 'loss',

@@ -34,6 +34,7 @@ require __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/lib/test-guard.php';
 require_once __DIR__ . '/lib/maze-solver.php';
 require_once __DIR__ . '/lib/chrome-cdp.php';
+require_once __DIR__ . '/lib/snake-test.php';
 
 // Keine Wegwerf-Konten in einer produktiven Datenbank anlegen – nur mit
 // ausdrücklicher Freigabe (NEXUS_TEST_DB=1) laufen lassen.
@@ -3018,6 +3019,122 @@ JS
     }
 }
 
+/**
+ * Browser: Snake-Runde bis zum Wandtod laufen lassen und den Hub schließen.
+ *
+ * Danach müssen Start und Stufen wieder nutzbar sein. Der Test wählt
+ * „Schwer“ und startet eine neue Runde.
+ *
+ * @return array{hub:array,closed:array,restart:array,running:array}|array{error:string}|null
+ *         null = kein Browser gefunden
+ */
+function smoke_snake_result_close(string $baseUrl): ?array
+{
+    $chrome = smoke_chrome();
+    if ($chrome === null) return null;
+
+    $port = smoke_cdp_free_port();
+    $profile = sys_get_temp_dir() . '/nx_smoke_snakeclose_' . bin2hex(random_bytes(4));
+    $log = sys_get_temp_dir() . '/nx_smoke_snakeclose_' . bin2hex(random_bytes(4)) . '.log';
+    @mkdir($profile, 0700, true);
+    $proc = null;
+    $cdp = null;
+
+    try {
+        $proc = smoke_cdp_start($chrome, $port, $profile, $log);
+        $cdp = new ChromeCdp(smoke_cdp_page_target($port, $log));
+        $cdp->call('Page.enable');
+        $cdp->call('Runtime.enable');
+        $cdp->call('Emulation.setDeviceMetricsOverride', [
+            'width' => 390,
+            'height' => 844,
+            'deviceScaleFactor' => 1,
+            'mobile' => true,
+        ]);
+        $cdp->call('Emulation.setTouchEmulationEnabled', [
+            'enabled' => true,
+            'maxTouchPoints' => 5,
+        ]);
+        $cdp->navigate($baseUrl . '/games/snake/', '/games/snake/');
+        $cdp->evaluate("(function(){ var c = document.getElementById('cookie-notice'); if (c) c.remove(); return 'ok'; })()");
+
+        $cdp->evaluate("document.getElementById('snake-start').click(); 'ok'");
+        $hub = null;
+        $probeHub = <<<'JS'
+(() => {
+  const hub = document.querySelector('.result-hub');
+  return hub ? {
+    close: !!document.querySelector('.result-hub-close'),
+    startDisabled: document.getElementById('snake-start').disabled,
+  } : null;
+})()
+JS;
+        for ($i = 0; $i < 50; $i++) {
+            $probe = $cdp->evaluate($probeHub);
+            if (is_array($probe)) { $hub = $probe; break; }
+            usleep(150000);
+        }
+        if ($hub === null) {
+            return ['error' => 'Snake-Runde endete nicht im Ergebnis-Hub.'];
+        }
+
+        $clicked = $cdp->evaluate(
+            "(function(){ var b = document.querySelector('.result-hub-close'); if (!b) return false; b.click(); return true; })()"
+        );
+        if ($clicked !== true) {
+            return ['error' => 'X im Snake-Ergebnis-Hub fehlt.'];
+        }
+        usleep(300000);
+
+        $closed = $cdp->evaluate(<<<'JS'
+(() => {
+  const start = document.getElementById('snake-start');
+  const diffs = [...document.querySelectorAll('#snake-diff .diff-btn')].filter((b) => b.tagName === 'BUTTON');
+  return {
+    open: GameResult.isOpen(),
+    startDisabled: !!start.disabled,
+    diffCount: diffs.length,
+    diffDisabled: diffs.filter((b) => b.disabled).length,
+  };
+})()
+JS
+        );
+        if (!is_array($closed)) {
+            return ['error' => 'Status nach dem Schließen nicht lesbar.'];
+        }
+
+        $restart = $cdp->evaluate(<<<'JS'
+(() => {
+  const hard = document.querySelector('#snake-diff .diff-btn[data-diff="hard"]');
+  if (!hard || hard.disabled) return { ok: false, reason: 'Schwer nicht wählbar' };
+  hard.click();
+  document.getElementById('snake-start').click();
+  return { ok: true, startDisabled: document.getElementById('snake-start').disabled };
+})()
+JS
+        );
+        usleep(160000);
+        $running = $cdp->evaluate(
+            "(() => ({ disabled: document.getElementById('snake-start').disabled, hub: GameResult.isOpen() }))()"
+        );
+
+        return [
+            'hub' => $hub,
+            'closed' => $closed,
+            'restart' => $restart,
+            'running' => $running,
+        ];
+    } catch (Throwable $e) {
+        return ['error' => $e->getMessage()];
+    } finally {
+        if ($cdp instanceof ChromeCdp) {
+            try { $cdp->call('Browser.close'); } catch (Throwable $e) { /* Prozess wird ohnehin beendet */ }
+            $cdp->close();
+        }
+        smoke_cdp_stop($proc, $profile, $log);
+    }
+}
+
 /** Partie-Zustand direkt aus der DB (nur für Testmanipulation). */
 function match_state_row(int $matchId): array
 {
@@ -3521,6 +3638,73 @@ try {
     $bfBCheck = $clientB->api('POST', '/api/blockfill-level.php', ['token' => $bfBToken, 'level' => 1]);
     check('Ungültige Linie wird nicht gespeichert', count($bfBCheck['done'] ?? []) === 0);
 
+    echo "\nSnake\n";
+    $snStart = $clientA->api('POST', '/api/snake-start.php', ['difficulty' => 'medium']);
+    $snToken = (string)($snStart['token'] ?? '');
+    $snSeed = (int)($snStart['seed'] ?? 0);
+    check('Runde gestartet', $snToken !== '' && isset($snStart['config']), (string)($snStart['error'] ?? ''));
+    check('Snake-Konfiguration geliefert',
+        (int)($snStart['config']['cols'] ?? 0) === 18
+        && (int)($snStart['config']['rows'] ?? 0) === 26
+        && (int)($snStart['config']['tps'] ?? 0) === 8);
+
+    $snMoves = snake_test_autopilot($snSeed, 'medium', 12);
+    $snReplay = snake_replay($snSeed, $snMoves, 'medium');
+    check('Autopilot sammelt mindestens 12 Futter',
+        ($snReplay['ok'] ?? false) === true && (int)($snReplay['food'] ?? 0) >= 12,
+        json_encode($snReplay));
+    $snSeconds = (int)ceil(((int)($snReplay['ticks'] ?? 0)) / 8) + 10;
+    dbq('UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL ' . $snSeconds . ' SECOND) WHERE token = ?', [$snToken]);
+    $snSubmit = $clientA->api('POST', '/api/submit-score.php', ['token' => $snToken, 'result' => ['moves' => $snMoves]]);
+    check('Runde gewertet',
+        ($snSubmit['ok'] ?? false) === true
+        && (int)($snSubmit['score_value'] ?? -1) === (int)($snReplay['food'] ?? -2),
+        (string)($snSubmit['error'] ?? ''));
+    check('Bestwert gespeichert',
+        (int)($snSubmit['bests']['medium'] ?? -1) === (int)($snReplay['food'] ?? -2),
+        json_encode($snSubmit['bests'] ?? null));
+    check('Punkte für Snake', (int)($snSubmit['points'] ?? 0) > 0, 'points=' . ($snSubmit['points'] ?? 'fehlt'));
+
+    $snPage = $clientA->request('GET', '/games/snake/')['body'];
+    check('Spielseite lädt', strpos($snPage, 'snake-canvas') !== false && strpos($snPage, 'snake-start') !== false);
+    $snGamesPage = $clientA->request('GET', '/games.php')['body'];
+    check('Snake in der Spieleübersicht', strpos($snGamesPage, 'Snake') !== false);
+    $snAssets = smoke_asset_versions($snPage, APP_ROOT);
+    check('Snake-Assets tragen ihre Änderungszeit als Version',
+        $snAssets['checked'] >= 2 && $snAssets['mismatches'] === [],
+        'geprüft=' . $snAssets['checked']
+            . ($snAssets['mismatches'] ? ' – ' . implode('; ', array_slice($snAssets['mismatches'], 0, 3)) : ''));
+
+    $snDaily = $clientA->api('POST', '/api/snake-start.php', ['daily' => true]);
+    $snDailyToken = (string)($snDaily['token'] ?? '');
+    $snDailySeed = (int)($snDaily['seed'] ?? 0);
+    $snDailyDifficulty = (string)($snDaily['difficulty'] ?? 'medium');
+    check('Daily gestartet',
+        $snDailyToken !== '' && !empty($snDaily['daily'])
+        && in_array($snDailyDifficulty, ['easy', 'medium', 'hard'], true),
+        json_encode($snDaily));
+    $snDailyMoves = snake_test_autopilot($snDailySeed, $snDailyDifficulty, 8);
+    $snDailyReplay = snake_replay($snDailySeed, $snDailyMoves, $snDailyDifficulty);
+    $snDailyCfg = snake_config($snDailyDifficulty);
+    $snDailySeconds = (int)ceil(((int)($snDailyReplay['ticks'] ?? 0)) / max(1, (int)$snDailyCfg['tps'])) + 10;
+    dbq('UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL ' . $snDailySeconds . ' SECOND) WHERE token = ?', [$snDailyToken]);
+    $snDailySubmit = $clientA->api('POST', '/api/submit-score.php', [
+        'token' => $snDailyToken, 'result' => ['moves' => $snDailyMoves],
+    ]);
+    check('Daily gewertet', ($snDailySubmit['ok'] ?? false) === true && is_array($snDailySubmit['daily_result'] ?? null),
+        (string)($snDailySubmit['error'] ?? ''));
+    $snAttempt = db_row(
+        'SELECT finished_at, score_value FROM daily_attempts
+          WHERE user_id = ? AND game_key = "snake" AND challenge_date = ?',
+        [$userA, daily_today()]
+    );
+    check('Snake-Daily-Versuch abgeschlossen', $snAttempt && $snAttempt['finished_at'] !== null, json_encode($snAttempt));
+    $snDailySecond = $clientA->api('POST', '/api/snake-start.php', ['daily' => true]);
+    check('Zweiter Snake-Daily-Versuch abgelehnt', ($snDailySecond['ok'] ?? true) === false, json_encode($snDailySecond));
+
+    $snBoss = $clientA->api('POST', '/api/snake-start.php', ['difficulty' => 'boss']);
+    check('Snake-Boss ohne Freischaltung abgelehnt', ($snBoss['ok'] ?? true) === false, json_encode($snBoss));
+
     echo "\nStack Tower\n";
     $stStart = $clientA->api('POST', '/api/stack-start.php', ['difficulty' => 'medium']);
     $stToken = (string)($stStart['token'] ?? '');
@@ -3764,6 +3948,24 @@ try {
             && !empty($stackClose['restart']['ok'])
             && !empty($stackClose['running']['disabled'])
             && empty($stackClose['running']['hub']));
+    }
+
+    echo "\nSnake: Ergebnis-Hub mit dem X schließen\n";
+    $snakeClose = smoke_snake_result_close($baseUrl);
+    if ($snakeClose === null) {
+        skip('Snake: X schließt den Ergebnis-Hub', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+    } elseif (isset($snakeClose['error'])) {
+        check('Snake: X schließt den Ergebnis-Hub', false, (string)$snakeClose['error']);
+    } else {
+        check('Snake: Ergebnis-Hub lässt sich mit dem X schließen',
+            !empty($snakeClose['hub']['close'])
+            && ($snakeClose['closed']['open'] ?? true) === false);
+        check('Snake: Start und Schwierigkeit sind danach nutzbar',
+            empty($snakeClose['closed']['startDisabled'])
+            && (int)($snakeClose['closed']['diffDisabled'] ?? 1) === 0
+            && !empty($snakeClose['restart']['ok'])
+            && !empty($snakeClose['running']['disabled'])
+            && empty($snakeClose['running']['hub']));
     }
 
     echo "\nStartseite: Installationsbanner auf 390 px\n";

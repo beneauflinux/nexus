@@ -256,6 +256,15 @@ function game_art(string $coverKey): string
                 . '<path d="M94 75v-7l4 3 5-5 5 5 4-3v7z" class="ga-amber"/>';
             break;
 
+        case 'snake':
+            $art = '<rect x="38" y="10" width="84" height="80" rx="5" class="ga-fill"/>'
+                . $grid(38, 10, 84, 80, 6, 6, 'ga-line-soft')
+                . '<path d="M50 70h18V54h14V38h18" class="ga-primary-line"/>'
+                . '<circle cx="50" cy="70" r="6" class="ga-primary"/>'
+                . '<circle cx="100" cy="38" r="4" class="ga-secondary"/>'
+                . '<circle cx="113" cy="61" r="5" class="ga-amber"/>';
+            break;
+
         case 'default':
         default:
             $art = '<path d="M80 12 122 36v28L80 88 38 64V36Z" class="ga-line"/>'

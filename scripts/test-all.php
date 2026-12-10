@@ -5,12 +5,13 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 19 Gruppen: zuerst die internen Anker, die Quest-Rotation
+ * Der Lauf umfasst 21 Gruppen: zuerst die internen Anker, die Quest-Rotation
  * und die Replay-Tests der Extra-Chancen, danach die Ablauftests:
  *
  *   - Smoke, Reversi, Admin-Login und Ledger-Korrektur,
  *   - Passwort-Reset, Labyrinth, Shop und Newsletter,
  *   - Kronendoku, Gleiswerk und ihre Belohnungspfade,
+ *   - Snake-Simulation und Snake-E2E,
  *   - Rekord-Multiplier, Rekordvertrag (inkl. Daily/Boss), Boss-Modi und Rekordsperre.
  *
  * Danach wird der Server wieder beendet. Exit-Code 0 nur, wenn alle Tests
@@ -178,6 +179,7 @@ $tests = [
     ['Quest-Rotation',      'scripts/quests-test.php'],
     ['Extra-Chancen-Replay', 'scripts/revive-replay-selftest.php'],
     ['Smoke (Kernabläufe)', 'scripts/smoke.php'],
+    ['Snake (E2E)',         'scripts/snake-e2e-test.php'],
     ['Reversi 1v1',         'scripts/reversi-vs-test.php'],
     ['Admin-Login',         'scripts/admin-login-test.php'],
     ['Ledger-Korrektur',    'scripts/admin-ledger-fix-test.php'],
@@ -189,6 +191,7 @@ $tests = [
     ['Kronendoku-Belohnungen', 'scripts/meowdoku-reward-test.php'],
     ['Gleiswerk',           'scripts/connect-tracks-selftest.php'],
     ['Gleiswerk-Belohnungen', 'scripts/connect-tracks-reward-test.php'],
+    ['Snake-Simulation',    'scripts/snake-selftest.php'],
     ['Rekord-Multiplier',   'scripts/record-test.php'],
     ['Rekord-Vertrag (E2E)', 'scripts/record-e2e-test.php'],
     ['Boss-Modi & Erfolge', 'scripts/boss-test.php'],

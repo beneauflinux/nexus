@@ -399,7 +399,7 @@ function store_game_item_key(array $game, bool $boss = false): string
  */
 function store_game_supports_boss(array $game): bool
 {
-    return in_array((string)($game['game_key'] ?? ''), ['sudoku', 'flappy', 'stack'], true);
+    return in_array((string)($game['game_key'] ?? ''), ['sudoku', 'flappy', 'stack', 'snake'], true);
 }
 
 /** Shop-Item aus einem games-Datensatz bauen. */

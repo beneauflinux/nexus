@@ -536,15 +536,16 @@ INSERT INTO games (game_key, name, description, category, cover_key, score_label
 ('stack', 'Stack Tower', 'Ein Block schwebt über dem Turm, du tippst im richtigen Moment. Was übersteht, wird abgeschnitten – jeder perfekte Treffer hält die Breite. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'stack', 'Höchste Blockzahl', 'best', 'desc', 12),
 ('reversi', 'Reversi', 'Umdrehe gegnerische Steine, indem du sie zwischen deinen einschließt. Am Ende gewinnt, wer die meisten Steine auf dem Brett hat – drei KI-Stufen, jede Runde wird serverseitig nachgespielt.', 'Strategie', 'reversi', 'Punkte', 'sum', 'desc', 13),
 ('meowdoku', 'Kronendoku', 'Setze genau eine Krone in jede Reihe, jede Spalte und jede Farbregion – ohne dass sich zwei Kronen berühren, auch nicht diagonal. Drei Herzen pro Rätsel, frische Rätsel und eine tägliche Challenge.', 'Logik & Denken', 'meowdoku', 'Gelöste Rätsel', 'best', 'desc', 14),
-('connect-tracks', 'Gleiswerk', 'Verbinde A und B mit einem einzigen Gleisweg – ohne Abzweigung, Kreuzung oder loses Ende. Die Zahlen am Rand zeigen, wie viele Gleisfelder jede Reihe und Spalte enthält. Drei Herzen pro Rätsel, sechs Gleisformen und eine tägliche Challenge.', 'Logik & Denken', 'connect-tracks', 'Gelöste Rätsel', 'best', 'desc', 15);
+('connect-tracks', 'Gleiswerk', 'Verbinde A und B mit einem einzigen Gleisweg – ohne Abzweigung, Kreuzung oder loses Ende. Die Zahlen am Rand zeigen, wie viele Gleisfelder jede Reihe und Spalte enthält. Drei Herzen pro Rätsel, sechs Gleisformen und eine tägliche Challenge.', 'Logik & Denken', 'connect-tracks', 'Gelöste Rätsel', 'best', 'desc', 15),
+('snake', 'Snake', 'Steuere die Schlange zu einem Futter nach dem anderen. Jeder Bissen macht sie länger – Wand, eigener Körper oder Hindernis beenden die Runde. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'snake', 'Futter', 'best', 'desc', 16);
 
 -- Flattervogel ist das erste Premium-Spiel: ab Level 5 für 1.000 Punkte.
 UPDATE games SET is_premium = 1, unlock_price = 1000, unlock_min_level = 5 WHERE game_key = 'flappy';
 
--- Boss-Modi: Sudoku, Flattervogel und Stack Tower sind vollständig spielbar.
+-- Boss-Modi: Sudoku, Flattervogel, Stack Tower und Snake sind vollständig spielbar.
 -- Der Preis ist eine Einmal-Freischaltung; die Admin-Seite kann ihn ändern.
 UPDATE games SET boss_enabled = 1, boss_price = 500, boss_min_level = 5
- WHERE game_key IN ('sudoku', 'flappy', 'stack');
+ WHERE game_key IN ('sudoku', 'flappy', 'stack', 'snake');
 
 -- Achievements
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
@@ -645,7 +646,12 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('boss_stack',  'Boss: Stack Tower', 'Baue im Boss-Modus von Stack Tower 20 Blöcke.',          '👹', 'boss:stack',  1, 150, 150, 83),
 ('boss100_flappy', 'Boss-Meister: Flattervogel', 'Fliege im Boss-Modus von Flattervogel 100 Röhren.', '👑', 'bossmax:flappy', 100, 300, 300, 84),
 ('boss100_stack',  'Boss-Meister: Stack Tower',  'Baue im Boss-Modus von Stack Tower 100 Blöcke.',    '👑', 'bossmax:stack',  100, 300, 300, 85),
-('boss_all', 'Boss-Bezwinger', 'Besiege Sudoku sowie 100 Röhren Flattervogel und 100 Blöcke Stack Tower im Boss-Modus.', '🏆', 'bossall', 1, 500, 500, 86)
+('boss_all', 'Boss-Bezwinger', 'Besiege Sudoku sowie 100 Röhren Flattervogel, 100 Blöcke Stack Tower und 100 Futter Snake im Boss-Modus.', '🏆', 'bossall', 1, 500, 500, 86),
+('snake_first',      'Erste Schlange',      'Spiele deine erste Runde Snake.',                       '🐍', 'gameplays:snake',     1,  30,  30, 87),
+('snake_10',         'Zehn Bissen',         'Sammle in einer Runde 10 Futter.',                      '🍎', 'gamemaxscore:snake', 10,  70,  70, 88),
+('snake_25',         'Lange Schlange',      'Sammle in einer Runde 25 Futter.',                      '📏', 'gamemaxscore:snake', 25, 120, 120, 89),
+('boss_snake',       'Boss: Snake',         'Erreiche im Boss-Modus von Snake 20 Futter.',           '👹', 'boss:snake',          1, 150, 150, 90),
+('boss100_snake',    'Boss-Meister: Snake', 'Sammle im Boss-Modus von Snake 100 Futter.',            '👑', 'bossmax:snake',     100, 300, 300, 91)
 ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description),
   icon = VALUES(icon), condition_type = VALUES(condition_type), condition_value = VALUES(condition_value),
   points_reward = VALUES(points_reward), xp_reward = VALUES(xp_reward), sort_order = VALUES(sort_order);

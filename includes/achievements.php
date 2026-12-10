@@ -37,21 +37,36 @@ function check_achievements(PDO $pdo, int $userId): array
     $friendsCount = (int)$stmtF->fetchColumn();
 
     $unlocked = [];
-    foreach ($rows as $a) {
-        $aid = (int)$a['id'];
-        if (isset($owned[$aid])) continue;
+    $remaining = $rows;
 
-        if (eval_achievement_condition($pdo, $userId, $a['condition_type'], (int)$a['condition_value'], $s, $friendsCount)) {
-            unlock_achievement($pdo, $userId, (string)$a['ach_key'], 'Achievement: ' . $a['name']);
-            $unlocked[] = [
-                'key'         => $a['ach_key'],
-                'name'        => $a['name'],
-                'description' => $a['description'],
-                'icon'        => $a['icon'],
-                'xp'          => (int)$a['xp_reward'],
-            ];
+    // Mehrere Durchläufe: Erfolge wie boss_all hängen von anderen Erfolgen ab.
+    // Ohne den zweiten Durchlauf würde boss_all übersprungen, wenn seine
+    // Sortierung vor einem erst in diesem Aufruf freigeschalteten Ziel liegt.
+    do {
+        $progress = false;
+        foreach ($remaining as $i => $a) {
+            $aid = (int)$a['id'];
+            if (isset($owned[$aid])) {
+                unset($remaining[$i]);
+                continue;
+            }
+
+            if (eval_achievement_condition($pdo, $userId, $a['condition_type'], (int)$a['condition_value'], $s, $friendsCount)) {
+                unlock_achievement($pdo, $userId, (string)$a['ach_key'], 'Achievement: ' . $a['name']);
+                $owned[$aid] = true;
+                unset($remaining[$i]);
+                $unlocked[] = [
+                    'key'         => $a['ach_key'],
+                    'name'        => $a['name'],
+                    'description' => $a['description'],
+                    'icon'        => $a['icon'],
+                    'xp'          => (int)$a['xp_reward'],
+                ];
+                $progress = true;
+            }
         }
-    }
+    } while ($progress && $remaining);
+
     return $unlocked;
 }
 
@@ -94,18 +109,19 @@ function eval_achievement_condition(PDO $pdo, int $userId, string $type, int $va
         return false;
     }
 
-    // Alle drei Boss-Ziele: Sudoku-Boss, 100 Röhren Flattervogel und
-    // 100 Blöcke Stack Tower. Der Erfolg schaltet den Boss-Titel frei.
+    // Alle vier Boss-Ziele: Sudoku-Boss, 100 Röhren Flattervogel,
+    // 100 Blöcke Stack Tower und 100 Futter Snake. Der Erfolg schaltet den
+    // Boss-Titel frei. Bestehende Besitzer behalten ihn dauerhaft.
     if ($type === 'bossall') {
         $n = (int)db_val(
             "SELECT COUNT(DISTINCT a.ach_key)
                FROM user_achievements ua
                JOIN achievements a ON a.id = ua.achievement_id
               WHERE ua.user_id = ?
-                AND a.ach_key IN ('boss_sudoku', 'boss100_flappy', 'boss100_stack')",
+                AND a.ach_key IN ('boss_sudoku', 'boss100_flappy', 'boss100_stack', 'boss100_snake')",
             [$userId]
         );
-        return $n >= 3;
+        return $n >= 4;
     }
 
     // Spezialtypen: "gamecount:<key>" / "gamecount_hard:<key>" / "auxmax:<key>"

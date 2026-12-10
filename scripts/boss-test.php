@@ -3,9 +3,9 @@
  * NEXUS Arcade – Boss-Modi und Boss-Erfolge
  * ============================================================================
  * Prüft die neuen Boss-Modi ohne Testzugänge im Produktionscode:
- *   - Konfiguration, Ziel und Punktefaktor für Flattervogel und Stack Tower,
+ *   - Konfiguration, Ziel und Punktefaktor für Flattervogel, Stack Tower und Snake,
  *   - echte Boss-Runden über start_game_session() + evaluate_and_award(),
- *   - die Erfolge boss:<game> für Sudoku, Flattervogel und Stack Tower,
+ *   - die Erfolge boss:<game> für Sudoku, Flattervogel, Stack Tower und Snake,
  *   - dass Boss-Runden weiterhin keinen record-Multiplier auslösen.
  *
  * Die Testkonten und Folgedaten werden am Ende gelöscht.
@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/lib/test-guard.php';
+require_once __DIR__ . '/lib/snake-test.php';
 
 test_guard('scripts/boss-test.php');
 
@@ -222,26 +223,34 @@ function boss_score_row(int $userId, int $gameId): array
 
 try {
     $games = [];
-    foreach (['sudoku', 'flappy', 'stack', 'g2048'] as $key) {
+    foreach (['sudoku', 'flappy', 'stack', 'g2048', 'snake'] as $key) {
         $games[$key] = db_row('SELECT * FROM games WHERE game_key = ?', [$key]);
     }
-    boss_check('Alle Boss-Spiele vorhanden', $games['sudoku'] && $games['flappy'] && $games['stack']);
-    boss_check('Flattervogel und Stack unterstützen den Boss-Modus',
-        store_game_supports_boss($games['flappy']) && store_game_supports_boss($games['stack']));
+    boss_check('Alle Boss-Spiele vorhanden',
+        $games['sudoku'] && $games['flappy'] && $games['stack'] && $games['snake']);
+    boss_check('Flattervogel, Stack und Snake unterstützen den Boss-Modus',
+        store_game_supports_boss($games['flappy'])
+        && store_game_supports_boss($games['stack'])
+        && store_game_supports_boss($games['snake']));
     boss_check('2048 bleibt ohne Boss-Modus', !store_game_supports_boss($games['g2048']));
 
     $flappyCfg = flappy_config('boss');
     $stackCfg = stack_config('boss');
+    $snakeCfg = snake_config('boss');
     boss_check('Flattervogel-Boss: Sieg ab 20, Meister ab 100',
         (int)($flappyCfg['boss_target'] ?? 0) === 20 && (int)($flappyCfg['boss_elite'] ?? 0) === 100);
     boss_check('Stack-Boss: Sieg ab 20, Meister ab 100',
         (int)($stackCfg['boss_target'] ?? 0) === 20 && (int)($stackCfg['boss_elite'] ?? 0) === 100);
+    boss_check('Snake-Boss: Sieg ab 20, Meister ab 100',
+        (int)($snakeCfg['boss_target'] ?? 0) === 20 && (int)($snakeCfg['boss_elite'] ?? 0) === 100);
     boss_check('Boss-Limits sind großzügiger als normale Runden',
         (int)($flappyCfg['max_frames'] ?? 0) > (int)(flappy_config('normal')['max_frames'] ?? 0)
-        && (int)($stackCfg['max_frames'] ?? 0) > (int)(stack_config('normal')['max_frames'] ?? 0));
+        && (int)($stackCfg['max_frames'] ?? 0) > (int)(stack_config('normal')['max_frames'] ?? 0)
+        && (int)($snakeCfg['max_ticks'] ?? 0) > (int)(snake_config('medium')['max_ticks'] ?? 0));
     boss_check('Boss-Clients stoppen am Serverlimit',
         str_contains((string)file_get_contents(APP_ROOT . '/games/flappy/game.js'), 'c.max_frames')
-        && str_contains((string)file_get_contents(APP_ROOT . '/games/stack/game.js'), 'S.cfg.max_frames'));
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/stack/game.js'), 'S.cfg.max_frames')
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/snake/game.js'), 'S.cfg.max_ticks'));
     $hardCfg = stack_config('hard');
     $bossStartSpeed = intdiv((int)$stackCfg['speed_base'] * (int)$stackCfg['speed_num'], (int)$stackCfg['speed_den']);
     $hardStartSpeed = intdiv((int)$hardCfg['speed_base'] * (int)$hardCfg['speed_num'], (int)$hardCfg['speed_den']);
@@ -249,23 +258,34 @@ try {
         $bossStartSpeed > $hardStartSpeed && (int)$stackCfg['min_width'] > (int)$hardCfg['min_width'],
         'Boss ' . $bossStartSpeed . '/min ' . $stackCfg['min_width']
         . ', Schwer ' . $hardStartSpeed . '/min ' . $hardCfg['min_width']);
+    boss_check('Snake-Boss ist schneller als Schwer',
+        (int)$snakeCfg['tps'] > (int)snake_config('hard')['tps'],
+        'Boss ' . $snakeCfg['tps'] . '/s, Schwer ' . snake_config('hard')['tps'] . '/s');
     boss_check('Boss bringt den höheren Punktefaktor',
-        flappy_points_factor('boss') === 1.5 && stack_points_factor('boss') === 1.5);
+        flappy_points_factor('boss') === 1.5
+        && stack_points_factor('boss') === 1.5
+        && snake_points_factor('boss') === 1.5);
     boss_check('Boss-Shop-Item für Flattervogel vorhanden', store_item('boss:' . (int)$games['flappy']['id']) !== null);
     boss_check('Boss-Shop-Item für Stack vorhanden', store_item('boss:' . (int)$games['stack']['id']) !== null);
+    boss_check('Boss-Shop-Item für Snake vorhanden', store_item('boss:' . (int)$games['snake']['id']) !== null);
     boss_check('Boss-Ziele sind in den Spielseiten hinterlegt',
         str_contains((string)file_get_contents(APP_ROOT . '/games/flappy/index.php'), 'data-boss-target="<?= $flappyBossTarget ?>"')
         && str_contains((string)file_get_contents(APP_ROOT . '/games/stack/index.php'), 'data-boss-target="<?= $stackBossTarget ?>"')
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/snake/index.php'), 'data-boss-target="<?= $snakeBossTarget ?>"')
         && str_contains((string)file_get_contents(APP_ROOT . '/games/flappy/index.php'), 'data-diff="boss"')
         && str_contains((string)file_get_contents(APP_ROOT . '/games/stack/index.php'), 'data-diff="boss"')
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/snake/index.php'), 'data-diff="boss"')
         && str_contains((string)file_get_contents(APP_ROOT . '/games/flappy/index.php'), 'data-boss-elite="<?= $flappyBossElite ?>"')
-        && str_contains((string)file_get_contents(APP_ROOT . '/games/stack/index.php'), 'data-boss-elite="<?= $stackBossElite ?>"'));
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/stack/index.php'), 'data-boss-elite="<?= $stackBossElite ?>"')
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/snake/index.php'), 'data-boss-elite="<?= $snakeBossElite ?>"'));
     boss_check('Boss-Runden enden im Client nicht an der Siegmarke',
         !str_contains((string)file_get_contents(APP_ROOT . '/games/flappy/game.js'), 'finishBoss')
-        && !str_contains((string)file_get_contents(APP_ROOT . '/games/stack/game.js'), "endRun('boss')"));
+        && !str_contains((string)file_get_contents(APP_ROOT . '/games/stack/game.js'), "endRun('boss')")
+        && !str_contains((string)file_get_contents(APP_ROOT . '/games/snake/game.js'), "endRun('boss')"));
     boss_check('Boss-Ziel bleibt auf dem Handy sichtbar',
         str_contains((string)file_get_contents(APP_ROOT . '/games/flappy/style.css'), '.flappy-boss-goal:not([hidden])')
-        && str_contains((string)file_get_contents(APP_ROOT . '/games/stack/style.css'), '.stack-boss-goal:not([hidden])'));
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/stack/style.css'), '.stack-boss-goal:not([hidden])')
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/snake/style.css'), '.snake-boss-goal:not([hidden])'));
 
     // Migration: Eine bewusst deaktivierte Zeile (Mindestlevel 5) bleibt aus,
     // eine noch unkonfigurierte Standardzeile (Mindestlevel 1) wird aktiviert.
@@ -316,9 +336,15 @@ try {
         str_contains($titleMigration, "'boss_all'")
         && str_contains($titleMigration, "'bossall'")
         && achievement_reward_items()['boss_all'] === 'title_boss');
+    $snakeMigration = (string)file_get_contents(APP_ROOT . '/database/migrate-store_99-snake.sql');
+    boss_check('Snake-Migration ergänzt Spiel, Boss-Erfolge und Boss-Titel',
+        str_contains($snakeMigration, "'snake'")
+        && str_contains($snakeMigration, 'boss_snake')
+        && str_contains($snakeMigration, 'boss100_snake')
+        && str_contains($snakeMigration, 'boss_all'));
 
     $userId = boss_user();
-    foreach (['sudoku', 'flappy', 'stack'] as $key) {
+    foreach (['sudoku', 'flappy', 'stack', 'snake'] as $key) {
         dbq(
             'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid)
              VALUES (?, ?, "boss", 0)',
@@ -388,6 +414,31 @@ try {
         in_array('boss_flappy', $flappyAchievements, true));
     boss_check('Flattervogel-Boss: 100er-Erfolg wird in derselben Runde freigeschaltet',
         in_array('boss100_flappy', $flappyAchievements, true));
+    // Snake: dieselbe echte Session, ein BFS-Autopilot bis über das Boss-Ziel.
+    $snakeSeed = 1;
+    $snakeMoves = snake_test_autopilot($snakeSeed, 'boss', 22);
+    $snakeReplay = snake_replay($snakeSeed, $snakeMoves, 'boss');
+    boss_check('Snake-Boss: Autopilot erreicht das Ziel',
+        (int)($snakeReplay['food'] ?? 0) >= 20, json_encode($snakeReplay));
+    $snakeSeconds = (int)ceil(((int)($snakeReplay['ticks'] ?? 0)) / max(1, (int)$snakeCfg['tps'])) + 30;
+    $snakeToken = start_game_session('snake', 'boss', ['seed' => $snakeSeed]);
+    dbq('UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL ' . $snakeSeconds . ' SECOND) WHERE token = ?', [$snakeToken]);
+    $snakeResponse = evaluate_and_award($snakeToken, ['moves' => $snakeMoves]);
+    $snakeRow = boss_score_row($userId, (int)$games['snake']['id']);
+
+    boss_check('Snake-Boss: echte Runde ist siegreich', (int)($snakeRow['won'] ?? 0) === 1);
+    boss_check('Snake-Boss: Ziel wird erreicht', (int)($snakeRow['score_value'] ?? 0) >= 20);
+    boss_check('Snake-Boss: API bestätigt den Sieg', ($snakeResponse['won'] ?? false) === true);
+    boss_check('Snake-Boss: Wertung behält difficulty=boss', (string)($snakeRow['difficulty'] ?? '') === 'boss');
+    boss_check('Snake-Boss: detail nennt Boss, Ziel und Meistermarke',
+        !empty($snakeRow['detail_decoded']['boss'])
+        && (int)($snakeRow['detail_decoded']['boss_target'] ?? 0) === 20
+        && (int)($snakeRow['detail_decoded']['boss_elite'] ?? 0) === 100);
+    boss_check('Snake-Boss: kein record-Multiplier', !isset($snakeResponse['record']));
+    $snakeAchievements = array_column((array)($snakeResponse['achievements'] ?? []), 'key');
+    boss_check('Snake-Boss: Erfolg boss_snake wird freigeschaltet',
+        in_array('boss_snake', $snakeAchievements, true));
+
     boss_check('Boss-Titel wartet auf den Sudoku-Boss', !user_owns($userId, 'title_boss'));
 
     // Sudoku-Boss: der Erfolg hängt an der gewonnenen Boss-Zeile. Eine
@@ -398,11 +449,21 @@ try {
          VALUES (?, ?, "boss", 200, 1, 0, 0, 0, "{}", NOW())',
         [$userId, (int)$games['sudoku']['id']]
     );
+    // Snake-Meister: die 100er-Marke hängt an der besten Boss-Zeile. Die echte
+    // Runde oben bleibt bei 22; die Zeile prüft den 100er-Erfolg isoliert.
+    dbq(
+        'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, won, assisted, points_earned, xp_earned, detail, created_at)
+         VALUES (?, ?, "boss", 100, 1, 0, 0, 0, "{}", NOW())',
+        [$userId, (int)$games['snake']['id']]
+    );
     $newAchievements = check_achievements(db(), $userId);
+    $newKeys = array_column($newAchievements, 'key');
     boss_check('Sudoku-Boss: Erfolg boss_sudoku wird freigeschaltet',
-        in_array('boss_sudoku', array_column($newAchievements, 'key'), true));
-    boss_check('Alle drei Boss-Ziele schalten den Boss-Bezwinger-Erfolg frei',
-        in_array('boss_all', array_column($newAchievements, 'key'), true));
+        in_array('boss_sudoku', $newKeys, true));
+    boss_check('Snake-Boss: 100er-Erfolg wird freigeschaltet',
+        in_array('boss100_snake', $newKeys, true));
+    boss_check('Alle vier Boss-Ziele schalten den Boss-Bezwinger-Erfolg frei',
+        in_array('boss_all', $newKeys, true));
     $titleItem = store_static_item('title_boss');
     boss_check('Boss-Bezwinger-Erfolg schaltet den Boss-Titel frei', user_owns($userId, 'title_boss'));
     $titlePurchase = store_buy_entitlement(db_row('SELECT * FROM users WHERE id = ?', [$userId]), 'title_boss');
@@ -417,6 +478,7 @@ try {
         achievement_game_key('boss:flappy') === 'flappy'
         && achievement_game_key('boss:stack') === 'stack'
         && achievement_game_key('boss:sudoku') === 'sudoku'
+        && achievement_game_key('boss:snake') === 'snake'
         && achievement_game_key('bossmax:flappy') === 'flappy'
         && achievement_game_key('bossmax:stack') === 'stack');
 } catch (Throwable $e) {

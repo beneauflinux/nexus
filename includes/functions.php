@@ -397,6 +397,7 @@ function game_icon(string $coverKey): string
         'blockblast'  => '💥',
         'flappy'      => '🐤',
         'stack'       => '🏗️',
+        'snake'       => '🐍',
         'wordle'      => '🅰️',
         'connect-four' => '🔴',
         'reversi'     => '⚫',

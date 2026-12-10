@@ -231,8 +231,9 @@ $g2048 = db_row('SELECT * FROM games WHERE game_key = "g2048"');
 $sudoku = db_row('SELECT * FROM games WHERE game_key = "sudoku"');
 $connectFour = db_row('SELECT * FROM games WHERE game_key = "connect-four"');
 $flappy = db_row('SELECT * FROM games WHERE game_key = "flappy"');
-if (!$g2048 || !$sudoku || !$connectFour || !$flappy) {
-    fwrite(STDERR, "g2048, Sudoku, Vier gewinnt oder Flattervogel fehlt in der Datenbank.\n");
+$snake = db_row('SELECT * FROM games WHERE game_key = "snake"');
+if (!$g2048 || !$sudoku || !$connectFour || !$flappy || !$snake) {
+    fwrite(STDERR, "g2048, Sudoku, Vier gewinnt, Flattervogel oder Snake fehlt in der Datenbank.\n");
     exit(2);
 }
 
@@ -825,6 +826,18 @@ try {
         && str_contains($flappyDailyPage['body'], 'Ab Level 5 freischalten')
         && preg_match('~<button[^>]*disabled[^>]*>\s*Ab Level 5~s', $flappyDailyPage['body']) === 1
         && !str_contains($flappyDailyPage['body'], 'Jetzt spielen'));
+
+    st_check('Snake ist kostenlos und unterstützt den Boss-Modus',
+        (int)$snake['is_premium'] === 0 && store_game_supports_boss($snake));
+    $snakeBossItem = store_item('boss:' . $snake['id']);
+    st_check('Snake-Boss kostet 500 Punkte ab Level 5', $snakeBossItem !== null
+        && (int)$snakeBossItem['price'] === 500
+        && (int)$snakeBossItem['min_level'] === 5);
+    $snakePage = $clientB->request('GET', '/games/snake/')['body'];
+    st_check('Snake-Boss ist ohne Kauf gesperrt',
+        str_contains($snakePage, 'shop.php?tab=boss')
+        && !str_contains($snakePage, 'data-diff="boss"'));
+    st_check('Snake bleibt in der Tages-Challenge', isset(daily_games()['snake']));
 
     // Kompletter Kaufweg aus der Daily: Freischalten -> Paywall -> Kauf -> Daily.
     $flow = st_user('flappy_daily_flow', 5000, 5);

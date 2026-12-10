@@ -1,0 +1,269 @@
+/* ============================================================================
+   SNAKE – Nexus Arcade
+   Namespace: .gp-snake
+   ============================================================================ */
+
+.gp-snake {
+  position: relative;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.gp-snake [hidden] { display: none !important; }
+.gp-snake .gb-short { display: none; }
+
+.gp-snake .snake-sub {
+  color: var(--text-muted, #9aa3b2);
+  max-width: 64ch;
+  margin: 6px 0 0;
+}
+
+.gp-snake .snake-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.gp-snake .snake-hint {
+  color: var(--text-muted, #9aa3b2);
+  font-size: 0.875rem;
+}
+
+.gp-snake .snake-diff {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gp-snake .snake-diff .diff-btn {
+  padding: 6px 12px;
+  font-size: 0.82rem;
+}
+
+.gp-snake .snake-diff .diff-btn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.gp-snake #snake-pause:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
+/* ------------------------------------------------------------------ Bühne */
+
+.gp-snake .snake-stage {
+  position: relative;
+  width: min(100%, 480px);
+  margin: 0 auto;
+  aspect-ratio: 18 / 26;
+  border: 1px solid var(--border, rgba(255, 255, 255, .12));
+  border-radius: var(--radius-lg, 18px);
+  overflow: hidden;
+  background: #081426;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .28);
+}
+
+.gp-snake .snake-stage,
+.gp-snake .snake-canvas {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.gp-snake .snake-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: pointer;
+  outline: none;
+}
+
+/* ------------------------------------------------------------------ Boss */
+
+.gp-snake .snake-boss {
+  width: min(100%, 480px);
+  margin: -2px auto 0;
+  padding: 10px 14px 12px;
+  border: 1px solid rgba(251, 113, 133, .35);
+  border-radius: var(--radius-lg, 14px);
+  background: rgba(91, 36, 52, .2);
+}
+
+.gp-snake .snake-boss-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 0.82rem;
+  color: #fecdd3;
+}
+
+.gp-snake .snake-boss-head strong {
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+
+.gp-snake .snake-boss-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .1);
+}
+
+.gp-snake .snake-boss-track span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #fb7185, #fbbf24);
+  transition: width .18s ease;
+}
+
+/* ------------------------------------------------------------------ Steuerung */
+
+.gp-snake .snake-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 52px);
+  grid-template-rows: repeat(3, 52px);
+  gap: 7px;
+  justify-content: center;
+  margin: 0 auto;
+  touch-action: manipulation;
+}
+
+.gp-snake .snake-pad-btn {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 1px solid var(--border, rgba(255, 255, 255, .16));
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .055);
+  color: var(--text, #e9eef7);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.gp-snake .snake-pad-btn:hover {
+  border-color: var(--accent, #34d399);
+  color: #fff;
+}
+
+.gp-snake .snake-pad-btn:active {
+  transform: translateY(1px);
+  background: rgba(52, 211, 153, .18);
+}
+
+.gp-snake .snake-pad-up { grid-column: 2; grid-row: 1; }
+.gp-snake .snake-pad-left { grid-column: 1; grid-row: 2; }
+.gp-snake .snake-pad-right { grid-column: 3; grid-row: 2; }
+.gp-snake .snake-pad-down { grid-column: 2; grid-row: 3; }
+
+/* ------------------------------------------------------------------ Seitenleiste */
+
+.gp-snake .snake-side {
+  border: 1px solid var(--border, rgba(255, 255, 255, .12));
+  border-radius: var(--radius-lg, 18px);
+  background: var(--surface, rgba(255, 255, 255, .03));
+  padding: 18px 20px;
+}
+
+.gp-snake .snake-side-title {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+
+.gp-snake .snake-rules {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.gp-snake .snake-tip {
+  margin: 14px 0 0;
+  font-size: 0.85rem;
+  color: var(--text-muted, #9aa3b2);
+}
+
+/* ------------------------------------------------------------------ Handy */
+
+@media (max-width: 899px) {
+  .gp-snake {
+    gap: 10px;
+    padding-top: 8px;
+  }
+
+  .gp-snake .guest-banner {
+    padding: 8px 12px;
+    font-size: 0.78rem;
+  }
+
+  .gp-snake .game-topbar {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .gp-snake .game-topbar h1 { font-size: 1.15rem; gap: 6px; min-width: 0; }
+  .gp-snake .game-topbar h1 .grad {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .gp-snake .game-topbar > div:first-child { min-width: 0; }
+  .gp-snake .game-topbar h1 { flex: 1 1 auto; }
+
+  .gp-snake .hud { gap: 5px; flex-wrap: nowrap; flex: 0 0 auto; }
+  .gp-snake .hud-item { padding: 3px 8px; min-width: 0; }
+  .gp-snake .hud-item .hud-label { font-size: 0.55rem; letter-spacing: 0.5px; }
+  .gp-snake .hud-item .hud-value { font-size: 0.95rem; }
+
+  .gp-snake .snake-sub,
+  .gp-snake .snake-hint { display: none; }
+
+  .gp-snake .snake-boss-goal:not([hidden]) { display: inline; }
+
+  .gp-snake .gb-long { display: none; }
+  .gp-snake .gb-short { display: inline; }
+
+  .gp-snake .snake-toolbar { gap: 8px; }
+}
+
+@media (max-width: 479px) {
+  .gp-snake .game-topbar { gap: 8px; }
+  .gp-snake .game-topbar h1 .snake-mark { display: none; }
+  .gp-snake .hud { gap: 4px; }
+  .gp-snake .hud-item { padding: 3px 6px; }
+  .gp-snake .hud-item .hud-label { font-size: 0.5rem; letter-spacing: 0.3px; }
+  .gp-snake .hud-item .hud-value { font-size: 0.9rem; }
+
+  .gp-snake .snake-pad {
+    grid-template-columns: repeat(3, 46px);
+    grid-template-rows: repeat(3, 46px);
+    gap: 6px;
+  }
+  .gp-snake .snake-pad-btn { width: 46px; height: 46px; }
+}
+
+@media (max-width: 359px) {
+  .gp-snake .game-topbar h1 { font-size: 1.05rem; }
+  .gp-snake .hud-item { padding: 3px 5px; }
+  .gp-snake .hud-item .hud-label { font-size: 0.46rem; letter-spacing: 0.2px; }
+  .gp-snake .snake-pad { grid-template-columns: repeat(3, 42px); grid-template-rows: repeat(3, 42px); }
+  .gp-snake .snake-pad-btn { width: 42px; height: 42px; }
+}

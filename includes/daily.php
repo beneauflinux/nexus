@@ -65,6 +65,12 @@ function daily_games(): array
             'score_label'  => 'Blöcke',
             'value_format' => 'number',
         ],
+        'snake' => [
+            'label'        => 'Snake',
+            'order'        => 'desc',
+            'score_label'  => 'Futter',
+            'value_format' => 'number',
+        ],
         'sudoku' => [
             'label'        => 'Sudoku',
             'order'        => 'asc',
@@ -229,7 +235,7 @@ function daily_challenge(string $gameKey): ?array
 function daily_meta(string $gameKey, string $date, int $seed): array
 {
     $meta = ['daily' => $date];
-    if (in_array($gameKey, ['blockfill', 'meowdoku', 'connect-tracks', 'flappy', 'wordle', 'sudoku', 'stack'], true)) {
+    if (in_array($gameKey, ['blockfill', 'meowdoku', 'connect-tracks', 'flappy', 'wordle', 'sudoku', 'stack', 'snake'], true)) {
         $meta['seed'] = $seed;
     }
     if ($gameKey === 'blockfill' || $gameKey === 'meowdoku' || $gameKey === 'connect-tracks') {

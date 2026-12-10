@@ -1062,7 +1062,7 @@ select.input { cursor: pointer; }
 
 .cover-sudoku, .cover-chess, .cover-meowdoku, .cover-connect-tracks, .cover-memory, .cover-wordle,
 .cover-tic-tac-toe, .cover-g2048, .cover-blockfill, .cover-maze, .cover-blockblast,
-.cover-flappy, .cover-stack, .cover-connect-four, .cover-reversi, .cover-default {
+.cover-flappy, .cover-stack, .cover-snake, .cover-connect-four, .cover-reversi, .cover-default {
   background: var(--bg-soft);
 }
 
