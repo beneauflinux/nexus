@@ -37,7 +37,7 @@ jobs:
           --health-retries=12
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: PHP einrichten
         uses: shivammathur/setup-php@v2
@@ -49,7 +49,11 @@ jobs:
       - name: Bun für Kronendoku-Tests einrichten
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          # Feste Version statt "latest": Bei "latest" fragt die Action die
+          # Tags über api.github.com ab. Eine 503-Antwort von dort ("no healthy
+          # upstream") ließ den ganzen Lauf scheitern, bevor der eigentliche
+          # Test begann. Die feste Version lädt nur die Release-Datei.
+          bun-version: 1.4.2
 
       - name: Konfiguration für CI anlegen
         run: |-
