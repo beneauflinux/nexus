@@ -257,6 +257,15 @@ try {
         'SELECT COUNT(*) FROM user_stats WHERE user_id = ? AND daily_cap_reset_at IS NOT NULL',
         [$userId]
     ) === 1, 'Reset-Zeitpunkt wird gespeichert');
+    $resetLog = db_row(
+        'SELECT * FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "reset_cap" ORDER BY id DESC LIMIT 1',
+        [$adminId, $userId]
+    );
+    ok($resetLog !== null
+        && $resetLog['actor_username'] === $adminName
+        && $resetLog['target_username'] === $userName
+        && str_contains((string)$resetLog['details'], 'Punkte freigegeben'),
+        'Tageslimit-Reset wird protokolliert');
 
     $userListAfter = $admin->get('/admin/users.php?q=' . urlencode($userName));
     ok(preg_match('/>\s*0\s*\/\s*' . preg_quote(nf(POINTS_DAILY_CAP), '/') . '\s*</', $userListAfter['body']) === 1,
@@ -293,12 +302,55 @@ try {
     $blockPost(['block_reason' => 'Testgrund', 'block_until' => date('Y-m-d', strtotime('-1 day'))]);
     ok((int)($blockRow()['is_active'] ?? 0) === 1, 'Sperre mit vergangenem Enddatum wird abgelehnt');
 
+    // Rollenwechsel wird ebenfalls protokolliert.
+    $roleResponse = $admin->request('POST', '/admin/users.php', [
+        'csrf_token' => $blockCsrf,
+        'action'     => 'set_role',
+        'user_id'    => $blockId,
+        'back'       => '?q=' . urlencode($blockName) . '&page=1',
+        'role'       => 'admin',
+    ], null, false);
+    ok($roleResponse['code'] === 302
+        && (string)db_val('SELECT role FROM users WHERE id = ?', [$blockId]) === 'admin',
+        'Admin kann die Rolle ändern');
+    $roleLog = db_row(
+        'SELECT * FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "set_role" ORDER BY id DESC LIMIT 1',
+        [$adminId, $blockId]
+    );
+    ok($roleLog !== null
+        && $roleLog['actor_username'] === $adminName
+        && str_contains((string)$roleLog['details'], 'User → Admin'),
+        'Rollenwechsel wird protokolliert');
+
+    // Eine unveränderte Rolle ist kein Rollenwechsel und erzeugt keinen Eintrag.
+    $noopRole = $admin->request('POST', '/admin/users.php', [
+        'csrf_token' => $blockCsrf,
+        'action'     => 'set_role',
+        'user_id'    => $blockId,
+        'back'       => '?q=' . urlencode($blockName) . '&page=1',
+        'role'       => 'admin',
+    ], null, false);
+    ok($noopRole['code'] === 302
+        && (int)db_val(
+            'SELECT COUNT(*) FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "set_role"',
+            [$adminId, $blockId]
+        ) === 1,
+        'Gleiche Rolle erzeugt keinen Protokolleintrag');
+
     $blockPost(['block_reason' => 'Wiederholter Spam im Chat', 'block_until' => '']);
     $row = $blockRow();
     ok((int)($row['is_active'] ?? 1) === 0
         && (string)($row['blocked_reason'] ?? '') === 'Wiederholter Spam im Chat'
         && ($row['blocked_until'] ?? null) === null,
         'Sperre speichert den Grund und bleibt ohne Datum unbefristet');
+    $blockLog = db_row(
+        'SELECT * FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "block" ORDER BY id DESC LIMIT 1',
+        [$adminId, $blockId]
+    );
+    ok($blockLog !== null
+        && str_contains((string)$blockLog['details'], 'Wiederholter Spam im Chat')
+        && str_contains((string)$blockLog['details'], 'unbefristet'),
+        'Sperre wird mit Grund protokolliert');
 
     $blockedList = $admin->get($blockUrl);
     ok(str_contains($blockedList['body'], 'Wiederholter Spam im Chat')
@@ -336,6 +388,13 @@ try {
         && ($row['blocked_reason'] ?? null) === null
         && ($row['blocked_until'] ?? null) === null,
         'Entsperren löscht Grund und Enddatum');
+    $unblockLog = db_row(
+        'SELECT * FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "unblock" ORDER BY id DESC LIMIT 1',
+        [$adminId, $blockId]
+    );
+    ok($unblockLog !== null
+        && str_contains((string)$unblockLog['details'], 'Wiederholter Spam im Chat'),
+        'Entsperren wird protokolliert');
     ok((new Client($base))->login($blockName, 'Testpasswort123!'), 'Entsperrtes Konto meldet sich wieder an');
 
     // Befristete Sperre: Grund und Enddatum stehen auf der Login-Seite.
@@ -357,6 +416,12 @@ try {
         && !str_contains($futureList['body'], '<b>Beleidigungen</b>')
         && str_contains($futureList['body'], 'bis ' . date('d.m.Y', strtotime($futureDate))),
         'Admin-Übersicht zeigt Grund und Enddatum maskiert');
+    $escapedLogStart = strpos($futureList['body'], 'id="admin-actions"');
+    $escapedLog = $escapedLogStart !== false ? substr($futureList['body'], $escapedLogStart) : '';
+    ok($escapedLog !== ''
+        && str_contains($escapedLog, e($futureReason))
+        && !str_contains($escapedLog, '<b>Beleidigungen</b>'),
+        'Protokoll maskiert den Sperrgrund');
 
     // Abgelaufene Sperre wird beim Login automatisch aufgehoben.
     dbq(
@@ -371,11 +436,46 @@ try {
         && ($row['blocked_until'] ?? null) === null,
         'Abgelaufene Sperre wird beim Login entfernt');
 
+    // ------------------------------------------- Protokoll im Admin-Bereich
+    $logPage = $admin->get('/admin/users.php');
+    $logStart = strpos($logPage['body'], 'id="admin-actions"');
+    $logHtml = $logStart !== false ? substr($logPage['body'], $logStart) : '';
+    ok($logHtml !== ''
+        && str_contains($logHtml, 'Letzte Admin-Aktionen')
+        && str_contains($logHtml, 'Tageslimit zurückgesetzt')
+        && str_contains($logHtml, 'Rolle geändert')
+        && str_contains($logHtml, 'Nutzer gesperrt')
+        && str_contains($logHtml, 'Sperre aufgehoben')
+        && str_contains($logHtml, $adminName)
+        && str_contains($logHtml, 'User → Admin'),
+        'Admin-Bereich zeigt die letzten Aktionen');
+
+    // Die Anzeige ist auf 20 Einträge begrenzt, neueste zuerst.
+    for ($i = 1; $i <= 25; $i++) {
+        admin_log_action(
+            ['id' => $adminId, 'username' => $adminName],
+            'set_role',
+            ['id' => $blockId, 'username' => $blockName],
+            'Fülltest ' . $i
+        );
+    }
+    $recentLog = admin_log_recent(20);
+    ok(count($recentLog) === 20
+        && (string)$recentLog[0]['details'] === 'Fülltest 25',
+        'Protokoll liefert genau die letzten 20 Einträge');
+    $cappedPage = $admin->get('/admin/users.php');
+    ok(substr_count($cappedPage['body'], 'Fülltest ') === 20
+        && str_contains($cappedPage['body'], 'Fülltest 25')
+        && !str_contains($cappedPage['body'], 'Fülltest 5</td>'),
+        'Admin-Bereich zeigt nur die letzten 20 Einträge');
+
     // ---------------------------------------------------------------- Kontrolle
     $user = new Client($base);
     ok($user->login($userName, 'Testpasswort123!'), 'Normaler Nutzer meldet sich an');
     $userPanel = $user->get('/admin/index.php');
     ok($userPanel['code'] === 403, 'Normaler Nutzer bekommt kein Admin-Panel', 'HTTP ' . $userPanel['code']);
+    $userLogPage = $user->get('/admin/users.php');
+    ok($userLogPage['code'] === 403, 'Normaler Nutzer sieht das Admin-Protokoll nicht', 'HTTP ' . $userLogPage['code']);
 
     // ------------------------------------------- Konto ohne Statistik bleibt sichtbar
     ok((int)db_val('SELECT COUNT(*) FROM user_stats WHERE user_id = ?', [$shadowId]) === 0,
@@ -436,6 +536,7 @@ try {
     $failures++;
     echo 'ABBRUCH: ' . $e->getMessage() . "\n";
 } finally {
+    try { dbq('DELETE FROM admin_actions WHERE actor_id = ?', [$adminId]); } catch (Throwable $e) {}
     foreach ([$adminId, $userId, $shadowId, $blockId, $regId ?? 0] as $id) {
         if (!$id) continue;
         try { dbq('DELETE FROM game_scores WHERE user_id = ?', [$id]); } catch (Throwable $e) {}

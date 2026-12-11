@@ -2721,6 +2721,8 @@ body.consent-open { overflow: hidden; }
 .admin-block-form .input { padding: 6px 8px; font-size: 0.78rem; }
 .admin-block-form .btn { justify-self: start; }
 .admin-block-note { margin-top: 3px; max-width: 210px; color: var(--text-dim); font-size: 0.72rem; line-height: 1.4; overflow-wrap: anywhere; }
+.admin-action-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.admin-action-details { max-width: 340px; color: var(--text-dim); }
 .admin-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
 .role-user { background: var(--surface-2); color: var(--text-dim); }
 .role-admin { background: var(--blue-soft); border-color: rgba(88,166,255,.3); color: var(--blue); }

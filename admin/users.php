@@ -11,6 +11,16 @@ $me = current_user();
 const USERS_PER_PAGE = 25;
 $blockReady = user_block_columns_ready();
 
+// Änderung und Protokolleintrag laufen in einer Transaktion. Fehlt die
+// Protokoll-Tabelle oder schlägt der Eintrag fehl, wird auch die Änderung
+// zurückgerollt – kein erfolgreicher Eingriff ohne Spur.
+$auditFailed = static function (string $back, Throwable $e): void {
+    error_log('[GamingPlatform] Admin-Aktion protokollieren: ' . $e->getMessage());
+    redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode(
+        'Aktion nicht gespeichert. Bitte die Datenbank-Migration für das Admin-Protokoll prüfen.'
+    ));
+};
+
 // ------------------------------------------------------------------ Aktionen (POST)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // CSRF für klassische Form-Posts selbst prüfen (Redirect statt JSON-Fehler)
@@ -41,7 +51,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'reset_cap') {
-        points_cap_reset($uid);
+        try {
+            admin_audit_action($me, 'reset_cap', $target,
+                nf(POINTS_DAILY_CAP) . ' Punkte freigegeben.',
+                static fn() => points_cap_reset($uid));
+        } catch (Throwable $e) {
+            $auditFailed($back, $e);
+        }
         redirect($back . (str_contains($back, '?') ? '&' : '?') . 'ok=' . urlencode(
             "Tageslimit für @{$target['username']} zurückgesetzt – " . nf(POINTS_DAILY_CAP) . ' Punkte wieder frei.'
         ));
@@ -49,7 +65,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'set_role') {
         $role = ($_POST['role'] ?? '') === 'admin' ? 'admin' : 'user';
-        dbq('UPDATE users SET role = ? WHERE id = ?', [$role, $uid]);
+        $oldRole = (string)($target['role'] ?? 'user');
+        if ($oldRole === $role) {
+            redirect($back . (str_contains($back, '?') ? '&' : '?') . 'ok=' . urlencode(
+                "@{$target['username']} hat bereits diese Rolle – nichts geändert."
+            ));
+        }
+        try {
+            admin_audit_action($me, 'set_role', $target,
+                ($oldRole === 'admin' ? 'Admin' : 'User') . ' → ' . ($role === 'admin' ? 'Admin' : 'User'),
+                static fn() => dbq('UPDATE users SET role = ? WHERE id = ?', [$role, $uid]));
+        } catch (Throwable $e) {
+            $auditFailed($back, $e);
+        }
         redirect($back . (str_contains($back, '?') ? '&' : '?') . 'ok=' . urlencode(
             $role === 'admin' ? "@{$target['username']} ist jetzt Admin." : "@{$target['username']} ist jetzt normaler Nutzer."
         ));
@@ -59,12 +87,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $active = !empty($_POST['active']) ? 1 : 0;
 
         if ($active) {
-            dbq(
-                $blockReady
-                    ? 'UPDATE users SET is_active = 1, blocked_reason = NULL, blocked_until = NULL WHERE id = ?'
-                    : 'UPDATE users SET is_active = 1 WHERE id = ?',
-                [$uid]
-            );
+            $oldReason = trim((string)($target['blocked_reason'] ?? ''));
+            try {
+                admin_audit_action($me, 'unblock', $target,
+                    $oldReason !== '' ? 'Sperre aufgehoben (Grund: ' . $oldReason . ')' : 'Sperre aufgehoben',
+                    static fn() => dbq(
+                        $blockReady
+                            ? 'UPDATE users SET is_active = 1, blocked_reason = NULL, blocked_until = NULL WHERE id = ?'
+                            : 'UPDATE users SET is_active = 1 WHERE id = ?',
+                        [$uid]
+                    ));
+            } catch (Throwable $e) {
+                $auditFailed($back, $e);
+            }
             redirect($back . (str_contains($back, '?') ? '&' : '?') . 'ok=' . urlencode(
                 "Sperre für @{$target['username']} aufgehoben."
             ));
@@ -103,13 +138,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $until = $untilRaw . ' 23:59:59';
         }
 
-        dbq(
-            'UPDATE users SET is_active = 0, blocked_reason = ?, blocked_until = ? WHERE id = ?',
-            [$reason, $until, $uid]
-        );
         // Der Grund steht in der Tabellenzeile, nicht in der URL: Redirects
         // landen in Browser-Verlauf und Server-Logs.
         $untilLabel = $until !== null ? user_block_end_date($until) : '';
+        try {
+            admin_audit_action($me, 'block', $target,
+                'Grund: ' . $reason . ' · ' . ($untilLabel !== '' ? 'bis ' . $untilLabel : 'unbefristet'),
+                static fn() => dbq(
+                    'UPDATE users SET is_active = 0, blocked_reason = ?, blocked_until = ? WHERE id = ?',
+                    [$reason, $until, $uid]
+                ));
+        } catch (Throwable $e) {
+            $auditFailed($back, $e);
+        }
         redirect($back . (str_contains($back, '?') ? '&' : '?') . 'ok=' . urlencode(
             $untilLabel !== ''
                 ? "@{$target['username']} wurde bis {$untilLabel} gesperrt."
@@ -154,6 +195,7 @@ $users = dbq(
 
 // Eine Abfrage für die ganze Seite; die Berechnung bleibt in scoring.php.
 $earnedTodayMap = points_earned_today_map(array_column($users, 'id'));
+$adminActions = admin_log_recent(20);
 
 page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
 ?>
@@ -305,6 +347,42 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
     </div>
     <?php endif; ?>
     <?php endif; ?>
+
+    <section class="card mt-2" id="admin-actions">
+        <div class="card-head">
+            <div>
+                <h2><?= icon('clock', 16) ?> Letzte Admin-Aktionen</h2>
+                <p class="card-sub">Die letzten 20 Einträge: Rollen, Sperren und Tageslimits.</p>
+            </div>
+        </div>
+        <?php if (!admin_log_ready()): ?>
+        <div class="alert alert-error">
+            <?= icon('alert', 14) ?> Die Tabelle <code>admin_actions</code> fehlt. Bitte im Projektordner
+            <code>php scripts/migrate.php</code> ausführen.
+        </div>
+        <?php elseif (!$adminActions): ?>
+        <p class="text-muted">Noch keine Aktionen aufgezeichnet.</p>
+        <?php else: ?>
+        <div class="table-scroll">
+            <table class="lb-table admin-table">
+                <thead>
+                    <tr><th>Zeit</th><th>Admin</th><th>Aktion</th><th>Nutzer</th><th>Details</th></tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($adminActions as $entry): ?>
+                    <tr>
+                        <td class="admin-action-time"><?= e(date('d.m.Y H:i', strtotime((string)$entry['created_at']))) ?></td>
+                        <td>@<?= e((string)$entry['actor_username']) ?></td>
+                        <td><span class="badge badge-cat"><?= e(admin_log_label((string)$entry['action'])) ?></span></td>
+                        <td>@<?= e((string)$entry['target_username']) ?></td>
+                        <td class="admin-action-details"><?= e((string)($entry['details'] ?? '')) ?></td>
+                    </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <?php endif; ?>
+    </section>
 </div>
 </main>
 
