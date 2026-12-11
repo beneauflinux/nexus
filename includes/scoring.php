@@ -488,6 +488,20 @@ function points_earned_today(int $userId): int
 }
 
 /**
+ * SQL-Bedingung für das Tagesfenster des Punkte-Limits.
+ *
+ * Erwartet den Alias `t` für point_transactions und den Alias der
+ * user_stats-Zeile. Der Admin-Filter „Am Limit“ und der normale Punktezähler
+ * nutzen damit exakt dieselben Grenzen.
+ */
+function points_daily_window_sql(string $statsAlias = 's'): string
+{
+    return 't.delta > 0
+        AND t.created_at >= GREATEST(CURDATE(), COALESCE(' . $statsAlias . '.daily_cap_reset_at + INTERVAL 1 SECOND, CURDATE()))
+        AND t.created_at < CURDATE() + INTERVAL 1 DAY';
+}
+
+/**
  * Heute bereits verdiente Punkte für mehrere Konten in einer Abfrage.
  *
  * Die Admin-Nutzerliste braucht den Stand für eine ganze Seite; die
@@ -513,10 +527,8 @@ function points_earned_today_map(array $userIds): array
         "SELECT t.user_id, SUM(t.delta) AS earned
            FROM point_transactions t
            LEFT JOIN user_stats s ON s.user_id = t.user_id
-          WHERE t.user_id IN ($placeholders) AND t.delta > 0
-            AND t.created_at >= GREATEST(CURDATE(), COALESCE(s.daily_cap_reset_at + INTERVAL 1 SECOND, CURDATE()))
-            AND t.created_at < CURDATE() + INTERVAL 1 DAY
-          GROUP BY t.user_id",
+          WHERE t.user_id IN ($placeholders) AND " . points_daily_window_sql('s') . '
+          GROUP BY t.user_id',
         $userIds
     )->fetchAll();
 
@@ -533,14 +545,36 @@ function points_earned_today_map(array $userIds): array
  * Setzt nur den Zähler zurück: `daily_cap_reset_at` markiert den Start des
  * neuen Tagesfensters. Punkte, Lebenszeitstand und Buchungshistorie bleiben
  * unverändert; ab jetzt lassen sich wieder POINTS_DAILY_CAP Punkte sammeln.
+ *
+ * Die Aktualisierung ist bedingt: Innerhalb der 60-Sekunden-Sperre bleibt der
+ * Zeitstempel unverändert und die Funktion liefert false. Damit können zwei
+ * gleichzeitige Anfragen nicht beide zurücksetzen.
  */
-function points_cap_reset(int $userId): void
+function points_cap_reset(int $userId): bool
 {
-    dbq(
+    $statement = dbq(
         'INSERT INTO user_stats (user_id, daily_cap_reset_at) VALUES (?, NOW())
-         ON DUPLICATE KEY UPDATE daily_cap_reset_at = NOW()',
+         ON DUPLICATE KEY UPDATE daily_cap_reset_at =
+             IF(daily_cap_reset_at IS NULL OR daily_cap_reset_at <= NOW() - INTERVAL 60 SECOND,
+                NOW(), daily_cap_reset_at)',
         [$userId]
     );
+    return $statement->rowCount() > 0;
+}
+
+/**
+ * Verbleibende Sekunden der Reset-Sperre (0 = frei).
+ *
+ * Nach einem Reset darf eine Minute lang nicht erneut zurückgesetzt werden.
+ * Die Anzeige und die Serverprüfung nutzen dieselbe Berechnung.
+ */
+function points_cap_reset_cooldown(?string $lastReset, int $seconds = 60): int
+{
+    if ($lastReset === null || $lastReset === '') return 0;
+    $timestamp = strtotime($lastReset);
+    if ($timestamp === false) return 0;
+    $elapsed = time() - $timestamp;
+    return (int)max(0, min($seconds, $seconds - $elapsed));
 }
 
 /**

@@ -242,6 +242,58 @@ try {
         && str_contains($userList['body'], nf(POINTS_DAILY_CAP)),
         'Admin-Übersicht zeigt Tageslimit und Reset', 'HTTP ' . $userList['code']);
 
+    // --------------------------------------------------- Filter und Sortierung
+    dbq('UPDATE user_stats SET total_points = 1234 WHERE user_id = ?', [$userId]);
+    dbq('UPDATE users SET last_seen = NOW() WHERE id = ?', [$userId]);
+    dbq('UPDATE users SET last_seen = DATE_SUB(NOW(), INTERVAL 40 DAY) WHERE id = ?', [$shadowId]);
+
+    ok(str_contains($userList['body'], 'Am Limit')
+        && str_contains($userList['body'], 'Gesperrt')
+        && str_contains($userList['body'], 'Admins')
+        && str_contains($userList['body'], '30 Tage inaktiv')
+        && str_contains($userList['body'], 'Punkte')
+        && str_contains($userList['body'], 'Zuletzt online'),
+        'Nutzerliste zeigt alle Filter und Sortierungen');
+
+    // Die Admin-Aktionsliste steht unter der Tabelle und darf die Namensprüfung
+    // der Filter nicht verfälschen.
+    $listOnly = static fn(string $html): string => explode('id="admin-actions"', $html, 2)[0];
+    $filterBase = '/admin/users.php?q=' . urlencode($suffix);
+
+    $limitFilter = $admin->get($filterBase . '&filter=limit');
+    $limitBody = $listOnly($limitFilter['body']);
+    ok($limitFilter['code'] === 200
+        && str_contains($limitBody, $userName)
+        && !str_contains($limitBody, $blockName),
+        'Filter „Am Limit“ zeigt nur Konten am Limit', 'HTTP ' . $limitFilter['code']);
+
+    $pointsSort = $admin->get($filterBase . '&sort=points');
+    $pointsBody = $listOnly($pointsSort['body']);
+    $userPos = strpos($pointsBody, $userName);
+    $blockPos = strpos($pointsBody, $blockName);
+    ok($pointsSort['code'] === 200
+        && $userPos !== false && $blockPos !== false && $userPos < $blockPos,
+        'Sortierung nach Punkten sortiert absteigend', 'HTTP ' . $pointsSort['code']);
+
+    $seenSort = $admin->get($filterBase . '&sort=last_seen');
+    $seenBody = $listOnly($seenSort['body']);
+    $userSeen = strpos($seenBody, $userName);
+    $shadowSeen = strpos($seenBody, $shadowName);
+    ok($seenSort['code'] === 200
+        && $userSeen !== false && $shadowSeen !== false && $userSeen < $shadowSeen,
+        'Sortierung nach zuletzt online sortiert absteigend', 'HTTP ' . $seenSort['code']);
+
+    $inactiveFilter = $admin->get($filterBase . '&filter=inactive');
+    $inactiveBody = $listOnly($inactiveFilter['body']);
+    ok($inactiveFilter['code'] === 200
+        && str_contains($inactiveBody, $shadowName)
+        && !str_contains($inactiveBody, $userName),
+        'Filter „30 Tage inaktiv“ zeigt lange inaktive Konten', 'HTTP ' . $inactiveFilter['code']);
+
+    // Der Filter-Test soll das Schatten-Konto nicht dauerhaft als inaktiv
+    // markieren; spätere Sichtbarkeitstests hängen nicht davon ab.
+    dbq('UPDATE users SET last_seen = NULL WHERE id = ?', [$shadowId]);
+
     preg_match('/name="csrf_token" value="([^"]+)"/', $userList['body'], $csrfMatch);
     // Ohne Redirect-Verfolgung, damit die 302-Antwort selbst prüfbar bleibt.
     $resetResponse = $admin->request('POST', '/admin/users.php', [
@@ -272,13 +324,34 @@ try {
     $userListAfter = $admin->get('/admin/users.php?q=' . urlencode($userName));
     ok(preg_match('/>\s*0\s*\/\s*' . preg_quote(nf(POINTS_DAILY_CAP), '/') . '\s*</', $userListAfter['body']) === 1,
         'Übersicht zeigt nach dem Reset 0 Punkte', 'HTTP ' . $userListAfter['code']);
+    ok(str_contains($userListAfter['body'], 'data-reset-cooldown="')
+        && str_contains($userListAfter['body'], 'Warte '),
+        'Reset-Button bleibt sichtbar und zeigt die Sperrzeit');
+    ok(points_cap_reset($userId) === false,
+        'Reset-Funktion respektiert die Sperre auch direkt/atomar');
+
+    // Der zweite Klick wird serverseitig eine Minute gesperrt und nicht erneut
+    // protokolliert – unabhängig davon, ob das JavaScript gezählt hat.
+    $resetAgain = $admin->request('POST', '/admin/users.php', [
+        'csrf_token' => $csrfMatch[1] ?? $admin->csrf,
+        'action'     => 'reset_cap',
+        'user_id'    => $userId,
+        'back'       => '?q=' . urlencode($userName) . '&page=1',
+    ], null, true);
+    ok(str_contains($resetAgain['body'], 'Bitte warte eine Minute')
+        && (int)db_val(
+            'SELECT COUNT(*) FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "reset_cap"',
+            [$adminId, $userId]
+        ) === 1,
+        'Zweiter Reset innerhalb einer Minute wird gesperrt');
 
     // ------------------------------------------- Sperre mit Grund und Enddatum
     $blockUrl  = '/admin/users.php?q=' . urlencode($blockName);
     $blockList = $admin->get($blockUrl);
     ok(str_contains($blockList['body'], 'name="block_reason"')
-        && str_contains($blockList['body'], 'name="block_until"'),
-        'Admin-Formular fragt Sperrgrund und Enddatum ab');
+        && str_contains($blockList['body'], 'name="block_until"')
+        && str_contains($blockList['body'], 'data-confirm="Tageslimit für @' . $blockName . ' zurücksetzen?"'),
+        'Admin-Formular fragt Sperrgrund und Enddatum ab; Reset-Button ist immer sichtbar');
 
     preg_match('/name="csrf_token" value="([^"]+)"/', $blockList['body'], $blockCsrfMatch);
     $blockCsrf = $blockCsrfMatch[1] ?? $admin->csrf;
@@ -339,6 +412,14 @@ try {
         ) === 1,
         'Gleiche Rolle erzeugt keinen Protokolleintrag');
 
+    $adminFilter = $admin->get($filterBase . '&filter=admin');
+    $adminBody = $listOnly($adminFilter['body']);
+    ok($adminFilter['code'] === 200
+        && str_contains($adminBody, $adminName)
+        && str_contains($adminBody, $blockName)
+        && !str_contains($adminBody, $userName),
+        'Filter „Admins“ zeigt nur Admin-Konten', 'HTTP ' . $adminFilter['code']);
+
     $blockPost(['block_reason' => 'Wiederholter Spam im Chat', 'block_until' => '']);
     $row = $blockRow();
     ok((int)($row['is_active'] ?? 1) === 0
@@ -359,6 +440,13 @@ try {
         && str_contains($blockedList['body'], 'unbefristet')
         && !str_contains($blockedList['body'], 'name="block_reason"'),
         'Admin-Übersicht zeigt Grund und unbefristete Sperre');
+
+    $blockedFilter = $admin->get($filterBase . '&filter=blocked');
+    $blockedFilterBody = $listOnly($blockedFilter['body']);
+    ok($blockedFilter['code'] === 200
+        && str_contains($blockedFilterBody, $blockName)
+        && !str_contains($blockedFilterBody, $userName),
+        'Filter „Gesperrt“ zeigt nur gesperrte Konten', 'HTTP ' . $blockedFilter['code']);
 
     // Der Grund erscheint erst nach der richtigen Passwortprüfung.
     $wrongClient = new Client($base);

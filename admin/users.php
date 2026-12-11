@@ -41,9 +41,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $target = db_row(
-        'SELECT id, username, role, is_active'
-            . ($blockReady ? ', blocked_reason, blocked_until' : '') . '
-           FROM users WHERE id = ?',
+        'SELECT u.id, u.username, u.role, u.is_active'
+            . ($blockReady ? ', u.blocked_reason, u.blocked_until' : '')
+            . ', s.daily_cap_reset_at
+           FROM users u
+           LEFT JOIN user_stats s ON s.user_id = u.id
+          WHERE u.id = ?',
         [$uid]
     );
     if (!$target) {
@@ -51,10 +54,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'reset_cap') {
+        $cooldownMessage = 'Bitte warte eine Minute, bevor du das Tageslimit erneut zurücksetzt.';
+        if (points_cap_reset_cooldown($target['daily_cap_reset_at'] ?? null) > 0) {
+            redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode($cooldownMessage));
+        }
         try {
             admin_audit_action($me, 'reset_cap', $target,
                 nf(POINTS_DAILY_CAP) . ' Punkte freigegeben.',
-                static fn() => points_cap_reset($uid));
+                static function () use ($uid): void {
+                    // Auch zwei gleichzeitige Anfragen dürfen nur einmal resetten.
+                    if (!points_cap_reset($uid)) {
+                        throw new RuntimeException('cooldown');
+                    }
+                });
+        } catch (RuntimeException $e) {
+            if ($e->getMessage() === 'cooldown') {
+                redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode($cooldownMessage));
+            }
+            $auditFailed($back, $e);
         } catch (Throwable $e) {
             $auditFailed($back, $e);
         }
@@ -161,23 +178,65 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode('Unbekannte Aktion.'));
 }
 
-// ------------------------------------------------------------------ Suche + Pagination
-$q    = trim($_GET['q'] ?? '');
-$page = max(1, (int)($_GET['page'] ?? 1));
-$back = '?q=' . urlencode($q) . '&page=' . $page;
+// ------------------------------------------------------------------ Suche, Filter, Sortierung
+$q      = trim($_GET['q'] ?? '');
+$filter = (string)($_GET['filter'] ?? '');
+if (!in_array($filter, ['limit', 'blocked', 'admin', 'inactive'], true)) $filter = '';
+$sort   = (string)($_GET['sort'] ?? '');
+if (!in_array($sort, ['points', 'last_seen'], true)) $sort = '';
+$page   = max(1, (int)($_GET['page'] ?? 1));
 
-$where  = '';
+$filterLabels = [
+    'limit'    => 'Am Limit',
+    'blocked'  => 'Gesperrt',
+    'admin'    => 'Admins',
+    'inactive' => '30 Tage inaktiv',
+];
+$activeFilterLabel = $filterLabels[$filter] ?? '';
+
+$queryUrl = static function (array $overrides = []) use ($q, $filter, $sort): string {
+    $params = array_merge(['q' => $q, 'filter' => $filter, 'sort' => $sort], $overrides);
+    $params = array_filter($params, static fn($value): bool => $value !== '' && $value !== null);
+    $query = http_build_query($params);
+    return $query !== '' ? '?' . $query : '';
+};
+
+$whereParts = [];
 $params = [];
 if ($q !== '') {
-    $where  = ' WHERE u.username LIKE ? OR u.email LIKE ? ';
+    $whereParts[] = '(u.username LIKE ? OR u.email LIKE ?)';
     $like   = '%' . $q . '%';
     $params = [$like, $like];
 }
+if ($filter === 'blocked') $whereParts[] = 'u.is_active = 0';
+if ($filter === 'admin') $whereParts[] = 'u.role = "admin"';
+if ($filter === 'inactive') $whereParts[] = 'COALESCE(u.last_seen, u.created_at) < DATE_SUB(NOW(), INTERVAL 30 DAY)';
 
-$total = (int)db_val('SELECT COUNT(*) FROM users u' . $where, $params);
+$from = 'users u LEFT JOIN user_stats s ON s.user_id = u.id';
+if ($filter === 'limit') {
+    // Gleiche Tagesfenster-Logik wie points_earned_today() und scripts/points-cap.php.
+    $from .= ' JOIN (
+        SELECT t.user_id, SUM(t.delta) AS earned
+          FROM point_transactions t
+          LEFT JOIN user_stats s2 ON s2.user_id = t.user_id
+         WHERE ' . points_daily_window_sql('s2') . '
+         GROUP BY t.user_id
+    ) cap ON cap.user_id = u.id';
+    $whereParts[] = 'cap.earned >= ' . (int)POINTS_DAILY_CAP;
+}
+
+$where = $whereParts ? ' WHERE ' . implode(' AND ', $whereParts) : '';
+$orderBy = match ($sort) {
+    'points'    => 'COALESCE(s.total_points, 0) DESC, u.username ASC',
+    'last_seen' => 'COALESCE(u.last_seen, u.created_at) DESC, u.id DESC',
+    default     => 'u.id DESC',
+};
+
+$total = (int)db_val('SELECT COUNT(*) FROM ' . $from . $where, $params);
 $pages = max(1, (int)ceil($total / USERS_PER_PAGE));
 $page  = min($page, $pages);
 $offset = ($page - 1) * USERS_PER_PAGE;
+$back = $queryUrl(['page' => $page]);
 
 $blockColumns = $blockReady
     ? ', u.blocked_reason, u.blocked_until, (u.blocked_until IS NOT NULL AND u.blocked_until <= NOW()) AS block_expired'
@@ -185,10 +244,9 @@ $blockColumns = $blockReady
 $users = dbq(
     'SELECT u.id, u.username, u.email, u.avatar, u.role, u.is_active, u.created_at, u.last_seen'
     . $blockColumns . ',
-            s.level, s.total_points
-       FROM users u LEFT JOIN user_stats s ON s.user_id = u.id'
-    . $where .
-    ' ORDER BY u.id DESC
+            s.level, s.total_points, s.daily_cap_reset_at
+       FROM ' . $from . $where .
+    ' ORDER BY ' . $orderBy . '
       LIMIT ' . USERS_PER_PAGE . ' OFFSET ' . $offset,
     $params
 )->fetchAll();
@@ -197,14 +255,18 @@ $users = dbq(
 $earnedTodayMap = points_earned_today_map(array_column($users, 'id'));
 $adminActions = admin_log_recent(20);
 
-page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
+page_header([
+    'title' => 'Nutzerverwaltung – Admin',
+    'nav'   => 'admin',
+    'js'    => ['assets/js/admin-users.js'],
+]);
 ?>
 
 <main>
 <div class="container section">
     <div class="section-head">
         <h1>Nutzerverwaltung</h1>
-        <p class="sub"><?= nf($total) ?> Nutzer gefunden – Rollen verwalten, Accounts sperren und das Tageslimit (<?= nf(POINTS_DAILY_CAP) ?> Punkte) zurücksetzen.</p>
+        <p class="sub"><?= nf($total) ?> Nutzer gefunden<?= $activeFilterLabel !== '' ? ' – Filter: ' . e($activeFilterLabel) : '' ?> – Rollen verwalten, Accounts sperren und das Tageslimit (<?= nf(POINTS_DAILY_CAP) ?> Punkte) zurücksetzen.</p>
     </div>
 
     <?= admin_subnav('users') ?>
@@ -213,11 +275,34 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
         Tageslimit: seit Mitternacht bzw. seit dem letzten Reset. Zurücksetzen gibt das Limit frei, ohne Punkte oder Buchungen zu löschen.
     </p>
 
+    <div class="admin-filterbar">
+        <div class="admin-filter-chips" role="group" aria-label="Nutzer filtern">
+            <span class="text-muted">Filter:</span>
+            <a class="btn btn-sm <?= $filter === '' ? 'btn-primary' : 'btn-ghost' ?>"
+               href="<?= url('admin/users.php' . $queryUrl(['filter' => ''])) ?>"<?= $filter === '' ? ' aria-current="page"' : '' ?>>Alle</a>
+            <?php foreach ($filterLabels as $key => $label): ?>
+            <a class="btn btn-sm <?= $filter === $key ? 'btn-primary' : 'btn-ghost' ?>"
+               href="<?= url('admin/users.php' . $queryUrl(['filter' => $key])) ?>"<?= $filter === $key ? ' aria-current="page"' : '' ?>><?= e($label) ?></a>
+            <?php endforeach; ?>
+        </div>
+        <div class="admin-sort" role="group" aria-label="Nutzer sortieren">
+            <span class="text-muted">Sortierung:</span>
+            <a class="<?= $sort === '' ? 'is-active' : '' ?>"
+               href="<?= url('admin/users.php' . $queryUrl(['sort' => ''])) ?>"<?= $sort === '' ? ' aria-current="true"' : '' ?>>Neueste</a>
+            <a class="<?= $sort === 'points' ? 'is-active' : '' ?>"
+               href="<?= url('admin/users.php' . $queryUrl(['sort' => 'points'])) ?>"<?= $sort === 'points' ? ' aria-current="true"' : '' ?>>Punkte</a>
+            <a class="<?= $sort === 'last_seen' ? 'is-active' : '' ?>"
+               href="<?= url('admin/users.php' . $queryUrl(['sort' => 'last_seen'])) ?>"<?= $sort === 'last_seen' ? ' aria-current="true"' : '' ?>>Zuletzt online</a>
+        </div>
+    </div>
+
     <div style="display:flex; gap:.75rem; flex-wrap:wrap; align-items:center; margin-bottom:1rem;">
         <form method="get" action="<?= url('admin/users.php') ?>" class="flex gap-1" style="margin-left:auto;">
+            <input type="hidden" name="filter" value="<?= e($filter) ?>">
+            <input type="hidden" name="sort" value="<?= e($sort) ?>">
             <input class="input" type="search" name="q" value="<?= e($q) ?>" placeholder="Name oder E-Mail suchen…" style="max-width:280px;">
             <button class="btn btn-primary btn-sm" type="submit">Suchen</button>
-            <?php if ($q !== ''): ?><a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>"><?= icon('close', 12) ?></a><?php endif; ?>
+            <?php if ($q !== '' || $filter !== '' || $sort !== ''): ?><a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>" title="Suche und Filter zurücksetzen"><?= icon('close', 12) ?></a><?php endif; ?>
         </form>
     </div>
 
@@ -228,7 +313,12 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
     <?php endif; ?>
 
     <?php if (!$users): ?>
-    <div class="card center text-muted">Keine Nutzer gefunden.</div>
+    <div class="card center text-muted">
+        <p><?= ($q !== '' || $filter !== '') ? 'Keine Nutzer für diese Auswahl gefunden.' : 'Keine Nutzer gefunden.' ?></p>
+        <?php if ($q !== '' || $filter !== '' || $sort !== ''): ?>
+        <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php') ?>">Filter zurücksetzen</a>
+        <?php endif; ?>
+    </div>
     <?php else: ?>
     <div class="card" style="padding:0; overflow:hidden;">
         <div class="table-scroll">
@@ -264,17 +354,21 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
                               title="Seit Mitternacht bzw. seit dem letzten Reset">
                             <?= nf($earnedTodayCount) ?> / <?= nf(POINTS_DAILY_CAP) ?>
                         </span>
-                        <?php if ($earnedTodayCount >= POINTS_DAILY_CAP): ?>
-                        <form method="post" action="<?= url('admin/users.php') ?>" style="display:inline-block; margin-left:4px;">
+                        <?php $resetCooldown = points_cap_reset_cooldown($u['daily_cap_reset_at'] ?? null); ?>
+                        <form method="post" action="<?= url('admin/users.php') ?>" style="display:inline-block; margin-left:4px;"
+                              data-confirm="Tageslimit für @<?= e($u['username']) ?> zurücksetzen?"
+                              onsubmit="return confirm(this.dataset.confirm);">
                             <?= csrf_field() ?>
                             <input type="hidden" name="action" value="reset_cap">
                             <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
                             <input type="hidden" name="back" value="<?= e($back) ?>">
-                            <button class="btn btn-primary btn-sm" type="submit" title="Tageslimit für heute zurücksetzen">
-                                <?= icon('refresh', 12) ?> Zurücksetzen
+                            <button class="btn btn-primary btn-sm admin-reset-btn" type="submit"
+                                    data-reset-cooldown="<?= $resetCooldown ?>"
+                                    <?= $resetCooldown > 0 ? 'disabled' : '' ?>
+                                    title="<?= $resetCooldown > 0 ? 'Bitte warte ' . $resetCooldown . ' Sekunden' : 'Tageslimit für heute zurücksetzen' ?>">
+                                <?= icon('refresh', 12) ?> <span data-reset-label><?= $resetCooldown > 0 ? 'Warte ' . $resetCooldown . ' s' : 'Zurücksetzen' ?></span>
                             </button>
                         </form>
-                        <?php endif; ?>
                     </td>
                     <td><?= e(date('d.m.Y', strtotime($u['created_at']))) ?></td>
                     <td><?= e(time_ago($u['last_seen'])) ?></td>
@@ -338,11 +432,11 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
     <?php if ($pages > 1): ?>
     <div class="admin-pagination">
         <?php if ($page > 1): ?>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php?q=' . urlencode($q) . '&page=' . ($page - 1)) ?>">← Zurück</a>
+        <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php' . $queryUrl(['page' => $page - 1])) ?>">← Zurück</a>
         <?php endif; ?>
         <span class="text-muted">Seite <?= $page ?> von <?= $pages ?></span>
         <?php if ($page < $pages): ?>
-        <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php?q=' . urlencode($q) . '&page=' . ($page + 1)) ?>">Weiter →</a>
+        <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php' . $queryUrl(['page' => $page + 1])) ?>">Weiter →</a>
         <?php endif; ?>
     </div>
     <?php endif; ?>
