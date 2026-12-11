@@ -47,22 +47,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $mins = (int)ceil($lockRemaining / 60);
         $error = "Zu viele fehlgeschlagene Anmeldeversuche. Bitte warte {$mins} Minute(n).";
     } else {
+        // Gesperrte Konten werden mitgeladen, damit der Grund erst nach der
+        // Passwortprüfung erscheint. Vorher bleibt die Meldung neutral.
+        $blockReady = user_block_columns_ready();
+        $blockSelect = $blockReady
+            ? ', blocked_reason, blocked_until, (blocked_until IS NOT NULL AND blocked_until <= NOW()) AS block_expired'
+            : ', NULL AS blocked_reason, NULL AS blocked_until, 0 AS block_expired';
         $user = db_row(
-            'SELECT id, password_hash FROM users
-              WHERE (LOWER(username) = ? OR LOWER(email) = ?) AND is_active = 1',
+            'SELECT id, password_hash, is_active' . $blockSelect . '
+               FROM users
+              WHERE (LOWER(username) = ? OR LOWER(email) = ?)',
             [mb_strtolower($identity), mb_strtolower($identity)]
         );
 
-        if ($user && password_verify($password, $user['password_hash'])) {
-            clear_login_attempts($ip, mb_strtolower($identity));
-            login_user((int)$user['id'], $remember);
-
-            // Sichere Weiterleitung (nur relative Pfade innerhalb der Plattform),
-            // damit z. B. die Premium-Paywall nicht verloren geht.
-            if ($redirectPath !== null) {
-                redirect($redirectPath);
+        if ($user && password_verify($password, (string)$user['password_hash'])) {
+            // Eine abgelaufene Sperre wird beim Login aufgehoben. Vorher prüfen
+            // wir das Passwort, damit niemand fremde Konten freischaltet.
+            if (!(int)$user['is_active'] && $blockReady && !empty($user['block_expired'])) {
+                if (user_block_lift_expired((int)$user['id'])) {
+                    $user['is_active'] = 1;
+                } else {
+                    // Zwischen Prüfung und Update kann der Admin eine neue
+                    // Sperre gesetzt haben. Dann gilt der neue Stand.
+                    $fresh = db_row(
+                        'SELECT is_active, blocked_reason, blocked_until,
+                                (blocked_until IS NOT NULL AND blocked_until <= NOW()) AS block_expired
+                           FROM users WHERE id = ?',
+                        [(int)$user['id']]
+                    );
+                    if ($fresh) $user = array_merge($user, $fresh);
+                }
             }
-            redirect('dashboard.php');
+
+            if (!(int)$user['is_active']) {
+                $error = user_block_login_message($user);
+            } else {
+                clear_login_attempts($ip, mb_strtolower($identity));
+                login_user((int)$user['id'], $remember);
+
+                // Sichere Weiterleitung (nur relative Pfade innerhalb der Plattform),
+                // damit z. B. die Premium-Paywall nicht verloren geht.
+                if ($redirectPath !== null) {
+                    redirect($redirectPath);
+                }
+                redirect('dashboard.php');
+            }
         } else {
             log_login_attempt($ip, mb_strtolower($identity));
             $error = 'Benutzername/E-Mail oder Passwort ist falsch.';

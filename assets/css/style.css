@@ -2703,6 +2703,24 @@ body.consent-open { overflow: hidden; }
 .admin-email { max-width: 220px; overflow: hidden; color: var(--muted); font-size: 0.8rem; text-overflow: ellipsis; white-space: nowrap; }
 .admin-actions { display: flex; justify-content: flex-end; gap: 5px; flex-wrap: wrap; }
 .admin-self-hint { font-size: 0.8rem; }
+.admin-block { display: inline-block; text-align: left; }
+.admin-block > summary { list-style: none; cursor: pointer; }
+.admin-block > summary::-webkit-details-marker { display: none; }
+.admin-block[open] > summary { margin-bottom: 6px; }
+.admin-block-form {
+  display: grid;
+  gap: 7px;
+  min-width: 220px;
+  padding: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  text-align: left;
+}
+.admin-block-form label { display: grid; gap: 3px; color: var(--text-dim); font-size: 0.72rem; font-weight: 600; }
+.admin-block-form .input { padding: 6px 8px; font-size: 0.78rem; }
+.admin-block-form .btn { justify-self: start; }
+.admin-block-note { margin-top: 3px; max-width: 210px; color: var(--text-dim); font-size: 0.72rem; line-height: 1.4; overflow-wrap: anywhere; }
 .admin-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
 .role-user { background: var(--surface-2); color: var(--text-dim); }
 .role-admin { background: var(--blue-soft); border-color: rgba(88,166,255,.3); color: var(--blue); }

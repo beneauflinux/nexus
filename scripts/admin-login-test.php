@@ -127,6 +127,21 @@ final class Client
         return $this->request('GET', $path);
     }
 
+    /** Login-Versuch; liefert die volle Antwort auch bei Fehlern. */
+    public function attempt(string $user, string $pass): array
+    {
+        $page = $this->get('/login.php');
+        if (!preg_match('/name="csrf_token" value="([^"]+)"/', $page['body'], $m)) {
+            return ['code' => 0, 'url' => $this->base . '/login.php', 'body' => ''];
+        }
+        return $this->request('POST', '/login.php', [
+            'csrf_token' => $m[1],
+            'identity'   => $user,
+            'password'   => $pass,
+            'redirect'   => '',
+        ]);
+    }
+
     public function login(string $user, string $pass): bool
     {
         $page = $this->get('/login.php');
@@ -161,15 +176,18 @@ $suffix     = bin2hex(random_bytes(3));
 $adminName  = 'admt_' . $suffix;
 $userName   = 'usrt_' . $suffix;
 $shadowName = 'shdw_' . $suffix;
+$blockName  = 'blkt_' . $suffix;
 $adminId    = 0;
 $userId     = 0;
 $shadowId   = 0;
+$blockId    = 0;
 $gameId     = 0;
 
 try {
     $adminId  = make_user($adminName, 'admin', false);   // Admin ohne Statistik-Zeile
     $userId   = make_user($userName, 'user', true);
     $shadowId = make_user($shadowName, 'user', false);   // meldet sich nie an
+    $blockId  = make_user($blockName, 'user', true);     // Ziel für die Sperre
 
     $game = db_row('SELECT id, game_key, name FROM games WHERE is_active = 1 ORDER BY sort_order LIMIT 1');
     if (!$game) throw new RuntimeException('Kein aktives Spiel für den Ranglisten-Test gefunden.');
@@ -244,6 +262,115 @@ try {
     ok(preg_match('/>\s*0\s*\/\s*' . preg_quote(nf(POINTS_DAILY_CAP), '/') . '\s*</', $userListAfter['body']) === 1,
         'Übersicht zeigt nach dem Reset 0 Punkte', 'HTTP ' . $userListAfter['code']);
 
+    // ------------------------------------------- Sperre mit Grund und Enddatum
+    $blockUrl  = '/admin/users.php?q=' . urlencode($blockName);
+    $blockList = $admin->get($blockUrl);
+    ok(str_contains($blockList['body'], 'name="block_reason"')
+        && str_contains($blockList['body'], 'name="block_until"'),
+        'Admin-Formular fragt Sperrgrund und Enddatum ab');
+
+    preg_match('/name="csrf_token" value="([^"]+)"/', $blockList['body'], $blockCsrfMatch);
+    $blockCsrf = $blockCsrfMatch[1] ?? $admin->csrf;
+    $blockPost = static function (array $fields) use ($admin, $blockId, $blockName, $blockCsrf): array {
+        return $admin->request('POST', '/admin/users.php', array_merge([
+            'csrf_token' => $blockCsrf,
+            'action'     => 'set_active',
+            'user_id'    => $blockId,
+            'back'       => '?q=' . urlencode($blockName) . '&page=1',
+            'active'     => '0',
+        ], $fields), null, false);
+    };
+    $blockRow = static function () use ($blockId): array {
+        return db_row(
+            'SELECT is_active, blocked_reason, blocked_until FROM users WHERE id = ?',
+            [$blockId]
+        ) ?? [];
+    };
+
+    $blockPost(['block_reason' => '', 'block_until' => '']);
+    ok((int)($blockRow()['is_active'] ?? 0) === 1, 'Sperre ohne Grund wird abgelehnt');
+
+    $blockPost(['block_reason' => 'Testgrund', 'block_until' => date('Y-m-d', strtotime('-1 day'))]);
+    ok((int)($blockRow()['is_active'] ?? 0) === 1, 'Sperre mit vergangenem Enddatum wird abgelehnt');
+
+    $blockPost(['block_reason' => 'Wiederholter Spam im Chat', 'block_until' => '']);
+    $row = $blockRow();
+    ok((int)($row['is_active'] ?? 1) === 0
+        && (string)($row['blocked_reason'] ?? '') === 'Wiederholter Spam im Chat'
+        && ($row['blocked_until'] ?? null) === null,
+        'Sperre speichert den Grund und bleibt ohne Datum unbefristet');
+
+    $blockedList = $admin->get($blockUrl);
+    ok(str_contains($blockedList['body'], 'Wiederholter Spam im Chat')
+        && str_contains($blockedList['body'], 'unbefristet')
+        && !str_contains($blockedList['body'], 'name="block_reason"'),
+        'Admin-Übersicht zeigt Grund und unbefristete Sperre');
+
+    // Der Grund erscheint erst nach der richtigen Passwortprüfung.
+    $wrongClient = new Client($base);
+    $wrongLogin = $wrongClient->attempt($blockName, 'FalschesPasswort1!');
+    ok(str_contains($wrongLogin['body'], 'oder Passwort ist falsch')
+        && !str_contains($wrongLogin['body'], 'Wiederholter Spam im Chat'),
+        'Falsches Passwort zeigt den Sperrgrund nicht');
+
+    $blockedClient = new Client($base);
+    $blockedLogin = $blockedClient->attempt($blockName, 'Testpasswort123!');
+    ok(str_contains($blockedLogin['url'], '/login.php')
+        && str_contains($blockedLogin['body'], 'Dein Konto ist gesperrt')
+        && str_contains($blockedLogin['body'], 'Wiederholter Spam im Chat')
+        && str_contains($blockedLogin['body'], 'Sperre ist unbefristet'),
+        'Gesperrtes Konto sieht Grund und unbefristete Sperre');
+    ok((int)db_val('SELECT is_active FROM users WHERE id = ?', [$blockId]) === 0,
+        'Gesperrtes Konto wird trotz richtigem Passwort nicht angemeldet');
+
+    // Entsperren räumt die Sperrdaten auf.
+    $admin->request('POST', '/admin/users.php', [
+        'csrf_token' => $blockCsrf,
+        'action'     => 'set_active',
+        'user_id'    => $blockId,
+        'back'       => '?q=' . urlencode($blockName) . '&page=1',
+        'active'     => '1',
+    ], null, false);
+    $row = $blockRow();
+    ok((int)($row['is_active'] ?? 0) === 1
+        && ($row['blocked_reason'] ?? null) === null
+        && ($row['blocked_until'] ?? null) === null,
+        'Entsperren löscht Grund und Enddatum');
+    ok((new Client($base))->login($blockName, 'Testpasswort123!'), 'Entsperrtes Konto meldet sich wieder an');
+
+    // Befristete Sperre: Grund und Enddatum stehen auf der Login-Seite.
+    // Der Grund enthält HTML, damit die Maskierung mitgeprüft wird.
+    $futureDate = date('Y-m-d', strtotime('+7 days'));
+    $futureReason = 'Regelverstoß: <b>Beleidigungen</b>';
+    $blockPost(['block_reason' => $futureReason, 'block_until' => $futureDate]);
+    $row = $blockRow();
+    ok((string)($row['blocked_until'] ?? '') === $futureDate . ' 23:59:59',
+        'Befristete Sperre speichert das Tagesende');
+
+    $futureClient = new Client($base);
+    $futureLogin = $futureClient->attempt($blockName, 'Testpasswort123!');
+    ok(str_contains($futureLogin['body'], e($futureReason))
+        && str_contains($futureLogin['body'], 'Die Sperre endet am ' . date('d.m.Y', strtotime($futureDate)) . '.'),
+        'Login zeigt Grund und Enddatum der Sperre');
+    $futureList = $admin->get($blockUrl);
+    ok(str_contains($futureList['body'], e($futureReason))
+        && !str_contains($futureList['body'], '<b>Beleidigungen</b>')
+        && str_contains($futureList['body'], 'bis ' . date('d.m.Y', strtotime($futureDate))),
+        'Admin-Übersicht zeigt Grund und Enddatum maskiert');
+
+    // Abgelaufene Sperre wird beim Login automatisch aufgehoben.
+    dbq(
+        'UPDATE users SET is_active = 0, blocked_reason = ?, blocked_until = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE id = ?',
+        ['Alte Sperre', $blockId]
+    );
+    ok((new Client($base))->login($blockName, 'Testpasswort123!'),
+        'Abgelaufene Sperre lässt den Login wieder zu');
+    $row = $blockRow();
+    ok((int)($row['is_active'] ?? 0) === 1
+        && ($row['blocked_reason'] ?? null) === null
+        && ($row['blocked_until'] ?? null) === null,
+        'Abgelaufene Sperre wird beim Login entfernt');
+
     // ---------------------------------------------------------------- Kontrolle
     $user = new Client($base);
     ok($user->login($userName, 'Testpasswort123!'), 'Normaler Nutzer meldet sich an');
@@ -309,7 +436,7 @@ try {
     $failures++;
     echo 'ABBRUCH: ' . $e->getMessage() . "\n";
 } finally {
-    foreach ([$adminId, $userId, $shadowId, $regId ?? 0] as $id) {
+    foreach ([$adminId, $userId, $shadowId, $blockId, $regId ?? 0] as $id) {
         if (!$id) continue;
         try { dbq('DELETE FROM game_scores WHERE user_id = ?', [$id]); } catch (Throwable $e) {}
         try { dbq('DELETE FROM friendships WHERE user_id_a = ? OR user_id_b = ?', [$id, $id]); } catch (Throwable $e) {}

@@ -35,6 +35,8 @@ CREATE TABLE users (
   analytics_consent TINYINT(1) NOT NULL DEFAULT 0,            -- freiwillige, widerrufbare Statistik-Einwilligung
   analytics_consent_at DATETIME NULL DEFAULT NULL,
   is_active     TINYINT(1)   NOT NULL DEFAULT 1,
+  blocked_reason VARCHAR(300) NULL DEFAULT NULL,              -- Grund der Sperre (nur nach Login prüfen)
+  blocked_until DATETIME     NULL DEFAULT NULL,                -- optionales Sperrende; NULL = unbefristet
   role          ENUM('user','admin') NOT NULL DEFAULT 'user',  -- Rollen: "user" oder "admin"
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_seen     DATETIME     NULL DEFAULT NULL,

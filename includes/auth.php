@@ -194,6 +194,70 @@ function set_remember_cookie(string $value): void
     ]);
 }
 
+/**
+ * Sind Sperrgrund und Sperrende migriert?
+ *
+ * Die Anmeldung bleibt auch mit einer teilweise eingespielten Migration
+ * nutzbar; dann gilt weiterhin die alte stille Sperre.
+ */
+function user_block_columns_ready(): bool
+{
+    return db_table_has_column('users', 'blocked_reason')
+        && db_table_has_column('users', 'blocked_until');
+}
+
+/** Enddatum einer Sperre als TT.MM.JJJJ ('' wenn keins hinterlegt ist). */
+function user_block_end_date($until): string
+{
+    $raw = substr((string)$until, 0, 10);
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw, $m) !== 1) return '';
+    return $m[3] . '.' . $m[2] . '.' . $m[1];
+}
+
+/**
+ * Hebt eine abgelaufene Sperre auf.
+ *
+ * Die Bedingung steht im UPDATE, damit ein parallel gesetzter neuer Grund
+ * nicht überschrieben wird. true = die Sperre wurde wirklich aufgehoben.
+ */
+function user_block_lift_expired(int $userId): bool
+{
+    if ($userId <= 0 || !user_block_columns_ready()) return false;
+    return dbq(
+        'UPDATE users
+            SET is_active = 1, blocked_reason = NULL, blocked_until = NULL
+          WHERE id = ? AND is_active = 0
+            AND blocked_until IS NOT NULL AND blocked_until <= NOW()',
+        [$userId]
+    )->rowCount() === 1;
+}
+
+/**
+ * Meldung für ein gesperrtes Konto.
+ *
+ * Nur nach erfolgreicher Passwortprüfung aufrufen: Der Grund darf nicht an
+ * Fremde gelangen, die nur einen Benutzernamen kennen.
+ */
+function user_block_login_message(array $user): string
+{
+    $reason = trim((string)($user['blocked_reason'] ?? ''));
+    $until = user_block_end_date($user['blocked_until'] ?? null);
+    // Der Grund ist freier Text. Ein fehlender Schlusspunkt würde sonst mit
+    // dem nächsten Satz zusammenlaufen.
+    if ($reason !== '' && preg_match('/[.!?]$/u', $reason) !== 1) $reason .= '.';
+
+    $message = 'Dein Konto ist gesperrt.';
+    $message .= $reason !== ''
+        ? ' Grund: ' . $reason
+        : ' Ein Grund ist nicht hinterlegt.';
+    $message .= $until !== ''
+        ? ' Die Sperre endet am ' . $until . '.'
+        : ' Die Sperre ist unbefristet.';
+    $message .= ' Bei Fragen wende dich an das Team.';
+
+    return $message;
+}
+
 /** Benutzer einloggen: Session-Regeneration + Remember-Me-Token */
 function login_user(int $userId, bool $remember = false): void
 {

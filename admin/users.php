@@ -9,6 +9,7 @@ require_admin();
 
 $me = current_user();
 const USERS_PER_PAGE = 25;
+$blockReady = user_block_columns_ready();
 
 // ------------------------------------------------------------------ Aktionen (POST)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -29,7 +30,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode('Deinen eigenen Account kannst du nicht ändern.'));
     }
 
-    $target = db_row('SELECT id, username, role, is_active FROM users WHERE id = ?', [$uid]);
+    $target = db_row(
+        'SELECT id, username, role, is_active'
+            . ($blockReady ? ', blocked_reason, blocked_until' : '') . '
+           FROM users WHERE id = ?',
+        [$uid]
+    );
     if (!$target) {
         redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode('Nutzer nicht gefunden.'));
     }
@@ -51,9 +57,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'set_active') {
         $active = !empty($_POST['active']) ? 1 : 0;
-        dbq('UPDATE users SET is_active = ? WHERE id = ?', [$active, $uid]);
+
+        if ($active) {
+            dbq(
+                $blockReady
+                    ? 'UPDATE users SET is_active = 1, blocked_reason = NULL, blocked_until = NULL WHERE id = ?'
+                    : 'UPDATE users SET is_active = 1 WHERE id = ?',
+                [$uid]
+            );
+            redirect($back . (str_contains($back, '?') ? '&' : '?') . 'ok=' . urlencode(
+                "Sperre für @{$target['username']} aufgehoben."
+            ));
+        }
+
+        if (!$blockReady) {
+            redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode(
+                'Sperrgrund ist noch nicht eingerichtet – bitte die Datenbank-Migration ausführen.'
+            ));
+        }
+
+        $reason = trim((string)($_POST['block_reason'] ?? ''));
+        $reasonLength = mb_strlen($reason);
+        if ($reasonLength < 3 || $reasonLength > 300) {
+            redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode(
+                'Bitte gib einen Grund mit 3 bis 300 Zeichen an.'
+            ));
+        }
+
+        // Ein Enddatum ist optional. Gespeichert wird das Ende des Tages,
+        // damit "gesperrt bis 31.12." den ganzen Tag umfasst.
+        $untilRaw = trim((string)($_POST['block_until'] ?? ''));
+        $until = null;
+        if ($untilRaw !== '') {
+            $date = DateTimeImmutable::createFromFormat('!Y-m-d', $untilRaw);
+            if ($date === false || $date->format('Y-m-d') !== $untilRaw) {
+                redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode(
+                    'Bitte gib ein gültiges Enddatum an.'
+                ));
+            }
+            if ($date < new DateTimeImmutable('today')) {
+                redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode(
+                    'Das Enddatum darf nicht in der Vergangenheit liegen.'
+                ));
+            }
+            $until = $untilRaw . ' 23:59:59';
+        }
+
+        dbq(
+            'UPDATE users SET is_active = 0, blocked_reason = ?, blocked_until = ? WHERE id = ?',
+            [$reason, $until, $uid]
+        );
+        // Der Grund steht in der Tabellenzeile, nicht in der URL: Redirects
+        // landen in Browser-Verlauf und Server-Logs.
+        $untilLabel = $until !== null ? user_block_end_date($until) : '';
         redirect($back . (str_contains($back, '?') ? '&' : '?') . 'ok=' . urlencode(
-            $active ? "Sperre für @{$target['username']} aufgehoben." : "@{$target['username']} wurde gesperrt."
+            $untilLabel !== ''
+                ? "@{$target['username']} wurde bis {$untilLabel} gesperrt."
+                : "@{$target['username']} wurde unbefristet gesperrt."
         ));
     }
 
@@ -78,8 +138,12 @@ $pages = max(1, (int)ceil($total / USERS_PER_PAGE));
 $page  = min($page, $pages);
 $offset = ($page - 1) * USERS_PER_PAGE;
 
+$blockColumns = $blockReady
+    ? ', u.blocked_reason, u.blocked_until, (u.blocked_until IS NOT NULL AND u.blocked_until <= NOW()) AS block_expired'
+    : ', NULL AS blocked_reason, NULL AS blocked_until, 0 AS block_expired';
 $users = dbq(
-    'SELECT u.id, u.username, u.email, u.avatar, u.role, u.is_active, u.created_at, u.last_seen,
+    'SELECT u.id, u.username, u.email, u.avatar, u.role, u.is_active, u.created_at, u.last_seen'
+    . $blockColumns . ',
             s.level, s.total_points
        FROM users u LEFT JOIN user_stats s ON s.user_id = u.id'
     . $where .
@@ -136,7 +200,20 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
                     <td><a class="admin-user-link" href="<?= url('profile.php?u=' . urlencode($u['username'])) ?>"><?= avatar_html($u, 28) ?> <?= e($u['username']) ?></a></td>
                     <td class="admin-email"><?= e($u['email']) ?></td>
                     <td><span class="badge role-<?= e($u['role'] ?? 'user') ?>"><?= ($u['role'] ?? 'user') === 'admin' ? icon('shield', 11) . ' Admin' : icon('user', 11) . ' User' ?></span></td>
-                    <td><span class="badge <?= $u['is_active'] ? 'badge-easy' : 'badge-hard' ?>"><?= $u['is_active'] ? 'Aktiv' : 'Gesperrt' ?></span></td>
+                    <td>
+                        <span class="badge <?= $u['is_active'] ? 'badge-easy' : 'badge-hard' ?>"><?= $u['is_active'] ? 'Aktiv' : 'Gesperrt' ?></span>
+                        <?php if (!$u['is_active']): ?>
+                        <div class="admin-block-note">
+                            <span><?= e($u['blocked_reason'] ?: 'Kein Grund hinterlegt') ?></span><br>
+                            <?php if (!empty($u['blocked_until'])): ?>
+                                bis <?= e(user_block_end_date($u['blocked_until'])) ?>
+                            <?php else: ?>
+                                unbefristet
+                            <?php endif; ?>
+                            <?php if (!empty($u['block_expired'])): ?> · abgelaufen<?php endif; ?>
+                        </div>
+                        <?php endif; ?>
+                    </td>
                     <td><?= (int)($u['level'] ?? 1) ?></td>
                     <td><?= nf($u['total_points'] ?? 0) ?></td>
                     <td>
@@ -174,16 +251,38 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
                                     <?= ($u['role'] ?? 'user') === 'admin' ? 'zu User' : 'zu Admin' ?>
                                 </button>
                             </form>
+                            <?php if (!$u['is_active']): ?>
                             <form method="post" action="<?= url('admin/users.php') ?>">
                                 <?= csrf_field() ?>
                                 <input type="hidden" name="action" value="set_active">
                                 <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
                                 <input type="hidden" name="back" value="<?= e($back) ?>">
-                                <input type="hidden" name="active" value="<?= $u['is_active'] ? '0' : '1' ?>">
-                                <button class="btn <?= $u['is_active'] ? 'btn-danger' : 'btn-primary' ?> btn-sm" type="submit">
-                                    <?= $u['is_active'] ? icon('lock', 12) . ' Sperren' : icon('check', 12) . ' Entsperren' ?>
+                                <input type="hidden" name="active" value="1">
+                                <button class="btn btn-primary btn-sm" type="submit">
+                                    <?= icon('check', 12) ?> Entsperren
                                 </button>
                             </form>
+                            <?php elseif ($blockReady): ?>
+                            <details class="admin-block">
+                                <summary class="btn btn-danger btn-sm"><?= icon('lock', 12) ?> Sperren</summary>
+                                <form class="admin-block-form" method="post" action="<?= url('admin/users.php') ?>">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="action" value="set_active">
+                                    <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
+                                    <input type="hidden" name="back" value="<?= e($back) ?>">
+                                    <input type="hidden" name="active" value="0">
+                                    <label>Grund
+                                        <input class="input" type="text" name="block_reason" minlength="3" maxlength="300" required placeholder="z. B. Spam">
+                                    </label>
+                                    <label>Sperre bis (optional)
+                                        <input class="input" type="date" name="block_until" min="<?= e(date('Y-m-d')) ?>">
+                                    </label>
+                                    <button class="btn btn-danger btn-sm" type="submit">Konto sperren</button>
+                                </form>
+                            </details>
+                            <?php else: ?>
+                            <span class="text-muted admin-self-hint">Sperrgrund fehlt (Migration)</span>
+                            <?php endif; ?>
                         </div>
                         <?php endif; ?>
                     </td>
