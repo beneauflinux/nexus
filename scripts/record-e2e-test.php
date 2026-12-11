@@ -213,16 +213,18 @@ try {
     // Daily: echter Stack-Daily-Start mit Challenge-Seed. Der persönliche
     // Bestwert wird gemeldet, Multiplier und Bonus bleiben aus.
     $stackId = (int)db_val('SELECT id FROM games WHERE game_key = "stack"');
-    dbq(
-        'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, assisted, created_at)
-         VALUES (?, ?, "medium", 1, 0, NOW())',
-        [$userId, $stackId]
-    );
     $dailyToken = daily_start('stack');
     $dailySession = db_row('SELECT id, difficulty, state_json FROM game_sessions WHERE token = ?', [$dailyToken]);
     $dailyState = json_decode((string)($dailySession['state_json'] ?? ''), true);
     // Die Tages-Challenge rotiert die Stufe; der Replay folgt der Session.
     $dailyDifficulty = (string)($dailySession['difficulty'] ?? 'medium');
+    // Der frühere Bestwert muss dieselbe Stufe haben wie die Tagesrunde.
+    // Sonst findet die Rekordprüfung keinen persönlichen Bestwert.
+    dbq(
+        'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, assisted, created_at)
+         VALUES (?, ?, ?, 1, 0, NOW())',
+        [$userId, $stackId, $dailyDifficulty]
+    );
     dbq('UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL 30 SECOND) WHERE token = ?', [$dailyToken]);
     $dailyDrops = e2e_stack_drops((int)($dailyState['seed'] ?? 0), 2, $dailyDifficulty);
     $dailyReplay = stack_replay((int)($dailyState['seed'] ?? 0), $dailyDrops, $dailyDifficulty);
