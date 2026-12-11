@@ -2722,6 +2722,14 @@ body.consent-open { overflow: hidden; }
 .admin-block-form .btn { justify-self: start; }
 .admin-block-note { margin-top: 3px; max-width: 210px; color: var(--text-dim); font-size: 0.72rem; line-height: 1.4; overflow-wrap: anywhere; }
 .admin-action-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.points-amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.points-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.points-table th, .points-table td { padding-left: 10px; padding-right: 10px; }
+@media (max-width: 760px) {
+  .lb-table.points-table th,
+  .lb-table.points-table td { padding: 9px 6px; }
+  .lb-table.points-table td:nth-child(2) { min-width: 0; }
+}
 .admin-action-details { max-width: 340px; color: var(--text-dim); }
 .admin-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
 .role-user { background: var(--surface-2); color: var(--text-dim); }

@@ -181,6 +181,7 @@ $adminId    = 0;
 $userId     = 0;
 $shadowId   = 0;
 $blockId    = 0;
+$emptyId    = 0;
 $gameId     = 0;
 
 try {
@@ -188,6 +189,7 @@ try {
     $userId   = make_user($userName, 'user', true);
     $shadowId = make_user($shadowName, 'user', false);   // meldet sich nie an
     $blockId  = make_user($blockName, 'user', true);     // Ziel für die Sperre
+    $emptyId  = make_user('nstt_' . $suffix, 'user', false); // ohne Statistik-Zeile
 
     $game = db_row('SELECT id, game_key, name FROM games WHERE is_active = 1 ORDER BY sort_order LIMIT 1');
     if (!$game) throw new RuntimeException('Kein aktives Spiel für den Ranglisten-Test gefunden.');
@@ -423,6 +425,17 @@ try {
         && !str_contains($escapedLog, '<b>Beleidigungen</b>'),
         'Protokoll maskiert den Sperrgrund');
 
+    // Die Detailseite zeigt den aktuellen Sperrstatus und den Verlauf.
+    $blockedDetail = $admin->get('/admin/user.php?id=' . $blockId);
+    ok($blockedDetail['code'] === 200
+        && str_contains($blockedDetail['body'], 'Konto ist gesperrt')
+        && str_contains($blockedDetail['body'], 'Bis ' . date('d.m.Y', strtotime($futureDate)))
+        && str_contains($blockedDetail['body'], e($futureReason))
+        && !str_contains($blockedDetail['body'], '<b>Beleidigungen</b>')
+        && str_contains($blockedDetail['body'], 'Nutzer gesperrt')
+        && str_contains($blockedDetail['body'], 'Sperre aufgehoben'),
+        'Nutzerdetails zeigen Sperre und Verlauf', 'HTTP ' . $blockedDetail['code']);
+
     // Abgelaufene Sperre wird beim Login automatisch aufgehoben.
     dbq(
         'UPDATE users SET is_active = 0, blocked_reason = ?, blocked_until = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE id = ?',
@@ -469,13 +482,142 @@ try {
         && !str_contains($cappedPage['body'], 'Fülltest 5</td>'),
         'Admin-Bereich zeigt nur die letzten 20 Einträge');
 
+    // ---------------------------------------------------- Nutzerdetails (Admin)
+    dbq('UPDATE user_stats SET total_points = 1234 WHERE user_id = ?', [$userId]);
+    dbq(
+        'INSERT INTO point_transactions (user_id, delta, reason, created_at)
+         VALUES (?, 123, "Test: Detailseite", NOW())',
+        [$userId]
+    );
+    dbq(
+        'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, aux_value, won, points_earned, xp_earned, detail, created_at)
+         VALUES (?, ?, "medium", 42, 0, 0, 10, 5, NULL, NOW())',
+        [$userId, $gameId]
+    );
+
+    $detail = $admin->get('/admin/user.php?id=' . $userId);
+    ok($detail['code'] === 200
+        && str_contains($detail['body'], $userName)
+        && str_contains($detail['body'], 'stat-value">' . nf(123) . '</span>')
+        && str_contains($detail['body'], 'stat-value">' . nf(1234) . '</span>')
+        && str_contains($detail['body'], 'Letzte Runden')
+        && str_contains($detail['body'], e((string)$game['name']))
+        && str_contains($detail['body'], 'Tageslimit-Resets')
+        && str_contains($detail['body'], 'Punkte freigegeben'),
+        'Nutzerdetails zeigen Punkte, Runden und Resets', 'HTTP ' . $detail['code']);
+    ok(str_contains($userListAfter['body'], 'admin/user.php?id=' . $userId),
+        'Nutzerliste verlinkt auf die Details');
+
+    // Die Listen sind begrenzt, neueste zuerst und nur für diesen Nutzer.
+    for ($i = 1; $i <= 16; $i++) {
+        dbq(
+            'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, aux_value, won, points_earned, xp_earned, detail, created_at)
+             VALUES (?, ?, "medium", ?, 0, 0, 0, 0, NULL, NOW())',
+            [$userId, $gameId, 900000 + $i]
+        );
+    }
+    $testAdmin = ['id' => $adminId, 'username' => $adminName];
+    $testTarget = ['id' => $userId, 'username' => $userName];
+    for ($i = 1; $i <= 11; $i++) {
+        admin_log_action($testAdmin, 'reset_cap', $testTarget,
+            'Reset-Fülltest ' . str_pad((string)$i, 2, '0', STR_PAD_LEFT));
+    }
+    admin_log_action($testAdmin, 'reset_cap', ['id' => $blockId, 'username' => $blockName], 'Fremd-Reset');
+    for ($i = 1; $i <= 11; $i++) {
+        admin_log_action($testAdmin, 'block', $testTarget,
+            'Block-Fülltest ' . str_pad((string)$i, 2, '0', STR_PAD_LEFT));
+    }
+    admin_log_action($testAdmin, 'block', ['id' => $blockId, 'username' => $blockName], 'Fremd-Sperre');
+
+    $detailCapped = $admin->get('/admin/user.php?id=' . $userId);
+    $cappedBody = $detailCapped['body'];
+    $roundValue = static fn(int $v): string => $game['game_key'] === 'sudoku' ? format_time($v) : nf($v);
+    $newestPos = strpos($cappedBody, $roundValue(900016));
+    $olderPos = strpos($cappedBody, $roundValue(900015));
+    ok($detailCapped['code'] === 200
+        && $newestPos !== false && $olderPos !== false && $newestPos < $olderPos
+        && !str_contains($cappedBody, $roundValue(900001)),
+        'Nutzerdetails begrenzen die Runden auf die letzten 15', 'HTTP ' . $detailCapped['code']);
+    ok(str_contains($cappedBody, 'Reset-Fülltest 11')
+        && str_contains($cappedBody, 'Reset-Fülltest 02')
+        && !str_contains($cappedBody, 'Reset-Fülltest 01')
+        && !str_contains($cappedBody, 'Fremd-Reset'),
+        'Nutzerdetails begrenzen und trennen die Limit-Resets');
+    ok(str_contains($cappedBody, 'Block-Fülltest 11')
+        && str_contains($cappedBody, 'Block-Fülltest 02')
+        && !str_contains($cappedBody, 'Block-Fülltest 01')
+        && !str_contains($cappedBody, 'Fremd-Sperre'),
+        'Nutzerdetails begrenzen und trennen die Sperr-Ereignisse');
+
+    $emptyDetail = $admin->get('/admin/user.php?id=' . $emptyId);
+    ok($emptyDetail['code'] === 200
+        && str_contains($emptyDetail['body'], 'Noch keine Runden gespielt.')
+        && str_contains($emptyDetail['body'], 'Noch keine Resets protokolliert.')
+        && str_contains($emptyDetail['body'], 'Noch keine Sperren protokolliert.'),
+        'Nutzerdetails zeigen leere Listen', 'HTTP ' . $emptyDetail['code']);
+
+    $emptyClient = new Client($base);
+    ok($emptyClient->login('nstt_' . $suffix, 'Testpasswort123!'), 'Leeres Konto meldet sich an');
+    $emptyPoints = $emptyClient->get('/points.php');
+    ok($emptyPoints['code'] === 200
+        && str_contains($emptyPoints['body'], 'Noch keine Punktebuchungen'),
+        'Punkteverlauf zeigt den leeren Zustand', 'HTTP ' . $emptyPoints['code']);
+
+    $missingDetail = $admin->get('/admin/user.php?id=999999999');
+    ok($missingDetail['code'] === 404, 'Unbekannter Nutzer liefert 404', 'HTTP ' . $missingDetail['code']);
+
     // ---------------------------------------------------------------- Kontrolle
     $user = new Client($base);
     ok($user->login($userName, 'Testpasswort123!'), 'Normaler Nutzer meldet sich an');
+
+    // Punkteverlauf: eigene Buchungen, Betrag, Grund und Datum.
+    dbq(
+        'INSERT INTO point_transactions (user_id, delta, reason, created_at)
+         VALUES (?, 40, ?, NOW()), (?, -15, ?, NOW())',
+        [$userId, 'Test: Punkteverlauf <b>Plus</b>', $userId, 'Test: Punkteverlauf Minus']
+    );
+    dbq(
+        'INSERT INTO point_transactions (user_id, delta, reason, created_at)
+         VALUES (?, 999, ?, NOW())',
+        [$blockId, 'Fremder Verlauf']
+    );
+    $pointsPage = $user->get('/points.php');
+    ok($pointsPage['code'] === 200
+        && str_contains($pointsPage['body'], 'Punkteverlauf')
+        && str_contains($pointsPage['body'], e('Test: Punkteverlauf <b>Plus</b>'))
+        && !str_contains($pointsPage['body'], '<b>Plus</b>')
+        && str_contains($pointsPage['body'], '+40')
+        && str_contains($pointsPage['body'], 'Test: Punkteverlauf Minus')
+        && str_contains($pointsPage['body'], '-15')
+        && !str_contains($pointsPage['body'], 'Fremder Verlauf')
+        && preg_match('/\d{2}\.\d{2}\.\d{4}/', $pointsPage['body']) === 1
+        && preg_match('/\b\d{2}:\d{2}\b/', $pointsPage['body']) === 1,
+        'Punkteverlauf zeigt die eigenen Buchungen', 'HTTP ' . $pointsPage['code']);
+    $guestPoints = (new Client($base))->get('/points.php');
+    ok(str_contains($guestPoints['url'], 'login.php'), 'Punkteverlauf verlangt Login');
+    $profilePage = $user->get('/profile.php');
+    ok(str_contains($profilePage['body'], 'points.php'), 'Profil verlinkt den Punkteverlauf');
+
+    // Die Liste ist auf die letzten 20 Buchungen begrenzt.
+    for ($i = 1; $i <= 21; $i++) {
+        dbq(
+            'INSERT INTO point_transactions (user_id, delta, reason, created_at)
+             VALUES (?, 1, ?, NOW())',
+            [$userId, 'Verlauf-Fülltest ' . str_pad((string)$i, 2, '0', STR_PAD_LEFT)]
+        );
+    }
+    $pointsCapped = $user->get('/points.php');
+    ok(substr_count($pointsCapped['body'], 'Verlauf-Fülltest ') === 20
+        && str_contains($pointsCapped['body'], 'Verlauf-Fülltest 21')
+        && !str_contains($pointsCapped['body'], 'Verlauf-Fülltest 01'),
+        'Punkteverlauf zeigt nur die letzten 20 Buchungen');
+
     $userPanel = $user->get('/admin/index.php');
     ok($userPanel['code'] === 403, 'Normaler Nutzer bekommt kein Admin-Panel', 'HTTP ' . $userPanel['code']);
     $userLogPage = $user->get('/admin/users.php');
     ok($userLogPage['code'] === 403, 'Normaler Nutzer sieht das Admin-Protokoll nicht', 'HTTP ' . $userLogPage['code']);
+    $userDetail = $user->get('/admin/user.php?id=' . $userId);
+    ok($userDetail['code'] === 403, 'Normaler Nutzer sieht keine Nutzerdetails', 'HTTP ' . $userDetail['code']);
 
     // ------------------------------------------- Konto ohne Statistik bleibt sichtbar
     ok((int)db_val('SELECT COUNT(*) FROM user_stats WHERE user_id = ?', [$shadowId]) === 0,
@@ -537,7 +679,7 @@ try {
     echo 'ABBRUCH: ' . $e->getMessage() . "\n";
 } finally {
     try { dbq('DELETE FROM admin_actions WHERE actor_id = ?', [$adminId]); } catch (Throwable $e) {}
-    foreach ([$adminId, $userId, $shadowId, $blockId, $regId ?? 0] as $id) {
+    foreach ([$adminId, $userId, $shadowId, $blockId, $emptyId, $regId ?? 0] as $id) {
         if (!$id) continue;
         try { dbq('DELETE FROM game_scores WHERE user_id = ?', [$id]); } catch (Throwable $e) {}
         try { dbq('DELETE FROM friendships WHERE user_id_a = ? OR user_id_b = ?', [$id, $id]); } catch (Throwable $e) {}

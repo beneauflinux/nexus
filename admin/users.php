@@ -239,7 +239,7 @@ page_header(['title' => 'Nutzerverwaltung – Admin', 'nav' => 'admin']);
             <tbody>
                 <?php foreach ($users as $u): ?>
                 <tr>
-                    <td><a class="admin-user-link" href="<?= url('profile.php?u=' . urlencode($u['username'])) ?>"><?= avatar_html($u, 28) ?> <?= e($u['username']) ?></a></td>
+                    <td><a class="admin-user-link" href="<?= url('admin/user.php?id=' . (int)$u['id']) ?>" title="Nutzerdetails"><?= avatar_html($u, 28) ?> <?= e($u['username']) ?></a></td>
                     <td class="admin-email"><?= e($u['email']) ?></td>
                     <td><span class="badge role-<?= e($u['role'] ?? 'user') ?>"><?= ($u['role'] ?? 'user') === 'admin' ? icon('shield', 11) . ' Admin' : icon('user', 11) . ' User' ?></span></td>
                     <td>

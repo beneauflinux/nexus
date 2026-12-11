@@ -394,6 +394,9 @@ page_header([
         </section>
 
         <?php if ($isOwn): ?>
+        <p style="text-align:right; margin:-.4rem 0 1rem;">
+            <a class="text-muted" style="font-size:.78rem;" href="<?= url('points.php') ?>">Punkteverlauf ansehen →</a>
+        </p>
         <?= points_cap_card((int)$profile['id']) ?>
         <?php endif; ?>
 
