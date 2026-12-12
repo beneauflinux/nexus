@@ -2746,7 +2746,7 @@ body.consent-open { overflow: hidden; }
 /* Schmale Bildschirme bis Tablet-Breite: Die Nutzerverwaltung wird zur
    Kartenliste. So sind Rolle, Tageslimit und Aktionen ohne seitliches
    Scrollen lesbar. */
-@media (max-width: 768px) {
+@media (max-width: 1023px) {
   .admin-users-scroll { overflow-x: visible; }
   .admin-users-table,
   .admin-users-table tbody { display: block; width: 100%; }
@@ -2804,6 +2804,17 @@ body.consent-open { overflow: hidden; }
   .admin-users-table .admin-actions { justify-content: flex-start; }
   .admin-users-table .admin-cap-actions .btn,
   .admin-users-table .admin-actions .btn { min-height: 38px; }
+}
+
+/* Mittlere Breite: Die Tabelle passt ohne die beiden Datumsspalten. Beide
+   Angaben stehen weiterhin auf der Nutzerdetailseite. */
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .admin-users-table th:nth-child(8),
+  .admin-users-table td:nth-child(8),
+  .admin-users-table th:nth-child(9),
+  .admin-users-table td:nth-child(9) { display: none; }
+  .admin-users-table th,
+  .admin-users-table td { padding-left: 8px; padding-right: 8px; }
 }
 .admin-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
 .role-user { background: var(--surface-2); color: var(--text-dim); }
