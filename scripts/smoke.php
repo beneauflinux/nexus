@@ -2875,18 +2875,31 @@ JS
     }
 }
 
+/** Drückt mit einer echten Maus an der angegebenen Stelle. */
+function smoke_cdp_mouse_click(ChromeCdp $cdp, float $x, float $y): void
+{
+    $cdp->call('Input.dispatchMouseEvent', [
+        'type' => 'mousePressed', 'x' => $x, 'y' => $y,
+        'button' => 'left', 'buttons' => 1, 'clickCount' => 1,
+    ]);
+    $cdp->call('Input.dispatchMouseEvent', [
+        'type' => 'mouseReleased', 'x' => $x, 'y' => $y,
+        'button' => 'left', 'buttons' => 0, 'clickCount' => 1,
+    ]);
+}
+
 /**
- * Browser: Vollbild-Fallback ohne Element-Vollbild (iPhone/iPad).
+ * Browser: Vollbild prüfen – nativ oder als Fallback ohne Element-Vollbild.
  *
- * Der Test erzwingt fullscreenEnabled = false, drückt den Vollbild-Knopf,
- * prüft die feste Bühne und die Scrollsperre und beendet den Modus einmal per
- * Knopf und einmal per Escape. Zusätzlich liegt der Ergebnis-Dialog über der
- * Bühne; der Beenden-Knopf muss auch dann sichtbar und bedienbar bleiben.
+ * Beide Wege nutzen dieselbe Einrichtung und dieselbe Dialogprüfung. Nur der
+ * Einstieg unterscheidet sich: nativ mit einer echten Maus (Nutzergeste für
+ * requestFullscreen), im Fallback mit abgeschaltetem Element-Vollbild.
  *
- * @return array{entered:array,scrollY:int,hub:array,hubExited:array,escapeHubBefore:bool,exited:array,escapeExited:array}|array{error:string}|null
+ * @param bool $native true = echtes Browser-Vollbild, false = Fallback
+ * @return array<string,mixed>|array{error:string}|null
  *         null = kein Browser gefunden
  */
-function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
+function smoke_game_fullscreen_run(string $baseUrl, string $game, bool $native): ?array
 {
     $chrome = smoke_chrome();
     if ($chrome === null) return null;
@@ -2911,6 +2924,7 @@ function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
         . ' var style = stage ? getComputedStyle(stage) : null;'
         . ' var rect = stage ? stage.getBoundingClientRect() : null;'
         . ' return {'
+        . '  native: !!stage && document.fullscreenElement === stage,'
         . '  entered: !!stage && stage.classList.contains(' . $fsClass . '),'
         . '  fixed: !!style && style.position === "fixed",'
         . '  width: rect ? Math.round(rect.width) : -1,'
@@ -2934,10 +2948,16 @@ function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
             'deviceScaleFactor' => 1,
             'mobile' => true,
         ]);
-        $cdp->call('Emulation.setTouchEmulationEnabled', [
-            'enabled' => true,
-            'maxTouchPoints' => 5,
-        ]);
+        if ($native) {
+            // Ohne Fensterfokus verweigert Chrome das echte Vollbild.
+            $cdp->call('Page.bringToFront');
+            $cdp->call('Emulation.setFocusEmulationEnabled', ['enabled' => true]);
+        } else {
+            $cdp->call('Emulation.setTouchEmulationEnabled', [
+                'enabled' => true,
+                'maxTouchPoints' => 5,
+            ]);
+        }
         $cdp->navigate($baseUrl . '/games/' . $game . '/', '/games/' . $game . '/');
 
         $ready = false;
@@ -2954,24 +2974,58 @@ function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
         }
 
         $cdp->evaluate(
-            '(function(){'
-            . ' var c = document.getElementById("cookie-notice"); if (c) c.remove();'
-            . ' Object.defineProperty(document, "fullscreenEnabled", {'
-            . '  configurable: true, get: function(){ return false; } });'
-            . ' var stage = document.querySelector(' . $stageSel . ');'
-            . ' if (stage) stage.requestFullscreen = null;'
-            . ' document.getElementById(' . $buttonSel . ').click();'
-            . ' return true;'
-            . '})()'
+            '(function(){ var c = document.getElementById("cookie-notice"); if (c) c.remove(); return true; })()'
         );
-        usleep(500000);
+        if ($native) {
+            $buttonPoint = $cdp->evaluate(
+                '(function(){ var b = document.getElementById(' . $buttonSel . ');'
+                . ' var r = b.getBoundingClientRect();'
+                . ' return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()'
+            );
+            if (!is_array($buttonPoint) || (float)($buttonPoint['x'] ?? -1) <= 0) {
+                return ['error' => 'Vollbild-Knopf ist nicht anklickbar.'];
+            }
+            // Echter Mausklick liefert die Nutzergeste für requestFullscreen.
+            smoke_cdp_mouse_click($cdp, (float)$buttonPoint['x'], (float)$buttonPoint['y']);
+
+            $nativeOk = false;
+            for ($i = 0; $i < 40; $i++) {
+                $nativeOk = $cdp->evaluate(
+                    '(function(){ var s = document.querySelector(' . $stageSel . ');'
+                    . ' return !!s && document.fullscreenElement === s; })()'
+                );
+                if ($nativeOk === true) break;
+                usleep(100000);
+            }
+            if ($nativeOk !== true) {
+                return ['error' => 'Echtes Vollbild startet nicht (document.fullscreenElement bleibt leer).'];
+            }
+            usleep(300000);
+        } else {
+            $cdp->evaluate(
+                '(function(){'
+                . ' Object.defineProperty(document, "fullscreenEnabled", {'
+                . '  configurable: true, get: function(){ return false; } });'
+                . ' var stage = document.querySelector(' . $stageSel . ');'
+                . ' if (stage) stage.requestFullscreen = null;'
+                . ' document.getElementById(' . $buttonSel . ').click();'
+                . ' return true;'
+                . '})()'
+            );
+            usleep(500000);
+        }
         $entered = $cdp->evaluate($stateJs);
         if (!is_array($entered)) {
             return ['error' => 'Vollbild-Status nicht lesbar.'];
         }
 
-        $cdp->evaluate('window.scrollTo(0, 0); window.scrollBy(0, 300);');
-        $scrollY = (int)$cdp->evaluate('window.scrollY');
+        $scrollY = 0;
+        if (!$native) {
+            $cdp->evaluate('window.scrollTo(0, 0); window.scrollBy(0, 300);');
+            $scroll = $cdp->evaluate('window.scrollY');
+            // Nicht lesbar = -1, damit die Scrollsperre nicht fälschlich besteht.
+            $scrollY = is_int($scroll) || is_float($scroll) ? (int)$scroll : -1;
+        }
 
         // Ergebnis-Dialog: Er wird in die Bühne gehängt und darf den
         // Beenden-Knopf weder verdecken noch sperren.
@@ -2985,6 +3039,14 @@ function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
             . ' var hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;'
             . ' var focusable = false;'
             . ' var tabWraps = false;'
+            . ' var tabReachesExit = false;'
+            . ' var dialogButtons = dialog ? dialog.querySelectorAll("button, a[href], [tabindex]:not([tabindex=\"-1\"])") : null;'
+            . ' if (dialogButtons && dialogButtons.length) {'
+            . '  dialogButtons[dialogButtons.length - 1].focus({ preventScroll: true });'
+            . '  document.dispatchEvent(new KeyboardEvent("keydown", {'
+            . '   key: "Tab", bubbles: true, cancelable: true }));'
+            . '  tabReachesExit = document.activeElement === exit;'
+            . ' }'
             . ' if (exit && exit.offsetParent !== null) {'
             . '  try { exit.focus({ preventScroll: true }); focusable = document.activeElement === exit; } catch (err) {}'
             . ' }'
@@ -3001,6 +3063,7 @@ function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
             . '  exitInert: !!(exit && exit.inert),'
             . '  exitFocusable: focusable,'
             . '  tabWraps: tabWraps,'
+            . '  tabReachesExit: tabReachesExit,'
             . '  modal: dialog ? dialog.getAttribute("aria-modal") : "missing",'
             . '  dialogOverlap: !!(r && d && !(d.top >= r.bottom || d.bottom <= r.top || d.left >= r.right || d.right <= r.left)),'
             . '  x: r ? r.left + r.width / 2 : -1,'
@@ -3008,10 +3071,11 @@ function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
             . ' };'
             . '})()';
 
+        $hubSubtitle = json_encode($native ? 'Echtes Vollbild prüfen' : 'Vollbild prüfen');
         $cdp->evaluate(
             '(function(){'
             . ' var stage = document.querySelector(' . $stageSel . ');'
-            . ' window.GameResult.show({ mount: stage, title: "Test", subtitle: "Vollbild prüfen", autoActions: false });'
+            . ' window.GameResult.show({ mount: stage, title: "Test", subtitle: ' . $hubSubtitle . ', autoActions: false, actions: [{ label: "Weiter", variant: "primary" }] });'
             . ' return true;'
             . '})()'
         );
@@ -3019,11 +3083,33 @@ function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
         $hubEntered = $cdp->evaluate($hubStateJs);
 
         if (is_array($hubEntered) && (float)($hubEntered['x'] ?? -1) > 0) {
-            // Echter Tipp auf den Knopf, nicht element.click().
-            $cdp->touch('touchStart', [
-                ['x' => (float)$hubEntered['x'], 'y' => (float)$hubEntered['y'], 'id' => 1],
-            ]);
-            $cdp->touch('touchEnd', []);
+            if ($native) {
+                smoke_cdp_mouse_click($cdp, (float)$hubEntered['x'], (float)$hubEntered['y']);
+            } else {
+                // Echter Tipp auf den Knopf, nicht element.click().
+                $cdp->touch('touchStart', [
+                    ['x' => (float)$hubEntered['x'], 'y' => (float)$hubEntered['y'], 'id' => 1],
+                ]);
+                $cdp->touch('touchEnd', []);
+            }
+        }
+        if ($native) {
+            // Auf den Ausstieg warten statt fest zu schlafen.
+            for ($i = 0; $i < 30; $i++) {
+                $left = $cdp->evaluate(
+                    '(function(){ var s = document.querySelector(' . $stageSel . ');'
+                    . ' return document.fullscreenElement !== s'
+                    . ' && !document.documentElement.classList.contains(' . $lockClass . '); })()'
+                );
+                if ($left === true) break;
+                usleep(100000);
+            }
+            $exited = $cdp->evaluate($stateJs);
+            return [
+                'entered' => $entered,
+                'hub' => is_array($hubEntered) ? $hubEntered : ['error' => true],
+                'exited' => is_array($exited) ? $exited : ['error' => true],
+            ];
         }
         usleep(450000);
         $hubExited = $cdp->evaluate($stateJs);
@@ -3076,6 +3162,18 @@ function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
         }
         smoke_cdp_stop($proc, $profile, $log);
     }
+}
+
+/** Browser: Vollbild-Fallback ohne Element-Vollbild (iPhone/iPad). */
+function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
+{
+    return smoke_game_fullscreen_run($baseUrl, $game, false);
+}
+
+/** Browser: echtes Element-Vollbild mit Ergebnis-Hub. */
+function smoke_game_fullscreen_native(string $baseUrl, string $game): ?array
+{
+    return smoke_game_fullscreen_run($baseUrl, $game, true);
 }
 
 /**
@@ -4175,6 +4273,7 @@ try {
 
     echo "\nVollbild-Fallback ohne Element-Vollbild\n";
     $fsChecks = ['stack' => smoke_game_fullscreen_fallback($baseUrl, 'stack')];
+    $nativeChecks = ['stack' => smoke_game_fullscreen_native($baseUrl, 'stack')];
     // Flattervogel ist Premium; für die reine Oberflächenprüfung kurz frei.
     $flappyFlags = db_row('SELECT is_premium, unlock_price, unlock_min_level FROM games WHERE game_key = "flappy"');
     if ($flappyFlags) {
@@ -4182,6 +4281,7 @@ try {
     }
     try {
         $fsChecks['flappy'] = smoke_game_fullscreen_fallback($baseUrl, 'flappy');
+        $nativeChecks['flappy'] = smoke_game_fullscreen_native($baseUrl, 'flappy');
     } finally {
         if ($flappyFlags) {
             dbq(
@@ -4216,19 +4316,61 @@ try {
         $fsHubExited = (array)($fsResult['hubExited'] ?? []);
         check($fsLabel . ': Beenden-Knopf bleibt im Ergebnis-Hub erreichbar',
             !empty($fsHub['open']) && !empty($fsHub['hubInStage']) && !empty($fsHub['exitVisible'])
-            && !empty($fsHub['exitReachable']) && empty($fsHub['exitInert']) && empty($fsHub['dialogOverlap']));
+            && !empty($fsHub['exitReachable'])
+            && array_key_exists('exitInert', $fsHub) && $fsHub['exitInert'] === false
+            && array_key_exists('dialogOverlap', $fsHub) && $fsHub['dialogOverlap'] === false);
         check($fsLabel . ': Beenden-Knopf ist im Ergebnis-Hub per Tastatur erreichbar',
             array_key_exists('modal', $fsHub) && $fsHub['modal'] === null
-            && !empty($fsHub['exitFocusable']) && !empty($fsHub['tabWraps']));
+            && !empty($fsHub['exitFocusable']) && !empty($fsHub['tabReachesExit'])
+            && !empty($fsHub['tabWraps']));
         check($fsLabel . ': Beenden-Knopf beendet den Modus trotz Ergebnis-Hub',
-            empty($fsHubExited['entered']) && empty($fsHubExited['locked']) && empty($fsHubExited['fixed']));
+            array_key_exists('entered', $fsHubExited) && $fsHubExited['entered'] === false
+            && array_key_exists('locked', $fsHubExited) && $fsHubExited['locked'] === false
+            && array_key_exists('fixed', $fsHubExited) && $fsHubExited['fixed'] === false);
         check($fsLabel . ': Vollbild-Knopf beendet den Modus',
-            empty($fsExited['entered']) && empty($fsExited['locked']) && empty($fsExited['fixed']));
+            array_key_exists('entered', $fsExited) && $fsExited['entered'] === false
+            && array_key_exists('locked', $fsExited) && $fsExited['locked'] === false
+            && array_key_exists('fixed', $fsExited) && $fsExited['fixed'] === false);
         check($fsLabel . ': Escape beendet den Modus',
-            !empty($fsReentered['entered']) && empty($fsEscape['entered']) && empty($fsEscape['locked']));
+            !empty($fsReentered['entered'])
+            && array_key_exists('entered', $fsEscape) && $fsEscape['entered'] === false
+            && array_key_exists('locked', $fsEscape) && $fsEscape['locked'] === false);
         check($fsLabel . ': Escape beendet den Modus auch mit Ergebnis-Hub',
             !empty($fsResult['escapeHubBefore'])
-            && empty($fsEscape['entered']) && empty($fsEscape['locked']));
+            && array_key_exists('entered', $fsEscape) && $fsEscape['entered'] === false
+            && array_key_exists('locked', $fsEscape) && $fsEscape['locked'] === false);
+    }
+
+    echo "\nEchtes Browser-Vollbild mit Ergebnis-Hub\n";
+    foreach ($nativeChecks as $fsKey => $nativeResult) {
+        $fsLabel = $fsKey === 'stack' ? 'Stack Tower' : 'Flattervogel';
+        if ($nativeResult === null) {
+            skip($fsLabel . ': echtes Browser-Vollbild', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+            continue;
+        }
+        if (isset($nativeResult['error'])) {
+            check($fsLabel . ': echtes Browser-Vollbild', false, (string)$nativeResult['error']);
+            continue;
+        }
+        $fsNative = (array)($nativeResult['entered'] ?? []);
+        $fsNativeHub = (array)($nativeResult['hub'] ?? []);
+        $fsNativeExited = (array)($nativeResult['exited'] ?? []);
+        check($fsLabel . ': echtes Vollbild startet',
+            !empty($fsNative['native']) && !empty($fsNative['entered'])
+            && !empty($fsNative['locked']) && !empty($fsNative['exitVisible']));
+        check($fsLabel . ': Beenden-Knopf bleibt im echten Vollbild erreichbar',
+            !empty($fsNativeHub['open']) && !empty($fsNativeHub['hubInStage'])
+            && !empty($fsNativeHub['exitVisible']) && !empty($fsNativeHub['exitReachable'])
+            && array_key_exists('exitInert', $fsNativeHub) && $fsNativeHub['exitInert'] === false
+            && array_key_exists('dialogOverlap', $fsNativeHub) && $fsNativeHub['dialogOverlap'] === false);
+        check($fsLabel . ': Beenden-Knopf ist im echten Vollbild per Tastatur erreichbar',
+            array_key_exists('modal', $fsNativeHub) && $fsNativeHub['modal'] === null
+            && !empty($fsNativeHub['exitFocusable']) && !empty($fsNativeHub['tabReachesExit'])
+            && !empty($fsNativeHub['tabWraps']));
+        check($fsLabel . ': Beenden-Knopf beendet das echte Vollbild',
+            array_key_exists('native', $fsNativeExited) && $fsNativeExited['native'] === false
+            && array_key_exists('entered', $fsNativeExited) && $fsNativeExited['entered'] === false
+            && array_key_exists('locked', $fsNativeExited) && $fsNativeExited['locked'] === false);
     }
 
     echo "\nStartseite: Installationsbanner auf 390 px\n";
