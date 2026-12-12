@@ -1,7 +1,7 @@
 -- ============================================================================
 --  Protokoll der Admin-Aktionen
 -- ============================================================================
---  Rollenwechsel, Sperren/Entsperren und Tageslimit-Resets werden dauerhaft
+--  Rollenwechsel, Sperren/Entsperren und Tageslimit-Aktionen werden dauerhaft
 --  festgehalten. Die Benutzernamen stehen als Text in der Zeile, damit das
 --  Protokoll auch nach einer Kontolöschung lesbar bleibt (kein Fremdschlüssel).
 --

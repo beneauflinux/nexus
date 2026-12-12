@@ -2701,7 +2701,10 @@ body.consent-open { overflow: hidden; }
 .admin-sort a { color: var(--muted); text-decoration: none; }
 .admin-sort a:hover { color: var(--text); }
 .admin-sort a.is-active { color: var(--text); font-weight: 600; }
-.admin-reset-btn[disabled] { opacity: 0.55; cursor: not-allowed; }
+.admin-cap-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.admin-cap-actions form { margin: 0; }
+.badge-free-pass { background: var(--blue-soft); border-color: rgba(88, 166, 255, 0.3); color: var(--blue); }
+.cap-card.is-free-pass { border-color: rgba(88, 166, 255, 0.35); }
 .admin-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
 .admin-card-head h2 { margin: 0; font-size: 0.98rem; }
 .admin-card-head h2 .icon { vertical-align: -3px; margin-right: 3px; color: var(--muted); }

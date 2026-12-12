@@ -159,13 +159,13 @@ final class Client
     }
 }
 
-/** Legt ein Konto an; $withStats steuert die user_stats-Zeile. */
-function make_user(string $name, string $role, bool $withStats): int
+/** Legt ein Konto an; $withStats steuert die user_stats-Zeile, $isTest das Testkonto-Kennzeichen. */
+function make_user(string $name, string $role, bool $withStats, bool $isTest = false): int
 {
     dbq(
-        'INSERT INTO users (username, email, password_hash, avatar, birthdate, terms_accepted_at, is_active, role, created_at)
-         VALUES (?, ?, ?, "", "1990-01-01", NOW(), 1, ?, NOW())',
-        [$name, $name . '@example.invalid', password_hash('Testpasswort123!', PASSWORD_DEFAULT), $role]
+        'INSERT INTO users (username, email, password_hash, avatar, birthdate, terms_accepted_at, is_active, role, is_test, created_at)
+         VALUES (?, ?, ?, "", "1990-01-01", NOW(), 1, ?, ?, NOW())',
+        [$name, $name . '@example.invalid', password_hash('Testpasswort123!', PASSWORD_DEFAULT), $role, $isTest ? 1 : 0]
     );
     $id = (int)db()->lastInsertId();
     if ($withStats) dbq('INSERT INTO user_stats (user_id) VALUES (?)', [$id]);
@@ -186,7 +186,7 @@ $gameId     = 0;
 
 try {
     $adminId  = make_user($adminName, 'admin', false);   // Admin ohne Statistik-Zeile
-    $userId   = make_user($userName, 'user', true);
+    $userId   = make_user($userName, 'user', true, true); // Testkonto: darf einen Freipass erhalten
     $shadowId = make_user($shadowName, 'user', false);   // meldet sich nie an
     $blockId  = make_user($blockName, 'user', true);     // Ziel für die Sperre
     $emptyId  = make_user('nstt_' . $suffix, 'user', false); // ohne Statistik-Zeile
@@ -228,7 +228,7 @@ try {
     ok((int)db_val('SELECT COUNT(*) FROM user_stats WHERE user_id = ?', [$adminId]) === 1,
         'Fehlende Statistik-Zeile wurde nachgezogen');
 
-    // ------------------------------------------------- Tageslimit zurücksetzen
+    // ------------------------------------------- Tageslimit: Zusatz statt Reset
     dbq(
         'INSERT INTO point_transactions (user_id, delta, reason, created_at)
          VALUES (?, ?, "Test: Tageslimit", NOW())',
@@ -238,9 +238,10 @@ try {
 
     $userList = $admin->get('/admin/users.php?q=' . urlencode($userName));
     ok($userList['code'] === 200
-        && str_contains($userList['body'], 'Zurücksetzen')
+        && str_contains($userList['body'], '+500 heute')
+        && str_contains($userList['body'], 'Freipass')
         && str_contains($userList['body'], nf(POINTS_DAILY_CAP)),
-        'Admin-Übersicht zeigt Tageslimit und Reset', 'HTTP ' . $userList['code']);
+        'Admin-Übersicht zeigt Tageslimit, Zusatz und Freipass', 'HTTP ' . $userList['code']);
 
     // --------------------------------------------------- Filter und Sortierung
     dbq('UPDATE user_stats SET total_points = 1234 WHERE user_id = ?', [$userId]);
@@ -295,63 +296,198 @@ try {
     dbq('UPDATE users SET last_seen = NULL WHERE id = ?', [$shadowId]);
 
     preg_match('/name="csrf_token" value="([^"]+)"/', $userList['body'], $csrfMatch);
+    $csrf = $csrfMatch[1] ?? $admin->csrf;
     // Ohne Redirect-Verfolgung, damit die 302-Antwort selbst prüfbar bleibt.
-    $resetResponse = $admin->request('POST', '/admin/users.php', [
-        'csrf_token' => $csrfMatch[1] ?? $admin->csrf,
-        'action'     => 'reset_cap',
+    $allowanceResponse = $admin->request('POST', '/admin/users.php', [
+        'csrf_token' => $csrf,
+        'action'     => 'add_allowance',
         'user_id'    => $userId,
         'back'       => '?q=' . urlencode($userName) . '&page=1',
     ], null, false);
-    ok($resetResponse['code'] === 302,
-        'Reset leitet nach Erfolg zurück', 'HTTP ' . $resetResponse['code']);
-    ok(points_earned_today($userId) === 0, 'Reset gibt das Tageslimit wieder frei');
-    ok((int)db_val('SELECT COUNT(*) FROM point_transactions WHERE user_id = ?', [$userId]) === 1,
-        'Reset löscht keine Buchungshistorie');
+    ok($allowanceResponse['code'] === 302,
+        '+500 leitet nach Erfolg zurück', 'HTTP ' . $allowanceResponse['code']);
+    $capAfterAllowance = points_cap_status($userId);
+    ok($capAfterAllowance['limit'] === POINTS_DAILY_CAP + 500
+        && $capAfterAllowance['bonus'] === 500
+        && !$capAfterAllowance['free_pass'],
+        '+500 erhöht das Tageslimit für heute', json_encode($capAfterAllowance));
+    ok(points_earned_today($userId) === POINTS_DAILY_CAP,
+        '+500 verändert den heutigen Punktezähler nicht');
     ok((int)db_val(
         'SELECT COUNT(*) FROM user_stats WHERE user_id = ? AND daily_cap_reset_at IS NOT NULL',
         [$userId]
-    ) === 1, 'Reset-Zeitpunkt wird gespeichert');
-    $resetLog = db_row(
-        'SELECT * FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "reset_cap" ORDER BY id DESC LIMIT 1',
+    ) === 0, '+500 setzt keinen alten Reset-Zeitpunkt');
+    ok((int)db_val('SELECT COUNT(*) FROM point_transactions WHERE user_id = ?', [$userId]) === 1,
+        '+500 löscht keine Buchungshistorie');
+    $allowanceLog = db_row(
+        'SELECT * FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "add_allowance" ORDER BY id DESC LIMIT 1',
         [$adminId, $userId]
     );
-    ok($resetLog !== null
-        && $resetLog['actor_username'] === $adminName
-        && $resetLog['target_username'] === $userName
-        && str_contains((string)$resetLog['details'], 'Punkte freigegeben'),
-        'Tageslimit-Reset wird protokolliert');
+    ok($allowanceLog !== null
+        && $allowanceLog['actor_username'] === $adminName
+        && $allowanceLog['target_username'] === $userName
+        && str_contains((string)$allowanceLog['details'], '+500 Punkte Tageszusatz'),
+        'Tageszusatz wird protokolliert');
 
-    $userListAfter = $admin->get('/admin/users.php?q=' . urlencode($userName));
-    ok(preg_match('/>\s*0\s*\/\s*' . preg_quote(nf(POINTS_DAILY_CAP), '/') . '\s*</', $userListAfter['body']) === 1,
-        'Übersicht zeigt nach dem Reset 0 Punkte', 'HTTP ' . $userListAfter['code']);
-    ok(str_contains($userListAfter['body'], 'data-reset-cooldown="')
-        && str_contains($userListAfter['body'], 'Warte '),
-        'Reset-Button bleibt sichtbar und zeigt die Sperrzeit');
-    ok(points_cap_reset($userId) === false,
-        'Reset-Funktion respektiert die Sperre auch direkt/atomar');
+    $userListAllowance = $admin->get('/admin/users.php?q=' . urlencode($userName));
+    ok(preg_match('/' . preg_quote(nf(POINTS_DAILY_CAP), '/') . '\s*\/\s*' . preg_quote(nf(POINTS_DAILY_CAP + 500), '/') . '/', $userListAllowance['body']) === 1
+        && str_contains($userListAllowance['body'], '+500 heute'),
+        'Übersicht zeigt 5.000 / 5.500 nach dem Zusatz', 'HTTP ' . $userListAllowance['code']);
 
-    // Der zweite Klick wird serverseitig eine Minute gesperrt und nicht erneut
-    // protokolliert – unabhängig davon, ob das JavaScript gezählt hat.
-    $resetAgain = $admin->request('POST', '/admin/users.php', [
-        'csrf_token' => $csrfMatch[1] ?? $admin->csrf,
-        'action'     => 'reset_cap',
+    // Volle Belohnung und gekürzter Wert stehen gemeinsam in der Antwort.
+    $cut = apply_daily_cap($userId, [
+        'points' => 700,
+        'xp' => 350,
+        'minimum' => 1,
+        'reason' => 'Test · Tages-Challenge +60',
+    ]);
+    ok($cut['points'] === 500
+        && $cut['daily_cap']['full_points'] === 700
+        && $cut['daily_cap']['credited_points'] === 500
+        && $cut['daily_cap']['limit'] === POINTS_DAILY_CAP + 500
+        && $cut['daily_cap']['capped'] === true
+        && $cut['daily_cap']['reached'] === false,
+        'Teilkürzung nennt vollen und gutgeschriebenen Wert', json_encode($cut['daily_cap']));
+    ok(str_contains($cut['reason'], 'Tages-Challenge +60')
+        && str_contains($cut['reason'], 'Tageslimit: 700 → 500'),
+        'Gekürzter Grund enthält Challenge und Limit-Hinweis', $cut['reason']);
+
+    // Mehrfaches Klicken ist bei 5.000 Zusatz gedeckelt und schreibt keinen
+    // weiteren Protokolleintrag.
+    dbq('UPDATE user_stats SET daily_cap_bonus = ?, daily_cap_bonus_date = CURDATE() WHERE user_id = ?',
+        [POINTS_CAP_ALLOWANCE_MAX, $userId]);
+    $maxResponse = $admin->request('POST', '/admin/users.php', [
+        'csrf_token' => $csrf,
+        'action'     => 'add_allowance',
         'user_id'    => $userId,
         'back'       => '?q=' . urlencode($userName) . '&page=1',
     ], null, true);
-    ok(str_contains($resetAgain['body'], 'Bitte warte eine Minute')
+    ok(str_contains($maxResponse['body'], 'ausgeschöpft')
         && (int)db_val(
-            'SELECT COUNT(*) FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "reset_cap"',
+            'SELECT COUNT(*) FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "add_allowance"',
             [$adminId, $userId]
         ) === 1,
-        'Zweiter Reset innerhalb einer Minute wird gesperrt');
+        'Tageszusatz ist bei 5.000 gedeckelt und wird nicht doppelt protokolliert');
+    dbq('UPDATE user_stats SET daily_cap_bonus = 500 WHERE user_id = ?', [$userId]);
+
+    $freePassResponse = $admin->request('POST', '/admin/users.php', [
+        'csrf_token' => $csrf,
+        'action'     => 'free_pass',
+        'user_id'    => $userId,
+        'back'       => '?q=' . urlencode($userName) . '&page=1',
+    ], null, false);
+    ok($freePassResponse['code'] === 302, 'Freipass leitet nach Erfolg zurück');
+    $capAfterFreePass = points_cap_status($userId);
+    ok($capAfterFreePass['free_pass'] === true
+        && $capAfterFreePass['limit'] === POINTS_DAILY_CAP + 500,
+        'Freipass gilt für heute', json_encode($capAfterFreePass));
+    $freePassLog = db_row(
+        'SELECT * FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "free_pass" ORDER BY id DESC LIMIT 1',
+        [$adminId, $userId]
+    );
+    ok($freePassLog !== null
+        && str_contains((string)$freePassLog['details'], 'Freipass für heute'),
+        'Freipass wird protokolliert');
+    $freePassAgain = $admin->request('POST', '/admin/users.php', [
+        'csrf_token' => $csrf,
+        'action'     => 'free_pass',
+        'user_id'    => $userId,
+        'back'       => '?q=' . urlencode($userName) . '&page=1',
+    ], null, true);
+    ok(str_contains($freePassAgain['body'], 'bereits einen Freipass')
+        && (int)db_val(
+            'SELECT COUNT(*) FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "free_pass"',
+            [$adminId, $userId]
+        ) === 1,
+        'Zweiter Freipass wird nicht doppelt protokolliert');
+
+    $freeAward = cap_reward($userId, 700, 350, 1, 'Test · Tages-Challenge +60');
+    ok($freeAward['points'] === 700
+        && $freeAward['capped'] === false
+        && $freeAward['free_pass'] === true
+        && $freeAward['full_points'] === 700,
+        'Freipass überspringt die Kürzung', json_encode($freeAward));
+
+    // ------------------------------------------- Freipass nur für Testkonten
+    $nonTestResponse = $admin->request('POST', '/admin/users.php', [
+        'csrf_token' => $csrf,
+        'action'     => 'free_pass',
+        'user_id'    => $blockId,
+        'back'       => '?q=' . urlencode($blockName) . '&page=1',
+    ], null, true);
+    ok(str_contains($nonTestResponse['body'], 'ist kein Testkonto')
+        && (int)db_val('SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action = "free_pass"', [$blockId]) === 0,
+        'Freipass wird bei einem normalen Konto abgelehnt und nicht protokolliert', 'HTTP ' . $nonTestResponse['code']);
+    dbq('UPDATE user_stats SET daily_cap_free_pass_date = CURDATE() WHERE user_id = ?', [$blockId]);
+    $nonTestCap = points_cap_status($blockId);
+    ok($nonTestCap['free_pass'] === false && $nonTestCap['limit'] === POINTS_DAILY_CAP,
+        'Alter Freipass-Eintrag hebt bei einem normalen Konto kein Limit auf', json_encode($nonTestCap));
+    $nonTestDetail = $admin->get('/admin/user.php?id=' . $blockId);
+    ok(str_contains($nonTestDetail['body'], 'Freipass ohne Wirkung'),
+        'Nutzerdetails nennen einen Freipass ohne Wirkung', 'HTTP ' . $nonTestDetail['code']);
+    dbq('UPDATE user_stats SET daily_cap_free_pass_date = NULL WHERE user_id = ?', [$blockId]);
+
+    // Testkonto-Kennzeichen läuft über den Admin und wird protokolliert.
+    $setTestResponse = $admin->request('POST', '/admin/users.php', [
+        'csrf_token' => $csrf,
+        'action'     => 'set_test',
+        'user_id'    => $shadowId,
+        'back'       => '?q=' . urlencode($shadowName) . '&page=1',
+        'is_test'    => '1',
+    ], null, true);
+    ok((int)db_val('SELECT is_test FROM users WHERE id = ?', [$shadowId]) === 1
+        && str_contains($setTestResponse['body'], 'ist jetzt Testkonto'),
+        'Admin markiert ein Konto als Testkonto', 'HTTP ' . $setTestResponse['code']);
+    ok((int)db_val(
+        'SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action = "set_test"',
+        [$shadowId]
+    ) === 1, 'Testkonto-Kennzeichen wird protokolliert');
+    $unsetTestResponse = $admin->request('POST', '/admin/users.php', [
+        'csrf_token' => $csrf,
+        'action'     => 'set_test',
+        'user_id'    => $shadowId,
+        'back'       => '?q=' . urlencode($shadowName) . '&page=1',
+        'is_test'    => '0',
+    ], null, true);
+    ok((int)db_val('SELECT is_test FROM users WHERE id = ?', [$shadowId]) === 0
+        && str_contains($unsetTestResponse['body'], 'ist kein Testkonto mehr'),
+        'Admin entfernt das Testkonto-Kennzeichen', 'HTTP ' . $unsetTestResponse['code']);
+
+    // Gestern gesetzte Werte gelten heute nicht mehr; danach wiederherstellen.
+    dbq(
+        'UPDATE user_stats SET daily_cap_bonus_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY),
+                daily_cap_free_pass_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)
+          WHERE user_id = ?',
+        [$userId]
+    );
+    $expired = points_cap_status($userId);
+    ok($expired['bonus'] === 0
+        && $expired['free_pass'] === false
+        && $expired['limit'] === POINTS_DAILY_CAP,
+        'Zusatz und Freipass verfallen am nächsten Tag', json_encode($expired));
+    dbq(
+        'UPDATE user_stats SET daily_cap_bonus_date = CURDATE(), daily_cap_free_pass_date = CURDATE()
+          WHERE user_id = ?',
+        [$userId]
+    );
+
+    $userListAfter = $admin->get('/admin/users.php?q=' . urlencode($userName));
+    ok(str_contains($userListAfter['body'], 'Freipass')
+        && str_contains($userListAfter['body'], 'gilt bis Mitternacht'),
+        'Übersicht zeigt den aktiven Freipass', 'HTTP ' . $userListAfter['code']);
+    $limitAfterFreePass = $admin->get($filterBase . '&filter=limit');
+    ok(!str_contains($listOnly($limitAfterFreePass['body']), $userName),
+        'Freipass-Konten erscheinen nicht im Filter „Am Limit“');
 
     // ------------------------------------------- Sperre mit Grund und Enddatum
     $blockUrl  = '/admin/users.php?q=' . urlencode($blockName);
     $blockList = $admin->get($blockUrl);
     ok(str_contains($blockList['body'], 'name="block_reason"')
         && str_contains($blockList['body'], 'name="block_until"')
-        && str_contains($blockList['body'], 'data-confirm="Tageslimit für @' . $blockName . ' zurücksetzen?"'),
-        'Admin-Formular fragt Sperrgrund und Enddatum ab; Reset-Button ist immer sichtbar');
+        && str_contains($blockList['body'], 'data-confirm="@' . $blockName . ' +500 Punkte Tageslimit für heute geben?"')
+        && str_contains($blockList['body'], 'Freipass nur für Testkonto')
+        && str_contains($blockList['body'], 'Als Testkonto'),
+        'Admin-Formular fragt Sperrgrund und Enddatum ab; Freipass nur für Testkonten sichtbar');
 
     preg_match('/name="csrf_token" value="([^"]+)"/', $blockList['body'], $blockCsrfMatch);
     $blockCsrf = $blockCsrfMatch[1] ?? $admin->csrf;
@@ -543,7 +679,8 @@ try {
     $logHtml = $logStart !== false ? substr($logPage['body'], $logStart) : '';
     ok($logHtml !== ''
         && str_contains($logHtml, 'Letzte Admin-Aktionen')
-        && str_contains($logHtml, 'Tageslimit zurückgesetzt')
+        && str_contains($logHtml, 'Tageszusatz gewährt')
+        && str_contains($logHtml, 'Freipass für heute')
         && str_contains($logHtml, 'Rolle geändert')
         && str_contains($logHtml, 'Nutzer gesperrt')
         && str_contains($logHtml, 'Sperre aufgehoben')
@@ -586,13 +723,14 @@ try {
     $detail = $admin->get('/admin/user.php?id=' . $userId);
     ok($detail['code'] === 200
         && str_contains($detail['body'], $userName)
-        && str_contains($detail['body'], 'stat-value">' . nf(123) . '</span>')
+        && str_contains($detail['body'], 'stat-value">' . nf(POINTS_DAILY_CAP + 123) . '</span>')
         && str_contains($detail['body'], 'stat-value">' . nf(1234) . '</span>')
         && str_contains($detail['body'], 'Letzte Runden')
         && str_contains($detail['body'], e((string)$game['name']))
-        && str_contains($detail['body'], 'Tageslimit-Resets')
-        && str_contains($detail['body'], 'Punkte freigegeben'),
-        'Nutzerdetails zeigen Punkte, Runden und Resets', 'HTTP ' . $detail['code']);
+        && str_contains($detail['body'], 'Tageslimit-Verlauf')
+        && str_contains($detail['body'], '+500 Punkte Tageszusatz')
+        && str_contains($detail['body'], 'Freipass für heute gesetzt'),
+        'Nutzerdetails zeigen Punkte, Runden und Tageslimit-Aktionen', 'HTTP ' . $detail['code']);
     ok(str_contains($userListAfter['body'], 'admin/user.php?id=' . $userId),
         'Nutzerliste verlinkt auf die Details');
 
@@ -607,10 +745,10 @@ try {
     $testAdmin = ['id' => $adminId, 'username' => $adminName];
     $testTarget = ['id' => $userId, 'username' => $userName];
     for ($i = 1; $i <= 11; $i++) {
-        admin_log_action($testAdmin, 'reset_cap', $testTarget,
-            'Reset-Fülltest ' . str_pad((string)$i, 2, '0', STR_PAD_LEFT));
+        admin_log_action($testAdmin, 'add_allowance', $testTarget,
+            'Zusatz-Fülltest ' . str_pad((string)$i, 2, '0', STR_PAD_LEFT));
     }
-    admin_log_action($testAdmin, 'reset_cap', ['id' => $blockId, 'username' => $blockName], 'Fremd-Reset');
+    admin_log_action($testAdmin, 'free_pass', ['id' => $blockId, 'username' => $blockName], 'Fremd-Freipass');
     for ($i = 1; $i <= 11; $i++) {
         admin_log_action($testAdmin, 'block', $testTarget,
             'Block-Fülltest ' . str_pad((string)$i, 2, '0', STR_PAD_LEFT));
@@ -626,11 +764,11 @@ try {
         && $newestPos !== false && $olderPos !== false && $newestPos < $olderPos
         && !str_contains($cappedBody, $roundValue(900001)),
         'Nutzerdetails begrenzen die Runden auf die letzten 15', 'HTTP ' . $detailCapped['code']);
-    ok(str_contains($cappedBody, 'Reset-Fülltest 11')
-        && str_contains($cappedBody, 'Reset-Fülltest 02')
-        && !str_contains($cappedBody, 'Reset-Fülltest 01')
-        && !str_contains($cappedBody, 'Fremd-Reset'),
-        'Nutzerdetails begrenzen und trennen die Limit-Resets');
+    ok(str_contains($cappedBody, 'Zusatz-Fülltest 11')
+        && str_contains($cappedBody, 'Zusatz-Fülltest 02')
+        && !str_contains($cappedBody, 'Zusatz-Fülltest 01')
+        && !str_contains($cappedBody, 'Fremd-Freipass'),
+        'Nutzerdetails begrenzen und trennen die Tageslimit-Aktionen');
     ok(str_contains($cappedBody, 'Block-Fülltest 11')
         && str_contains($cappedBody, 'Block-Fülltest 02')
         && !str_contains($cappedBody, 'Block-Fülltest 01')
@@ -640,7 +778,7 @@ try {
     $emptyDetail = $admin->get('/admin/user.php?id=' . $emptyId);
     ok($emptyDetail['code'] === 200
         && str_contains($emptyDetail['body'], 'Noch keine Runden gespielt.')
-        && str_contains($emptyDetail['body'], 'Noch keine Resets protokolliert.')
+        && str_contains($emptyDetail['body'], 'Noch keine Tageslimit-Aktionen protokolliert.')
         && str_contains($emptyDetail['body'], 'Noch keine Sperren protokolliert.'),
         'Nutzerdetails zeigen leere Listen', 'HTTP ' . $emptyDetail['code']);
 
@@ -685,6 +823,29 @@ try {
     ok(str_contains($guestPoints['url'], 'login.php'), 'Punkteverlauf verlangt Login');
     $profilePage = $user->get('/profile.php');
     ok(str_contains($profilePage['body'], 'points.php'), 'Profil verlinkt den Punkteverlauf');
+    ok(str_contains($profilePage['body'], 'Freipass')
+        && str_contains($profilePage['body'], 'Heute zählt jede Runde voll')
+        && !str_contains($profilePage['body'], 'cap-progress')
+        && !str_contains($profilePage['body'], '+500 Zusatz heute'),
+        'Profil zeigt den Freipass ohne Fortschrittsbalken oder Zusatztext');
+
+    // Alte Reset-Zeitstempel bleiben sichtbar, starten das Limit aber nicht neu.
+    $earnedBeforeLegacy = points_earned_today($userId);
+    dbq('UPDATE user_stats SET daily_cap_reset_at = NOW() + INTERVAL 1 DAY WHERE user_id = ?', [$userId]);
+    ok($earnedBeforeLegacy > 0 && points_earned_today($userId) === $earnedBeforeLegacy,
+        'Alter Reset verändert den heutigen Punktezähler nicht',
+        $earnedBeforeLegacy . ' → ' . points_earned_today($userId));
+    dbq('UPDATE user_stats SET daily_cap_reset_at = NOW() WHERE user_id = ?', [$userId]);
+    ok(points_earned_today($userId) === $earnedBeforeLegacy,
+        'Alter Reset heute verändert den Punktezähler nicht',
+        $earnedBeforeLegacy . ' → ' . points_earned_today($userId));
+    $legacyList = $admin->get('/admin/users.php?q=' . urlencode($userName));
+    ok(str_contains($legacyList['body'], 'alt. Reset'),
+        'Nutzerliste kennzeichnet einen alten Reset', 'HTTP ' . $legacyList['code']);
+    $legacyDetail = $admin->get('/admin/user.php?id=' . $userId);
+    ok(str_contains($legacyDetail['body'], 'Alter Reset heute'),
+        'Nutzerdetails erklären den alten Reset', 'HTTP ' . $legacyDetail['code']);
+    dbq('UPDATE user_stats SET daily_cap_reset_at = NULL WHERE user_id = ?', [$userId]);
 
     // Die Liste ist auf die letzten 20 Buchungen begrenzt.
     for ($i = 1; $i <= 21; $i++) {

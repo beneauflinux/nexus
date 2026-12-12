@@ -26,6 +26,7 @@ function icon(string $name, int $size = 18, string $class = ''): string
         'flame' => '<path d="M12 3c3.5 3.5 5.5 6.2 5.5 9.2A5.5 5.5 0 0 1 12 18a5.5 5.5 0 0 1-5.5-5.8C6.5 9.2 8.5 6.5 12 3Z"/><path d="M12 10c1.3 1.2 2 2.2 2 3.4a2 2 0 1 1-4 0c0-1.2.7-2.2 2-3.4Z"/>',
         'clock' => '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
         'lock' => '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>',
+        'unlock' => '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7.5a4 4 0 0 1 7.5-2"/>',
         'check' => '<path d="m5 12.5 4.5 4.5L19 6.5"/>',
         'settings' => '<path d="M4 7h9M18 7h2M4 12h3M12 12h8M4 17h11M20 17h0"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/>',
         'logout' => '<path d="M14 5H6v14h8M10 12h10M17 9l3 3-3 3"/>',

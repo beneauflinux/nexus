@@ -2,7 +2,7 @@
 /**
  * Protokoll der Admin-Aktionen.
  *
- * Rollenwechsel, Sperren/Entsperren und Tageslimit-Resets werden mit Admin,
+ * Rollenwechsel, Sperren/Entsperren und Tageslimit-Aktionen werden mit Admin,
  * Zielnutzer, Details und Zeitpunkt gespeichert. Die Benutzernamen liegen als
  * Text in der Zeile, damit das Protokoll auch nach einer Kontolöschung lesbar
  * bleibt.
@@ -46,19 +46,24 @@ function admin_log_action(array $actor, string $action, array $target, string $d
  *
  * Schlägt die Änderung oder der Protokolleintrag fehl, wird beides
  * zurückgerollt. So gibt es keinen erfolgreichen Admin-Eingriff ohne Spur.
+ *
+ * $details darf ein String oder eine Closure sein. Eine Closure wird erst
+ * nach der Änderung ausgewertet und kann so den tatsächlich gebuchten Betrag
+ * protokollieren (etwa den Rest eines gedeckelten Zusatzes).
  */
 function admin_audit_action(
     array $actor,
     string $action,
     array $target,
-    string $details,
+    string|Closure $details,
     callable $change
 ): void {
     $pdo = db();
     $pdo->beginTransaction();
     try {
         $change();
-        admin_log_action($actor, $action, $target, $details);
+        $detailText = $details instanceof Closure ? (string)$details() : $details;
+        admin_log_action($actor, $action, $target, $detailText);
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
@@ -88,7 +93,10 @@ function admin_log_label(string $action): string
         'set_role'  => 'Rolle geändert',
         'block'     => 'Nutzer gesperrt',
         'unblock'   => 'Sperre aufgehoben',
-        'reset_cap' => 'Tageslimit zurückgesetzt',
+        'reset_cap'     => 'Tageslimit zurückgesetzt (alt)',
+        'add_allowance' => 'Tageszusatz gewährt',
+        'set_test'      => 'Testkonto geändert',
+        'free_pass'     => 'Freipass für heute (Testkonto)',
         default     => $action,
     };
 }

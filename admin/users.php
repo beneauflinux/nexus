@@ -10,6 +10,9 @@ require_admin();
 $me = current_user();
 const USERS_PER_PAGE = 25;
 $blockReady = user_block_columns_ready();
+// Testkonto-Kennzeichen aus migrate-test-accounts.sql; ohne Migration bleibt
+// der Freipass abgeschaltet, statt die Seite zu brechen.
+$testFlagReady = db_table_has_column('users', 'is_test');
 
 // Änderung und Protokolleintrag laufen in einer Transaktion. Fehlt die
 // Protokoll-Tabelle oder schlägt der Eintrag fehl, wird auch die Änderung
@@ -34,16 +37,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $backQ  = $_POST['back'] ?? '';
     $back   = 'admin/users.php' . (is_string($backQ) && str_starts_with($backQ, '?') ? $backQ : '');
 
-    // Rollen und Sperren am eigenen Konto sind gesperrt; das Tageslimit darf
-    // auch der Admin bei sich selbst zurücksetzen.
-    if ($uid === (int)$me['id'] && $action !== 'reset_cap') {
+    // Rollen und Sperren am eigenen Konto sind gesperrt; einen Tageszusatz
+    // darf der Admin auch bei sich selbst setzen (mit Audit-Spur).
+    if ($uid === (int)$me['id'] && !in_array($action, ['add_allowance', 'free_pass'], true)) {
         redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode('Deinen eigenen Account kannst du nicht ändern.'));
     }
 
     $target = db_row(
         'SELECT u.id, u.username, u.role, u.is_active'
+            . ($testFlagReady ? ', u.is_test' : ', 0 AS is_test')
             . ($blockReady ? ', u.blocked_reason, u.blocked_until' : '')
-            . ', s.daily_cap_reset_at
+            . ', s.daily_cap_bonus, s.daily_cap_bonus_date, s.daily_cap_free_pass_date,
+               (s.daily_cap_bonus_date = CURDATE()) AS cap_bonus_today,
+               (s.daily_cap_free_pass_date = CURDATE()) AS cap_free_pass_today
            FROM users u
            LEFT JOIN user_stats s ON s.user_id = u.id
           WHERE u.id = ?',
@@ -53,30 +59,100 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode('Nutzer nicht gefunden.'));
     }
 
-    if ($action === 'reset_cap') {
-        $cooldownMessage = 'Bitte warte eine Minute, bevor du das Tageslimit erneut zurücksetzt.';
-        if (points_cap_reset_cooldown($target['daily_cap_reset_at'] ?? null) > 0) {
-            redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode($cooldownMessage));
+    // Ein Freipass wirkt nur bei Testkonten. Ein alter Datumswert allein hebt
+    // das Tageslimit nicht auf – genau wie in points_cap_state().
+    $targetIsTest = (int)($target['is_test'] ?? 0) === 1;
+    $targetFreePassToday = $targetIsTest && (int)($target['cap_free_pass_today'] ?? 0) === 1;
+
+    if ($action === 'add_allowance') {
+        $added = 0;
+        $newBonus = 0;
+        try {
+            admin_audit_action($me, 'add_allowance', $target,
+                static function () use (&$added, &$newBonus): string {
+                    return '+' . nf($added) . ' Punkte Tageszusatz (neu: +' . nf($newBonus)
+                        . ' · max. ' . nf(POINTS_CAP_ALLOWANCE_MAX) . ' pro Tag).';
+                },
+                static function () use ($uid, &$added, &$newBonus): void {
+                    $result = points_cap_add_allowance($uid);
+                    if (!$result['ok']) {
+                        throw new DomainException((string)($result['error'] ?? 'Der Tageszusatz ist ausgeschöpft.'));
+                    }
+                    $added = (int)$result['added'];
+                    $newBonus = (int)$result['bonus'];
+                });
+        } catch (DomainException $e) {
+            redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode($e->getMessage()));
+        } catch (Throwable $e) {
+            $auditFailed($back, $e);
+        }
+        redirect($back . (str_contains($back, '?') ? '&' : '?') . 'ok=' . urlencode(
+            "@{$target['username']}: +" . nf($added) . ' Punkte für heute – Tageslimit jetzt '
+            . nf((int)POINTS_DAILY_CAP + $newBonus) . ' Punkte.'
+        ));
+    }
+
+    if ($action === 'free_pass') {
+        if (!$targetIsTest) {
+            redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode(
+                "@{$target['username']} ist kein Testkonto. Ein Freipass ist nur für Testkonten möglich."
+            ));
+        }
+        $alreadyActive = static function () use ($back, $target): void {
+            redirect($back . (str_contains($back, '?') ? '&' : '?') . 'ok=' . urlencode(
+                "@{$target['username']} hat heute bereits einen Freipass."
+            ));
+        };
+        if ($targetFreePassToday) {
+            $alreadyActive();
         }
         try {
-            admin_audit_action($me, 'reset_cap', $target,
-                nf(POINTS_DAILY_CAP) . ' Punkte freigegeben.',
+            admin_audit_action($me, 'free_pass', $target, 'Freipass für heute gesetzt (gilt bis Mitternacht).',
                 static function () use ($uid): void {
-                    // Auch zwei gleichzeitige Anfragen dürfen nur einmal resetten.
-                    if (!points_cap_reset($uid)) {
-                        throw new RuntimeException('cooldown');
+                    // Die Sperre in points_cap_free_pass() fängt auch zwei
+                    // gleichzeitige POSTs ab; nur der erste wird protokolliert.
+                    if (!points_cap_free_pass($uid)) {
+                        throw new DomainException('already-active');
                     }
                 });
-        } catch (RuntimeException $e) {
-            if ($e->getMessage() === 'cooldown') {
-                redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode($cooldownMessage));
-            }
+        } catch (DomainException $e) {
+            if ($e->getMessage() === 'already-active') $alreadyActive();
             $auditFailed($back, $e);
         } catch (Throwable $e) {
             $auditFailed($back, $e);
         }
         redirect($back . (str_contains($back, '?') ? '&' : '?') . 'ok=' . urlencode(
-            "Tageslimit für @{$target['username']} zurückgesetzt – " . nf(POINTS_DAILY_CAP) . ' Punkte wieder frei.'
+            "@{$target['username']} hat heute einen Freipass – das Tageslimit ist bis Mitternacht aufgehoben."
+        ));
+    }
+
+    if ($action === 'set_test') {
+        if (!$testFlagReady) {
+            redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode(
+                'Das Testkonto-Kennzeichen fehlt. Bitte im Projektordner php scripts/migrate.php ausführen.'
+            ));
+        }
+        $isTest = !empty($_POST['is_test']) ? 1 : 0;
+        if ((int)($target['is_test'] ?? 0) === $isTest) {
+            redirect($back . (str_contains($back, '?') ? '&' : '?') . 'ok=' . urlencode(
+                $isTest
+                    ? "@{$target['username']} ist bereits Testkonto."
+                    : "@{$target['username']} ist kein Testkonto."
+            ));
+        }
+        try {
+            admin_audit_action($me, 'set_test', $target,
+                $isTest
+                    ? 'Als Testkonto markiert – Freipass bis Mitternacht möglich.'
+                    : 'Testkonto-Kennzeichen entfernt – ein Freipass gilt nicht mehr.',
+                static fn() => dbq('UPDATE users SET is_test = ? WHERE id = ?', [$isTest, $uid]));
+        } catch (Throwable $e) {
+            $auditFailed($back, $e);
+        }
+        redirect($back . (str_contains($back, '?') ? '&' : '?') . 'ok=' . urlencode(
+            $isTest
+                ? "@{$target['username']} ist jetzt Testkonto – Freipass erlaubt."
+                : "@{$target['username']} ist kein Testkonto mehr – Freipass nicht mehr möglich."
         ));
     }
 
@@ -218,11 +294,15 @@ if ($filter === 'limit') {
     $from .= ' JOIN (
         SELECT t.user_id, SUM(t.delta) AS earned
           FROM point_transactions t
-          LEFT JOIN user_stats s2 ON s2.user_id = t.user_id
-         WHERE ' . points_daily_window_sql('s2') . '
+         WHERE ' . points_daily_window_sql() . '
          GROUP BY t.user_id
     ) cap ON cap.user_id = u.id';
-    $whereParts[] = 'cap.earned >= ' . (int)POINTS_DAILY_CAP;
+    // Am Limit heißt: heute gezählte Punkte haben die individuelle Grenze
+    // erreicht. Ein aktiver Freipass hat kein Limit und gehört nicht dazu.
+    $whereParts[] = 'cap.earned >= ' . points_cap_limit_sql('s');
+    // points_cap_free_pass_sql() liest users.is_test; ohne Migration gibt es
+    // keine wirksamen Freipässe und damit nichts auszuschließen.
+    if ($testFlagReady) $whereParts[] = 'NOT (' . points_cap_free_pass_sql('s') . ')';
 }
 
 $where = $whereParts ? ' WHERE ' . implode(' AND ', $whereParts) : '';
@@ -243,8 +323,12 @@ $blockColumns = $blockReady
     : ', NULL AS blocked_reason, NULL AS blocked_until, 0 AS block_expired';
 $users = dbq(
     'SELECT u.id, u.username, u.email, u.avatar, u.role, u.is_active, u.created_at, u.last_seen'
+    . ($testFlagReady ? ', u.is_test' : ', 0 AS is_test')
     . $blockColumns . ',
-            s.level, s.total_points, s.daily_cap_reset_at
+            s.level, s.total_points, s.daily_cap_bonus, s.daily_cap_bonus_date,
+            s.daily_cap_free_pass_date, s.daily_cap_reset_at,
+            (s.daily_cap_bonus_date = CURDATE()) AS cap_bonus_today,
+            (s.daily_cap_free_pass_date = CURDATE() AND COALESCE(u.is_test, 0) = 1) AS cap_free_pass_today
        FROM ' . $from . $where .
     ' ORDER BY ' . $orderBy . '
       LIMIT ' . USERS_PER_PAGE . ' OFFSET ' . $offset,
@@ -266,13 +350,16 @@ page_header([
 <div class="container section">
     <div class="section-head">
         <h1>Nutzerverwaltung</h1>
-        <p class="sub"><?= nf($total) ?> Nutzer gefunden<?= $activeFilterLabel !== '' ? ' – Filter: ' . e($activeFilterLabel) : '' ?> – Rollen verwalten, Accounts sperren und das Tageslimit (<?= nf(POINTS_DAILY_CAP) ?> Punkte) zurücksetzen.</p>
+        <p class="sub"><?= nf($total) ?> Nutzer gefunden<?= $activeFilterLabel !== '' ? ' – Filter: ' . e($activeFilterLabel) : '' ?> – Rollen verwalten, Accounts sperren und das Tageslimit (<?= nf(POINTS_DAILY_CAP) ?> Punkte) befristet erhöhen.</p>
     </div>
 
     <?= admin_subnav('users') ?>
 
     <p class="text-muted" style="font-size:.8rem; margin:-.2rem 0 1rem;">
-        Tageslimit: seit Mitternacht bzw. seit dem letzten Reset. Zurücksetzen gibt das Limit frei, ohne Punkte oder Buchungen zu löschen.
+        Tageslimit: seit Mitternacht. Ein alter Reset ist nur ein Hinweis und startet das Limit nicht neu.
+        <strong>+500 heute</strong> erhöht nur die Obergrenze für diesen Tag,
+        <strong>Freipass</strong> hebt sie bis Mitternacht auf – nur bei Konten mit dem Kennzeichen <strong>Testkonto</strong>.
+        Punkte und Buchungen bleiben lückenlos erhalten.
     </p>
 
     <div class="admin-filterbar">
@@ -331,7 +418,12 @@ page_header([
                 <tr>
                     <td><a class="admin-user-link" href="<?= url('admin/user.php?id=' . (int)$u['id']) ?>" title="Nutzerdetails"><?= avatar_html($u, 28) ?> <?= e($u['username']) ?></a></td>
                     <td class="admin-email"><?= e($u['email']) ?></td>
-                    <td><span class="badge role-<?= e($u['role'] ?? 'user') ?>"><?= ($u['role'] ?? 'user') === 'admin' ? icon('shield', 11) . ' Admin' : icon('user', 11) . ' User' ?></span></td>
+                    <td>
+                        <span class="badge role-<?= e($u['role'] ?? 'user') ?>"><?= ($u['role'] ?? 'user') === 'admin' ? icon('shield', 11) . ' Admin' : icon('user', 11) . ' User' ?></span>
+                        <?php if ((int)($u['is_test'] ?? 0) === 1): ?>
+                        <span class="badge badge-cat" title="Testkonto: Freipass erlaubt">Testkonto</span>
+                        <?php endif; ?>
+                    </td>
                     <td>
                         <span class="badge <?= $u['is_active'] ? 'badge-easy' : 'badge-hard' ?>"><?= $u['is_active'] ? 'Aktiv' : 'Gesperrt' ?></span>
                         <?php if (!$u['is_active']): ?>
@@ -349,26 +441,78 @@ page_header([
                     <td><?= (int)($u['level'] ?? 1) ?></td>
                     <td><?= nf($u['total_points'] ?? 0) ?></td>
                     <td>
-                        <?php $earnedTodayCount = (int)($earnedTodayMap[(int)$u['id']] ?? 0); ?>
-                        <span class="badge <?= $earnedTodayCount >= POINTS_DAILY_CAP ? 'badge-hard' : 'badge-easy' ?>"
-                              title="Seit Mitternacht bzw. seit dem letzten Reset">
-                            <?= nf($earnedTodayCount) ?> / <?= nf(POINTS_DAILY_CAP) ?>
+                        <?php
+                        $earnedTodayCount = (int)($earnedTodayMap[(int)$u['id']] ?? 0);
+                        $bonusToday = (int)($u['cap_bonus_today'] ?? 0) === 1 ? max(0, (int)($u['daily_cap_bonus'] ?? 0)) : 0;
+                        $isTestAccount = (int)($u['is_test'] ?? 0) === 1;
+                        $freePassToday = $isTestAccount && (int)($u['cap_free_pass_today'] ?? 0) === 1;
+                        $effectiveLimit = points_cap_limit_for_bonus($bonusToday);
+                        $bonusMaxReached = $bonusToday >= POINTS_CAP_ALLOWANCE_MAX;
+                        $legacyResetToday = !empty($u['daily_cap_reset_at'])
+                            && strtotime((string)$u['daily_cap_reset_at']) >= strtotime('today');
+                        ?>
+                        <?php if ($freePassToday): ?>
+                        <span class="badge badge-free-pass" title="Tageslimit bis Mitternacht aufgehoben"><?= icon('unlock', 11) ?> Freipass</span>
+                        <?php else: ?>
+                        <span class="badge <?= $earnedTodayCount >= $effectiveLimit ? 'badge-hard' : 'badge-easy' ?>"
+                              title="Seit Mitternacht<?= $bonusToday > 0 ? ' · inkl. ' . nf($bonusToday) . ' Zusatz' : '' ?>">
+                            <?= nf($earnedTodayCount) ?> / <?= nf($effectiveLimit) ?>
                         </span>
-                        <?php $resetCooldown = points_cap_reset_cooldown($u['daily_cap_reset_at'] ?? null); ?>
-                        <form method="post" action="<?= url('admin/users.php') ?>" style="display:inline-block; margin-left:4px;"
-                              data-confirm="Tageslimit für @<?= e($u['username']) ?> zurücksetzen?"
-                              onsubmit="return confirm(this.dataset.confirm);">
-                            <?= csrf_field() ?>
-                            <input type="hidden" name="action" value="reset_cap">
-                            <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
-                            <input type="hidden" name="back" value="<?= e($back) ?>">
-                            <button class="btn btn-primary btn-sm admin-reset-btn" type="submit"
-                                    data-reset-cooldown="<?= $resetCooldown ?>"
-                                    <?= $resetCooldown > 0 ? 'disabled' : '' ?>
-                                    title="<?= $resetCooldown > 0 ? 'Bitte warte ' . $resetCooldown . ' Sekunden' : 'Tageslimit für heute zurücksetzen' ?>">
-                                <?= icon('refresh', 12) ?> <span data-reset-label><?= $resetCooldown > 0 ? 'Warte ' . $resetCooldown . ' s' : 'Zurücksetzen' ?></span>
-                            </button>
-                        </form>
+                        <?php endif; ?>
+                        <?php if ($legacyResetToday): ?>
+                        <div class="text-muted admin-self-hint" title="Alter Reset – nur Anzeige; er startet das Tageslimit nicht neu">
+                            alt. Reset <?= e(date('H:i', strtotime((string)$u['daily_cap_reset_at']))) ?> · nur Anzeige
+                        </div>
+                        <?php endif; ?>
+                        <div class="admin-cap-actions">
+                            <?php if (!$freePassToday): ?>
+                            <form method="post" action="<?= url('admin/users.php') ?>"
+                                  data-confirm="@<?= e($u['username']) ?> +500 Punkte Tageslimit für heute geben?"
+                                  onsubmit="return confirm(this.dataset.confirm);">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="action" value="add_allowance">
+                                <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
+                                <input type="hidden" name="back" value="<?= e($back) ?>">
+                                <button class="btn btn-primary btn-sm" type="submit"
+                                        <?= $bonusMaxReached ? 'disabled' : '' ?>
+                                        title="<?= $bonusMaxReached ? 'Tageszusatz ausgeschöpft' : '+500 Punkte für heute (maximal ' . nf(POINTS_CAP_ALLOWANCE_MAX) . ' pro Tag)' ?>">
+                                    +500 heute
+                                </button>
+                            </form>
+                            <?php if ($isTestAccount): ?>
+                            <form method="post" action="<?= url('admin/users.php') ?>"
+                                  data-confirm="@<?= e($u['username']) ?> für heute einen Freipass geben? Das Tageslimit ist bis Mitternacht aufgehoben."
+                                  onsubmit="return confirm(this.dataset.confirm);">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="action" value="free_pass">
+                                <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
+                                <input type="hidden" name="back" value="<?= e($back) ?>">
+                                <button class="btn btn-ghost btn-sm" type="submit" title="Tageslimit für heute aufheben">
+                                    <?= icon('unlock', 12) ?> Freipass
+                                </button>
+                            </form>
+                            <?php else: ?>
+                            <span class="text-muted admin-self-hint" title="Freipass nur für Testkonten">Freipass nur für Testkonto</span>
+                            <?php endif; ?>
+                            <?php else: ?>
+                            <span class="text-muted admin-self-hint">gilt bis Mitternacht</span>
+                            <?php endif; ?>
+                            <?php if ($testFlagReady && (int)$u['id'] !== (int)$me['id']): ?>
+                            <form method="post" action="<?= url('admin/users.php') ?>"
+                                  data-confirm="@<?= e($u['username']) ?><?= $isTestAccount ? ' das Testkonto-Kennzeichen entfernen? Ein Freipass gilt dann nicht mehr.' : ' als Testkonto markieren? Nur Testkonten dürfen einen Freipass erhalten.' ?>"
+                                  onsubmit="return confirm(this.dataset.confirm);">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="action" value="set_test">
+                                <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
+                                <input type="hidden" name="back" value="<?= e($back) ?>">
+                                <input type="hidden" name="is_test" value="<?= $isTestAccount ? 0 : 1 ?>">
+                                <button class="btn btn-ghost btn-sm" type="submit"
+                                        title="<?= $isTestAccount ? 'Testkonto-Kennzeichen entfernen' : 'Als Testkonto markieren (Freipass erlauben)' ?>">
+                                    <?= $isTestAccount ? 'Kein Testkonto' : 'Als Testkonto' ?>
+                                </button>
+                            </form>
+                            <?php endif; ?>
+                        </div>
                     </td>
                     <td><?= e(date('d.m.Y', strtotime($u['created_at']))) ?></td>
                     <td><?= e(time_ago($u['last_seen'])) ?></td>
@@ -446,7 +590,7 @@ page_header([
         <div class="card-head">
             <div>
                 <h2><?= icon('clock', 16) ?> Letzte Admin-Aktionen</h2>
-                <p class="card-sub">Die letzten 20 Einträge: Rollen, Sperren und Tageslimits.</p>
+                <p class="card-sub">Die letzten 20 Einträge: Rollen, Testkonten, Sperren, Tageszusätze und Freipässe.</p>
             </div>
         </div>
         <?php if (!admin_log_ready()): ?>

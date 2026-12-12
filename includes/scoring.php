@@ -29,6 +29,11 @@ require_once __DIR__ . '/stack.php';
 require_once __DIR__ . '/snake.php';
 require_once __DIR__ . '/daily.php';
 
+// Zusatz-Tageslimit: pro Klick 500 Punkte, höchstens 5.000 pro Tag.
+// Die Werte gelten nur für das Datum in user_stats.daily_cap_bonus_date.
+if (!defined('POINTS_CAP_ALLOWANCE_STEP')) define('POINTS_CAP_ALLOWANCE_STEP', 500);
+if (!defined('POINTS_CAP_ALLOWANCE_MAX')) define('POINTS_CAP_ALLOWANCE_MAX', 5000);
+
 // ------------------------------------------------------------------ Session
 
 /**
@@ -409,6 +414,7 @@ function evaluate_and_award(string $token, array $result): array
                     'achievements' => array_values($newAchievements),
                     'elapsed'      => $serverDuration,
                     'daily_result' => $dailyResult,
+                    'daily_cap'    => $eval['daily_cap'] ?? null,
                     'reason'       => (string)$eval['reason'],
                 ];
                 $pdo->prepare('UPDATE game_sessions SET state_json = ? WHERE id = ?')
@@ -475,9 +481,10 @@ function evaluate_and_award(string $token, array $result): array
  * "erreicht" und jede Runde brächte nur noch den Mindestpunkt (+1 Punkt,
  * +1 XP) – unabhängig vom Spiel, ohne dass sich am Konto etwas ändert.
  *
- * Ein Admin-Reset (points_cap_reset()) verschiebt den unteren Rand auf den
- * Reset-Zeitpunkt. Die Buchungen bleiben als Historie erhalten, zählen für
- * das Tageslimit aber erst wieder ab dem Reset.
+ * Ein früherer Admin-Reset (`daily_cap_reset_at`) ist nur noch ein Hinweis in
+ * der Admin-Ansicht. Er verschiebt den unteren Rand nicht mehr; heute zählt
+ * immer ab Mitternacht. Neue Zusatzpunkte nutzen eine höhere Obergrenze; die
+ * Buchungshistorie bleibt dabei vollständig sichtbar.
  *
  * Für die Admin-Liste berechnet points_earned_today_map() denselben Wert für
  * viele Konten in einer Abfrage.
@@ -490,14 +497,15 @@ function points_earned_today(int $userId): int
 /**
  * SQL-Bedingung für das Tagesfenster des Punkte-Limits.
  *
- * Erwartet den Alias `t` für point_transactions und den Alias der
- * user_stats-Zeile. Der Admin-Filter „Am Limit“ und der normale Punktezähler
- * nutzen damit exakt dieselben Grenzen.
+ * Erwartet den Alias `t` für point_transactions. Der Admin-Filter „Am Limit“
+ * und der normale Punktezähler nutzen damit exakt dieselben Grenzen. Ein alter
+ * `daily_cap_reset_at`-Zeitstempel wird absichtlich ignoriert: Er ist nur noch
+ * eine Anzeige und darf das Limit nicht neu starten.
  */
-function points_daily_window_sql(string $statsAlias = 's'): string
+function points_daily_window_sql(): string
 {
     return 't.delta > 0
-        AND t.created_at >= GREATEST(CURDATE(), COALESCE(' . $statsAlias . '.daily_cap_reset_at + INTERVAL 1 SECOND, CURDATE()))
+        AND t.created_at >= CURDATE()
         AND t.created_at < CURDATE() + INTERVAL 1 DAY';
 }
 
@@ -520,14 +528,11 @@ function points_earned_today_map(array $userIds): array
         return [];
     }
 
-    // +1 Sekunde: Eine Buchung aus derselben Sekunde wie der Reset darf nicht
-    // wieder ins neue Tagesfenster fallen (DATETIME hat Sekundenauflösung).
     $placeholders = implode(',', array_fill(0, count($userIds), '?'));
     $rows = dbq(
         "SELECT t.user_id, SUM(t.delta) AS earned
            FROM point_transactions t
-           LEFT JOIN user_stats s ON s.user_id = t.user_id
-          WHERE t.user_id IN ($placeholders) AND " . points_daily_window_sql('s') . '
+          WHERE t.user_id IN ($placeholders) AND " . points_daily_window_sql() . '
           GROUP BY t.user_id',
         $userIds
     )->fetchAll();
@@ -539,66 +544,204 @@ function points_earned_today_map(array $userIds): array
     return $earned;
 }
 
-/**
- * Tageslimit eines Kontos wieder freigeben.
- *
- * Setzt nur den Zähler zurück: `daily_cap_reset_at` markiert den Start des
- * neuen Tagesfensters. Punkte, Lebenszeitstand und Buchungshistorie bleiben
- * unverändert; ab jetzt lassen sich wieder POINTS_DAILY_CAP Punkte sammeln.
- *
- * Die Aktualisierung ist bedingt: Innerhalb der 60-Sekunden-Sperre bleibt der
- * Zeitstempel unverändert und die Funktion liefert false. Damit können zwei
- * gleichzeitige Anfragen nicht beide zurücksetzen.
- */
-function points_cap_reset(int $userId): bool
+/** Effektives Tageslimit aus Basis und heutigem Zusatz. */
+function points_cap_limit_for_bonus(int $bonus): int
 {
-    $statement = dbq(
-        'INSERT INTO user_stats (user_id, daily_cap_reset_at) VALUES (?, NOW())
-         ON DUPLICATE KEY UPDATE daily_cap_reset_at =
-             IF(daily_cap_reset_at IS NULL OR daily_cap_reset_at <= NOW() - INTERVAL 60 SECOND,
-                NOW(), daily_cap_reset_at)',
+    return max(0, (int)POINTS_DAILY_CAP) + max(0, $bonus);
+}
+
+/**
+ * Effektives Tageslimit als SQL-Ausdruck.
+ *
+ * Der Zusatz gilt nur am eingetragenen Datum. `points_cap_limit_sql()` wird von
+ * der Admin-Liste und dem Filter genutzt, damit überall dieselbe Obergrenze
+ * gilt wie in points_cap_limit_for_bonus().
+ */
+function points_cap_limit_sql(string $statsAlias = 's'): string
+{
+    return '(' . points_cap_limit_for_bonus(0) . ' + COALESCE(IF('
+        . $statsAlias . '.daily_cap_bonus_date = CURDATE(), '
+        . $statsAlias . '.daily_cap_bonus, 0), 0))';
+}
+
+/**
+ * SQL-Bedingung: Für dieses Konto ist heute ein Freipass aktiv.
+ *
+ * Ein Freipass gilt nur für Testkonten. Das Datum allein reicht nicht: So
+ * kann ein alter Eintrag oder ein manuell gesetzter Wert das Tageslimit
+ * nicht für ein normales Konto aufheben.
+ */
+function points_cap_free_pass_sql(string $statsAlias = 's', string $userAlias = 'u'): string
+{
+    return 'COALESCE(' . $statsAlias . '.daily_cap_free_pass_date = CURDATE(), 0) = 1'
+        . ' AND COALESCE(' . $userAlias . '.is_test, 0) = 1';
+}
+
+/** Ist das Konto als Testkonto markiert? Nur solche Konten dürfen einen Freipass erhalten. */
+function points_cap_is_test_account(int $userId): bool
+{
+    return (int)(db_val('SELECT is_test FROM users WHERE id = ?', [$userId]) ?? 0) === 1;
+}
+
+/**
+ * Heute verdiente Punkte als aktuelle, gesperrte Lesung.
+ *
+ * Unter REPEATABLE READ sieht eine normale SELECT-Summe den Snapshot vom
+ * Transaktionsbeginn. Zwei gleichzeitige Runden würden dann beide denselben
+ * Rest sehen und ihn beide gutschreiben. `FOR UPDATE` liest die Zeilen am
+ * aktuellen Stand und hält sie bis zum Commit; der Aufrufer hält bereits die
+ * user_stats-Zeile gesperrt. So kann die zweite Runde erst nach der ersten
+ * Gutschrift rechnen.
+ */
+function points_earned_today_locked(int $userId): int
+{
+    $rows = dbq(
+        'SELECT t.delta
+           FROM point_transactions t
+          WHERE t.user_id = ? AND ' . points_daily_window_sql() . '
+          FOR UPDATE',
         [$userId]
-    );
-    return $statement->rowCount() > 0;
+    )->fetchAll(PDO::FETCH_COLUMN);
+    $sum = 0;
+    foreach ($rows as $delta) $sum += (int)$delta;
+    return $sum;
 }
 
 /**
- * Verbleibende Sekunden der Reset-Sperre (0 = frei).
+ * Statistikzeile für eine Limit-Entscheidung sperren und anlegen, falls nötig.
  *
- * Nach einem Reset darf eine Minute lang nicht erneut zurückgesetzt werden.
- * Die Anzeige und die Serverprüfung nutzen dieselbe Berechnung.
+ * Die Rückgabe enthält nur die für das Limit nötigen Spalten. Innerhalb einer
+ * Transaktion bleibt die Sperre bis zum Commit bestehen und serialisiert alle
+ * Limit-Entscheidungen desselben Kontos.
+ *
+ * @return array<string,mixed>
  */
-function points_cap_reset_cooldown(?string $lastReset, int $seconds = 60): int
+function points_cap_stats_for_update(int $userId): array
 {
-    if ($lastReset === null || $lastReset === '') return 0;
-    $timestamp = strtotime($lastReset);
-    if ($timestamp === false) return 0;
-    $elapsed = time() - $timestamp;
-    return (int)max(0, min($seconds, $seconds - $elapsed));
+    $select = 'SELECT s.daily_cap_bonus,
+                      (s.daily_cap_bonus_date = CURDATE()) AS bonus_today,
+                      (s.daily_cap_free_pass_date = CURDATE() AND COALESCE(u.is_test, 0) = 1) AS free_pass_today
+                 FROM user_stats s
+                 LEFT JOIN users u ON u.id = s.user_id
+                WHERE s.user_id = ?';
+    $row = db_row($select . ' FOR UPDATE', [$userId]);
+    if (!$row) {
+        dbq('INSERT IGNORE INTO user_stats (user_id) VALUES (?)', [$userId]);
+        $row = db_row($select . ' FOR UPDATE', [$userId]);
+    }
+    if (!$row) {
+        throw new RuntimeException('Statistikzeile konnte nicht gesperrt werden.');
+    }
+    return $row;
 }
 
 /**
- * Stand des Tageslimits für die Anzeige.
+ * Zusatz-Tageslimit für heute gewähren.
  *
- * Eine Quelle für Dashboard und Profil: heute gezählte Punkte, freie Punkte,
- * Füllstand und Sekunden bis Mitternacht (Serverzeit).
+ * Statt den Zähler zurückzusetzen, steigt nur die Obergrenze für den heutigen
+ * Tag. Die Buchungen bleiben lückenlos in der Historie; ein neuer Tag setzt
+ * den Zusatz automatisch zurück. Mehrfaches Klicken ist begrenzt und jede
+ * Erhöhung wird vom Aufrufer auditiert.
  *
- * @return array{earned:int,limit:int,remaining:int,percent:int,reached:bool,ends_in:int}
+ * Muss innerhalb der Admin-Transaktion laufen, damit die Zeilensperre bis zur
+ * Aktualisierung hält.
+ *
+ * @return array{ok:bool,added?:int,bonus?:int,error?:string}
  */
-function points_cap_status(int $userId): array
+function points_cap_add_allowance(int $userId, int $step = POINTS_CAP_ALLOWANCE_STEP): array
 {
-    $limit = max(0, (int)POINTS_DAILY_CAP);
-    $earned = max(0, points_earned_today($userId));
+    $step = max(1, $step);
+    $max = max($step, (int)POINTS_CAP_ALLOWANCE_MAX);
+    $row = points_cap_stats_for_update($userId);
+    $current = (int)($row['bonus_today'] ?? 0) === 1 ? max(0, (int)($row['daily_cap_bonus'] ?? 0)) : 0;
+    if ($current >= $max) {
+        return ['ok' => false, 'error' => 'Der Tageszusatz ist bereits ausgeschöpft (maximal ' . nf($max) . ' Punkte).'];
+    }
+
+    $bonus = min($max, $current + $step);
+    $added = $bonus - $current;
+    dbq('UPDATE user_stats SET daily_cap_bonus = ?, daily_cap_bonus_date = CURDATE() WHERE user_id = ?', [$bonus, $userId]);
+    return ['ok' => true, 'added' => $added, 'bonus' => $bonus];
+}
+
+/**
+ * Freipass für heute setzen.
+ *
+ * Der Freipass hebt das Tageslimit nur für den aktuellen Kalendertag auf.
+ * Er ist ausschließlich für Testkonten vorgesehen. Punkte und Historie bleiben
+ * unverändert; ab morgen gilt wieder das normale Limit. Gibt false zurück,
+ * wenn das Konto kein Testkonto ist oder heute bereits einer aktiv ist; der
+ * Aufrufer protokolliert dann nichts. Die Zeilensperre verhindert doppelte
+ * Einträge bei gleichzeitigen Klicks.
+ */
+function points_cap_free_pass(int $userId): bool
+{
+    if (!points_cap_is_test_account($userId)) return false;
+
+    $row = points_cap_stats_for_update($userId);
+    if ((int)($row['free_pass_today'] ?? 0) === 1) return false;
+
+    dbq('UPDATE user_stats SET daily_cap_free_pass_date = CURDATE() WHERE user_id = ?', [$userId]);
+    return true;
+}
+
+/**
+ * Stand des Tageslimits ohne Anzeige-Restzeit.
+ *
+ * `lock` ist für Wertungen gedacht: Es sperrt die Statistikzeile und liest die
+ * heutigen Buchungen aktuell, damit parallele Runden nicht denselben Rest
+ * doppelt erhalten.
+ *
+ * @return array{earned:int,limit:int,remaining:int,percent:int,reached:bool,bonus:int,free_pass:bool}
+ */
+function points_cap_state(int $userId, bool $lock = false): array
+{
+    if ($lock) {
+        $row = points_cap_stats_for_update($userId);
+        $earned = max(0, points_earned_today_locked($userId));
+    } else {
+        $row = db_row(
+            'SELECT s.daily_cap_bonus,
+                    (s.daily_cap_bonus_date = CURDATE()) AS bonus_today,
+                    (s.daily_cap_free_pass_date = CURDATE() AND COALESCE(u.is_test, 0) = 1) AS free_pass_today
+               FROM user_stats s
+               LEFT JOIN users u ON u.id = s.user_id
+              WHERE s.user_id = ?',
+            [$userId]
+        ) ?? [];
+        $earned = max(0, points_earned_today($userId));
+    }
+
+    $bonus = (int)($row['bonus_today'] ?? 0) === 1 ? max(0, (int)($row['daily_cap_bonus'] ?? 0)) : 0;
+    $freePass = (bool)(int)($row['free_pass_today'] ?? 0);
+    $limit = points_cap_limit_for_bonus($bonus);
     $remaining = max(0, $limit - $earned);
 
     return [
         'earned'    => $earned,
         'limit'     => $limit,
         'remaining' => $remaining,
-        'percent'   => $limit > 0 ? min(100, (int)round($earned / $limit * 100)) : 0,
-        'reached'   => $limit > 0 && $remaining === 0,
-        'ends_in'   => daily_ends_in(),
+        'percent'   => !$freePass && $limit > 0 ? min(100, (int)round($earned / $limit * 100)) : 0,
+        'reached'   => !$freePass && $remaining === 0,
+        'bonus'     => $bonus,
+        'free_pass' => $freePass,
     ];
+}
+
+/**
+ * Stand des Tageslimits für die Anzeige.
+ *
+ * Eine Quelle für Dashboard und Profil: heute gezählte Punkte, freie Punkte,
+ * Füllstand und Sekunden bis Mitternacht (Serverzeit). Ein Zusatz oder
+ * Freipass gilt nur für das gespeicherte Datum.
+ *
+ * @return array{earned:int,limit:int,remaining:int,percent:int,reached:bool,bonus:int,free_pass:bool,ends_in:int}
+ */
+function points_cap_status(int $userId): array
+{
+    $state = points_cap_state($userId);
+    $state['ends_in'] = daily_ends_in();
+    return $state;
 }
 
 /**
@@ -613,22 +756,27 @@ function points_cap_card(int $userId): string
     $full = $cap['reached'];
     $countdown = '<strong data-countdown data-ends-in="' . (int)$cap['ends_in'] . '">'
         . e(format_remaining((int)$cap['ends_in'])) . '</strong>';
+    $progressMax = max(1, (int)$cap['limit'], (int)$cap['earned']);
 
     ob_start();
     ?>
-    <section class="cap-card card<?= $full ? ' is-full' : '' ?>" aria-label="Tageslimit">
+    <section class="cap-card card<?= $full ? ' is-full' : '' ?><?= $cap['free_pass'] ? ' is-free-pass' : '' ?>" aria-label="Tageslimit">
         <div class="cap-card-head">
             <span class="cap-card-title"><?= icon('coin', 15) ?> Tageslimit</span>
-            <span class="cap-card-count"><strong><?= nf($cap['earned']) ?></strong> von <?= nf($cap['limit']) ?> Punkten heute gezählt</span>
+            <span class="cap-card-count"><strong><?= nf($cap['earned']) ?></strong> <?= $cap['free_pass'] ? 'Punkte heute gezählt · Freipass' : 'von ' . nf($cap['limit']) . ' Punkten heute gezählt' ?><?= $cap['bonus'] > 0 && !$cap['free_pass'] ? ' · +' . nf($cap['bonus']) . ' Zusatz heute' : '' ?></span>
         </div>
-        <div class="progress cap-progress" role="progressbar" aria-valuemin="0" aria-valuemax="<?= (int)$cap['limit'] ?>" aria-valuenow="<?= (int)$cap['earned'] ?>" aria-label="Heute gezählte Punkte">
+        <?php if (!$cap['free_pass']): ?>
+        <div class="progress cap-progress" role="progressbar" aria-valuemin="0" aria-valuemax="<?= $progressMax ?>" aria-valuenow="<?= (int)$cap['earned'] ?>" aria-label="Heute gezählte Punkte">
             <div class="bar" style="width:<?= (int)$cap['percent'] ?>%"></div>
         </div>
+        <?php endif; ?>
         <div class="cap-card-foot">
             <span class="cap-card-left">
-                <?= $full
-                    ? 'Limit erreicht – bis Mitternacht zählt jede Runde nur den Mindestpunkt.'
-                    : nf($cap['remaining']) . ' Punkte noch frei.' ?>
+                <?= $cap['free_pass']
+                    ? 'Heute zählt jede Runde voll – bis Mitternacht.'
+                    : ($full
+                        ? 'Limit erreicht – bis Mitternacht zählt jede Runde nur den Mindestpunkt.'
+                        : nf($cap['remaining']) . ' Punkte noch frei.') ?>
             </span>
             <span class="cap-card-reset">Zurücksetzen um Mitternacht · in <?= $countdown ?></span>
         </div>
@@ -644,41 +792,61 @@ function points_cap_card(int $userId): string
  * eine Kronendoku-Runde, die bereits vollständig über Zwischenwertungen
  * bezahlt wurde, darf dagegen keinen zusätzlichen Punkt erhalten.
  *
- * @return array{points:int,xp:int,reason:string,capped:bool}
+ * Die Antwort nennt den vollen und den tatsächlich gutgeschriebenen Wert. So
+ * kann die Oberfläche „+60“ anzeigen und daneben erklären, warum nur 20 Punkte
+ * im Konto landen. Ein Freipass überspringt die Kürzung für heute.
+ *
+ * @return array{points:int,xp:int,reason:string,capped:bool,reached:bool,limit:int,bonus:int,free_pass:bool,full_points:int}
  */
 function cap_reward(int $userId, int $points, int $xp, int $minimum, string $reason): array
 {
     $minimum = max(0, $minimum);
     $points = max($minimum, $points);
     $xp = max($minimum, $xp);
+    $fullPoints = $points;
 
-    $earnedToday = points_earned_today($userId);
-    $remaining = max(0, POINTS_DAILY_CAP - $earnedToday);
-    if ($points <= $remaining) {
-        return ['points' => $points, 'xp' => $xp, 'reason' => $reason, 'capped' => false];
+    // Sperrt Statistik und heutige Buchungen bis zum Commit der Wertung.
+    $status = points_cap_state($userId, true);
+    $meta = [
+        'limit'       => $status['limit'],
+        'bonus'       => $status['bonus'],
+        'free_pass'   => $status['free_pass'],
+        'full_points' => $fullPoints,
+    ];
+
+    if ($status['free_pass'] || $points <= $status['remaining']) {
+        return ['points' => $points, 'xp' => $xp, 'reason' => $reason, 'capped' => false, 'reached' => false] + $meta;
     }
 
+    $remaining = $status['remaining'];
+    $note = '';
     if ($remaining <= 0) {
         $points = $minimum;
         // Auch XP am Limit deckeln: Sonst ließen sich mit vielen sehr kurzen
         // Runden weiterhin große XP-Mengen farmen, obwohl keine Punkte mehr
         // gutgeschrieben werden.
         $xp = $minimum;
-        $reason .= $minimum > 0
-            ? ' (Tageslimit erreicht – Mindestpunkt)'
-            : ' (Tageslimit erreicht – bereits vorab gutgeschrieben)';
+        $note = $minimum > 0
+            ? '(Tageslimit: ' . nf($fullPoints) . ' → ' . nf($points) . ' – Mindestpunkt)'
+            : '(Tageslimit: ' . nf($fullPoints) . ' → 0 – bereits vorab gutgeschrieben)';
     } else {
         $ratio = $remaining / $points;
         $xp = max($minimum, (int)ceil($xp * $ratio));
         $points = $remaining;
-        $reason .= ' (Tageslimit reduziert)';
+        $note = '(Tageslimit: ' . nf($fullPoints) . ' → ' . nf($points) . ')';
     }
 
-    return ['points' => $points, 'xp' => $xp, 'reason' => $reason, 'capped' => true];
+    return [
+        'points'   => $points,
+        'xp'       => $xp,
+        'reason'   => trim($reason) === '' ? $note : rtrim($reason) . ' ' . $note,
+        'capped'   => true,
+        'reached'  => $remaining <= 0,
+    ] + $meta;
 }
 
 /**
- * Tageslimit für verdiente Punkte (POINTS_DAILY_CAP).
+ * Tageslimit für verdiente Punkte (POINTS_DAILY_CAP + heutiger Zusatz).
  * Überschreitet die Belohnung das Tageslimit, wird sie proportional gekürzt.
  */
 function apply_daily_cap(int $userId, array $eval): array
@@ -697,13 +865,42 @@ function apply_daily_cap(int $userId, array $eval): array
     $eval['points'] = $capped['points'];
     $eval['xp']     = $capped['xp'];
     $eval['reason'] = $capped['reason'];
-    // Für die Antwort: So kann die Oberfläche erklären, warum plötzlich nur
-    // der Mindestpunkt ankommt, statt den Spieler im Unklaren zu lassen.
+    // Für die Oberfläche: voller Wert, gekürzter Wert und die Grenze, die die
+    // Kürzung verursacht hat. `reached` bleibt nur beim echten Limit true.
     $eval['daily_cap'] = [
-        'reached' => (bool)$capped['capped'],
-        'limit'   => POINTS_DAILY_CAP,
+        'reached'        => (bool)$capped['reached'],
+        'capped'         => (bool)$capped['capped'],
+        'limit'          => (int)$capped['limit'],
+        'bonus'          => (int)$capped['bonus'],
+        'free_pass'      => (bool)$capped['free_pass'],
+        'full_points'    => (int)$capped['full_points'],
+        'credited_points' => (int)$capped['points'],
     ];
     return $eval;
+}
+
+/**
+ * Begründung auf die Spaltenlänge kürzen, aber den Limit-Hinweis behalten.
+ *
+ * Der Hinweis steht am Ende („(Tageslimit: 700 → 500)“). Ein einfaches
+ * Abschneiden würde bei langen Spielbegründungen genau die Erklärung
+ * entfernen, die der Punkteverlauf zeigen soll. Deshalb bleibt der letzte
+ * Limit-Hinweis vollständig erhalten; nur der Text davor wird gekürzt.
+ */
+function points_reason_for_storage(string $reason, int $max = 190): string
+{
+    $max = max(1, $max);
+    if (mb_strlen($reason, 'UTF-8') <= $max) return $reason;
+
+    $marker = ' (Tageslimit:';
+    $pos = mb_strrpos($reason, $marker, 0, 'UTF-8');
+    if ($pos === false) return mb_substr($reason, 0, $max, 'UTF-8');
+
+    $suffix = mb_substr($reason, $pos, null, 'UTF-8');
+    if (mb_strlen($suffix, 'UTF-8') >= $max) return mb_substr($suffix, 0, $max, 'UTF-8');
+
+    $head = rtrim(mb_substr($reason, 0, $max - mb_strlen($suffix, 'UTF-8'), 'UTF-8'));
+    return $head === '' ? ltrim($suffix) : $head . $suffix;
 }
 
 /**
@@ -717,7 +914,7 @@ function record_point_transaction(PDO $pdo, int $userId, ?int $gameId, int $delt
 {
     $pdo->prepare('INSERT INTO point_transactions (user_id, delta, reason, game_id, created_at)
                     VALUES (?, ?, ?, ?, NOW())')
-        ->execute([$userId, $delta, mb_substr($reason, 0, 190, 'UTF-8'), $gameId]);
+        ->execute([$userId, $delta, points_reason_for_storage($reason), $gameId]);
 }
 
 /**
@@ -759,7 +956,7 @@ function credit_reward(PDO $pdo, int $userId, ?int $gameId, int $points, int $xp
     if ($xp > 0) {
         $pdo->prepare('INSERT INTO xp_transactions (user_id, delta, reason, game_id, created_at)
                         VALUES (?, ?, ?, ?, NOW())')
-            ->execute([$userId, $xp, $reason, $gameId]);
+            ->execute([$userId, $xp, points_reason_for_storage($reason), $gameId]);
     }
 
     return [
@@ -1702,6 +1899,7 @@ function connect_tracks_replay_award(array $session, array $user): ?array
             'personal_best'  => (bool)($settled['personal_best'] ?? false),
             'achievements'   => $achievements,
             'daily_result'   => $settled['daily_result'] ?? null,
+            'daily_cap'      => is_array($settled['daily_cap'] ?? null) ? $settled['daily_cap'] : null,
             'reason'         => (string)($settled['reason'] ?? ''),
         ];
     }
@@ -2459,7 +2657,7 @@ function score_blockblast(array $session, array $result, int $serverDuration): a
  * @param int[]    $playerIds  alle Teilnehmer (wer tropfenweise gesperrt)
  * @param int|null $winnerId   Sieger-User-ID oder NULL = Unentschieden
  * @param array    $meta       optional: record (bool), difficulty, aux_value, detail
- * @return array awards = [user_id => ['points' => int, 'xp' => int, 'daily_cap' => ['reached' => bool]]]
+ * @return array awards = [user_id => ['points' => int, 'xp' => int, 'daily_cap' => array]]
  */
 function award_multiplayer_result(PDO $pdo, int $gameId, string $gameKey, string $gameName, array $playerIds, ?int $winnerId, array $meta = []): array
 {
@@ -2530,13 +2728,21 @@ function award_multiplayer_result(PDO $pdo, int $gameId, string $gameKey, string
         // Achievements für beide Spieler prüfen (in derselben Transaktion)
         check_achievements($pdo, $uid);
 
-        // Nur "reached" weitergeben: Die Awards landen im Match-State und
-        // werden beiden Spielern gezeigt – Punktzahlen des Gegners gehen
-        // niemanden etwas an.
+        // Volle und gutgeschriebene Punkte sowie die Grenze erklären eine
+        // Kürzung auch im 1v1-Ergebnis. Die Awards stehen im Match-State; die
+        // Punkte des Gegners sind dort ohnehin schon sichtbar.
         $awards[$uid] = [
             'points'    => (int)$credit['points'],
             'xp'        => (int)$credit['xp'],
-            'daily_cap' => ['reached' => (bool)($eval['daily_cap']['reached'] ?? false)],
+            'daily_cap' => [
+                'reached'         => (bool)($eval['daily_cap']['reached'] ?? false),
+                'capped'          => (bool)($eval['daily_cap']['capped'] ?? false),
+                'limit'           => (int)($eval['daily_cap']['limit'] ?? 0),
+                'bonus'           => (int)($eval['daily_cap']['bonus'] ?? 0),
+                'free_pass'       => (bool)($eval['daily_cap']['free_pass'] ?? false),
+                'full_points'     => (int)($eval['daily_cap']['full_points'] ?? 0),
+                'credited_points' => (int)($eval['daily_cap']['credited_points'] ?? 0),
+            ],
         ];
     }
 

@@ -38,6 +38,7 @@ CREATE TABLE users (
   blocked_reason VARCHAR(300) NULL DEFAULT NULL,              -- Grund der Sperre (nur nach Login prüfen)
   blocked_until DATETIME     NULL DEFAULT NULL,                -- optionales Sperrende; NULL = unbefristet
   role          ENUM('user','admin') NOT NULL DEFAULT 'user',  -- Rollen: "user" oder "admin"
+  is_test       TINYINT(1)   NOT NULL DEFAULT 0,               -- Testkonto: nur diese Konten dürfen einen Freipass erhalten
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_seen     DATETIME     NULL DEFAULT NULL,
   PRIMARY KEY (id),
@@ -55,7 +56,10 @@ CREATE TABLE user_stats (
   points_spent INT NOT NULL DEFAULT 0,                 -- nur Shop-Ausgaben; total_points bleibt Lebenszeit
   total_xp     INT NOT NULL DEFAULT 0,
   level        INT NOT NULL DEFAULT 1,
-  daily_cap_reset_at DATETIME NULL DEFAULT NULL,       -- Admin-Reset des Tageslimits
+  daily_cap_reset_at DATETIME NULL DEFAULT NULL,       -- Altbestand: nur Anzeige, ohne Wirkung
+  daily_cap_bonus INT NOT NULL DEFAULT 0,              -- Zusatzpunkte für das Datum unten
+  daily_cap_bonus_date DATE NULL DEFAULT NULL,
+  daily_cap_free_pass_date DATE NULL DEFAULT NULL,     -- Frei-Pass für einen Tag; gilt nur bei users.is_test = 1
   games_played INT NOT NULL DEFAULT 0,
   wins         INT NOT NULL DEFAULT 0,
   losses       INT NOT NULL DEFAULT 0,
@@ -68,7 +72,7 @@ CREATE TABLE user_stats (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------------------------
--- Protokoll der Admin-Aktionen (Rollen, Sperren, Tageslimit-Resets)
+-- Protokoll der Admin-Aktionen (Rollen, Sperren, Tageslimit-Aktionen)
 -- --------------------------------------------------------------------------
 CREATE TABLE admin_actions (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

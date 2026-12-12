@@ -1,7 +1,7 @@
--- Admin-Reset für das Punkte-Tageslimit.
--- `daily_cap_reset_at` markiert den Beginn des aktuellen Tagesfensters. Ein
--- Reset setzt nur diesen Zeitpunkt; Punkte, XP und die Buchungshistorie
--- bleiben unverändert. Idempotent: die Spalte wird nur ergänzt, wenn sie fehlt.
+-- Altbestand: früherer Admin-Reset für das Punkte-Tageslimit.
+-- `daily_cap_reset_at` wird von der Anwendung nur noch angezeigt. Er startet
+-- das Tagesfenster nicht mehr neu; Punkte, XP und die Buchungshistorie bleiben
+-- unverändert. Idempotent: die Spalte wird nur ergänzt, wenn sie fehlt.
 
 SET NAMES utf8mb4;
 

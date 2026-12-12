@@ -199,10 +199,10 @@ try {
     }
 
     // Die Statistikzeile wird vor dem Gate gesperrt. Der erste Lauf kommt
-    // dadurch bis zum game_scores-Insert und bleibt erst bei credit_reward
-    // hängen; der zweite wartet an der Game-Zeile. Ohne die Game-Sperre
-    // würden beide bis zur Statistik-Sperre durchkommen und beide einen Rekord
-    // berechnen. Es werden keine Trigger- oder PROCESS-Rechte benötigt.
+    // dadurch bis zur Tageslimit-Sperre in cap_reward und bleibt dort hängen;
+    // der zweite wartet an der games-Zeile. Ohne die Game-Sperre würden beide
+    // bis zur Statistik-Sperre durchkommen und beide einen Rekord berechnen.
+    // Es werden keine Trigger- oder PROCESS-Rechte benötigt.
     $lockPdo = db();
     $lockPdo->beginTransaction();
     $lockPdo->prepare('SELECT user_id FROM user_stats WHERE user_id = ? FOR UPDATE')->execute([$userId]);
@@ -246,9 +246,11 @@ try {
     file_put_contents($gate, 'go');
 
     // Nicht auf eine feste Zeit verlassen: Wir warten, bis ein Kindprozess
-    // nachweislich an der Statistik-Sperre hängt. Genau einer darf dort mit
-    // einem game_scores-Insert warten; der andere muss noch an der Game-Zeile
-    // blockiert sein. Bei fehlender Game-Sperre wären es zwei.
+    // nachweislich an der Statistik-Sperre hängt. Genau einer darf dort warten
+    // (cap_reward oder credit_reward); der andere muss noch an der games-Zeile
+    // blockiert sein. Bei fehlender Game-Sperre wären es zwei. Die Cap-Abfrage
+    // beginnt mit daily_cap_bonus, weil SHOW PROCESSLIST lange Abfragen
+    // abschneidet.
     $parentId = (int)db_val('SELECT CONNECTION_ID()');
     $waiters = 0;
     $waitDeadline = microtime(true) + 10;
@@ -257,7 +259,7 @@ try {
         foreach (db()->query('SHOW PROCESSLIST')->fetchAll() as $thread) {
             if ((int)($thread['Id'] ?? 0) === $parentId) continue;
             $info = (string)($thread['Info'] ?? '');
-            if (preg_match('~FROM\s+user_stats\s+WHERE\s+user_id\s*=\s*\?\s+FOR\s+UPDATE~i', $info) === 1) {
+            if (preg_match('~daily_cap_bonus|FROM\s+user_stats\s+WHERE\s+user_id\s*=\s*\?\s+FOR\s+UPDATE~i', $info) === 1) {
                 $waiters++;
             }
         }

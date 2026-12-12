@@ -93,6 +93,7 @@ if ($dbOk) {
             'analytics_consent'   => 'migrate-consent-analytics.sql',
             'analytics_consent_at' => 'migrate-consent-analytics.sql',
             'username_changes'    => 'migrate-store_5-username-change.sql',
+            'is_test'             => 'migrate-test-accounts.sql',
         ],
         'user_stats' => [
             'points_spent' => 'migrate-store.sql',

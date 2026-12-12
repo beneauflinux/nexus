@@ -230,6 +230,12 @@ try {
     $expectedPointsA = $expectedSymbol === 'X' ? 30 : ($expectedSymbol === 'draw' ? 10 : 3);
     ok((int)($awards[(string)$uidA]['points'] ?? 0) === $expectedPointsA,
         'Punkte für A passen zum Ergebnis');
+    $capAward = $awards[(string)$uidA]['daily_cap'] ?? [];
+    ok((int)($capAward['limit'] ?? 0) > 0
+        && (int)($capAward['full_points'] ?? 0) === $expectedPointsA
+        && (int)($capAward['credited_points'] ?? 0) === $expectedPointsA
+        && ($capAward['free_pass'] ?? null) === false,
+        '1v1-Wertung enthält die Tageslimit-Daten für den Dialog');
 
     // Der gemeinsame Ledger-Helper muss auch im 1v1-Pfad Statistik und
     // Transaktionen schreiben, nicht nur die Antwortwerte liefern.

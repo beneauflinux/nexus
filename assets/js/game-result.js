@@ -107,12 +107,21 @@
         + ' Punkte (bisher ' + number(record.world_previous_best) + ' '
         + unit(record.world_previous_best) + ')';
     }
-    if (awarded.daily_cap && awarded.daily_cap.reached) {
-      // Der Mindestpunkt ist kein Fehler: Das Tageslimit erklärt, warum es
-      // gerade nur +1 gibt. Zahlen kommen aus der Antwort, nicht aus dem Client.
-      const limit = Number(awarded.daily_cap.limit || 0);
-      html += '<br>Tageslimit' + (limit > 0 ? ' von ' + limit.toLocaleString('de-DE') + ' Punkten' : '')
-        + ' erreicht – ab morgen gibt es wieder volle Punkte.';
+    const cap = awarded.daily_cap;
+    if (cap && cap.free_pass) {
+      html += '<br>Freipass aktiv – die volle Belohnung zählt heute.';
+    } else if (cap && (cap.capped || cap.reached)) {
+      // Volle und gekürzte Belohnung nebeneinander zeigen. Der Mindestpunkt
+      // ist kein Fehler, sondern die Folge des Tageslimits.
+      const limit = Number(cap.limit || 0);
+      const full = Number(cap.full_points || 0);
+      const credited = Number(cap.credited_points != null ? cap.credited_points : awarded.points);
+      html += '<br>Tageslimit' + (limit > 0 ? ' ' + limit.toLocaleString('de-DE') : '') + ': '
+        + full.toLocaleString('de-DE') + ' → ' + credited.toLocaleString('de-DE')
+        + (credited === 1 ? ' Punkt.' : ' Punkte.');
+      html += cap.reached
+        ? ' Limit erreicht – ab morgen gibt es wieder volle Punkte.'
+        : ' Die Runde wurde auf den freien Rest gekürzt.';
     }
     if (awarded.level_up) html += '<br>Level-Up! Du bist jetzt Level ' + Number(awarded.level || 0) + '!';
     (awarded.achievements || []).forEach(function (achievement) {

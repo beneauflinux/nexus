@@ -2,7 +2,8 @@
  * NEXUS Arcade – Anzeige der Rekord-Belohnung
  * ============================================================================
  * Prüft rewardHtml() ohne DOM: persönliche Zeile, Allzeit-Zeile, Ersatz der
- * alten Rekordmeldung, Einheiten, de-DE-Formatierung und fehlenden Rekord.
+ * alten Rekordmeldung, Einheiten, de-DE-Formatierung, fehlenden Rekord sowie
+ * die Tageslimit-Anzeige mit vollem und gekürztem Wert und Freipass.
  *
  * Aufruf:
  *   bun scripts/record-display-selftest.mjs
@@ -129,4 +130,81 @@ assert.equal(
 
 assert.equal(rewardHtml({ ...base, points: 0 }), '', 'ohne Punkte keine Belohnung');
 
-console.log('Alle Rekord-Anzeige-Prüfungen bestanden.');
+// Tageslimit: voller Wert und gekürzter Wert bleiben gemeinsam sichtbar.
+assert.equal(
+  rewardHtml({
+    ...base,
+    points: 20,
+    xp: 10,
+    personal_best: false,
+    record: null,
+    daily_cap: {
+      reached: false,
+      capped: true,
+      limit: 5000,
+      full_points: 60,
+      credited_points: 20,
+    },
+  }),
+  '<strong>+20 Punkte</strong> · +10 XP'
+    + '<br>Tageslimit 5.000: 60 → 20 Punkte. Die Runde wurde auf den freien Rest gekürzt.'
+);
+
+assert.equal(
+  rewardHtml({
+    ...base,
+    points: 1,
+    xp: 1,
+    personal_best: false,
+    record: null,
+    daily_cap: {
+      reached: true,
+      capped: true,
+      limit: 5000,
+      full_points: 60,
+      credited_points: 1,
+    },
+  }),
+  '<strong>+1 Punkte</strong> · +1 XP'
+    + '<br>Tageslimit 5.000: 60 → 1 Punkt. Limit erreicht – ab morgen gibt es wieder volle Punkte.'
+);
+
+assert.equal(
+  rewardHtml({
+    ...base,
+    points: 60,
+    xp: 30,
+    personal_best: false,
+    record: null,
+    daily_cap: {
+      reached: false,
+      capped: false,
+      free_pass: true,
+      limit: 5000,
+      full_points: 60,
+      credited_points: 60,
+    },
+  }),
+  '<strong>+60 Punkte</strong> · +30 XP<br>Freipass aktiv – die volle Belohnung zählt heute.'
+);
+
+// 1v1-Awards nennen die gekürzten Werte, aber nicht das Limit des Gegners.
+assert.equal(
+  rewardHtml({
+    ...base,
+    points: 1,
+    xp: 1,
+    personal_best: false,
+    record: null,
+    daily_cap: {
+      reached: true,
+      capped: true,
+      full_points: 30,
+      credited_points: 1,
+    },
+  }),
+  '<strong>+1 Punkte</strong> · +1 XP'
+    + '<br>Tageslimit: 30 → 1 Punkt. Limit erreicht – ab morgen gibt es wieder volle Punkte.'
+);
+
+console.log('Alle Rekord- und Tageslimit-Anzeige-Prüfungen bestanden.');

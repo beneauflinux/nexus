@@ -2,7 +2,7 @@
 /**
  * Admin-Bereich: Details zu einem Nutzer.
  *
- * Zeigt Punkte heute und gesamt, die letzten Runden, Tageslimit-Resets und
+ * Zeigt Punkte heute und gesamt, die letzten Runden, Tageslimit-Aktionen und
  * Sperr-Ereignisse. Nur für Accounts mit role = "admin" erreichbar.
  */
 require_once __DIR__ . '/../includes/init.php';
@@ -11,15 +11,17 @@ require_admin();
 
 $id = (int)($_GET['id'] ?? 0);
 $blockReady = user_block_columns_ready();
+$testFlagReady = db_table_has_column('users', 'is_test');
 
 $user = $id > 0 ? db_row(
     'SELECT u.id, u.username, u.email, u.avatar, u.role, u.is_active, u.created_at, u.last_seen'
+        . ($testFlagReady ? ', u.is_test' : ', 0 AS is_test')
         . ($blockReady
             ? ', u.blocked_reason, u.blocked_until,
                  (u.blocked_until IS NOT NULL AND u.blocked_until <= NOW()) AS block_expired'
             : ', NULL AS blocked_reason, NULL AS blocked_until, 0 AS block_expired')
         . ',
-            s.level, s.total_points, s.games_played, s.daily_cap_reset_at
+            s.level, s.total_points, s.games_played, s.daily_cap_reset_at, s.daily_cap_free_pass_date
        FROM users u
        LEFT JOIN user_stats s ON s.user_id = u.id
       WHERE u.id = ?',
@@ -47,7 +49,20 @@ if (!$user) {
     exit;
 }
 
-$today = points_earned_today($id);
+$cap = points_cap_status($id);
+$today = $cap['earned'];
+$isTestAccount = (int)($user['is_test'] ?? 0) === 1;
+// Datumswert allein reicht nicht: Ein Freipass wirkt nur bei Testkonten.
+$staleFreePass = !$isTestAccount
+    && !empty($user['daily_cap_free_pass_date'])
+    && (string)$user['daily_cap_free_pass_date'] === date('Y-m-d');
+$legacyResetAt = null;
+if (!empty($user['daily_cap_reset_at'])) {
+    $resetTimestamp = strtotime((string)$user['daily_cap_reset_at']);
+    if ($resetTimestamp !== false && $resetTimestamp >= strtotime('today')) {
+        $legacyResetAt = date('d.m.Y H:i', $resetTimestamp);
+    }
+}
 $logReady = admin_log_ready();
 
 $rounds = dbq(
@@ -61,13 +76,13 @@ $rounds = dbq(
     [$id]
 )->fetchAll();
 
-$resets = [];
+$capActions = [];
 $blocks = [];
 if ($logReady) {
-    $resets = dbq(
-        'SELECT actor_username, details, created_at
+    $capActions = dbq(
+        'SELECT actor_username, action, details, created_at
            FROM admin_actions
-          WHERE target_id = ? AND action = "reset_cap"
+          WHERE target_id = ? AND action IN ("reset_cap", "add_allowance", "free_pass")
           ORDER BY id DESC LIMIT 10',
         [$id]
     )->fetchAll();
@@ -79,10 +94,6 @@ if ($logReady) {
         [$id]
     )->fetchAll();
 }
-
-$resetAt = !empty($user['daily_cap_reset_at'])
-    ? date('d.m.Y H:i', strtotime((string)$user['daily_cap_reset_at']))
-    : '–';
 
 page_header(['title' => 'Nutzerdetails – Admin', 'nav' => 'admin']);
 ?>
@@ -104,6 +115,9 @@ page_header(['title' => 'Nutzerdetails – Admin', 'nav' => 'admin']);
                 <span class="badge <?= $user['is_active'] ? 'badge-easy' : 'badge-hard' ?>">
                     <?= $user['is_active'] ? 'Aktiv' : 'Gesperrt' ?>
                 </span>
+                <?php if ($isTestAccount): ?>
+                <span class="badge badge-cat" title="Testkonto: Freipass erlaubt">Testkonto</span>
+                <?php endif; ?>
                 · Level <?= (int)($user['level'] ?? 1) ?>
                 · Mitglied seit <?= e(date('d.m.Y', strtotime((string)$user['created_at']))) ?>
                 · Zuletzt online <?= e(time_ago($user['last_seen'])) ?>
@@ -118,7 +132,7 @@ page_header(['title' => 'Nutzerdetails – Admin', 'nav' => 'admin']);
 
     <?php if (!$logReady): ?>
     <div class="alert alert-error">
-        <?= icon('alert', 14) ?> Die Tabelle <code>admin_actions</code> fehlt. Resets und Sperren
+        <?= icon('alert', 14) ?> Die Tabelle <code>admin_actions</code> fehlt. Tageslimit-Aktionen und Sperren
         werden deshalb nicht angezeigt. Bitte im Projektordner <code>php scripts/migrate.php</code> ausführen.
     </div>
     <?php endif; ?>
@@ -140,7 +154,7 @@ page_header(['title' => 'Nutzerdetails – Admin', 'nav' => 'admin']);
         <div class="stat-card">
             <span class="stat-icon"><?= icon('coin', 18) ?></span>
             <span class="stat-value"><?= nf($today) ?></span>
-            <span class="stat-label">Punkte heute (von <?= nf(POINTS_DAILY_CAP) ?>)</span>
+            <span class="stat-label">Punkte heute (<?= $cap['free_pass'] ? 'Freipass' : 'von ' . nf($cap['limit']) ?>)</span>
         </div>
         <div class="stat-card">
             <span class="stat-icon"><?= icon('trophy', 18) ?></span>
@@ -153,11 +167,27 @@ page_header(['title' => 'Nutzerdetails – Admin', 'nav' => 'admin']);
             <span class="stat-label">Runden gespielt</span>
         </div>
         <div class="stat-card">
-            <span class="stat-icon"><?= icon('refresh', 18) ?></span>
-            <span class="stat-value" style="font-size:1.05rem;"><?= e($resetAt) ?></span>
-            <span class="stat-label">Letzter Tageslimit-Reset</span>
+            <span class="stat-icon"><?= icon('unlock', 18) ?></span>
+            <span class="stat-value" style="font-size:1.05rem;"><?= $cap['free_pass'] ? 'Freipass' : '+' . nf($cap['bonus']) ?></span>
+            <span class="stat-label"><?= $cap['free_pass'] ? 'Tageslimit bis Mitternacht aufgehoben' : 'Zusatz heute · Limit ' . nf($cap['limit']) ?></span>
         </div>
     </div>
+
+    <?php if ($staleFreePass): ?>
+    <div class="alert alert-info" style="margin-top:1rem;">
+        <?= icon('info', 14) ?> <strong>Freipass ohne Wirkung:</strong>
+        Für heute ist ein Freipass gespeichert, aber dieses Konto ist kein Testkonto.
+        Das Tageslimit bleibt aktiv; ein Freipass ist nur für Testkonten möglich.
+    </div>
+    <?php endif; ?>
+
+    <?php if ($legacyResetAt !== null): ?>
+    <div class="alert alert-info" style="margin-top:1rem;">
+        <?= icon('info', 14) ?> <strong>Alter Reset heute (<?= e($legacyResetAt) ?>):</strong>
+        Nur ein Hinweis. Das Tageslimit begann trotzdem um Mitternacht; der alte Zeitstempel
+        startet das Limit nicht neu. Neue Aktionen nutzen den Zusatz oder Freipass.
+    </div>
+    <?php endif; ?>
 
     <section class="card mt-2">
         <div class="card-head">
@@ -205,21 +235,22 @@ page_header(['title' => 'Nutzerdetails – Admin', 'nav' => 'admin']);
     <section class="card mt-2">
         <div class="card-head">
             <div>
-                <h2><?= icon('refresh', 16) ?> Tageslimit-Resets</h2>
-                <p class="card-sub">Die letzten 10 protokollierten Resets. Ältere Resets stehen nicht im Protokoll; der Zeitpunkt oben kommt aus dem Nutzerkonto.</p>
+                <h2><?= icon('refresh', 16) ?> Tageslimit-Verlauf</h2>
+                <p class="card-sub">Die letzten 10 protokollierten Zusätze, Freipässe und alten Resets. Ein Zusatz oder Freipass gilt nur für den Tag der Aktion; ein Freipass wirkt nur bei Testkonten.</p>
             </div>
         </div>
-        <?php if (!$resets): ?>
-        <p class="text-muted"><?= $logReady ? 'Noch keine Resets protokolliert.' : 'Protokoll nicht verfügbar.' ?></p>
+        <?php if (!$capActions): ?>
+        <p class="text-muted"><?= $logReady ? 'Noch keine Tageslimit-Aktionen protokolliert.' : 'Protokoll nicht verfügbar.' ?></p>
         <?php else: ?>
         <div class="table-scroll">
             <table class="lb-table admin-table">
-                <thead><tr><th>Zeit</th><th>Admin</th><th>Details</th></tr></thead>
+                <thead><tr><th>Zeit</th><th>Admin</th><th>Aktion</th><th>Details</th></tr></thead>
                 <tbody>
-                    <?php foreach ($resets as $entry): ?>
+                    <?php foreach ($capActions as $entry): ?>
                     <tr>
                         <td class="admin-action-time"><?= e(date('d.m.Y H:i', strtotime((string)$entry['created_at']))) ?></td>
                         <td>@<?= e((string)$entry['actor_username']) ?></td>
+                        <td><span class="badge badge-cat"><?= e(admin_log_label((string)$entry['action'])) ?></span></td>
                         <td class="admin-action-details"><?= e((string)($entry['details'] ?? '')) ?></td>
                     </tr>
                     <?php endforeach; ?>
