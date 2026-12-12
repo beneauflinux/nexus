@@ -17,6 +17,19 @@ admin_log_cleanup_notes();
 $postedNote = static function (): string {
     return trim((string)($_POST['note'] ?? ''));
 };
+$notesReady = admin_log_notes_ready();
+
+/** Optionales Notizfeld für eine Tageslimit-Aktion. */
+$noteField = static function (string $username, string $placeholder): void {
+    ?>
+    <details class="admin-note-field">
+        <summary title="Interne Notiz zu dieser Aktion">Notiz</summary>
+        <input class="input" type="text" name="note" maxlength="200"
+               placeholder="<?= e($placeholder) ?>"
+               aria-label="Interne Notiz für @<?= e($username) ?>">
+    </details>
+    <?php
+};
 $blockReady = user_block_columns_ready();
 // Testkonto-Kennzeichen aus migrate-test-accounts.sql; ohne Migration bleibt
 // der Freipass abgeschaltet, statt die Seite zu brechen.
@@ -44,6 +57,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $uid    = (int)($_POST['user_id'] ?? 0);
     $backQ  = $_POST['back'] ?? '';
     $back   = 'admin/users.php' . (is_string($backQ) && str_starts_with($backQ, '?') ? $backQ : '');
+
+    // Ohne Notiz-Migration würde der Text still verloren gehen.
+    if (!$notesReady && $postedNote() !== '') {
+        redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode(
+            'Interne Notizen sind noch nicht eingerichtet. Bitte im Projektordner php scripts/migrate.php ausführen.'
+        ));
+    }
 
     // Rollen und Sperren am eigenen Konto sind gesperrt; einen Tageszusatz
     // darf der Admin auch bei sich selbst setzen (mit Audit-Spur).
@@ -348,23 +368,7 @@ $earnedTodayMap = points_earned_today_map(array_column($users, 'id'));
 
 // Letzte interne Notiz je Konto für die Statusspalte. Eine Abfrage für die
 // ganze Seite statt einer pro Zeile.
-$latestNoteMap = [];
-if ($users && admin_log_notes_ready()) {
-    $ids = array_map('intval', array_column($users, 'id'));
-    $in = implode(',', array_fill(0, count($ids), '?'));
-    $noteRows = dbq(
-        "SELECT a.target_id, a.note
-           FROM admin_actions a
-           JOIN (SELECT target_id, MAX(id) AS latest_id
-                   FROM admin_actions
-                  WHERE note IS NOT NULL AND target_id IN ({$in})
-                  GROUP BY target_id) last ON last.latest_id = a.id",
-        $ids
-    )->fetchAll();
-    foreach ($noteRows as $noteRow) {
-        $latestNoteMap[(int)$noteRow['target_id']] = (string)$noteRow['note'];
-    }
-}
+$latestNoteMap = admin_log_latest_notes(array_column($users, 'id'));
 $adminActions = admin_log_recent(20);
 
 page_header([
@@ -512,12 +516,7 @@ page_header([
                                         title="<?= $bonusMaxReached ? 'Tageszusatz ausgeschöpft' : '+500 Punkte für heute (maximal ' . nf(POINTS_CAP_ALLOWANCE_MAX) . ' pro Tag)' ?>">
                                     +500 heute
                                 </button>
-                                <details class="admin-note-field">
-                                    <summary title="Interne Notiz zu dieser Aktion">Notiz</summary>
-                                    <input class="input" type="text" name="note" maxlength="200"
-                                           placeholder="intern, z. B. Event-Gewinn"
-                                           aria-label="Interne Notiz für @<?= e($u['username']) ?>">
-                                </details>
+                                <?php if ($notesReady) $noteField($u['username'], 'intern, z. B. Event-Gewinn'); ?>
                             </form>
                             <?php if ($isTestAccount): ?>
                             <form method="post" action="<?= url('admin/users.php') ?>"
@@ -530,12 +529,7 @@ page_header([
                                 <button class="btn btn-ghost btn-sm" type="submit" title="Tageslimit für heute aufheben">
                                     <?= icon('unlock', 12) ?> Freipass
                                 </button>
-                                <details class="admin-note-field">
-                                    <summary title="Interne Notiz zu dieser Aktion">Notiz</summary>
-                                    <input class="input" type="text" name="note" maxlength="200"
-                                           placeholder="intern, z. B. Support-Fall"
-                                           aria-label="Interne Notiz für @<?= e($u['username']) ?>">
-                                </details>
+                                <?php if ($notesReady) $noteField($u['username'], 'intern, z. B. Support-Fall'); ?>
                             </form>
                             <?php else: ?>
                             <span class="text-muted admin-self-hint" title="Freipass nur für Testkonten">Freipass nur für Testkonto</span>
@@ -603,10 +597,12 @@ page_header([
                                     <label>Sperre bis (optional)
                                         <input class="input" type="date" name="block_until" min="<?= e(date('Y-m-d')) ?>">
                                     </label>
+                                    <?php if ($notesReady): ?>
                                     <label>Interne Notiz (optional)
                                         <input class="input" type="text" name="note" maxlength="200"
                                                placeholder="nur Admins, z. B. Support-Fall">
                                     </label>
+                                    <?php endif; ?>
                                     <button class="btn btn-danger btn-sm" type="submit">Konto sperren</button>
                                 </form>
                             </details>
@@ -654,7 +650,7 @@ page_header([
         <div class="table-scroll">
             <table class="lb-table admin-table">
                 <thead>
-                    <tr><th>Zeit</th><th>Admin</th><th>Aktion</th><th>Nutzer</th><th>Details</th><th>Notiz</th></tr>
+                    <tr><th>Zeit</th><th>Admin</th><th>Aktion</th><th>Nutzer</th><th>Details</th><?php if ($notesReady): ?><th>Notiz</th><?php endif; ?></tr>
                 </thead>
                 <tbody>
                     <?php foreach ($adminActions as $entry): ?>
@@ -664,7 +660,7 @@ page_header([
                         <td><span class="badge badge-cat"><?= e(admin_log_label((string)$entry['action'])) ?></span></td>
                         <td>@<?= e((string)$entry['target_username']) ?></td>
                         <td class="admin-action-details"><?= e((string)($entry['details'] ?? '')) ?></td>
-                        <td class="admin-action-note"><?= e((string)($entry['note'] ?? '')) ?></td>
+                        <?php if ($notesReady): ?><td class="admin-action-note"><?= e((string)($entry['note'] ?? '')) ?></td><?php endif; ?>
                     </tr>
                     <?php endforeach; ?>
                 </tbody>

@@ -125,6 +125,37 @@ function admin_audit_action(
 }
 
 /**
+ * Neueste interne Notiz je Konto, für die Nutzerliste.
+ *
+ * Eine Abfrage für die ganze Seite. Konten ohne Notiz fehlen im Ergebnis.
+ *
+ * @param list<int|string> $userIds
+ * @return array<int,string>
+ */
+function admin_log_latest_notes(array $userIds): array
+{
+    if (!$userIds || !admin_log_notes_ready()) return [];
+
+    $ids = array_map('intval', $userIds);
+    $in = implode(',', array_fill(0, count($ids), '?'));
+    $rows = dbq(
+        "SELECT a.target_id, a.note
+           FROM admin_actions a
+           JOIN (SELECT target_id, MAX(id) AS latest_id
+                   FROM admin_actions
+                  WHERE note IS NOT NULL AND note <> '' AND target_id IN ({$in})
+                  GROUP BY target_id) last ON last.latest_id = a.id",
+        $ids
+    )->fetchAll();
+
+    $notes = [];
+    foreach ($rows as $row) {
+        $notes[(int)$row['target_id']] = (string)$row['note'];
+    }
+    return $notes;
+}
+
+/**
  * Die letzten Protokolleinträge, neueste zuerst.
  *
  * @return list<array<string,mixed>>

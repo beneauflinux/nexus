@@ -577,11 +577,15 @@ try {
         'Sperre speichert die interne Notiz');
 
     $blockedList = $admin->get($blockUrl);
-    ok(str_contains($blockedList['body'], 'Wiederholter Spam im Chat')
-        && str_contains($blockedList['body'], 'unbefristet')
-        && str_contains($blockedList['body'], 'Support-Fall 4711')
-        && !str_contains($blockedList['body'], 'name="block_reason"'),
-        'Admin-Übersicht zeigt Grund, unbefristete Sperre und die interne Notiz');
+    $blockedTable = $listOnly($blockedList['body']);
+    ok(str_contains($blockedTable, 'Wiederholter Spam im Chat')
+        && str_contains($blockedTable, 'unbefristet')
+        && str_contains($blockedTable, 'Support-Fall 4711')
+        && !str_contains($blockedTable, 'name="block_reason"'),
+        'Admin-Tabelle zeigt Grund, unbefristete Sperre und die interne Notiz');
+    $noteDetail = $admin->get('/admin/user.php?id=' . $blockId);
+    ok(str_contains($noteDetail['body'], 'Support-Fall 4711'),
+        'Nutzerdetails zeigen die interne Notiz', 'HTTP ' . $noteDetail['code']);
 
     // Zwei interne Notizen am selben Konto: Die Liste zeigt nur die neueste.
     admin_log_action(
@@ -636,12 +640,20 @@ try {
         [$adminId]
     );
     ok(mb_strlen($longNote) === 200, 'Interne Notiz wird auf 200 Zeichen gekürzt', (string)mb_strlen($longNote));
+    admin_log_action(
+        ['id' => $adminId, 'username' => $adminName],
+        'block',
+        ['id' => $blockId, 'username' => $blockName],
+        'Frische Sperre',
+        'Bleibt erhalten'
+    );
     dbq('UPDATE admin_actions SET created_at = DATE_SUB(NOW(), INTERVAL 181 DAY) WHERE details = "Alte Sperre"');
     $cleanedNotes = admin_log_cleanup_notes(true);
     ok($cleanedNotes >= 1
         && (int)db_val('SELECT COUNT(*) FROM admin_actions WHERE details = "Alte Sperre" AND note IS NOT NULL') === 0
-        && (int)db_val('SELECT COUNT(*) FROM admin_actions WHERE details = "Alte Sperre"') === 1,
-        'Alte Notizen werden nach 180 Tagen geleert, der Eintrag bleibt');
+        && (int)db_val('SELECT COUNT(*) FROM admin_actions WHERE details = "Alte Sperre"') === 1
+        && (int)db_val('SELECT COUNT(*) FROM admin_actions WHERE details = "Frische Sperre" AND note = "Bleibt erhalten"') === 1,
+        'Alte Notizen werden nach 180 Tagen geleert, frische und der Eintrag bleiben');
 
     // Entsperren räumt die Sperrdaten auf.
     $admin->request('POST', '/admin/users.php', [

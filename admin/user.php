@@ -24,7 +24,8 @@ $user = $id > 0 ? db_row(
                  (u.blocked_until IS NOT NULL AND u.blocked_until <= NOW()) AS block_expired'
             : ', NULL AS blocked_reason, NULL AS blocked_until, 0 AS block_expired')
         . ',
-            s.level, s.total_points, s.games_played, s.daily_cap_reset_at, s.daily_cap_free_pass_date
+            s.level, s.total_points, s.games_played, s.daily_cap_reset_at, s.daily_cap_free_pass_date,
+            (s.daily_cap_free_pass_date = CURDATE()) AS free_pass_today
        FROM users u
        LEFT JOIN user_stats s ON s.user_id = u.id
       WHERE u.id = ?',
@@ -56,9 +57,9 @@ $cap = points_cap_status($id);
 $today = $cap['earned'];
 $isTestAccount = (int)($user['is_test'] ?? 0) === 1;
 // Datumswert allein reicht nicht: Ein Freipass wirkt nur bei Testkonten.
-$staleFreePass = !$isTestAccount
-    && !empty($user['daily_cap_free_pass_date'])
-    && (string)$user['daily_cap_free_pass_date'] === date('Y-m-d');
+// Das Datum vergleicht die Datenbank, damit PHP- und MySQL-Zeitzone nicht
+// auseinanderlaufen.
+$staleFreePass = !$isTestAccount && (int)($user['free_pass_today'] ?? 0) === 1;
 $legacyResetAt = null;
 if (!empty($user['daily_cap_reset_at'])) {
     $resetTimestamp = strtotime((string)$user['daily_cap_reset_at']);
@@ -67,6 +68,31 @@ if (!empty($user['daily_cap_reset_at'])) {
     }
 }
 $logReady = admin_log_ready();
+$notesReady = admin_log_notes_ready();
+
+/** Tabelle mit Zeit, Admin, Aktion, Details und optional der internen Notiz. */
+$renderHistory = static function (array $rows, string $empty) use ($notesReady): void {
+    if (!$rows): ?>
+        <p class="text-muted"><?= e($empty) ?></p>
+    <?php else: ?>
+        <div class="table-scroll">
+            <table class="lb-table admin-table">
+                <thead><tr><th>Zeit</th><th>Admin</th><th>Aktion</th><th>Details</th><?php if ($notesReady): ?><th>Notiz</th><?php endif; ?></tr></thead>
+                <tbody>
+                    <?php foreach ($rows as $entry): ?>
+                    <tr>
+                        <td class="admin-action-time"><?= e(date('d.m.Y H:i', strtotime((string)$entry['created_at']))) ?></td>
+                        <td>@<?= e((string)$entry['actor_username']) ?></td>
+                        <td><span class="badge badge-cat"><?= e(admin_log_label((string)$entry['action'])) ?></span></td>
+                        <td class="admin-action-details"><?= e((string)($entry['details'] ?? '')) ?></td>
+                        <?php if ($notesReady): ?><td class="admin-action-note"><?= e((string)($entry['note'] ?? '')) ?></td><?php endif; ?>
+                    </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif;
+};
 
 $rounds = dbq(
             'SELECT gs.created_at, gs.difficulty, gs.score_value, gs.points_earned, gs.xp_earned, gs.won,
@@ -243,26 +269,7 @@ page_header(['title' => 'Nutzerdetails – Admin', 'nav' => 'admin']);
                 <p class="card-sub">Die letzten 10 protokollierten Zusätze, Freipässe und alten Resets. Ein Zusatz oder Freipass gilt nur für den Tag der Aktion; ein Freipass wirkt nur bei Testkonten.</p>
             </div>
         </div>
-        <?php if (!$capActions): ?>
-        <p class="text-muted"><?= $logReady ? 'Noch keine Tageslimit-Aktionen protokolliert.' : 'Protokoll nicht verfügbar.' ?></p>
-        <?php else: ?>
-        <div class="table-scroll">
-            <table class="lb-table admin-table">
-                <thead><tr><th>Zeit</th><th>Admin</th><th>Aktion</th><th>Details</th><th>Notiz</th></tr></thead>
-                <tbody>
-                    <?php foreach ($capActions as $entry): ?>
-                    <tr>
-                        <td class="admin-action-time"><?= e(date('d.m.Y H:i', strtotime((string)$entry['created_at']))) ?></td>
-                        <td>@<?= e((string)$entry['actor_username']) ?></td>
-                        <td><span class="badge badge-cat"><?= e(admin_log_label((string)$entry['action'])) ?></span></td>
-                        <td class="admin-action-details"><?= e((string)($entry['details'] ?? '')) ?></td>
-                        <td class="admin-action-note"><?= e((string)($entry['note'] ?? '')) ?></td>
-                    </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
-        <?php endif; ?>
+        <?php $renderHistory($capActions, $logReady ? 'Noch keine Tageslimit-Aktionen protokolliert.' : 'Protokoll nicht verfügbar.'); ?>
     </section>
 
     <section class="card mt-2">
@@ -272,26 +279,7 @@ page_header(['title' => 'Nutzerdetails – Admin', 'nav' => 'admin']);
                 <p class="card-sub">Die letzten 10 protokollierten Ereignisse. Automatische Freigaben beim Login stehen nicht im Protokoll; der aktuelle Stand steht oben.</p>
             </div>
         </div>
-        <?php if (!$blocks): ?>
-        <p class="text-muted"><?= $logReady ? 'Noch keine Sperren protokolliert.' : 'Protokoll nicht verfügbar.' ?></p>
-        <?php else: ?>
-        <div class="table-scroll">
-            <table class="lb-table admin-table">
-                <thead><tr><th>Zeit</th><th>Admin</th><th>Aktion</th><th>Details</th><th>Notiz</th></tr></thead>
-                <tbody>
-                    <?php foreach ($blocks as $entry): ?>
-                    <tr>
-                        <td class="admin-action-time"><?= e(date('d.m.Y H:i', strtotime((string)$entry['created_at']))) ?></td>
-                        <td>@<?= e((string)$entry['actor_username']) ?></td>
-                        <td><span class="badge badge-cat"><?= e(admin_log_label((string)$entry['action'])) ?></span></td>
-                        <td class="admin-action-details"><?= e((string)($entry['details'] ?? '')) ?></td>
-                        <td class="admin-action-note"><?= e((string)($entry['note'] ?? '')) ?></td>
-                    </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
-        <?php endif; ?>
+        <?php $renderHistory($blocks, $logReady ? 'Noch keine Sperren protokolliert.' : 'Protokoll nicht verfügbar.'); ?>
     </section>
 </div>
 </main>
