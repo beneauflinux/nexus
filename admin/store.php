@@ -219,10 +219,15 @@ $slotLabels = [
     'showcase'      => 'Schaufenster',
 ];
 $cosmeticGroups = [];
+$gameCosmeticGroups = [];
 $consumables = [];
 foreach ($catalog as $key => $item) {
     if (($item['kind'] ?? '') === 'cosmetic') {
-        $cosmeticGroups[(string)($item['slot'] ?? '')][$key] = $item;
+        if (store_is_game_cosmetic($item)) {
+            $gameCosmeticGroups[(string)$item['game_key']][(string)($item['slot'] ?? '')][$key] = $item;
+        } else {
+            $cosmeticGroups[(string)($item['slot'] ?? '')][$key] = $item;
+        }
     } elseif (($item['kind'] ?? '') === 'consumable') {
         $consumables[$key] = $item;
     }
@@ -318,7 +323,7 @@ function admin_store_render_item_row(string $key, array $item, array $default, b
             <td data-label="Preis">–</td>
             <td data-label="Level">–</td>
             <td data-label="Verkauf">Nein</td>
-            <td><span class="admin-store-hint">Wird über einen Boss-Sieg freigeschaltet.</span></td>
+            <td><span class="admin-store-hint">Wird über Boss-Sieg oder Erfolg freigeschaltet.</span></td>
         </tr>
         <?php
         return;
@@ -492,6 +497,9 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
                         <td data-label="Set">
                             <strong><?= e((string)$set['name']) ?></strong>
                             <span class="admin-store-key"><?= e((string)$setKey) ?></span>
+                            <?php if ((string)($set['game_key'] ?? '') !== ''): ?>
+                            <span class="badge badge-cat">Spiel-Set · <?= e((string)$set['game_key']) ?></span>
+                            <?php endif; ?>
                         </td>
                         <td data-label="Teile"><?= count($set['items']) ?></td>
                         <td data-label="Einzelwert"><?= nf((int)$set['value']) ?> P.</td>
@@ -545,6 +553,47 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
             </div>
         <?php endforeach; ?>
     </div>
+
+    <?php if ($gameCosmeticGroups): ?>
+    <div class="card admin-store-card" id="spiel-looks">
+        <div class="admin-card-head">
+            <h2><?= icon('spark', 16) ?> Spiel-Looks</h2>
+            <span class="text-muted admin-store-caption">Farben pro Spiel · verdiente Looks bleiben schreibgeschützt</span>
+        </div>
+        <?php foreach ($gameCosmeticGroups as $gameKey => $gameSlots):
+            $gameInfo = game_cosmetic_games()[$gameKey] ?? null;
+            if ($gameInfo === null) continue;
+        ?>
+        <h3 class="admin-store-group"><?= e((string)$gameInfo['icon']) ?> <?= e((string)$gameInfo['name']) ?></h3>
+        <div class="table-scroll">
+            <table class="lb-table admin-table admin-store-table">
+                <thead>
+                    <tr>
+                        <th>Artikel</th>
+                        <th>Preis</th>
+                        <th>Level</th>
+                        <th>Verkauf</th>
+                        <th>Aktion</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($gameSlots as $slot => $slotItems): ?>
+                        <?php foreach ($slotItems as $key => $item): ?>
+                            <?php admin_store_render_item_row(
+                                (string)$key,
+                                $item,
+                                $defaults[$key] ?? $item,
+                                isset($overrides[$key]),
+                                $hasOverrides
+                            ); ?>
+                        <?php endforeach; ?>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <?php endforeach; ?>
+    </div>
+    <?php endif; ?>
 
     <div class="card admin-store-card" id="tipps">
         <div class="admin-card-head">

@@ -106,7 +106,7 @@ CREATE TABLE user_entitlements (
 
 CREATE TABLE user_cosmetic_equipment (
   user_id   INT UNSIGNED NOT NULL,
-  slot      VARCHAR(24) NOT NULL,
+  slot      VARCHAR(48) NOT NULL,
   item_key  VARCHAR(64) NOT NULL,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id, slot),

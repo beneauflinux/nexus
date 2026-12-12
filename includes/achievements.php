@@ -234,6 +234,23 @@ function achievement_reward_items(): array
 }
 
 /**
+ * Alle Kosmetik-Items eines Erfolgs: alte globale Belohnungen plus
+ * Spiel-Looks, die ihren unlock_achievement nennen.
+ *
+ * @return list<string>
+ */
+function achievement_reward_item_keys(string $achKey): array
+{
+    $keys = [];
+    $legacy = achievement_reward_items()[$achKey] ?? null;
+    if ($legacy !== null) $keys[] = $legacy;
+    foreach (game_cosmetic_reward_keys($achKey) as $key) {
+        if (!in_array($key, $keys, true)) $keys[] = $key;
+    }
+    return $keys;
+}
+
+/**
  * Achievement freischalten (idempotent) inkl. Bonus-Punkte/XP.
  * Muss innerhalb einer laufenden Transaktion ODER autocommit aufgerufen werden.
  */
@@ -247,14 +264,16 @@ function unlock_achievement(PDO $pdo, int $userId, string $achKey, string $reaso
     $ins->execute([$userId, $ach['id']]);
     if ($ins->rowCount() === 0) return; // bereits freigeschaltet
 
-    $rewardItem = achievement_reward_items()[$achKey] ?? null;
-    if ($rewardItem !== null && db_table_exists('user_entitlements')) {
-        $item = store_static_item($rewardItem);
-        if ($item !== null && ($item['kind'] ?? '') === 'cosmetic') {
-            $pdo->prepare(
-                'INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at)
-                 VALUES (?, ?, "cosmetic", 0, NOW())'
-            )->execute([$userId, $rewardItem]);
+    if (db_table_exists('user_entitlements')) {
+        $insertReward = $pdo->prepare(
+            'INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at)
+             VALUES (?, ?, "cosmetic", 0, NOW())'
+        );
+        foreach (achievement_reward_item_keys($achKey) as $rewardItem) {
+            $item = store_static_item($rewardItem);
+            if ($item !== null && ($item['kind'] ?? '') === 'cosmetic') {
+                $insertReward->execute([$userId, $rewardItem]);
+            }
         }
     }
 

@@ -47,6 +47,19 @@
   })();
   const BOSS_TARGET = Math.max(0, parseInt(root.getAttribute('data-boss-target') || '0', 10) || 0);
   const BOSS_ELITE = Math.max(0, parseInt(root.getAttribute('data-boss-elite') || '0', 10) || 0);
+
+  // Spiel-Looks: nur Farben. Fehlende Werte fallen auf den Standard zurück.
+  const LOOKS = Object.assign({
+    sky_top: '#0b1026', sky_mid: '#17324d', sky_bottom: '#0f2d1f',
+    pipe_body: '#2f9e58', pipe_cap: '#267a45',
+    ground: '#14301f', ground_edge: '#1d4a2f',
+    bird_body: '#fde047', bird_belly: '#f59e0b', bird_eye: '#0b1026', bird_beak: '#fb923c',
+  }, (function () {
+    try {
+      const parsed = JSON.parse(root.getAttribute('data-looks') || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) { return {}; }
+  })());
   // Vorrat an Röhrenlücken, die schon bekannt sind (für das breite Vollbild).
   const AHEAD_PIPES = 8;
 
@@ -538,10 +551,10 @@
   function drawPipe(x, gap) {
     const c = S.cfg;
     const floorY = c.world_h - c.ground_h;
-    ctx.fillStyle = '#2f9e58';
+    ctx.fillStyle = LOOKS.pipe_body;
     ctx.fillRect(x, 0, c.pipe_w, gap);
     ctx.fillRect(x, gap + c.gap_h, c.pipe_w, floorY - (gap + c.gap_h));
-    ctx.fillStyle = '#267a45';
+    ctx.fillStyle = LOOKS.pipe_cap;
     ctx.fillRect(x - 3, Math.max(0, gap - 18), c.pipe_w + 6, 18);
     ctx.fillRect(x - 3, gap + c.gap_h, c.pipe_w + 6, 18);
   }
@@ -559,9 +572,9 @@
     ctx.setTransform(dpr * v.ppu, 0, 0, dpr * v.ppu, -left * dpr * v.ppu, 0);
 
     const sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, '#0b1026');
-    sky.addColorStop(0.55, '#17324d');
-    sky.addColorStop(1, '#0f2d1f');
+    sky.addColorStop(0, LOOKS.sky_top);
+    sky.addColorStop(0.55, LOOKS.sky_mid);
+    sky.addColorStop(1, LOOKS.sky_bottom);
     ctx.fillStyle = sky;
     ctx.fillRect(left, 0, v.w, H);
 
@@ -586,9 +599,9 @@
     }
 
     // Boden
-    ctx.fillStyle = '#14301f';
+    ctx.fillStyle = LOOKS.ground;
     ctx.fillRect(left, floorY, v.w, c.ground_h);
-    ctx.fillStyle = '#1d4a2f';
+    ctx.fillStyle = LOOKS.ground_edge;
     ctx.fillRect(left, floorY, v.w, 6);
 
     // Vogel
@@ -598,19 +611,19 @@
     ctx.save();
     ctx.translate(bx, by);
     ctx.rotate(Math.max(-0.5, Math.min(0.9, S.vy / 260)));
-    ctx.fillStyle = '#fde047';
+    ctx.fillStyle = LOOKS.bird_body;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#f59e0b';
+    ctx.fillStyle = LOOKS.bird_belly;
     ctx.beginPath();
     ctx.ellipse(-2, 3, r * 0.55, r * 0.38, -0.4, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#0b1026';
+    ctx.fillStyle = LOOKS.bird_eye;
     ctx.beginPath();
     ctx.arc(4, -3, 2.2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#fb923c';
+    ctx.fillStyle = LOOKS.bird_beak;
     ctx.beginPath();
     ctx.moveTo(r - 1, 0);
     ctx.lineTo(r + 6, 2);

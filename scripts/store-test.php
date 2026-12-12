@@ -237,7 +237,11 @@ if (!$g2048 || !$sudoku || !$connectFour || !$flappy || !$snake) {
     exit(2);
 }
 
-$migrationFiles = migration_files();
+    st_check('Filter-Looks haben Vorschaufarben',
+        str_contains(game_cosmetic_preview(store_item('g2048_tiles_candy')), '--p1:#')
+        && str_contains(game_cosmetic_preview(store_item('chess_pieces_marble')), '--p1:#'));
+
+    $migrationFiles = migration_files();
 $storeMigrationPos = array_search('migrate-store.sql', $migrationFiles, true);
 $flappyMigrationPos = array_search('migrate-store_1-flappy-premium.sql', $migrationFiles, true);
 $closeDailyPos = array_search('migrate-store_2-close-premium-dailies.sql', $migrationFiles, true);
@@ -279,15 +283,16 @@ try {
           WHERE g.is_premium = 1 AND da.finished_at IS NULL'
     ) === 0);
     $static = store_static_catalog();
+    $globalStatic = array_filter($static, fn($i) => !store_is_game_cosmetic($i));
     $keys = array_keys($static);
     st_check('Katalogschlüssel sind eindeutig', count($keys) === count(array_unique($keys)));
-    st_check('Katalog enthält alle 6 Style-Slots', array_values(array_unique(array_column(
-        array_filter($static, fn($i) => $i['kind'] === 'cosmetic'),
+    st_check('Globaler Katalog enthält alle 6 Style-Slots', array_values(array_unique(array_column(
+        array_filter($globalStatic, fn($i) => $i['kind'] === 'cosmetic'),
         'slot'
     ))) === ['avatar_color', 'avatar_frame', 'profile_theme', 'title', 'name_effect', 'showcase']);
     $slots = ['avatar_color', 'avatar_frame', 'profile_theme', 'title', 'name_effect', 'showcase'];
     $slotOk = true;
-    foreach ($static as $item) {
+    foreach ($globalStatic as $item) {
         if ($item['kind'] === 'cosmetic' && !in_array($item['slot'] ?? '', $slots, true)) $slotOk = false;
         if ((int)($item['price'] ?? 0) <= 0 || (int)($item['min_level'] ?? 0) < 1) $slotOk = false;
     }
@@ -429,11 +434,258 @@ try {
     $r = store_buy_entitlement(st_fetch($setBuyer['id']), 'frame_flappy_boss');
     st_check('Boss-Kosmetik lässt sich nicht kaufen',
         empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'Boss-Sieg'));
-    st_check('Noch keine Spiel-Cosmetics im Katalog',
-        store_cosmetics_for_game('snake') === [] && store_cosmetics_for_game('flappy') === []);
-    st_check('Spiel-Cosmetic-Erkennung ist vorbereitet',
+    st_check('Spiel-Cosmetic-Erkennung filtert den Profil-Katalog',
         store_is_game_cosmetic(['kind' => 'cosmetic', 'game_key' => 'snake'])
-        && !store_is_game_cosmetic(['kind' => 'cosmetic', 'game_key' => '']));
+        && !store_is_game_cosmetic(['kind' => 'cosmetic', 'game_key' => ''])
+        && count(store_global_catalog()) < count($static));
+
+    // -------------------------------------------------------------- 1c. Spiel-Looks
+    $gameCosmetics = game_cosmetic_items();
+    $gameKeysWithLooks = array_values(array_unique(array_column($gameCosmetics, 'game_key')));
+    st_check('Alle 16 aktiven Spiele haben Looks',
+        count(game_cosmetic_games()) === 16
+        && count($gameKeysWithLooks) === 16
+        && !array_diff(array_keys(game_cosmetic_games()), $gameKeysWithLooks));
+    st_check('Flattervogel hat genau Vogel, Röhren und Himmel',
+        array_keys(game_cosmetic_games()['flappy']['slots']) === ['bird', 'pipes', 'sky']
+        && count(array_filter(game_cosmetic_items_for_game('flappy'), fn($i) => ($i['slot'] ?? '') === 'bird')) >= 1
+        && count(array_filter(game_cosmetic_items_for_game('flappy'), fn($i) => ($i['slot'] ?? '') === 'pipes')) >= 1
+        && count(array_filter(game_cosmetic_items_for_game('flappy'), fn($i) => ($i['slot'] ?? '') === 'sky')) >= 1);
+    $lookPricesOk = true;
+    $lookSlotsOk = true;
+    $lookSetOk = true;
+    foreach (game_cosmetic_games() as $gameKey => $gameInfo) {
+        $buyable = array_filter(game_cosmetic_items_for_game($gameKey), fn($i) => empty($i['earned_only']));
+        if (count($buyable) < 2 || count($buyable) > 3) $lookSlotsOk = false;
+        $buyableSlots = array_unique(array_column($buyable, 'slot'));
+        if (count($buyableSlots) < 2 || count($buyableSlots) > 3) $lookSlotsOk = false;
+        foreach ($buyable as $item) {
+            if ((int)$item['price'] < 150 || (int)$item['price'] > 800) $lookPricesOk = false;
+            if ((int)$item['min_level'] < 3 || (int)$item['min_level'] > 30) $lookPricesOk = false;
+        }
+        $sets = game_cosmetic_sets_for_game($gameKey);
+        if (count($sets) !== 1) {
+            $lookSetOk = false;
+            continue;
+        }
+        $set = reset($sets);
+        if ((string)($set['game_key'] ?? '') !== $gameKey) $lookSetOk = false;
+        if ((int)$set['value'] > 0
+            && ((int)$set['savings'] / (int)$set['value'] < .15 || (int)$set['savings'] / (int)$set['value'] > .20)) {
+            $lookSetOk = false;
+        }
+        foreach ($set['items'] as $setItem) {
+            if (!empty($setItem['earned_only']) || (string)($setItem['game_key'] ?? '') !== $gameKey) $lookSetOk = false;
+        }
+    }
+    st_check('Jedes Spiel hat 2–3 kaufbare Looks, Preise 150–800, Level 3–30',
+        $lookSlotsOk && $lookPricesOk);
+    st_check('Jedes Spiel hat genau ein Set mit 15–20 % Rabatt und ohne verdiente Teile',
+        $lookSetOk);
+    st_check('Sets mischen keine Spiele',
+        store_set_item('set_flappy_night') !== null
+        && array_column(store_set_item('set_flappy_night')['items'], 'game_key') === ['flappy', 'flappy', 'flappy']);
+    $gameMigrationPos = array_search('migrate-store_999999-game-cosmetics.sql', $migrationFiles, true);
+    $bossMigrationPos = array_search('migrate-store_99999-boss-cosmetics.sql', $migrationFiles, true);
+    st_check('Spiel-Looks-Migration läuft nach der Boss-Kosmetik-Migration',
+        $gameMigrationPos !== false && $bossMigrationPos !== false && $bossMigrationPos < $gameMigrationPos);
+    $slotLength = (int)db_val(
+        "SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_cosmetic_equipment' AND COLUMN_NAME = 'slot'"
+    );
+    st_check('Ausrüstungs-Slot ist 48 Zeichen breit', $slotLength === 48);
+
+    // Nachzahlung: Ein alter Erfolg ohne Look-Besitz wird von der Migration
+    // nachgetragen – wiederholbar und ohne automatisches Ausrüsten.
+    $oldAchiever = st_user('oldlook', 0, 30);
+    $createdIds[] = $oldAchiever['id'];
+    dbq('DELETE FROM user_entitlements WHERE user_id = ?', [$oldAchiever['id']]);
+    dbq('DELETE FROM user_achievements WHERE user_id = ?', [$oldAchiever['id']]);
+    dbq(
+        'INSERT INTO user_achievements (user_id, achievement_id)
+         SELECT ?, id FROM achievements WHERE ach_key = "boss_flappy"',
+        [$oldAchiever['id']]
+    );
+    $runMigrationFile('migrate-store_999999-game-cosmetics.sql');
+    $runMigrationFile('migrate-store_999999-game-cosmetics.sql');
+    st_check('Migration trägt verdiente Looks für alte Erfolge nach',
+        (string)db_val('SELECT item_key FROM user_entitlements WHERE user_id = ? AND item_key = "flappy_pipes_gold"', [$oldAchiever['id']]) === 'flappy_pipes_gold');
+    st_check('Nachgetragene Looks werden nicht automatisch ausgerüstet',
+        (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.pipes"', [$oldAchiever['id']]) === '');
+
+    // Alle 21 verdienten Looks müssen für alte Erfolge nachgetragen werden,
+    // nicht nur die Flattervogel-Beispiele.
+    $allEarnedByAchievement = [];
+    foreach ($gameCosmetics as $earnedKey => $earnedItem) {
+        if (empty($earnedItem['earned_only'])) continue;
+        $achKey = (string)($earnedItem['unlock_achievement'] ?? '');
+        if ($achKey === '') continue;
+        $allEarnedByAchievement[$achKey][] = (string)$earnedKey;
+    }
+    $oldAll = st_user('oldalllooks', 0, 30);
+    $createdIds[] = $oldAll['id'];
+    dbq('DELETE FROM user_entitlements WHERE user_id = ?', [$oldAll['id']]);
+    dbq('DELETE FROM user_achievements WHERE user_id = ?', [$oldAll['id']]);
+    foreach (array_keys($allEarnedByAchievement) as $achKey) {
+        dbq(
+            'INSERT INTO user_achievements (user_id, achievement_id)
+             SELECT ?, id FROM achievements WHERE ach_key = ?',
+            [$oldAll['id'], $achKey]
+        );
+    }
+    $runMigrationFile('migrate-store_999999-game-cosmetics.sql');
+    $missingBackfill = [];
+    foreach ($allEarnedByAchievement as $achKey => $earnedKeys) {
+        foreach ($earnedKeys as $earnedKey) {
+            if ((string)db_val('SELECT item_key FROM user_entitlements WHERE user_id = ? AND item_key = ?', [$oldAll['id'], $earnedKey]) !== $earnedKey) {
+                $missingBackfill[] = $earnedKey;
+            }
+        }
+    }
+    st_check('Migration trägt alle verdienten Looks nach', $missingBackfill === [], implode(', ', $missingBackfill));
+
+    $lookUser = st_user('looks', 10000, 30);
+    $createdIds[] = $lookUser['id'];
+    $lookClient = new StoreClient($baseUrl);
+    st_check('Login Look-Testkonto', $lookClient->login($lookUser['username'], $lookUser['password']), $lookClient->error());
+    $r = store_buy_entitlement(st_fetch($lookUser['id']), 'flappy_bird_neon');
+    st_check('Look ohne Spiel-Freischaltung abgelehnt', empty($r['ok'])
+        && str_contains((string)($r['error'] ?? ''), 'Schalte zuerst das Spiel frei'));
+    dbq(
+        'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, ?, "game", 0, NOW())',
+        [$lookUser['id'], 'game:' . $flappy['id']]
+    );
+    $r = store_buy_entitlement(st_fetch($lookUser['id']), 'flappy_bird_neon');
+    st_check('Einzelner Spiel-Look wird gekauft und im Spiel-Slot ausgerüstet',
+        !empty($r['ok']) && st_spent($lookUser['id']) === 250
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.bird"', [$lookUser['id']]) === 'flappy_bird_neon');
+    $r = store_unequip_cosmetic(st_fetch($lookUser['id']), 'flappy.bird');
+    st_check('Spiel-Look lässt sich wieder ablegen', !empty($r['ok'])
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.bird"', [$lookUser['id']]) === '');
+    $r = store_equip_cosmetic(st_fetch($lookUser['id']), 'flappy_bird_neon');
+    st_check('Gekaufter Spiel-Look lässt sich erneut ausrüsten', !empty($r['ok'])
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.bird"', [$lookUser['id']]) === 'flappy_bird_neon');
+    $r = store_unequip_cosmetic(st_fetch($lookUser['id']), 'flappy.unknown');
+    st_check('Unbekannter Spiel-Slot wird abgelehnt', empty($r['ok']));
+
+    $noGameLookUser = st_user('looknogame', 0, 30);
+    $createdIds[] = $noGameLookUser['id'];
+    foreach (['flappy_bird_neon', 'flappy_pipes_neon', 'flappy_sky_night'] as $blockedLookKey) {
+        dbq(
+            'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, ?, "cosmetic", 0, NOW())',
+            [$noGameLookUser['id'], $blockedLookKey]
+        );
+    }
+    $r = store_equip_cosmetic(st_fetch($noGameLookUser['id']), 'flappy_bird_neon');
+    st_check('Ausrüsten ohne Premium-Freischaltung abgelehnt',
+        empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'Schalte zuerst das Spiel frei')
+        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ?', [$noGameLookUser['id']]) === 0);
+    $r = store_equip_set(st_fetch($noGameLookUser['id']), 'set_flappy_night');
+    st_check('Set-Anlegen ohne Premium-Freischaltung abgelehnt',
+        empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'Schalte zuerst das Spiel frei')
+        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ?', [$noGameLookUser['id']]) === 0);
+
+    $r = store_buy_entitlement(st_fetch($lookUser['id']), 'flappy_sky_night');
+    st_check('Zweites Einzelteil vor dem Set gekauft', !empty($r['ok']) && st_spent($lookUser['id']) === 550);
+    $r = store_buy_set(st_fetch($lookUser['id']), 'set_flappy_night');
+    st_check('Set-Kauf rechnet vorhandene Spiel-Teile an',
+        !empty($r['ok']) && (int)($r['price'] ?? 0) === 150
+        && (int)($r['saved'] ?? 0) === 150 && st_spent($lookUser['id']) === 700);
+    st_check('Set-Kauf rüstet alle drei Flattervogel-Slots aus',
+        (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.bird"', [$lookUser['id']]) === 'flappy_bird_neon'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.pipes"', [$lookUser['id']]) === 'flappy_pipes_neon'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.sky"', [$lookUser['id']]) === 'flappy_sky_night');
+    $r = store_buy_set(st_fetch($lookUser['id']), 'set_flappy_night');
+    st_check('Bereits vollständiges Set wird nicht erneut abgebucht',
+        empty($r['ok']) && st_spent($lookUser['id']) === 700);
+
+    $r = store_buy_entitlement(st_fetch($lookUser['id']), 'flappy_pipes_gold');
+    st_check('Verdienter Look bleibt nicht kaufbar',
+        empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'Boss-Sieg'));
+    dbq(
+        'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, ?, "cosmetic", 0, NOW())',
+        [$lookUser['id'], 'flappy_pipes_gold']
+    );
+    $state = game_cosmetic_state('flappy', (int)$lookUser['id']);
+    st_check('Palette enthält nur ausgerüstete Look-Farben',
+        ($state['palette']['bird_body'] ?? '') === '#67e8f9'
+        && ($state['palette']['pipe_body'] ?? '') === '#7c3aed'
+        && ($state['palette']['sky_top'] ?? '') === '#020617');
+
+    $lookShop = $lookClient->request('GET', '/shop.php?tab=looks')['body'];
+    st_check('Shop-Tab zeigt Spiel-Abschnitte, Sets und verdiente Looks',
+        str_contains($lookShop, 'id="look-flappy"')
+        && str_contains($lookShop, 'id="set-set_flappy_night"')
+        && str_contains($lookShop, 'Nachtflug-Set')
+        && str_contains($lookShop, 'Verdient')
+        && str_contains($lookShop, 'Gold-Röhren'));
+    st_check('Shop-Tab zeigt nur den Looks-Bereich statt globaler Karten',
+        !str_contains($lookShop, 'id="item-avatar_polar"')
+        && str_contains($lookShop, 'Spiel-Looks'));
+
+    // Admin-Deaktivierung: Für Nicht-Besitzer verschwindet der Look, Besitzer
+    // sehen und behalten ihn. Das entspricht dem Verhalten der globalen Karten.
+    try {
+        dbq('DELETE FROM store_catalog_overrides WHERE item_key = ?', ['flappy_bird_neon']);
+        dbq(
+            'INSERT INTO store_catalog_overrides (item_key, is_active, updated_at) VALUES (?, 0, NOW())',
+            ['flappy_bird_neon']
+        );
+        store_clear_cache();
+        $ownerShop = $lookClient->request('GET', '/shop.php?tab=looks')['body'];
+        $nonOwnerClient = new StoreClient($baseUrl);
+        st_check('Login Nicht-Besitzer für deaktivierten Spiel-Look',
+            $nonOwnerClient->login($partialBuyer['username'], $partialBuyer['password']), $nonOwnerClient->error());
+        $nonOwnerShop = $nonOwnerClient->request('GET', '/shop.php?tab=looks')['body'];
+        st_check('Deaktivierter Spiel-Look bleibt für Besitzer sichtbar',
+            str_contains($ownerShop, 'id="item-flappy_bird_neon"')
+            && str_contains($ownerShop, 'Nicht im Verkauf'));
+        st_check('Deaktivierter Spiel-Look verschwindet für Nicht-Besitzer',
+            !str_contains($nonOwnerShop, 'id="item-flappy_bird_neon"'));
+    } finally {
+        dbq('DELETE FROM store_catalog_overrides WHERE item_key = ?', ['flappy_bird_neon']);
+        store_clear_cache();
+    }
+
+    $flappyHtml = $lookClient->request('GET', '/games/flappy/index.php')['body'];
+    st_check('Flattervogel-Seite liefert Palette und Looks-Link',
+        str_contains($flappyHtml, 'data-look-game="flappy"')
+        && str_contains($flappyHtml, 'sky_top')
+        && str_contains($flappyHtml, 'shop.php?tab=looks#look-flappy'));
+
+    $r = store_buy_entitlement(st_fetch($lookUser['id']), 'sudoku_grid_parchment');
+    st_check('DOM-Spiel-Look wird gekauft', !empty($r['ok']));
+    $sudokuHtml = $lookClient->request('GET', '/games/sudoku/index.php')['body'];
+    st_check('DOM-Spielseite erhält CSS-Variablen',
+        str_contains($sudokuHtml, 'data-look-game="sudoku"')
+        && str_contains($sudokuHtml, '--look-board-bg:#f5f0e1')
+        && str_contains($sudokuHtml, 'assets/css/game-looks.css'));
+    $pageMap = [
+        'flappy' => '/games/flappy/index.php', 'snake' => '/games/snake/index.php',
+        'stack' => '/games/stack/index.php', 'sudoku' => '/games/sudoku/index.php',
+        'g2048' => '/games/2048/index.php', 'blockblast' => '/games/block-blast/index.php',
+        'blockfill' => '/games/blockfill/index.php', 'maze' => '/games/labyrinth/index.php',
+        'meowdoku' => '/games/meowdoku/index.php', 'connect-tracks' => '/games/connect-tracks/index.php',
+        'chess' => '/games/chess/index.php', 'connect-four' => '/games/connect-four/index.php',
+        'reversi' => '/games/reversi/index.php', 'memory' => '/games/memory/index.php',
+        'tic-tac-toe' => '/games/tic-tac-toe/index.php', 'wordle' => '/games/wordle/index.php',
+    ];
+    $missingAttrs = [];
+    foreach ($pageMap as $gameKey => $path) {
+        $html = $lookClient->request('GET', $path)['body'];
+        if (!str_contains($html, 'data-look-game="' . $gameKey . '"')) $missingAttrs[] = $gameKey;
+    }
+    st_check('Alle 16 Spielseiten tragen das Look-Attribut', $missingAttrs === [], implode(', ', $missingAttrs));
+
+    // Gäste sehen den Looks-Link auf allen frei zugänglichen Spielseiten.
+    $guestLookClient = new StoreClient($baseUrl);
+    $missingGuestLinks = [];
+    foreach ($pageMap as $gameKey => $path) {
+        if ($gameKey === 'flappy') continue; // Premium-Paywall zeigt keinen Spiel-Shell.
+        $html = $guestLookClient->request('GET', $path)['body'];
+        if (!str_contains($html, 'class="game-looks-bar"')) $missingGuestLinks[] = $gameKey;
+    }
+    st_check('Gäste sehen den Looks-Link auf jeder freien Spielseite', $missingGuestLinks === [], implode(', ', $missingGuestLinks));
 
     // -------------------------------------------------------------- 2./3./4. Kaufregeln
     $a = st_user('a', 10000, 30);

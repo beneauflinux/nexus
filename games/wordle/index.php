@@ -14,7 +14,8 @@ page_header([
 ]);
 ?>
 <main>
-  <div class="container game-shell gp-wordle" id="wordle-root" data-game-key="<?= e($gameKey) ?>">
+  <div class="container game-shell gp-wordle" id="wordle-root" data-game-key="<?= e($gameKey) ?>" <?= game_cosmetic_attrs($gameKey) ?>>
+    <?= game_cosmetic_link($gameKey) ?>
 
     <?php if (!current_user()): ?>
     <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong>

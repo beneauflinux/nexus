@@ -28,6 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'game'       => 'games',
         'boss'       => 'boss',
     ][(string)($item['kind'] ?? '')] ?? 'style';
+    if ($item !== null && store_is_game_cosmetic($item)) $itemTab = 'looks';
 
     if ($action === 'buy_set' || $action === 'equip_set') {
         $result = $action === 'buy_set'
@@ -37,7 +38,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'type'    => !empty($result['ok']) ? 'success' : 'error',
             'message' => (string)($result['message'] ?? $result['error'] ?? 'Aktion fehlgeschlagen.'),
         ];
-        redirect('shop.php?tab=style#set-' . rawurlencode($itemKey));
+        $setItem = store_set_item($itemKey);
+        $setGame = (string)($setItem['game_key'] ?? '');
+        redirect('shop.php?tab=' . ($setGame !== '' ? 'looks' : 'style') . '#set-' . rawurlencode($itemKey));
     }
 
     if ($action === 'buy' && $item !== null) {
@@ -69,7 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'type' => !empty($result['ok']) ? 'success' : 'error',
             'message' => (string)($result['message'] ?? $result['error'] ?? 'Ausrüsten fehlgeschlagen.'),
         ];
-        redirect('shop.php?tab=style#' . ((string)($item['slot'] ?? '') === 'avatar_color' ? 'style' : 'item-' . rawurlencode($itemKey)));
+        redirect('shop.php?tab=' . $itemTab . '#' . ((string)($item['slot'] ?? '') === 'avatar_color' ? 'style' : 'item-' . rawurlencode($itemKey)));
     }
 
     if ($action === 'unequip') {
@@ -79,7 +82,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'type' => !empty($result['ok']) ? 'success' : 'error',
             'message' => (string)($result['message'] ?? $result['error'] ?? 'Entfernen fehlgeschlagen.'),
         ];
-        redirect('shop.php?tab=style#style');
+        $slotIsGame = str_contains($slot, '.');
+        $slotGame = $slotIsGame ? explode('.', $slot, 2)[0] : '';
+        redirect('shop.php?tab=' . ($slotIsGame ? 'looks' : 'style')
+            . ($slotGame !== '' ? '&game=' . rawurlencode($slotGame) : '')
+            . ($slotIsGame ? '#look-' . rawurlencode($slotGame) : '#style'));
     }
 
     $_SESSION['store_flash'] = ['type' => 'error', 'message' => 'Unbekannte Shop-Aktion.'];
@@ -112,7 +119,7 @@ $level = store_user_level_by_id($userId);
 $hintCount = store_consumable_quantity($userId, 'hint');
 
 $tab = (string)($_GET['tab'] ?? 'style');
-if (!in_array($tab, ['style', 'hints', 'games', 'boss'], true)) $tab = 'style';
+if (!in_array($tab, ['style', 'looks', 'hints', 'games', 'boss'], true)) $tab = 'style';
 
 // Aus der Tages-Challenge heraus zum passenden Spiel zurückleiten.
 $returnDaily = '';
@@ -122,6 +129,29 @@ if ($tab === 'games' && ($_GET['daily'] ?? '') === '1') {
 }
 
 $sets = store_active_sets();
+
+// Spiel-Looks: nur aktive Spiele, getrennt nach Set, Einzelteilen und
+// verdienten Belohnungen. Der globale Style-Tab bleibt unverändert.
+$activeGameKeys = dbq('SELECT game_key FROM games WHERE is_active = 1')->fetchAll(PDO::FETCH_COLUMN);
+$lookGames = [];
+foreach (game_cosmetic_games() as $gameKey => $gameInfo) {
+    if (!in_array($gameKey, $activeGameKeys, true)) continue;
+    $lookItems = array_filter(
+        game_cosmetic_items_for_game($gameKey, false),
+        static function (array $item) use ($owned): bool {
+            if (($item['is_active'] ?? true)) return true;
+            return isset($owned[(string)($item['key'] ?? '')]);
+        }
+    );
+    $lookEarned = game_cosmetic_earned_items($gameKey);
+    $lookSets = store_active_game_sets($gameKey);
+    if (!$lookItems && !$lookEarned && !$lookSets) continue;
+    $gameInfo['items'] = $lookItems;
+    $gameInfo['earned'] = $lookEarned;
+    $gameInfo['sets'] = $lookSets;
+    $gameInfo['access_error'] = store_game_look_access_error($userId, ['kind' => 'cosmetic', 'game_key' => $gameKey]);
+    $lookGames[$gameKey] = $gameInfo;
+}
 
 $groups = [
     'style' => array_filter($catalog, fn($i) => ($i['kind'] ?? '') === 'cosmetic'),
@@ -162,7 +192,7 @@ if ($tab === 'style') {
 
 function shop_is_equipped(array $item, array $equipped): bool
 {
-    $slot = (string)($item['slot'] ?? '');
+    $slot = game_cosmetic_slot_key($item);
     return $slot !== '' && (($equipped[$slot] ?? '') === ($item['key'] ?? ''));
 }
 
@@ -195,6 +225,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
     <nav class="shop-tabs" aria-label="Shop-Kategorien">
       <?php foreach ([
           'style' => ['Style', 'spark'],
+          'looks' => ['Spiel-Looks', 'gamepad'],
           'hints' => ['Tipps', 'bolt'],
           'games' => ['Spiele', 'gamepad'],
           'boss'  => ['Boss', 'target'],
@@ -205,7 +236,11 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
       <?php endforeach; ?>
     </nav>
 
-    <?php if ($tab === 'hints'): ?>
+    <?php if ($tab === 'looks'): ?>
+    <section class="shop-note">
+      <strong>Spiel-Looks:</strong> Farben für Vogel, Röhren, Himmel und andere Spielelemente. Jedes Teil gibt es einzeln oder im Set. Verdiente Looks schaltest du nur über Boss-Siege und Erfolge frei. Looks ändern nur Farben – nie die Spielregeln.
+    </section>
+    <?php elseif ($tab === 'hints'): ?>
     <section class="shop-note">
       <strong>So funktionieren Tipps:</strong> Jedes Sudoku hat 3 kostenlose Hinweise. Danach verbrauchst du eine Tipp-Marke; sie wird erst beim Abruf eines Tipps serverseitig abgezogen.
     </section>
@@ -234,6 +269,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
             $savedNow = $setState['saved'];
             $setLocked = $level < (int)$set['min_level'];
             $setTooPoor = !$allOwned && $balance < $effectivePrice;
+            $setLockedByGame = false;
             $visualKey = str_starts_with((string)$setKey, 'set_') ? substr((string)$setKey, 4) : (string)$setKey;
         ?>
         <article class="card shop-set-card shop-set-<?= e($visualKey) ?>" id="set-<?= e((string)$setKey) ?>">
@@ -264,8 +300,10 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
             </ul>
             <div class="shop-set-price">
               <span class="shop-set-value">Einzeln: <?= nf((int)$set['value']) ?> P.</span>
-              <strong><?= nf((int)$set['price']) ?> P.</strong>
-              <span class="shop-set-saving">Du sparst <?= nf((int)$set['savings']) ?> P.</span>
+              <strong><?= $allOwned ? 'Komplett' : nf((int)$effectivePrice) . ' P.' ?></strong>
+              <?php if (!$allOwned && $savedNow > 0): ?>
+              <span class="shop-set-saving">Du sparst <?= nf((int)$savedNow) ?> P.</span>
+              <?php endif; ?>
             </div>
             <?php if ($ownedCount > 0 && !$allOwned): ?>
             <p class="shop-set-note"><?= $ownedCount ?> von <?= $partCount ?> Teilen hast du schon. Für den Rest zahlst du <strong><?= nf($effectivePrice) ?> Punkte</strong>.</p>
@@ -285,8 +323,8 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="buy_set">
                 <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
-                <button class="btn btn-primary btn-sm" type="submit" <?= $setLocked || $setTooPoor ? 'disabled' : '' ?>>
-                  <?= $setLocked ? 'Ab Level ' . (int)$set['min_level'] : ($setTooPoor ? 'Zu wenig Punkte' : 'Set kaufen – ' . nf($effectivePrice) . ' P.') ?>
+                <button class="btn btn-primary btn-sm" type="submit" <?= $setLockedByGame || $setLocked || $setTooPoor ? 'disabled' : '' ?>>
+                  <?= $setLockedByGame ? 'Spiel freischalten' : ($setLocked ? 'Ab Level ' . (int)$set['min_level'] : ($setTooPoor ? 'Zu wenig Punkte' : 'Set kaufen – ' . nf($effectivePrice) . ' P.')) ?>
                 </button>
               </form>
               <?php if ($savedNow > 0): ?>
@@ -309,6 +347,207 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
     </a>
     <?php endif; ?>
 
+    <?php if ($tab === 'looks'): ?>
+    <nav class="looks-game-nav" aria-label="Spiele mit Looks">
+      <?php foreach ($lookGames as $gameKey => $gameInfo): ?>
+      <a class="looks-game-chip" href="#look-<?= e($gameKey) ?>"><?= e((string)$gameInfo['icon']) ?> <?= e((string)$gameInfo['name']) ?></a>
+      <?php endforeach; ?>
+    </nav>
+
+    <?php foreach ($lookGames as $gameKey => $gameInfo):
+        $gameItems = $gameInfo['items'];
+        $gameEarned = $gameInfo['earned'];
+        $gameSets = $gameInfo['sets'];
+        $gameLocked = $gameInfo['access_error'] !== null;
+        $setLockedByGame = $gameLocked;
+    ?>
+    <section class="looks-game" id="look-<?= e($gameKey) ?>">
+      <div class="looks-game-head">
+        <span class="looks-game-art" aria-hidden="true"><?= game_art((string)$gameInfo['cover_key']) ?></span>
+        <div>
+          <h2><?= e((string)$gameInfo['name']) ?></h2>
+          <p class="text-muted"><?= e((string)$gameInfo['description']) ?></p>
+        </div>
+      </div>
+
+      <?php if ($gameLocked): ?>
+      <p class="looks-lock-note"><?= icon('lock', 12) ?> Schalte zuerst <a href="<?= url(game_path($gameKey)) ?>"><?= e((string)$gameInfo['name']) ?></a> frei. Erst danach kannst du seine Looks kaufen und anlegen.</p>
+      <?php endif; ?>
+
+      <?php if ($gameSets): ?>
+      <h3 class="looks-subtitle">Sets <span><?= count($gameSets) ?></span></h3>
+      <div class="shop-set-grid looks-set-grid">
+        <?php foreach ($gameSets as $setKey => $set):
+            $setState = store_set_purchase_state($userId, $set);
+            $allOwned = $setState['all_owned'];
+            $effectivePrice = $setState['price'];
+            $savedNow = $setState['saved'];
+            $ownedCount = count($setState['owned']);
+            $partCount = count($set['items']);
+            $setLocked = $level < (int)$set['min_level'];
+            $setTooPoor = !$allOwned && $balance < $effectivePrice;
+        ?>
+        <article class="card shop-set-card" id="set-<?= e((string)$setKey) ?>">
+          <div class="shop-set-visual" aria-hidden="true">
+            <span class="shop-set-emblem"><?= e((string)$set['icon']) ?></span>
+            <span class="shop-set-count"><?= $ownedCount ?>/<?= $partCount ?> Teile</span>
+          </div>
+          <div class="shop-set-body">
+            <div class="shop-set-head">
+              <h3><?= e((string)$set['name']) ?></h3>
+              <span class="badge badge-cat">Set</span>
+            </div>
+            <p class="text-muted shop-set-desc"><?= e((string)$set['description']) ?></p>
+            <ul class="shop-set-items">
+              <?php foreach ($set['items'] as $setItem): ?>
+              <li class="<?= isset($setState['owned'][(string)$setItem['key']]) ? 'is-owned' : '' ?>">
+                <span><?= e((string)($setItem['icon'] ?? '•')) ?> <?= e((string)$setItem['name']) ?></span>
+                <span><?= isset($setState['owned'][(string)$setItem['key']]) ? icon('check', 11) . ' Dabei' : nf((int)$setItem['price']) . ' P.' ?></span>
+              </li>
+              <?php endforeach; ?>
+            </ul>
+            <div class="shop-set-price">
+              <span class="shop-set-value">Einzeln: <?= nf((int)$set['value']) ?> P.</span>
+              <strong><?= $allOwned ? 'Komplett' : nf((int)$effectivePrice) . ' P.' ?></strong>
+              <?php if (!$allOwned && $savedNow > 0): ?>
+              <span class="shop-set-saving">Du sparst <?= nf((int)$savedNow) ?> P.</span>
+              <?php endif; ?>
+            </div>
+            <?php if ($ownedCount > 0 && !$allOwned): ?>
+            <p class="shop-set-note"><?= $ownedCount ?> von <?= $partCount ?> Teilen hast du schon. Für den Rest zahlst du <strong><?= nf((int)$effectivePrice) ?> Punkte</strong>.</p>
+            <?php elseif ($allOwned): ?>
+            <p class="shop-set-note is-complete"><?= icon('check', 12) ?> Alle <?= $partCount ?> Teile freigeschaltet.</p>
+            <?php endif; ?>
+            <div class="shop-set-actions">
+              <?php if ($allOwned): ?>
+              <form method="post" action="<?= url('shop.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="equip_set">
+                <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
+                <button class="btn btn-primary btn-sm" type="submit">Set anlegen</button>
+              </form>
+              <?php else: ?>
+              <form method="post" action="<?= url('shop.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="buy_set">
+                <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
+                <button class="btn btn-primary btn-sm" type="submit" <?= $setLockedByGame || $setLocked || $setTooPoor ? 'disabled' : '' ?>>
+                  <?= $setLockedByGame ? 'Spiel freischalten' : ($setLocked ? 'Ab Level ' . (int)$set['min_level'] : ($setTooPoor ? 'Zu wenig Punkte' : 'Set kaufen – ' . nf($effectivePrice) . ' P.')) ?>
+                </button>
+              </form>
+              <?php endif; ?>
+            </div>
+          </div>
+        </article>
+        <?php endforeach; ?>
+      </div>
+      <?php endif; ?>
+
+      <?php if ($gameItems): ?>
+      <h3 class="looks-subtitle">Einzelne Looks <span><?= count($gameItems) ?></span></h3>
+      <div class="looks-grid">
+        <?php foreach ($gameItems as $key => $item):
+            $isOwned = isset($owned[(string)$key]);
+            $isEquipped = shop_is_equipped($item, $equipped);
+            $locked = $level < (int)($item['min_level'] ?? 1);
+            $tooPoor = !$isOwned && $balance < (int)($item['price'] ?? 0);
+            $slotLabel = (string)($gameInfo['slots'][(string)($item['slot'] ?? '')] ?? '');
+        ?>
+        <article class="card looks-card<?= $isOwned ? ' is-owned' : '' ?><?= $isEquipped ? ' is-equipped' : '' ?>" id="item-<?= e((string)$key) ?>">
+          <div class="looks-preview"><?= store_cosmetic_preview($item) ?></div>
+          <div class="looks-body">
+            <span class="looks-slot"><?= e($slotLabel) ?></span>
+            <h4><?= e((string)$item['name']) ?></h4>
+            <p class="text-muted"><?= e((string)$item['description']) ?></p>
+            <div class="looks-meta">
+              <span class="badge badge-cat">ab Level <?= (int)$item['min_level'] ?></span>
+              <?php if (!($item['is_active'] ?? true)): ?><span class="badge badge-cat">Nicht im Verkauf</span><?php endif; ?>
+              <?php if ($isEquipped): ?><span class="badge badge-ach"><?= icon('check', 10) ?> Angelegt</span><?php endif; ?>
+            </div>
+            <div class="looks-actions">
+              <?php if ($isOwned): ?>
+                <?php if ($isEquipped): ?>
+                <form method="post" action="<?= url('shop.php') ?>">
+                  <?= csrf_field() ?>
+                  <input type="hidden" name="action" value="unequip">
+                  <input type="hidden" name="slot" value="<?= e(game_cosmetic_slot_key($item)) ?>">
+                  <button class="btn btn-ghost btn-sm" type="submit">Entfernen</button>
+                </form>
+                <?php else: ?>
+                <form method="post" action="<?= url('shop.php') ?>">
+                  <?= csrf_field() ?>
+                  <input type="hidden" name="action" value="equip">
+                  <input type="hidden" name="item" value="<?= e((string)$key) ?>">
+                  <button class="btn btn-secondary btn-sm" type="submit">Anlegen</button>
+                </form>
+                <?php endif; ?>
+              <?php else: ?>
+              <form method="post" action="<?= url('shop.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="buy">
+                <input type="hidden" name="item" value="<?= e((string)$key) ?>">
+                <button class="btn btn-primary btn-sm" type="submit" <?= $gameLocked || $locked || $tooPoor ? 'disabled' : '' ?>>
+                  <?= $gameLocked ? 'Spiel freischalten' : ($locked ? 'Gesperrt' : ($tooPoor ? 'Zu wenig Punkte' : nf((int)$item['price']) . ' P.')) ?>
+                </button>
+              </form>
+              <?php endif; ?>
+            </div>
+          </div>
+        </article>
+        <?php endforeach; ?>
+      </div>
+      <?php endif; ?>
+
+      <?php if ($gameEarned): ?>
+      <h3 class="looks-subtitle">Verdient <span><?= count($gameEarned) ?></span></h3>
+      <div class="looks-grid looks-earned-grid">
+        <?php foreach ($gameEarned as $key => $item):
+            $isOwned = isset($owned[(string)$key]);
+            $isEquipped = shop_is_equipped($item, $equipped);
+            $slotLabel = (string)($gameInfo['slots'][(string)($item['slot'] ?? '')] ?? '');
+        ?>
+        <article class="card looks-card looks-earned-card<?= $isOwned ? ' is-owned' : '' ?><?= $isEquipped ? ' is-equipped' : '' ?>" id="item-<?= e((string)$key) ?>">
+          <div class="looks-preview"><?= store_cosmetic_preview($item) ?></div>
+          <div class="looks-body">
+            <span class="looks-slot"><?= e($slotLabel) ?> · Verdient</span>
+            <h4><?= e((string)$item['name']) ?></h4>
+            <p class="text-muted"><?= e((string)($item['reward_hint'] ?? 'Über einen Erfolg freischalten')) ?></p>
+            <div class="looks-meta">
+              <?php if ($isOwned): ?>
+              <span class="badge badge-ach"><?= icon('check', 10) ?> Freigeschaltet</span>
+              <?php else: ?>
+              <span class="badge badge-boss"><?= icon('lock', 10) ?> Gesperrt</span>
+              <?php endif; ?>
+            </div>
+            <?php if ($isOwned): ?>
+            <div class="looks-actions">
+              <?php if ($isEquipped): ?>
+              <form method="post" action="<?= url('shop.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="unequip">
+                <input type="hidden" name="slot" value="<?= e(game_cosmetic_slot_key($item)) ?>">
+                <button class="btn btn-ghost btn-sm" type="submit">Entfernen</button>
+              </form>
+              <?php else: ?>
+              <form method="post" action="<?= url('shop.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="equip">
+                <input type="hidden" name="item" value="<?= e((string)$key) ?>">
+                <button class="btn btn-secondary btn-sm" type="submit">Anlegen</button>
+              </form>
+              <?php endif; ?>
+            </div>
+            <?php endif; ?>
+          </div>
+        </article>
+        <?php endforeach; ?>
+      </div>
+      <?php endif; ?>
+    </section>
+    <?php endforeach; ?>
+    <?php endif; ?>
+
+    <?php if ($tab !== 'looks'): ?>
     <?php $items = $groups[$tab]; ?>
     <?php if (!$items): ?>
       <div class="card center shop-empty">
@@ -461,6 +700,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
         <?php endforeach; ?>
       </div>
     </section>
+    <?php endif; ?>
     <?php endif; ?>
 
     <div class="shop-footnote text-muted">

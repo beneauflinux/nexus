@@ -17,7 +17,8 @@ page_header([
 ]);
 ?>
 <main>
-  <div class="container game-shell gp-2048" data-best="<?= (int)$g2048Best ?>">
+  <div class="container game-shell gp-2048" data-best="<?= (int)$g2048Best ?>" <?= game_cosmetic_attrs($gameKey) ?>>
+    <?= game_cosmetic_link($gameKey) ?>
 
     <?php if (!current_user()): ?>
     <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong> Punkte und Spielstände werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>

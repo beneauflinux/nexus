@@ -59,6 +59,22 @@
   const BOSS_TARGET = Math.max(0, parseInt(root.getAttribute('data-boss-target') || '0', 10) || 0);
   const BOSS_ELITE = Math.max(0, parseInt(root.getAttribute('data-boss-elite') || '0', 10) || 0);
 
+  // Spiel-Looks: nur Farben. Fehlende Werte fallen auf den Standard zurück.
+  const LOOKS = Object.assign({
+    snake_light: '#a7f3d0', snake_mid: '#4ade80', snake_dark: '#22c55e',
+    snake_head: '#86efac', snake_outline: '#14532d',
+    food_light: '#fca5a5', food_body: '#ef4444', food_dark: '#991b1b',
+    food_stem: '#78350f', food_leaf: '#4ade80', rainbow_food: false,
+    board_sky_top: '#071b14', board_sky_mid: '#0a241a', board_sky_bottom: '#04120d',
+    board_bg: 'rgba(4, 26, 18, .92)', board_check: 'rgba(134, 239, 172, .035)',
+    board_line: 'rgba(134, 239, 172, .055)', board_wall: 'rgba(74, 222, 128, .32)',
+  }, (function () {
+    try {
+      const parsed = JSON.parse(root.getAttribute('data-looks') || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) { return {}; }
+  })());
+
   const FALLBACK = {
     cols: 22, rows: 22,
     start_x: 11, start_y: 11, start_len: 3, start_dir: 'right',
@@ -651,7 +667,7 @@
     ctx.fill();
 
     let fill;
-    if (type === 'rainbow') {
+    if (type === 'rainbow' || (type === 'apple' && LOOKS.rainbow_food)) {
       if (typeof ctx.createConicGradient === 'function') {
         fill = ctx.createConicGradient(-Math.PI / 2, cx, cy);
         ['#f87171', '#fbbf24', '#4ade80', '#38bdf8', '#a78bfa', '#f472b6', '#f87171']
@@ -673,9 +689,9 @@
       ctx.shadowBlur = 10 + pulse * 7;
     } else {
       fill = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.45, r * 0.12, cx, cy, r * 1.15);
-      fill.addColorStop(0, '#fca5a5');
-      fill.addColorStop(0.35, '#ef4444');
-      fill.addColorStop(1, '#991b1b');
+      fill.addColorStop(0, LOOKS.food_light);
+      fill.addColorStop(0.35, LOOKS.food_body);
+      fill.addColorStop(1, LOOKS.food_dark);
       ctx.shadowColor = 'rgba(239, 68, 68, .5)';
       ctx.shadowBlur = 5 + pulse * 4;
     }
@@ -690,7 +706,7 @@
     ctx.restore();
 
     // Stiel
-    ctx.strokeStyle = type === 'gold' ? '#92400e' : '#78350f';
+    ctx.strokeStyle = type === 'gold' ? '#92400e' : LOOKS.food_stem;
     ctx.lineWidth = Math.max(1.2, cell * 0.07);
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -699,7 +715,7 @@
     ctx.stroke();
 
     // Blatt
-    ctx.fillStyle = type === 'gold' ? '#fde68a' : '#4ade80';
+    ctx.fillStyle = type === 'gold' ? '#fde68a' : LOOKS.food_leaf;
     ctx.beginPath();
     ctx.ellipse(cx + r * 0.5, cy - r * 1.04, r * 0.36, r * 0.17, -0.55, 0, Math.PI * 2);
     ctx.fill();
@@ -748,15 +764,15 @@
 
     // Dunkle Kontur
     trace();
-    ctx.strokeStyle = '#14532d';
+    ctx.strokeStyle = LOOKS.snake_outline;
     ctx.lineWidth = cell * 0.84;
     ctx.stroke();
 
     // Körperverlauf von hell (oben) nach sattgrün (unten)
     const bodyGradient = ctx.createLinearGradient(0, oy, 0, oy + S.cfg.rows * cell);
-    bodyGradient.addColorStop(0, '#a7f3d0');
-    bodyGradient.addColorStop(0.45, '#4ade80');
-    bodyGradient.addColorStop(1, '#22c55e');
+    bodyGradient.addColorStop(0, LOOKS.snake_light);
+    bodyGradient.addColorStop(0.45, LOOKS.snake_mid);
+    bodyGradient.addColorStop(1, LOOKS.snake_dark);
     trace();
     ctx.strokeStyle = bodyGradient;
     ctx.lineWidth = cell * 0.66;
@@ -794,8 +810,8 @@
 
     // Kopf
     const head = points[0];
-    ctx.fillStyle = '#86efac';
-    ctx.strokeStyle = '#14532d';
+    ctx.fillStyle = LOOKS.snake_head;
+    ctx.strokeStyle = LOOKS.snake_outline;
     ctx.lineWidth = Math.max(1.4, cell * 0.09);
     ctx.beginPath();
     ctx.arc(head[0], head[1], cell * 0.46, 0, Math.PI * 2);
@@ -851,14 +867,14 @@
 
     // Hintergrund
     const sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, '#071b14');
-    sky.addColorStop(0.55, '#0a241a');
-    sky.addColorStop(1, '#04120d');
+    sky.addColorStop(0, LOOKS.board_sky_top);
+    sky.addColorStop(0.55, LOOKS.board_sky_mid);
+    sky.addColorStop(1, LOOKS.board_sky_bottom);
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, H);
 
     // Spielfeld
-    ctx.fillStyle = 'rgba(4, 26, 18, .92)';
+    ctx.fillStyle = LOOKS.board_bg;
     roundRect(ox - 2, oy - 2, boardW + 4, boardH + 4, Math.max(8, cell * 0.6));
     ctx.fill();
 
@@ -866,13 +882,13 @@
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
         if ((x + y) % 2 !== 0) continue;
-        ctx.fillStyle = 'rgba(134, 239, 172, .035)';
+        ctx.fillStyle = LOOKS.board_check;
         ctx.fillRect(ox + x * cell, oy + y * cell, cell, cell);
       }
     }
 
     // Gitterlinien
-    ctx.strokeStyle = 'rgba(134, 239, 172, .055)';
+    ctx.strokeStyle = LOOKS.board_line;
     ctx.lineWidth = 1;
     for (let x = 1; x < cols; x++) {
       ctx.beginPath();
@@ -888,7 +904,7 @@
     }
 
     // Wand
-    ctx.strokeStyle = 'rgba(74, 222, 128, .32)';
+    ctx.strokeStyle = LOOKS.board_wall;
     ctx.lineWidth = 2;
     ctx.strokeRect(ox + 1, oy + 1, boardW - 2, boardH - 2);
 

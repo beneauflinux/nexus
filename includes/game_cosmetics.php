@@ -1,0 +1,845 @@
+<?php
+/**
+ * Spiel-Cosmetics („Looks“)
+ * ============================================================================
+ * Looks gelten nur in einem Spiel. Der Katalog liegt vollständig auf dem
+ * Server; Formulare und Spielseiten liefern nur Item-Schlüssel. Jedes Item
+ * gehört über game_key und slot zu genau einer Spielfläche.
+ *
+ * Flattervogel hat die drei sichtbaren Teile Vogel, Röhren und Himmel. Die
+ * übrigen Spiele bekommen zwei passende Looks. Sets bündeln nur kaufbare
+ * Teile desselben Spiels. Verdiente Looks tragen earned_only und nennen den
+ * Erfolg in unlock_achievement; sie sind nie käuflich.
+ *
+ * Looks ändern ausschließlich Farben. Geometrie, Physik und Wertung bleiben
+ * unverändert.
+ */
+
+/** Spiele mit Looks, ihre Slots und die Anzeigenamen. */
+function game_cosmetic_games(): array
+{
+    return [
+        'flappy' => [
+            'name' => 'Flattervogel', 'cover_key' => 'flappy', 'icon' => '🐤',
+            'description' => 'Vogel, Röhren und Himmel für deinen Flug.',
+            'slots' => ['bird' => 'Vogel', 'pipes' => 'Röhren', 'sky' => 'Himmel'],
+        ],
+        'snake' => [
+            'name' => 'Schlange', 'cover_key' => 'snake', 'icon' => '🐍',
+            'description' => 'Schuppen, Futter und Spielfeld für die Schlange.',
+            'slots' => ['skin' => 'Schlange', 'food' => 'Futter', 'board' => 'Feld'],
+        ],
+        'stack' => [
+            'name' => 'Stack Tower', 'cover_key' => 'stack', 'icon' => '🧱',
+            'description' => 'Blockfarben und Himmel für den Turm.',
+            'slots' => ['blocks' => 'Blöcke', 'sky' => 'Himmel'],
+        ],
+        'sudoku' => [
+            'name' => 'Sudoku', 'cover_key' => 'sudoku', 'icon' => '🧩',
+            'description' => 'Gitter und Zahlen für ruhige Runden.',
+            'slots' => ['grid' => 'Gitter', 'numbers' => 'Zahlen'],
+        ],
+        'g2048' => [
+            'name' => '2048', 'cover_key' => 'g2048', 'icon' => '🔢',
+            'description' => 'Kacheln und Spielfeld für die Zahlenjagd.',
+            'slots' => ['tiles' => 'Kacheln', 'board' => 'Feld'],
+        ],
+        'blockblast' => [
+            'name' => 'Block Blast', 'cover_key' => 'blockblast', 'icon' => '💥',
+            'description' => 'Blockfarben und Hintergrund für das Räumen.',
+            'slots' => ['blocks' => 'Blöcke', 'board' => 'Hintergrund'],
+        ],
+        'blockfill' => [
+            'name' => 'Blockfill', 'cover_key' => 'blockfill', 'icon' => '🧱',
+            'description' => 'Steine und Brett für die Linie.',
+            'slots' => ['blocks' => 'Steine', 'board' => 'Feld'],
+        ],
+        'maze' => [
+            'name' => 'Labyrinth malen', 'cover_key' => 'maze', 'icon' => '🌀',
+            'description' => 'Wände und Weg für jede Route.',
+            'slots' => ['walls' => 'Wände', 'path' => 'Weg'],
+        ],
+        'meowdoku' => [
+            'name' => 'Kronendoku', 'cover_key' => 'meowdoku', 'icon' => '👑',
+            'description' => 'Brett und Kronen für königliche Logik.',
+            'slots' => ['board' => 'Brett', 'crowns' => 'Kronen'],
+        ],
+        'connect-tracks' => [
+            'name' => 'Gleiswerk', 'cover_key' => 'connect-tracks', 'icon' => '🚆',
+            'description' => 'Gleise und Brett für die perfekte Strecke.',
+            'slots' => ['tracks' => 'Gleise', 'board' => 'Brett'],
+        ],
+        'chess' => [
+            'name' => 'Schach', 'cover_key' => 'chess', 'icon' => '♟️',
+            'description' => 'Brett und Figuren für deine Partie.',
+            'slots' => ['board' => 'Brett', 'pieces' => 'Figuren'],
+        ],
+        'connect-four' => [
+            'name' => 'Vier gewinnt', 'cover_key' => 'connect-four', 'icon' => '🔴',
+            'description' => 'Brett und Steine für die Viererreihe.',
+            'slots' => ['board' => 'Brett', 'tokens' => 'Steine'],
+        ],
+        'reversi' => [
+            'name' => 'Reversi', 'cover_key' => 'reversi', 'icon' => '⚫',
+            'description' => 'Brett und Scheiben für jede Drehung.',
+            'slots' => ['board' => 'Brett', 'discs' => 'Scheiben'],
+        ],
+        'memory' => [
+            'name' => 'Memory', 'cover_key' => 'memory', 'icon' => '🃏',
+            'description' => 'Karten und Tisch für das Paarfest.',
+            'slots' => ['cards' => 'Karten', 'table' => 'Tisch'],
+        ],
+        'tic-tac-toe' => [
+            'name' => 'Tic-Tac-Toe', 'cover_key' => 'tic-tac-toe', 'icon' => '⭕',
+            'description' => 'Brett und Zeichen für jede Runde.',
+            'slots' => ['board' => 'Brett', 'marks' => 'Zeichen'],
+        ],
+        'wordle' => [
+            'name' => 'Wörtle', 'cover_key' => 'wordle', 'icon' => '🅰️',
+            'description' => 'Kacheln und Tastatur für das Worträtsel.',
+            'slots' => ['tiles' => 'Kacheln', 'keyboard' => 'Tastatur'],
+        ],
+    ];
+}
+
+/**
+ * Alle Spiel-Looks. kind=cosmetic für die bestehende Besitz- und
+ * Ausrüstungslogik. `palette` steuert Canvas-Spiele, `css` die DOM-Spiele.
+ * `flags` sind zusätzliche Schalter (z. B. Regenbogen-Futter).
+ */
+function game_cosmetic_items(): array
+{
+    return [
+        // ------------------------------------------------------------ Flattervogel
+        'flappy_bird_neon' => [
+            'key' => 'flappy_bird_neon', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'bird',
+            'name' => 'Neon-Vogel', 'description' => 'Türkiser Vogel mit pinkem Schnabel.',
+            'price' => 250, 'min_level' => 5, 'icon' => '🐤',
+            'palette' => [
+                'bird_body' => '#67e8f9', 'bird_belly' => '#0891b2',
+                'bird_eye' => '#0b1026', 'bird_beak' => '#f472b6',
+            ],
+        ],
+        'flappy_pipes_neon' => [
+            'key' => 'flappy_pipes_neon', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'pipes',
+            'name' => 'Neon-Röhren', 'description' => 'Violette Röhren mit heller Kante.',
+            'price' => 300, 'min_level' => 7, 'icon' => '🟣',
+            'palette' => ['pipe_body' => '#7c3aed', 'pipe_cap' => '#c4b5fd'],
+        ],
+        'flappy_sky_night' => [
+            'key' => 'flappy_sky_night', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'sky',
+            'name' => 'Nachtflug', 'description' => 'Dunkler Nachthimmel mit tiefblauem Boden.',
+            'price' => 300, 'min_level' => 6, 'icon' => '🌙',
+            'palette' => [
+                'sky_top' => '#020617', 'sky_mid' => '#1e1b4b', 'sky_bottom' => '#312e81',
+                'ground' => '#0b1026', 'ground_edge' => '#4338ca',
+            ],
+        ],
+        'flappy_bird_ember' => [
+            'key' => 'flappy_bird_ember', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'bird',
+            'name' => 'Glut-Vogel', 'description' => 'Belohnung für 50 Röhren in einer Runde.',
+            'price' => 1000, 'min_level' => 1, 'icon' => '🔥',
+            'palette' => [
+                'bird_body' => '#fb923c', 'bird_belly' => '#dc2626',
+                'bird_eye' => '#1c1917', 'bird_beak' => '#fde047',
+            ],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'flappy_50', 'reward_hint' => 'Erfolg „Röhrenlegende“: 50 Röhren in einer Runde',
+        ],
+        'flappy_pipes_gold' => [
+            'key' => 'flappy_pipes_gold', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'pipes',
+            'name' => 'Gold-Röhren', 'description' => 'Belohnung für den Sieg im Flattervogel-Boss.',
+            'price' => 1200, 'min_level' => 1, 'icon' => '🏅',
+            'palette' => ['pipe_body' => '#b45309', 'pipe_cap' => '#fde68a'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss_flappy', 'reward_hint' => 'Boss: Flattervogel besiegen',
+        ],
+        'flappy_sky_boss' => [
+            'key' => 'flappy_sky_boss', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'sky',
+            'name' => 'Boss-Himmel', 'description' => 'Roter Boss-Himmel für 100 Röhren im Boss-Modus.',
+            'price' => 1500, 'min_level' => 1, 'icon' => '👹',
+            'palette' => [
+                'sky_top' => '#450a0a', 'sky_mid' => '#7f1d1d', 'sky_bottom' => '#1c1917',
+                'ground' => '#1c1917', 'ground_edge' => '#b91c1c',
+            ],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss100_flappy', 'reward_hint' => 'Boss-Meister: 100 Röhren im Flattervogel-Boss',
+        ],
+
+        // ----------------------------------------------------------------- Schlange
+        'snake_skin_neon' => [
+            'key' => 'snake_skin_neon', 'kind' => 'cosmetic', 'game_key' => 'snake', 'slot' => 'skin',
+            'name' => 'Neon-Schlange', 'description' => 'Cyanfarbene Schlange mit heller Rückenlinie.',
+            'price' => 250, 'min_level' => 5, 'icon' => '🐍',
+            'palette' => [
+                'snake_light' => '#a5f3fc', 'snake_mid' => '#22d3ee', 'snake_dark' => '#0891b2',
+                'snake_head' => '#67e8f9', 'snake_outline' => '#164e63',
+            ],
+        ],
+        'snake_food_berry' => [
+            'key' => 'snake_food_berry', 'kind' => 'cosmetic', 'game_key' => 'snake', 'slot' => 'food',
+            'name' => 'Beeren-Futter', 'description' => 'Pinkes Futter mit grünem Blatt.',
+            'price' => 200, 'min_level' => 4, 'icon' => '🫐',
+            'palette' => [
+                'food_light' => '#fbcfe8', 'food_body' => '#f472b6',
+                'food_dark' => '#9d174d', 'food_stem' => '#78350f', 'food_leaf' => '#4ade80',
+            ],
+        ],
+        'snake_board_moss' => [
+            'key' => 'snake_board_moss', 'kind' => 'cosmetic', 'game_key' => 'snake', 'slot' => 'board',
+            'name' => 'Moos-Feld', 'description' => 'Tiefgrünes Feld mit weichen Linien.',
+            'price' => 250, 'min_level' => 6, 'icon' => '🟩',
+            'palette' => [
+                'board_sky_top' => '#031a0d', 'board_sky_mid' => '#052e16', 'board_sky_bottom' => '#02140a',
+                'board_bg' => 'rgba(2, 24, 12, .94)', 'board_check' => 'rgba(34, 197, 94, .05)',
+                'board_line' => 'rgba(34, 197, 94, .10)', 'board_wall' => 'rgba(34, 197, 94, .45)',
+            ],
+        ],
+        'snake_skin_boss' => [
+            'key' => 'snake_skin_boss', 'kind' => 'cosmetic', 'game_key' => 'snake', 'slot' => 'skin',
+            'name' => 'Boss-Schuppen', 'description' => 'Goldene Schuppen für den Snake-Boss-Sieg.',
+            'price' => 1200, 'min_level' => 1, 'icon' => '👑',
+            'palette' => [
+                'snake_light' => '#fef3c7', 'snake_mid' => '#fbbf24', 'snake_dark' => '#b45309',
+                'snake_head' => '#fde68a', 'snake_outline' => '#78350f',
+            ],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss_snake', 'reward_hint' => 'Boss: Schlange besiegen',
+        ],
+        'snake_food_rainbow' => [
+            'key' => 'snake_food_rainbow', 'kind' => 'cosmetic', 'game_key' => 'snake', 'slot' => 'food',
+            'name' => 'Regenbogen-Futter', 'description' => 'Jedes Futter leuchtet in allen Farben.',
+            'price' => 1000, 'min_level' => 1, 'icon' => '🌈',
+            'palette' => [
+                'food_light' => '#fbcfe8', 'food_body' => '#f472b6',
+                'food_dark' => '#7c3aed', 'food_stem' => '#4c1d95', 'food_leaf' => '#22d3ee',
+            ],
+            'flags' => ['rainbow_food' => true],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'snake_rainbow', 'reward_hint' => 'Erfolg „Regenbogen“: Regenbogen-Frucht sammeln',
+        ],
+
+        // ------------------------------------------------------------- Stack Tower
+        'stack_blocks_sunset' => [
+            'key' => 'stack_blocks_sunset', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'blocks',
+            'name' => 'Sonnenuntergangs-Blöcke', 'description' => 'Warme Blöcke mit goldenem Farbton.',
+            'price' => 250, 'min_level' => 5, 'icon' => '🌇',
+            'palette' => ['block_hue_shift' => 38, 'block_saturation' => 1.08],
+        ],
+        'stack_sky_sunset' => [
+            'key' => 'stack_sky_sunset', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'sky',
+            'name' => 'Abendhimmel', 'description' => 'Orange und rosé statt Blau.',
+            'price' => 250, 'min_level' => 5, 'icon' => '🌅',
+            'palette' => ['sky_inner' => '#fde68a', 'sky_mid' => '#fb923c', 'sky_outer' => '#7c2d12'],
+        ],
+        'stack_blocks_boss' => [
+            'key' => 'stack_blocks_boss', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'blocks',
+            'name' => 'Boss-Blöcke', 'description' => 'Violette Blöcke für den Stack-Boss-Sieg.',
+            'price' => 1200, 'min_level' => 1, 'icon' => '👹',
+            'palette' => ['block_hue_shift' => 300, 'block_saturation' => 1.2],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss_stack', 'reward_hint' => 'Boss: Stack Tower besiegen',
+        ],
+        'stack_sky_dawn' => [
+            'key' => 'stack_sky_dawn', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'sky',
+            'name' => 'Wolken-Himmel', 'description' => 'Belohnung für 25 Blöcke in einer Runde.',
+            'price' => 900, 'min_level' => 1, 'icon' => '☁️',
+            'palette' => ['sky_inner' => '#f8fafc', 'sky_mid' => '#93c5fd', 'sky_outer' => '#1d4ed8'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'stack_25', 'reward_hint' => 'Erfolg „Wolkenkratzer“: 25 Blöcke in einer Runde',
+        ],
+
+        // ------------------------------------------------------------------- Sudoku
+        'sudoku_grid_parchment' => [
+            'key' => 'sudoku_grid_parchment', 'kind' => 'cosmetic', 'game_key' => 'sudoku', 'slot' => 'grid',
+            'name' => 'Papier-Gitter', 'description' => 'Warmes Papier mit weichen Trennlinien.',
+            'price' => 200, 'min_level' => 4, 'icon' => '📜',
+            'css' => [
+                'board-bg' => '#f5f0e1', 'board-surface' => '#fffdf5', 'board-line' => '#c8b89a',
+                'accent' => '#111827', 'accent-2' => '#1d4ed8',
+            ],
+        ],
+        'sudoku_numbers_ink' => [
+            'key' => 'sudoku_numbers_ink', 'kind' => 'cosmetic', 'game_key' => 'sudoku', 'slot' => 'numbers',
+            'name' => 'Tinten-Zahlen', 'description' => 'Tiefblaue Zahlen auf hellem, kühlem Papier.',
+            'price' => 250, 'min_level' => 6, 'icon' => '🖋️',
+            'css' => [
+                'board-bg' => '#e8eef9', 'board-surface' => '#f8fbff', 'board-line' => '#a9bdd9',
+                'accent' => '#1e3a8a', 'accent-2' => '#1e3a8a',
+            ],
+        ],
+        'sudoku_grid_boss' => [
+            'key' => 'sudoku_grid_boss', 'kind' => 'cosmetic', 'game_key' => 'sudoku', 'slot' => 'grid',
+            'name' => 'Boss-Gitter', 'description' => 'Dunkles Gitter für den Sudoku-Boss-Sieg.',
+            'price' => 1200, 'min_level' => 1, 'icon' => '👹',
+            'css' => ['board-bg' => '#1c1917', 'board-surface' => '#292524', 'board-line' => '#b91c1c'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss_sudoku', 'reward_hint' => 'Boss: Sudoku besiegen',
+        ],
+        'sudoku_numbers_master' => [
+            'key' => 'sudoku_numbers_master', 'kind' => 'cosmetic', 'game_key' => 'sudoku', 'slot' => 'numbers',
+            'name' => 'Meister-Zahlen', 'description' => 'Goldene Zahlen für schwere Sudokus.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🏆',
+            'css' => ['accent' => '#f59e0b', 'accent-2' => '#fbbf24'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'sudoku_hard', 'reward_hint' => 'Erfolg „Sudoku-Meister“: ein schweres Sudoku lösen',
+        ],
+
+        // --------------------------------------------------------------------- 2048
+        'g2048_tiles_candy' => [
+            'key' => 'g2048_tiles_candy', 'kind' => 'cosmetic', 'game_key' => 'g2048', 'slot' => 'tiles',
+            'name' => 'Bonbon-Kacheln', 'description' => 'Rosé und Pink über allen Kacheln.',
+            'price' => 250, 'min_level' => 5, 'icon' => '🍬',
+            'css' => ['tile-filter' => 'hue-rotate(300deg) saturate(1.2)'],
+            'preview' => ['#f9a8d4', '#ec4899', '#fbcfe8'],
+        ],
+        'g2048_board_dusk' => [
+            'key' => 'g2048_board_dusk', 'kind' => 'cosmetic', 'game_key' => 'g2048', 'slot' => 'board',
+            'name' => 'Abendbrett', 'description' => 'Dunkles Blau für das Spielfeld.',
+            'price' => 200, 'min_level' => 4, 'icon' => '🌆',
+            'css' => ['board-bg' => '#1e1b4b', 'board-surface' => '#312e81'],
+        ],
+        'g2048_tiles_gold' => [
+            'key' => 'g2048_tiles_gold', 'kind' => 'cosmetic', 'game_key' => 'g2048', 'slot' => 'tiles',
+            'name' => 'Gold-Kacheln', 'description' => 'Goldener Glanz für die 2048-Kachel.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🟨',
+            'css' => ['tile-filter' => 'sepia(.55) saturate(1.7) hue-rotate(-12deg)'],
+            'preview' => ['#fde68a', '#f59e0b', '#b45309'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 't2048_reach', 'reward_hint' => 'Erfolg „Die 2048-Kachel“: 2048 erreichen',
+        ],
+
+        // --------------------------------------------------------------- Block Blast
+        'blockblast_blocks_night' => [
+            'key' => 'blockblast_blocks_night', 'kind' => 'cosmetic', 'game_key' => 'blockblast', 'slot' => 'blocks',
+            'name' => 'Nacht-Blöcke', 'description' => 'Kühle Blautöne für alle Blöcke.',
+            'price' => 250, 'min_level' => 6, 'icon' => '🌙',
+            'css' => ['block-filter' => 'hue-rotate(210deg) saturate(1.1)'],
+            'preview' => ['#1e3a8a', '#312e81', '#0f172a'],
+        ],
+        'blockblast_board_void' => [
+            'key' => 'blockblast_board_void', 'kind' => 'cosmetic', 'game_key' => 'blockblast', 'slot' => 'board',
+            'name' => 'Leeres Feld', 'description' => 'Tiefer Hintergrund für klare Kontraste.',
+            'price' => 200, 'min_level' => 4, 'icon' => '⬛',
+            'css' => ['board-bg' => '#0b1026', 'board-surface' => '#151a33'],
+        ],
+        'blockblast_blocks_blast' => [
+            'key' => 'blockblast_blocks_blast', 'kind' => 'cosmetic', 'game_key' => 'blockblast', 'slot' => 'blocks',
+            'name' => 'Blitz-Blöcke', 'description' => 'Kräftige Farben für Vierfach-Blasts.',
+            'price' => 900, 'min_level' => 1, 'icon' => '💥',
+            'css' => ['block-filter' => 'saturate(1.8) hue-rotate(-20deg)'],
+            'preview' => ['#fb7185', '#f59e0b', '#22d3ee'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'blast_quad', 'reward_hint' => 'Erfolg „Vierfach-Blast“: 4 Reihen gleichzeitig räumen',
+        ],
+
+        // ----------------------------------------------------------------- Blockfill
+        'blockfill_blocks_paper' => [
+            'key' => 'blockfill_blocks_paper', 'kind' => 'cosmetic', 'game_key' => 'blockfill', 'slot' => 'blocks',
+            'name' => 'Papier-Steine', 'description' => 'Sanfte Steine wie auf altem Papier.',
+            'price' => 200, 'min_level' => 4, 'icon' => '📄',
+            'css' => ['block-filter' => 'sepia(.35) saturate(.85)'],
+            'preview' => ['#e7e5e4', '#d6d3d1', '#a8a29e'],
+        ],
+        'blockfill_board_slate' => [
+            'key' => 'blockfill_board_slate', 'kind' => 'cosmetic', 'game_key' => 'blockfill', 'slot' => 'board',
+            'name' => 'Schieferbrett', 'description' => 'Graues Brett mit ruhiger Fläche.',
+            'price' => 250, 'min_level' => 6, 'icon' => '🪨',
+            'css' => ['board-bg' => '#1e293b', 'board-surface' => '#334155'],
+        ],
+        'blockfill_blocks_perfect' => [
+            'key' => 'blockfill_blocks_perfect', 'kind' => 'cosmetic', 'game_key' => 'blockfill', 'slot' => 'blocks',
+            'name' => 'Perfekt-Steine', 'description' => 'Leuchtende Steine für Runden ohne Hinweis.',
+            'price' => 900, 'min_level' => 1, 'icon' => '✨',
+            'css' => ['block-filter' => 'saturate(1.7) hue-rotate(15deg)'],
+            'preview' => ['#34d399', '#22d3ee', '#a7f3d0'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'blockfill_nohint', 'reward_hint' => 'Erfolg „Ohne Hilfe“: 10 Level ohne Hinweis',
+        ],
+
+        // ----------------------------------------------------------------- Labyrinth
+        'maze_walls_neon' => [
+            'key' => 'maze_walls_neon', 'kind' => 'cosmetic', 'game_key' => 'maze', 'slot' => 'walls',
+            'name' => 'Neon-Wände', 'description' => 'Türkise Wände mit violettem Akzent.',
+            'price' => 250, 'min_level' => 6, 'icon' => '🌀',
+            'css' => ['tile-filter' => 'hue-rotate(160deg) saturate(1.5)'],
+            'preview' => ['#22d3ee', '#a78bfa', '#0f172a'],
+        ],
+        'maze_path_dusk' => [
+            'key' => 'maze_path_dusk', 'kind' => 'cosmetic', 'game_key' => 'maze', 'slot' => 'path',
+            'name' => 'Dämmerweg', 'description' => 'Dunkler Weg mit weichem Blau.',
+            'price' => 200, 'min_level' => 4, 'icon' => '🌌',
+            'css' => ['board-bg' => '#0f172a', 'board-surface' => '#1e293b'],
+        ],
+        'maze_path_stars' => [
+            'key' => 'maze_path_stars', 'kind' => 'cosmetic', 'game_key' => 'maze', 'slot' => 'path',
+            'name' => 'Sternen-Weg', 'description' => 'Goldener Weg für zehn perfekte Labyrinthe.',
+            'price' => 900, 'min_level' => 1, 'icon' => '⭐',
+            'css' => ['tile-filter' => 'hue-rotate(40deg) saturate(1.6)'],
+            'preview' => ['#fbbf24', '#fde68a', '#0f172a'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'maze_perfect', 'reward_hint' => 'Erfolg „Sternenmeister“: 10 Labyrinthe mit 3 Sternen',
+        ],
+
+        // ---------------------------------------------------------------- Kronendoku
+        'meowdoku_board_royal' => [
+            'key' => 'meowdoku_board_royal', 'kind' => 'cosmetic', 'game_key' => 'meowdoku', 'slot' => 'board',
+            'name' => 'Königsblau', 'description' => 'Blauer Farbton über allen Regionen.',
+            'price' => 300, 'min_level' => 7, 'icon' => '👑',
+            'css' => ['board-bg' => '#0b1226', 'board-filter' => 'hue-rotate(35deg) saturate(1.15)'],
+        ],
+        'meowdoku_crowns_gold' => [
+            'key' => 'meowdoku_crowns_gold', 'kind' => 'cosmetic', 'game_key' => 'meowdoku', 'slot' => 'crowns',
+            'name' => 'Gold-Kronen', 'description' => 'Warme Goldtöne für Brett und Kronen.',
+            'price' => 250, 'min_level' => 6, 'icon' => '🌟',
+            'css' => ['crown-filter' => 'sepia(.35) saturate(1.5)'],
+            'preview' => ['#fbbf24', '#fde68a', '#b45309'],
+        ],
+        'meowdoku_board_perfect' => [
+            'key' => 'meowdoku_board_perfect', 'kind' => 'cosmetic', 'game_key' => 'meowdoku', 'slot' => 'board',
+            'name' => 'Makellos-Brett', 'description' => 'Smaragdgrüne Regionen für fehlerfreie Runden.',
+            'price' => 900, 'min_level' => 1, 'icon' => '💎',
+            'css' => ['board-bg' => '#02140f', 'board-filter' => 'hue-rotate(-25deg) saturate(1.3)'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'meowdoku_perfect', 'reward_hint' => 'Erfolg „Makellos“: ein Kronendoku ohne Herzverlust',
+        ],
+
+        // ----------------------------------------------------------------- Gleiswerk
+        'connect_tracks_tracks_night' => [
+            'key' => 'connect_tracks_tracks_night', 'kind' => 'cosmetic', 'game_key' => 'connect-tracks', 'slot' => 'tracks',
+            'name' => 'Nachtgleise', 'description' => 'Goldene Gleise auf dunklem Feld.',
+            'price' => 250, 'min_level' => 6, 'icon' => '🚆',
+            'css' => ['track' => '#f59e0b', 'track-alt' => '#fbbf24', 'track-given' => '#38bdf8'],
+        ],
+        'connect_tracks_board_dusk' => [
+            'key' => 'connect_tracks_board_dusk', 'kind' => 'cosmetic', 'game_key' => 'connect-tracks', 'slot' => 'board',
+            'name' => 'Dämmerbrett', 'description' => 'Dunkles Brett mit kühlen Zellen.',
+            'price' => 200, 'min_level' => 4, 'icon' => '🌆',
+            'css' => ['board-bg' => '#0f172a', 'cell-bg' => '#1e293b'],
+        ],
+        'connect_tracks_tracks_perfect' => [
+            'key' => 'connect_tracks_tracks_perfect', 'kind' => 'cosmetic', 'game_key' => 'connect-tracks', 'slot' => 'tracks',
+            'name' => 'Perfekte Gleise', 'description' => 'Türkis und Violett für fehlerfreie Strecken.',
+            'price' => 900, 'min_level' => 1, 'icon' => '✨',
+            'css' => ['track' => '#22d3ee', 'track-alt' => '#a78bfa', 'track-given' => '#f0abfc'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'connect_tracks_perfect', 'reward_hint' => 'Erfolg „Makellose Strecke“: ohne Fehler und Reset',
+        ],
+
+        // -------------------------------------------------------------------- Schach
+        'chess_board_tournament' => [
+            'key' => 'chess_board_tournament', 'kind' => 'cosmetic', 'game_key' => 'chess', 'slot' => 'board',
+            'name' => 'Turnierbrett', 'description' => 'Grün und Creme wie auf einem Turnierbrett.',
+            'price' => 300, 'min_level' => 7, 'icon' => '♟️',
+            'css' => ['square-light' => '#eeeed2', 'square-dark' => '#769656'],
+        ],
+        'chess_pieces_marble' => [
+            'key' => 'chess_pieces_marble', 'kind' => 'cosmetic', 'game_key' => 'chess', 'slot' => 'pieces',
+            'name' => 'Marmor-Figuren', 'description' => 'Graue Figuren mit klaren Konturen.',
+            'price' => 300, 'min_level' => 7, 'icon' => '🗿',
+            'css' => ['piece-filter' => 'grayscale(1) contrast(1.08)'],
+            'preview' => ['#e5e7eb', '#9ca3af', '#374151'],
+        ],
+        'chess_pieces_stockfish' => [
+            'key' => 'chess_pieces_stockfish', 'kind' => 'cosmetic', 'game_key' => 'chess', 'slot' => 'pieces',
+            'name' => 'Stockfish-Figuren', 'description' => 'Bronzene Figuren für Siege gegen die KI.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🤖',
+            'css' => ['piece-filter' => 'sepia(.5) saturate(1.5) hue-rotate(-10deg)'],
+            'preview' => ['#d97706', '#fbbf24', '#78350f'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'chess_hard', 'reward_hint' => 'Erfolg „Stockfish-Bezwinger“: Schach auf Schwer gewinnen',
+        ],
+
+        // --------------------------------------------------------------- Vier gewinnt
+        'connect_four_tokens_glow' => [
+            'key' => 'connect_four_tokens_glow', 'kind' => 'cosmetic', 'game_key' => 'connect-four', 'slot' => 'tokens',
+            'name' => 'Glow-Steine', 'description' => 'Türkis und Pink für beide Seiten.',
+            'price' => 250, 'min_level' => 6, 'icon' => '🔵',
+            'css' => ['cf-x' => '#22d3ee', 'cf-o' => '#f472b6'],
+        ],
+        'connect_four_board_deep' => [
+            'key' => 'connect_four_board_deep', 'kind' => 'cosmetic', 'game_key' => 'connect-four', 'slot' => 'board',
+            'name' => 'Tiefes Blau', 'description' => 'Dunkelblaues Brett mit klaren Fächern.',
+            'price' => 200, 'min_level' => 4, 'icon' => '🌊',
+            'css' => ['cf-board' => '#0b1f3a', 'cf-board-2' => '#12315a'],
+        ],
+        'connect_four_tokens_ai' => [
+            'key' => 'connect_four_tokens_ai', 'kind' => 'cosmetic', 'game_key' => 'connect-four', 'slot' => 'tokens',
+            'name' => 'KI-Steine', 'description' => 'Violette und rote Steine für Siege auf Schwer.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🤖',
+            'css' => ['cf-x' => '#a78bfa', 'cf-o' => '#f87171'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'connect_four_hard', 'reward_hint' => 'Erfolg „KI-Besieger (Vier gewinnt)“: auf Schwer gewinnen',
+        ],
+
+        // ------------------------------------------------------------------- Reversi
+        'reversi_board_ice' => [
+            'key' => 'reversi_board_ice', 'kind' => 'cosmetic', 'game_key' => 'reversi', 'slot' => 'board',
+            'name' => 'Eisbrett', 'description' => 'Kühles Blau für Brett und Linien.',
+            'price' => 250, 'min_level' => 6, 'icon' => '❄️',
+            'css' => ['rv-board' => '#1e3a5f', 'rv-board-dark' => '#152a47'],
+        ],
+        'reversi_discs_ember' => [
+            'key' => 'reversi_discs_ember', 'kind' => 'cosmetic', 'game_key' => 'reversi', 'slot' => 'discs',
+            'name' => 'Glut-Scheiben', 'description' => 'Warme Scheiben mit Kontrast.',
+            'price' => 200, 'min_level' => 4, 'icon' => '🔥',
+            'css' => ['rv-black' => '#7f1d1d', 'rv-white' => '#fed7aa'],
+        ],
+        'reversi_discs_ai' => [
+            'key' => 'reversi_discs_ai', 'kind' => 'cosmetic', 'game_key' => 'reversi', 'slot' => 'discs',
+            'name' => 'KI-Scheiben', 'description' => 'Violette und helle Scheiben für Siege auf Schwer.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🤖',
+            'css' => ['rv-black' => '#4c1d95', 'rv-white' => '#a78bfa'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'reversi_hard', 'reward_hint' => 'Erfolg „KI auf dem Brett“: Reversi auf Schwer gewinnen',
+        ],
+
+        // -------------------------------------------------------------------- Memory
+        'memory_cards_space' => [
+            'key' => 'memory_cards_space', 'kind' => 'cosmetic', 'game_key' => 'memory', 'slot' => 'cards',
+            'name' => 'Weltraum-Karten', 'description' => 'Dunkle Karten mit violettem Rand.',
+            'price' => 250, 'min_level' => 6, 'icon' => '🪐',
+            'css' => ['card-back' => '#1e1b4b', 'card-edge' => '#a78bfa'],
+        ],
+        'memory_table_night' => [
+            'key' => 'memory_table_night', 'kind' => 'cosmetic', 'game_key' => 'memory', 'slot' => 'table',
+            'name' => 'Nachttisch', 'description' => 'Dunkler Tisch für ruhige Paare.',
+            'price' => 200, 'min_level' => 4, 'icon' => '🌙',
+            'css' => ['table-bg' => '#0b1026', 'table-surface' => '#151a33'],
+        ],
+        'memory_cards_elephant' => [
+            'key' => 'memory_cards_elephant', 'kind' => 'cosmetic', 'game_key' => 'memory', 'slot' => 'cards',
+            'name' => 'Elefanten-Karten', 'description' => 'Grüne Karten mit goldenem Rand.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🐘',
+            'css' => ['card-back' => '#065f46', 'card-edge' => '#fbbf24'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'memory_hard', 'reward_hint' => 'Erfolg „Elefantengedächtnis“: Memory auf Schwer lösen',
+        ],
+
+        // --------------------------------------------------------------- Tic-Tac-Toe
+        'tic_tac_toe_marks_chalk' => [
+            'key' => 'tic_tac_toe_marks_chalk', 'kind' => 'cosmetic', 'game_key' => 'tic-tac-toe', 'slot' => 'marks',
+            'name' => 'Kreidezeichen', 'description' => 'Helle Kreide für X und O.',
+            'price' => 200, 'min_level' => 4, 'icon' => '🖍️',
+            'css' => ['mark-x' => '#f8fafc', 'mark-o' => '#fbbf24'],
+        ],
+        'tic_tac_toe_board_mint' => [
+            'key' => 'tic_tac_toe_board_mint', 'kind' => 'cosmetic', 'game_key' => 'tic-tac-toe', 'slot' => 'board',
+            'name' => 'Minzbrett', 'description' => 'Dunkles Grün mit frischer Kante.',
+            'price' => 250, 'min_level' => 6, 'icon' => '🌿',
+            'css' => ['board-bg' => '#042f2e', 'board-surface' => '#064e3b', 'line' => '#10b981'],
+        ],
+        'tic_tac_toe_marks_ai' => [
+            'key' => 'tic_tac_toe_marks_ai', 'kind' => 'cosmetic', 'game_key' => 'tic-tac-toe', 'slot' => 'marks',
+            'name' => 'KI-Zeichen', 'description' => 'Pink und Cyan für Siege gegen die KI.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🤖',
+            'css' => ['mark-x' => '#f472b6', 'mark-o' => '#22d3ee'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'ttt_hard_win', 'reward_hint' => 'Erfolg „KI-Besieger“: Tic-Tac-Toe auf Schwer gewinnen',
+        ],
+
+        // -------------------------------------------------------------------- Wörtle
+        'wordle_tiles_night' => [
+            'key' => 'wordle_tiles_night', 'kind' => 'cosmetic', 'game_key' => 'wordle', 'slot' => 'tiles',
+            'name' => 'Nacht-Kacheln', 'description' => 'Dunkle Kacheln mit kräftigen Zustandsfarben.',
+            'price' => 200, 'min_level' => 4, 'icon' => '🌙',
+            'css' => [
+                'wd-g' => '#15803d', 'wd-y' => '#a16207', 'wd-x' => '#1e293b',
+                'wd-g-text' => '#f8fafc', 'wd-y-text' => '#f8fafc',
+            ],
+        ],
+        'wordle_keyboard_cream' => [
+            'key' => 'wordle_keyboard_cream', 'kind' => 'cosmetic', 'game_key' => 'wordle', 'slot' => 'keyboard',
+            'name' => 'Creme-Tastatur', 'description' => 'Warme Tasten mit dunkler Schrift.',
+            'price' => 250, 'min_level' => 6, 'icon' => '⌨️',
+            'css' => ['key-bg' => '#e7e0cf', 'key-text' => '#292524', 'key-border' => '#c8bfa9'],
+        ],
+        'wordle_tiles_direct' => [
+            'key' => 'wordle_tiles_direct', 'kind' => 'cosmetic', 'game_key' => 'wordle', 'slot' => 'tiles',
+            'name' => 'Direkttreffer-Kacheln', 'description' => 'Goldene Kacheln für das Wort im ersten Versuch.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🎯',
+            'css' => ['wd-g' => '#facc15', 'wd-y' => '#fb923c', 'wd-x' => '#292524'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'wordle_one', 'reward_hint' => 'Erfolg „Direkttreffer“: Wörtle im ersten Versuch lösen',
+        ],
+    ];
+}
+
+/** Sets der Spiel-Looks. Jedes Set enthält nur kaufbare Teile eines Spiels. */
+function game_cosmetic_sets(): array
+{
+    return [
+        'set_flappy_night' => [
+            'key' => 'set_flappy_night', 'kind' => 'set', 'game_key' => 'flappy',
+            'name' => 'Nachtflug-Set', 'description' => 'Neon-Vogel, Neon-Röhren und Nachtflug zusammen.',
+            'discount' => 150, 'icon' => '🌙',
+            'items' => ['flappy_bird_neon', 'flappy_pipes_neon', 'flappy_sky_night'],
+        ],
+        'set_snake_neon' => [
+            'key' => 'set_snake_neon', 'kind' => 'set', 'game_key' => 'snake',
+            'name' => 'Neon-Set', 'description' => 'Neon-Schlange, Beeren-Futter und Moos-Feld.',
+            'discount' => 110, 'icon' => '🐍',
+            'items' => ['snake_skin_neon', 'snake_food_berry', 'snake_board_moss'],
+        ],
+        'set_stack_sunset' => [
+            'key' => 'set_stack_sunset', 'kind' => 'set', 'game_key' => 'stack',
+            'name' => 'Sonnenuntergang-Set', 'description' => 'Warme Blöcke und Abendhimmel.',
+            'discount' => 80, 'icon' => '🌇',
+            'items' => ['stack_blocks_sunset', 'stack_sky_sunset'],
+        ],
+        'set_sudoku_paper' => [
+            'key' => 'set_sudoku_paper', 'kind' => 'set', 'game_key' => 'sudoku',
+            'name' => 'Papier & Tinte', 'description' => 'Papier-Gitter und Tinten-Zahlen.',
+            'discount' => 80, 'icon' => '📜',
+            'items' => ['sudoku_grid_parchment', 'sudoku_numbers_ink'],
+        ],
+        'set_g2048_candy' => [
+            'key' => 'set_g2048_candy', 'kind' => 'set', 'game_key' => 'g2048',
+            'name' => 'Bonbon-Set', 'description' => 'Bonbon-Kacheln und Abendbrett.',
+            'discount' => 80, 'icon' => '🍬',
+            'items' => ['g2048_tiles_candy', 'g2048_board_dusk'],
+        ],
+        'set_blockblast_night' => [
+            'key' => 'set_blockblast_night', 'kind' => 'set', 'game_key' => 'blockblast',
+            'name' => 'Nacht-Set', 'description' => 'Nacht-Blöcke und leeres Feld.',
+            'discount' => 80, 'icon' => '🌙',
+            'items' => ['blockblast_blocks_night', 'blockblast_board_void'],
+        ],
+        'set_blockfill_paper' => [
+            'key' => 'set_blockfill_paper', 'kind' => 'set', 'game_key' => 'blockfill',
+            'name' => 'Papier-Set', 'description' => 'Papier-Steine und Schieferbrett.',
+            'discount' => 80, 'icon' => '📄',
+            'items' => ['blockfill_blocks_paper', 'blockfill_board_slate'],
+        ],
+        'set_maze_neon' => [
+            'key' => 'set_maze_neon', 'kind' => 'set', 'game_key' => 'maze',
+            'name' => 'Neon-Labyrinth', 'description' => 'Neon-Wände und Dämmerweg.',
+            'discount' => 80, 'icon' => '🌀',
+            'items' => ['maze_walls_neon', 'maze_path_dusk'],
+        ],
+        'set_meowdoku_royal' => [
+            'key' => 'set_meowdoku_royal', 'kind' => 'set', 'game_key' => 'meowdoku',
+            'name' => 'Königlich-Set', 'description' => 'Königsblau und Gold-Kronen.',
+            'discount' => 85, 'icon' => '👑',
+            'items' => ['meowdoku_board_royal', 'meowdoku_crowns_gold'],
+        ],
+        'set_connect_tracks_night' => [
+            'key' => 'set_connect_tracks_night', 'kind' => 'set', 'game_key' => 'connect-tracks',
+            'name' => 'Nachtzug-Set', 'description' => 'Nachtgleise und Dämmerbrett.',
+            'discount' => 80, 'icon' => '🚆',
+            'items' => ['connect_tracks_tracks_night', 'connect_tracks_board_dusk'],
+        ],
+        'set_chess_tournament' => [
+            'key' => 'set_chess_tournament', 'kind' => 'set', 'game_key' => 'chess',
+            'name' => 'Turnier-Set', 'description' => 'Turnierbrett und Marmor-Figuren.',
+            'discount' => 100, 'icon' => '♟️',
+            'items' => ['chess_board_tournament', 'chess_pieces_marble'],
+        ],
+        'set_connect_four_glow' => [
+            'key' => 'set_connect_four_glow', 'kind' => 'set', 'game_key' => 'connect-four',
+            'name' => 'Glow-Set', 'description' => 'Glow-Steine und tiefes Blau.',
+            'discount' => 80, 'icon' => '🔵',
+            'items' => ['connect_four_tokens_glow', 'connect_four_board_deep'],
+        ],
+        'set_reversi_ice' => [
+            'key' => 'set_reversi_ice', 'kind' => 'set', 'game_key' => 'reversi',
+            'name' => 'Eis-Set', 'description' => 'Eisbrett und Glut-Scheiben.',
+            'discount' => 80, 'icon' => '❄️',
+            'items' => ['reversi_board_ice', 'reversi_discs_ember'],
+        ],
+        'set_memory_space' => [
+            'key' => 'set_memory_space', 'kind' => 'set', 'game_key' => 'memory',
+            'name' => 'Weltraum-Set', 'description' => 'Weltraum-Karten und Nachttisch.',
+            'discount' => 80, 'icon' => '🪐',
+            'items' => ['memory_cards_space', 'memory_table_night'],
+        ],
+        'set_tic_tac_toe_chalk' => [
+            'key' => 'set_tic_tac_toe_chalk', 'kind' => 'set', 'game_key' => 'tic-tac-toe',
+            'name' => 'Kreide-Set', 'description' => 'Kreidezeichen und Minzbrett.',
+            'discount' => 80, 'icon' => '🖍️',
+            'items' => ['tic_tac_toe_marks_chalk', 'tic_tac_toe_board_mint'],
+        ],
+        'set_wordle_night' => [
+            'key' => 'set_wordle_night', 'kind' => 'set', 'game_key' => 'wordle',
+            'name' => 'Nacht-Set', 'description' => 'Nacht-Kacheln und Creme-Tastatur.',
+            'discount' => 80, 'icon' => '🌙',
+            'items' => ['wordle_tiles_night', 'wordle_keyboard_cream'],
+        ],
+    ];
+}
+
+/** Ausrüstungs-Slot eines Artikels: global heißt er wie der Slot, im Spiel game.slot. */
+function game_cosmetic_slot_key(array $item): string
+{
+    $gameKey = trim((string)($item['game_key'] ?? ''));
+    $slot = trim((string)($item['slot'] ?? ''));
+    if ($gameKey === '' || $slot === '') return $slot;
+    return $gameKey . '.' . $slot;
+}
+
+/** Alle Looks eines Spiels, optional ohne verdiente Artikel. */
+function game_cosmetic_items_for_game(string $gameKey, bool $includeEarned = true): array
+{
+    $out = [];
+    foreach (game_cosmetic_items() as $key => $item) {
+        if ((string)($item['game_key'] ?? '') !== $gameKey) continue;
+        if (!$includeEarned && !empty($item['earned_only'])) continue;
+        $effective = store_static_item((string)$key);
+        $out[(string)$key] = $effective ?? $item;
+    }
+    return $out;
+}
+
+/** Nur verdiente Looks eines Spiels. */
+function game_cosmetic_earned_items(string $gameKey): array
+{
+    $out = [];
+    foreach (game_cosmetic_items_for_game($gameKey, true) as $key => $item) {
+        if (!empty($item['earned_only'])) $out[(string)$key] = $item;
+    }
+    return $out;
+}
+
+/** Sets eines Spiels mit aufgelösten Teilen. */
+function game_cosmetic_sets_for_game(string $gameKey): array
+{
+    $out = [];
+    foreach (array_keys(game_cosmetic_sets()) as $setKey) {
+        $set = store_set_item((string)$setKey);
+        if ($set !== null && (string)($set['game_key'] ?? '') === $gameKey) {
+            $out[(string)$setKey] = $set;
+        }
+    }
+    return $out;
+}
+
+/** Effektive Looks eines Nutzers: nur ausgerüstete und besessene Artikel. */
+function game_cosmetic_state(string $gameKey, ?int $userId = null): array
+{
+    $state = ['palette' => [], 'css' => [], 'flags' => []];
+    if ($userId === null) {
+        $user = current_user();
+        $userId = $user ? (int)$user['id'] : 0;
+    }
+    if ($userId <= 0) return $state;
+
+    $equipped = store_equipped((int)$userId);
+    if (!$equipped) return $state;
+    $ownedKeys = array_fill_keys(array_keys(store_owned((int)$userId, 'cosmetic')), true);
+
+    foreach (game_cosmetic_items_for_game($gameKey, true) as $key => $item) {
+        $slotKey = game_cosmetic_slot_key($item);
+        if ($slotKey === '' || (($equipped[$slotKey] ?? '') !== $key)) continue;
+        if (!isset($ownedKeys[(string)$key])) continue;
+        foreach ((array)($item['palette'] ?? []) as $name => $value) {
+            if (preg_match('/^[a-z0-9_]+$/', (string)$name) === 1) {
+                $state['palette'][(string)$name] = $value;
+            }
+        }
+        foreach ((array)($item['css'] ?? []) as $name => $value) {
+            if (preg_match('/^[a-z0-9-]+$/', (string)$name) === 1) {
+                $state['css'][(string)$name] = $value;
+            }
+        }
+        foreach ((array)($item['flags'] ?? []) as $name => $value) {
+            if (preg_match('/^[a-z0-9_]+$/', (string)$name) === 1) {
+                $state['flags'][(string)$name] = $value;
+            }
+        }
+    }
+    return $state;
+}
+
+/** CSS-Variablen aus den Look-Farben; nur harmlose Werte. */
+function game_cosmetic_style(array $css): string
+{
+    $out = '';
+    foreach ($css as $name => $value) {
+        if (preg_match('/^[a-z0-9-]+$/', (string)$name) !== 1) continue;
+        if (!is_scalar($value)) continue;
+        $text = (string)$value;
+        if (preg_match('/^[#a-zA-Z0-9(),.%\s-]+$/', $text) !== 1) continue;
+        $out .= '--look-' . $name . ':' . $text . ';';
+    }
+    return $out;
+}
+
+/** Attribute für das Wurzelelement einer Spielseite. */
+function game_cosmetic_attrs(string $gameKey, ?int $userId = null): string
+{
+    $state = game_cosmetic_state($gameKey, $userId);
+    $attrs = ' data-look-game="' . e($gameKey) . '"';
+    $json = $state['palette'];
+    foreach ($state['flags'] as $name => $value) $json[$name] = $value;
+    if ($json) {
+        $encoded = json_encode($json, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $attrs .= ' data-looks="' . e((string)$encoded) . '"';
+    }
+    $style = game_cosmetic_style($state['css']);
+    if ($style !== '') $attrs .= ' style="' . e($style) . '"';
+    return $attrs;
+}
+
+/** Kleiner Link zur Looks-Seite auf jeder Spielseite. */
+function game_cosmetic_link(string $gameKey): string
+{
+    if (!isset(game_cosmetic_games()[$gameKey])) return '';
+    if (!game_cosmetic_items_for_game($gameKey)) return '';
+    $href = url('shop.php?tab=looks#look-' . rawurlencode($gameKey));
+    return '<div class="game-looks-bar"><a class="btn btn-ghost btn-sm" href="' . e($href) . '">'
+        . icon('spark', 12) . ' Looks</a></div>';
+}
+
+/** Kurzer Vorschau-Typ für die Shop-Karte. */
+function game_cosmetic_preview_type(array $item): string
+{
+    $slot = (string)($item['slot'] ?? '');
+    return match ($slot) {
+        'bird' => 'bird', 'pipes' => 'pipes', 'sky' => 'sky',
+        'skin' => 'snake', 'food' => 'food',
+        'blocks' => 'blocks', 'tiles' => 'tiles', 'grid' => 'grid',
+        'numbers' => 'numbers', 'walls' => 'walls', 'path' => 'path',
+        'crowns' => 'crowns', 'tracks' => 'tracks', 'pieces' => 'pieces',
+        'tokens' => 'tokens', 'discs' => 'discs', 'cards' => 'cards',
+        'marks' => 'marks', 'keyboard' => 'keyboard',
+        default => 'board',
+    };
+}
+
+/**
+ * Kleine Vorschau aus den Look-Farben. Keine Bilder, keine Nutzereingabe.
+ * Die Formen liegen in assets/css/style.css (.look-preview-*).
+ */
+function game_cosmetic_preview(array $item): string
+{
+    $colors = [];
+    // Filter-Looks (z. B. Hue-Rotate) haben keine eigenen Farbwerte. Dafür
+    // liefert der Katalog optionale Vorschaufarben.
+    foreach (['preview', 'css', 'palette'] as $field) {
+        foreach ((array)($item[$field] ?? []) as $value) {
+            if (is_string($value) && str_starts_with($value, '#') && !in_array($value, $colors, true)) {
+                $colors[] = $value;
+            }
+        }
+    }
+    $style = '';
+    foreach ($colors as $index => $color) {
+        if ($index >= 3) break;
+        $style .= '--p' . ($index + 1) . ':' . $color . ';';
+    }
+    $type = game_cosmetic_preview_type($item);
+    return '<span class="look-preview look-preview-' . e($type) . '" style="' . e($style) . '" aria-hidden="true">'
+        . '<span class="look-preview-art"></span></span>';
+}
+
+/** Look-Belohnungen eines Erfolgs (neue Spiel-Looks und alte globale Items). */
+function game_cosmetic_reward_keys(string $achKey): array
+{
+    $keys = [];
+    foreach (game_cosmetic_items() as $key => $item) {
+        if (($item['unlock_achievement'] ?? '') === $achKey && !empty($item['earned_only'])) {
+            $keys[] = (string)$key;
+        }
+    }
+    return $keys;
+}

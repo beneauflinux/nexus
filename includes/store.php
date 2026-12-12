@@ -13,6 +13,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/game_cosmetics.php';
+
 const STORE_USERNAME_CHANGE_DEFAULT_PRICE = 500;
 
 // ---------------------------------------------------------------- Katalog
@@ -32,13 +34,13 @@ function store_free_avatar_presets(): array
  * avatar_value ist der Wert, der aus Kompatibilitätsgründen in users.avatar
  * gespeichert wird. Die Item-Schlüssel sind länger und stabil.
  *
- * Künftige Spiel-Cosmetics bekommen zusätzlich `game_key` (z. B. snake oder
- * flappy). Dadurch lassen sie sich später einem Spiel zuordnen, ohne die
- * bestehenden Slots oder Profilseiten umzubauen. Aktuell gibt es bewusst
- * noch keine solchen Artikel; store_cosmetics_for_game() ist die Abfrage
- * dafür.
+ * Spiel-Cosmetics tragen zusätzlich `game_key` (z. B. snake oder flappy).
+ * Dadurch bleiben sie dem jeweiligen Spiel zugeordnet, ohne die bestehenden
+ * Slots oder Profilseiten umzubauen. Die Katalogdaten stehen in
+ * includes/game_cosmetics.php; game_cosmetic_items_for_game() ist die Abfrage
+ * für ein einzelnes Spiel.
  */
-function store_cosmetic_catalog(): array
+function store_global_cosmetic_catalog(): array
 {
     return [
         // ---------------------------------------------------- Avatar-Farben
@@ -251,6 +253,16 @@ function store_cosmetic_catalog(): array
 }
 
 /**
+ * Alle Kosmetik-Artikel: globaler Bestand plus Spiel-Looks.
+ * Spiel-Looks bleiben über store_is_game_cosmetic() aus dem Profil-Editor
+ * und aus store_global_catalog() heraus.
+ */
+function store_cosmetic_catalog(): array
+{
+    return store_global_cosmetic_catalog() + game_cosmetic_items();
+}
+
+/**
  * Themen-Sets aus dem statischen Kosmetik-Katalog.
  *
  * `discount` ist der feste Rabatt. Der Setpreis wird aus dem aktuellen Wert
@@ -261,7 +273,7 @@ function store_cosmetic_catalog(): array
  * Kosmetik-Artikel frei. Bereits besessene Teile werden mit ihrem Einzelpreis
  * angerechnet. So kostet das Vervollständigen nie mehr als der Setpreis.
  */
-function store_set_catalog(): array
+function store_global_set_catalog(): array
 {
     return [
         'set_copper' => [
@@ -281,6 +293,12 @@ function store_set_catalog(): array
             'icon' => '🌌',
         ],
     ];
+}
+
+/** Alle Sets: globale Profil-Sets plus Spiel-Sets. */
+function store_set_catalog(): array
+{
+    return store_global_set_catalog() + game_cosmetic_sets();
 }
 
 /** Verbrauchsgüter (Tipp-Pakete). */
@@ -433,11 +451,27 @@ function store_is_game_cosmetic(array $item): bool
 }
 
 /**
+ * Gemeinsames Zugriffsgate für Spiel-Looks und Spiel-Sets.
+ * Gibt null zurück, wenn der Artikel keinem Spiel gehört oder das Spiel
+ * freigeschaltet ist; sonst die Fehlermeldung für Kauf und Ausrüsten.
+ */
+function store_game_look_access_error(int $userId, array $item): ?string
+{
+    if (!in_array((string)($item['kind'] ?? ''), ['cosmetic', 'set'], true)) return null;
+    $gameKey = trim((string)($item['game_key'] ?? ''));
+    if ($gameKey === '') return null;
+    $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
+    if (!$game) return 'Dieses Spiel ist nicht mehr verfügbar.';
+    if (!store_game_unlocked($userId, $game)) return 'Schalte zuerst das Spiel frei.';
+    return null;
+}
+
+/**
  * Global sichtbare Artikel: Spiel-Cosmetics bleiben draußen.
  *
  * Dadurch können künftige Snake-/Flattervogel-Items nicht versehentlich im
  * allgemeinen Shop oder im Profil-Editor auftauchen. Die Spielseite lädt sie
- * gezielt über store_cosmetics_for_game().
+ * gezielt über game_cosmetic_items_for_game().
  */
 function store_global_catalog(): array
 {
@@ -445,25 +479,6 @@ function store_global_catalog(): array
     foreach (store_static_catalog() as $key => $item) {
         if (store_is_game_cosmetic($item)) continue;
         $out[$key] = $item;
-    }
-    return $out;
-}
-
-/**
- * Künftige Spiel-Cosmetics: Artikel mit gesetztem game_key.
- *
- * Noch absichtlich ohne Einträge. Sobald z. B. ein Snake-Skin dazukommt,
- * reicht `game_key => 'snake'` im Katalog; die Spielseite kann die Artikel
- * über diese Funktion laden, ohne den globalen Profil-Editor zu verändern.
- */
-function store_cosmetics_for_game(string $gameKey): array
-{
-    if ($gameKey === '') return [];
-    $out = [];
-    foreach (store_static_catalog() as $key => $item) {
-        if (($item['kind'] ?? '') === 'cosmetic' && (string)($item['game_key'] ?? '') === $gameKey) {
-            $out[$key] = $item;
-        }
     }
     return $out;
 }
@@ -483,7 +498,7 @@ function store_earned_cosmetics(): array
 /**
  * Ein Set mit aufgelösten Einzelartikeln und berechneten Werten.
  * Gibt null zurück, wenn ein Teil fehlt, kein Cosmetic ist, verdient wird oder
- * zu einem Spiel gehört. Inaktive Teile bleiben enthalten, setzen aber
+ * zu einem anderen Spiel gehört. Inaktive Teile bleiben enthalten, setzen aber
  * is_active auf false.
  */
 function store_set_item(string $setKey): ?array
@@ -495,12 +510,17 @@ function store_set_item(string $setKey): ?array
     $value = 0;
     $minLevel = 1;
     $active = true;
+    $setGame = (string)($set['game_key'] ?? '');
     foreach ((array)($set['items'] ?? []) as $itemKey) {
         $item = store_static_item((string)$itemKey);
         if ($item === null
             || ($item['kind'] ?? '') !== 'cosmetic'
-            || !empty($item['earned_only'])
-            || store_is_game_cosmetic($item)) {
+            || !empty($item['earned_only'])) {
+            return null;
+        }
+        if ($setGame === '') {
+            if (store_is_game_cosmetic($item)) return null;
+        } elseif ((string)($item['game_key'] ?? '') !== $setGame) {
             return null;
         }
         $items[] = $item;
@@ -530,11 +550,24 @@ function store_set_item(string $setKey): ?array
 function store_active_sets(): array
 {
     $out = [];
-    foreach (array_keys(store_set_catalog()) as $setKey) {
+    foreach (array_keys(store_global_set_catalog()) as $setKey) {
         $set = store_set_item((string)$setKey);
         if ($set !== null && $set['is_active']) {
             $out[(string)$setKey] = $set;
         }
+    }
+    return $out;
+}
+
+/** Sets eines Spiels oder alle Spiel-Sets (ohne globale Profil-Sets). */
+function store_active_game_sets(?string $gameKey = null): array
+{
+    $out = [];
+    foreach (array_keys(game_cosmetic_sets()) as $setKey) {
+        $set = store_set_item((string)$setKey);
+        if ($set === null || empty($set['is_active'])) continue;
+        if ($gameKey !== null && (string)($set['game_key'] ?? '') !== $gameKey) continue;
+        $out[(string)$setKey] = $set;
     }
     return $out;
 }
@@ -583,6 +616,7 @@ function store_set_purchase_state(int $userId, array $set): array
  */
 function store_cosmetic_preview(array $item): string
 {
+    if (store_is_game_cosmetic($item)) return game_cosmetic_preview($item);
     $slot = (string)($item['slot'] ?? '');
     if ($slot === 'avatar_color') {
         return '<span class="avatar ' . e((string)($item['css_class'] ?? 'a1')) . ' shop-avatar-preview">N</span>';
@@ -911,7 +945,7 @@ function store_available_avatars(int $userId): array
 /** Ausrüsten innerhalb einer laufenden Transaktion. */
 function store_equip_internal(PDO $pdo, int $userId, array $item): void
 {
-    $slot = (string)($item['slot'] ?? '');
+    $slot = game_cosmetic_slot_key($item);
     if ($slot === '' || ($item['kind'] ?? '') !== 'cosmetic') return;
 
     if ($slot === 'avatar_color' && !empty($item['avatar_value'])) {
@@ -937,11 +971,8 @@ function store_buy_entitlement(array $user, string $itemKey): array
     if (!$item || !in_array($item['kind'] ?? '', ['cosmetic', 'game', 'boss'], true)) {
         return ['ok' => false, 'error' => 'Dieser Artikel ist nicht verfügbar.'];
     }
-    if (store_is_game_cosmetic($item)) {
-        return ['ok' => false, 'error' => 'Spiel-Cosmetics sind noch nicht im Verkauf.'];
-    }
     if (!empty($item['earned_only'])) {
-        return ['ok' => false, 'error' => 'Diese Belohnung erhältst du nur über einen Boss-Sieg.'];
+        return ['ok' => false, 'error' => 'Diese Belohnung erhältst du nur über einen Boss-Sieg oder Erfolg.'];
     }
     if (array_key_exists('is_active', $item) && !$item['is_active']) {
         return ['ok' => false, 'error' => 'Dieser Artikel ist derzeit nicht im Verkauf.'];
@@ -953,6 +984,8 @@ function store_buy_entitlement(array $user, string $itemKey): array
     }
 
     $userId = (int)$user['id'];
+    $accessError = store_game_look_access_error($userId, $item);
+    if ($accessError !== null) return ['ok' => false, 'error' => $accessError];
     if (($item['kind'] ?? '') === 'boss' && !empty($item['game_id'])) {
         $bossGame = db_row('SELECT * FROM games WHERE id = ? AND is_active = 1', [(int)$item['game_id']]);
         if (!$bossGame) {
@@ -1021,6 +1054,8 @@ function store_buy_set(array $user, string $setKey): array
     if (store_user_level_by_id($userId) < (int)$set['min_level']) {
         return ['ok' => false, 'error' => 'Dafür brauchst du Level ' . (int)$set['min_level'] . '.'];
     }
+    $accessError = store_game_look_access_error($userId, $set);
+    if ($accessError !== null) return ['ok' => false, 'error' => $accessError];
 
     $pdo = db();
     $pdo->beginTransaction();
@@ -1087,6 +1122,8 @@ function store_equip_set(array $user, string $setKey): array
     }
 
     $userId = (int)$user['id'];
+    $accessError = store_game_look_access_error($userId, $set);
+    if ($accessError !== null) return ['ok' => false, 'error' => $accessError];
     $state = store_set_purchase_state($userId, $set);
     if (!$state['all_owned']) {
         return ['ok' => false, 'error' => 'Dafür fehlen dir noch ' . count($state['missing']) . ' Teile des Sets.'];
@@ -1155,13 +1192,12 @@ function store_equip_cosmetic(array $user, string $itemKey): array
     if (!$item || ($item['kind'] ?? '') !== 'cosmetic') {
         return ['ok' => false, 'error' => 'Dieser Artikel ist nicht ausrüstbar.'];
     }
-    if (store_is_game_cosmetic($item)) {
-        return ['ok' => false, 'error' => 'Spiel-Cosmetics können noch nicht global ausgerüstet werden.'];
-    }
     $userId = (int)$user['id'];
     if (!user_owns($userId, $itemKey)) {
         return ['ok' => false, 'error' => 'Diesen Artikel besitzt du nicht.'];
     }
+    $accessError = store_game_look_access_error($userId, $item);
+    if ($accessError !== null) return ['ok' => false, 'error' => $accessError];
 
     $pdo = db();
     $pdo->beginTransaction();
@@ -1181,7 +1217,20 @@ function store_equip_cosmetic(array $user, string $itemKey): array
 function store_unequip_cosmetic(array $user, string $slot): array
 {
     $valid = ['avatar_color', 'avatar_frame', 'profile_theme', 'title', 'name_effect', 'showcase'];
-    if (!in_array($slot, $valid, true)) return ['ok' => false, 'error' => 'Unbekannter Slot.'];
+    $isGameSlot = preg_match('/^([a-z0-9-]+)\.([a-z0-9_]+)$/', $slot, $slotMatch) === 1;
+    if ($isGameSlot) {
+        $slotItem = null;
+        foreach (game_cosmetic_items() as $candidate) {
+            if ((string)($candidate['game_key'] ?? '') === $slotMatch[1]
+                && (string)($candidate['slot'] ?? '') === $slotMatch[2]) {
+                $slotItem = $candidate;
+                break;
+            }
+        }
+        if ($slotItem === null) return ['ok' => false, 'error' => 'Unbekannter Slot.'];
+    } elseif (!in_array($slot, $valid, true)) {
+        return ['ok' => false, 'error' => 'Unbekannter Slot.'];
+    }
 
     $pdo = db();
     $pdo->beginTransaction();

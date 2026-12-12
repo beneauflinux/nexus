@@ -290,7 +290,7 @@ function auth_aside(): string
             <span class="brand-name">NEXUS <em>ARCADE</em></span>
         </a>
         <div>
-            <h2>Fünfzehn Spiele. Ein Konto.</h2>
+            <h2>Sechzehn Spiele. Ein Konto.</h2>
             <p>Bestwerte, Spielstände und Ranglisten bleiben bei dir – auf jedem Gerät.</p>
         </div>
         <ul class="auth-points">

@@ -38,7 +38,8 @@ page_header([
 ]);
 ?>
 <main>
-  <div class="container game-shell gp-chess">
+  <div class="container game-shell gp-chess" <?= game_cosmetic_attrs($gameKey) ?>>
+    <?= game_cosmetic_link($gameKey) ?>
     <?php if (!current_user()): ?>
     <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong> Punkte, Elo und Erfolge werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>
     <?php endif; ?>

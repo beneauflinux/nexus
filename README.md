@@ -1,20 +1,20 @@
 # NEXUS Arcade
 
-NEXUS Arcade ist eine Browsergaming-Plattform mit fünfzehn Spielen, täglicher Challenge, Erfolgen, Ranglisten und Freundesystem. Sie läuft auf normalem PHP-Webhosting mit MySQL/MariaDB – ohne Composer, Node.js oder Build-Schritt.
+NEXUS Arcade ist eine Browsergaming-Plattform mit sechzehn Spielen, täglicher Challenge, Erfolgen, Ranglisten und Freundesystem. Sie läuft auf normalem PHP-Webhosting mit MySQL/MariaDB – ohne Composer, Node.js oder Build-Schritt.
 
 ## Funktionen
 
-- **Fünfzehn Spiele:** Sudoku, Tic-Tac-Toe (Bot und 1v1), Memory, 2048, Schach (Stockfish-Bot, Bot-Elo, Zeitkontrollen, 1v1 und Elo), Blockfill, Labyrinth malen, Block Blast, Flattervogel, Wörtle, Vier gewinnt, Reversi (Bot und 1v1), Stack Tower, Kronendoku und Gleiswerk.
+- **Sechzehn Spiele:** Sudoku, Tic-Tac-Toe (Bot und 1v1), Memory, 2048, Schach (Stockfish-Bot, Bot-Elo, Zeitkontrollen, 1v1 und Elo), Blockfill, Labyrinth malen, Block Blast, Flattervogel, Snake, Wörtle, Vier gewinnt, Reversi (Bot und 1v1), Stack Tower, Kronendoku und Gleiswerk.
 - **Tägliche Challenge:** ein Versuch pro Tag und Spiel, serverseitiger Seed, drei feste Level bei Blockfill, drei Rätsel bei Kronendoku und Gleiswerk, automatische Wertung nach dem letzten Level, schnellste Serverzeit gewinnt, Tages- und Serienbonus sowie Tagesrangliste.
 - **Erfolge:** 94 Achievements inklusive Daily-, Schach-, Boss- und Minispiel-Erfolgen, XP-Belohnungen und Freischalt-Hinweisen. Flattervogel und Stack Tower laufen im Boss-Modus endlos: 20 Röhren/Blöcke bezwingen den Boss, 100 bringen den Meister-Erfolg. Jeder Boss-Sieg schaltet eine eigene Kosmetik frei; wer alle vier Boss-Ziele schafft (Sudoku sowie 100 Röhren/Blöcke/Futter), erhält zusätzlich den Titel „Boss-Bezwinger“.
 - **Quests:** ein festes tägliches Login-Geschenk ohne Serie plus drei rotierende Tagesziele aus acht; wöchentlich vier rotierende Ziele aus zehn. Fortschritt aus den gespielten Runden, Punkte- und XP-Belohnung zum Abholen im Profil.
 - **Fortschritt:** Punkte, XP, Level, globale, spielbezogene, 7-Tage- und Freundes-Ranglisten sowie persönliche Bestwerte. Die 7-Tage-Rangliste zählt nur Punkte der letzten Woche, damit neue Spieler schneller oben mitspielen.
-- **Shop & Premium:** Punkte-Shop für Kosmetik, Tipp-Marken und Premium-Spiele. Themen-Sets bündeln passende Kosmetik zu einem günstigeren Preis; bereits gekaufte Teile werden beim Vervollständigen angerechnet. Flattervogel schaltet ab Level 5 für 1.000 Punkte frei; ausgegebene Punkte senken nur das Shop-Guthaben, nicht Level oder Rang.
+- **Shop & Premium:** Punkte-Shop für Kosmetik, Tipp-Marken und Premium-Spiele. Themen-Sets bündeln passende Kosmetik zu einem günstigeren Preis; bereits gekaufte Teile werden beim Vervollständigen angerechnet. Der Tab **Spiel-Looks** bietet für jedes der 16 Spiele 2–3 Farbvarianten und ein Set; verdiente Looks gibt es nur über Boss- oder Erfolgs-Keys. Flattervogel schaltet ab Level 5 für 1.000 Punkte frei; ausgegebene Punkte senken nur das Shop-Guthaben, nicht Level oder Rang.
 - **Community:** Spielersuche, Freundschaftsanfragen, Profile und Einladungen zu 1v1-Partien.
 - **Konto & Profil:** Profil mit Kosmetik-Editor für gekaufte Rahmen, Themes, Titel, Namenseffekte und Lieblingsspiel-Pin; Benutzername, E-Mail, Passwort, Newsletter und Privatsphäre liegen gebündelt unter „⚙️ Einstellungen“. E-Mail-Adresse nur mit aktuellem Passwort änderbar; ein bestehendes Newsletter-Abo wird dabei beendet und die alte Adresse aus Abo- und Kampagnendaten entfernt.
 - **Passwort-Reset:** Link per E-Mail, 60 Minuten gültig, einmal verwendbar; in der Datenbank steht nur der Token-Hash.
 - **Newsletter:** Double-Opt-in in den Einstellungen, dauerhaft eingereihte Willkommensmail mit Retry, Abbestelllink in jeder Mail, asynchroner Batch-Versand über einen Plesk-Cron-Worker.
-- **Administration:** Nutzerverwaltung, Newsletter, Nutzungsanalyse, Shop-Einstellungen und System-Check (`check.php`, im Admin unter `/admin/check.php`).
+- **Administration:** Nutzerverwaltung, Newsletter, Nutzungsanalyse, Shop-Einstellungen (inklusive Spiel-Looks pro Spiel) und System-Check (`check.php`, im Admin unter `/admin/check.php`).
 - **PWA:** Manifest und Service Worker für die Installation auf Android und iOS.
 - **Datenschutz:** optionale, widerrufbare Nutzungsanalyse nur mit Einwilligung.
 
@@ -366,7 +366,7 @@ Unter **Admin → 🎛 Shop** lassen sich die Shop-Produkte ohne Codeänderung p
 - **Bosse:** Boss-Modus, Preis und Mindestlevel – nur für Spiele mit echtem Boss-Modus (Sudoku, Flattervogel und Stack Tower).
 - **Kosmetik und Tipp-Pakete:** Preis, Mindestlevel und „Im Verkauf“ jeweils pro Artikel.
 
-Die Spiele- und Boss-Werte stehen in der `games`-Tabelle. Die Boss-Modi für Flattervogel und Stack Tower samt zugehörigen Erfolgen aktiviert `database/migrate-store_6-boss-games.sql`; die Endlosziele und 100er-Erfolge ergänzt `database/migrate-store_7-boss-endless.sql`; den Capstone-Erfolg „Boss-Bezwinger“ und den verdienten Titel `database/migrate-store_8-boss-title.sql`. Für den statischen Katalog speichert `store_catalog_overrides` nur Abweichungen. Der Titel und die neuen Boss-Kosmetik-Rewards werden ausschließlich über Erfolge vergeben; `earned_only` verhindert den Verkauf auch bei einem alten Admin-Override. Eine fehlende Zeile oder `NULL` bei Preis/Level bedeutet Code-Standard, „Standard“ löscht die Anpassung. Dafür `php scripts/migrate.php` ausführen.
+Die Spiele- und Boss-Werte stehen in der `games`-Tabelle. Die Boss-Modi für Flattervogel und Stack Tower samt zugehörigen Erfolgen aktiviert `database/migrate-store_6-boss-games.sql`; die Endlosziele und 100er-Erfolge ergänzt `database/migrate-store_7-boss-endless.sql`; den Capstone-Erfolg „Boss-Bezwinger“ und den verdienten Titel `database/migrate-store_8-boss-title.sql`; die Spiel-Looks samt nachträglicher Vergabe `database/migrate-store_999999-game-cosmetics.sql`. Für den statischen Katalog speichert `store_catalog_overrides` nur Abweichungen. Der Titel und die neuen Boss-Kosmetik-Rewards werden ausschließlich über Erfolge vergeben; `earned_only` verhindert den Verkauf auch bei einem alten Admin-Override. Eine fehlende Zeile oder `NULL` bei Preis/Level bedeutet Code-Standard, „Standard“ löscht die Anpassung. Dafür `php scripts/migrate.php` ausführen.
 
 Änderungen gelten für neue Käufe; bestehende Freischaltungen und ausgerüstete Kosmetik bleiben erhalten. Ein deaktivierter Artikel verschwindet für Nicht-Besitzer aus dem Shop, bleibt aber für Besitzer sichtbar und nutzbar. Preissenkungen erstatten keine Punkte.
 
@@ -374,9 +374,11 @@ Die Spiele- und Boss-Werte stehen in der `games`-Tabelle. Die Boss-Modi für Fla
 
 Sets stehen im Style-Tab über den einzelnen Slots. `store_set_catalog()` enthält die Zusammensetzung und den festen Rabatt; der Setpreis folgt den aktuellen Einzelpreisen. So kann eine Admin-Preisänderung ein Set nie teurer machen als seine Teile. Beim Kauf werden bereits besessene Teile mit ihrem Einzelpreis angerechnet, sodass auch das spätere Vervollständigen den Setrabatt behält. Alle fehlenden Teile werden in einer Transaktion freigeschaltet und direkt ausgerüstet. Sets sind reine Bündel und erzeugen keine eigene Berechtigung. Im Admin-Shop stehen die berechneten Setpreise und der Status schreibgeschützt daneben.
 
-### Geplante Spiel-Cosmetics
+### Spiel-Looks
 
-Für spätere Spiel-Cosmetics (z. B. Flattervogel oder Snake) ist der Katalog vorbereitet: Ein Artikel kann optional `game_key` tragen. `store_cosmetics_for_game('snake')` liefert dann genau diese Artikel. Solche Artikel bleiben aus dem globalen Shop, dem Profil-Editor und den globalen Avatarfarben heraus; die jeweilige Spielseite bindet sie später gezielt ein. Aktuell sind bewusst noch keine Spiel-Cosmetics angelegt.
+`includes/game_cosmetics.php` enthält den Katalog für alle 16 Spiele: 2–3 kaufbare Looks pro Spiel, ein Set mit 15–20 % Rabatt und zusätzliche verdiente Looks. Ein Artikel trägt `game_key` und einen Slot; der Ausrüstungs-Schlüssel lautet `<game_key>.<slot>` (z. B. `flappy.bird`). `game_cosmetic_items_for_game()` und `store_set_item()` liefern nur Teile desselben Spiels. Spiel-Looks bleiben aus dem Profil-Editor und dem globalen Style-Tab heraus und erscheinen ausschließlich im Shop-Tab **Spiel-Looks**.
+
+Canvas-Spiele lesen die Palette aus `data-looks`; die DOM-Spiele erhalten `--look-*`-Variablen und werden über `assets/css/game-looks.css` eingefärbt. `game_cosmetic_attrs()` setzt die Attribute am Wurzelelement, `game_cosmetic_link()` den Looks-Link. Ein Premium-Spiel muss freigeschaltet sein, bevor seine Looks gekauft oder ausgerüstet werden können. Verdiente Looks tragen `earned_only` und `unlock_achievement`; `database/migrate-store_999999-game-cosmetics.sql` erweitert den Slot auf 48 Zeichen und trägt Belohnungen für bereits freigeschaltete Erfolge nach. Die Migration ist wiederholbar.
 
 ### Boss-Belohnungen
 
@@ -396,7 +398,7 @@ Alle Zeitstempel, die **vor** dieser Umstellung geschrieben wurden, stehen desha
 ├── api/            JSON-Endpunkte für Spiele, Daily, Freunde und Einladungen
 ├── assets/         CSS, JavaScript, Icons und PWA-Grafiken
 ├── database/       Kompletter SQL-Dump und Migrationen
-├── games/          Die fünfzehn Spiele (PHP, JavaScript, CSS)
+├── games/          Die sechzehn Spiele (PHP, JavaScript, CSS)
 ├── includes/       Bootstrap, Konfiguration, Auth, Scoring, Achievements
 ├── storage/        Logs und Uploads (nicht öffentlich)
 ├── index.php       Startseite

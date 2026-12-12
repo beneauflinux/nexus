@@ -21,7 +21,9 @@ page_header([
   <main>
   <div class="container game-shell gp-connect-tracks" id="gw-root"
        data-game-key="<?= e($gameKey) ?>"
-       data-daily-levels="<?= (int)$dailyLevels ?>">
+       data-daily-levels="<?= (int)$dailyLevels ?>"
+       <?= game_cosmetic_attrs($gameKey) ?>>
+    <?= game_cosmetic_link($gameKey) ?>
 
     <?php if (!current_user()): ?>
     <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong> Rätsel und Spielstand bleiben lokal auf diesem Gerät; Punkte und Ranglisten gibt es nur mit Konto. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>

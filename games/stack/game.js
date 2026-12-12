@@ -49,6 +49,19 @@
   const BOSS_TARGET = Math.max(0, parseInt(root.getAttribute('data-boss-target') || '0', 10) || 0);
   const BOSS_ELITE = Math.max(0, parseInt(root.getAttribute('data-boss-elite') || '0', 10) || 0);
 
+  // Spiel-Looks: Farbton-Verschiebung und Himmel. Nur Optik.
+  const LOOKS = Object.assign({
+    block_hue_shift: 0, block_saturation: 1,
+    sky_inner: '#5fd0ff', sky_mid: '#2aa7ee', sky_outer: '#0b3d91',
+  }, (function () {
+    try {
+      const parsed = JSON.parse(root.getAttribute('data-looks') || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) { return {}; }
+  })());
+  const hueShift = Number(LOOKS.block_hue_shift) || 0;
+  const blockSat = Math.max(0, Number(LOOKS.block_saturation) || 1);
+
   // Virtuelle Zeichenfläche (die Bühne ist 9:16).
   const VW = 360;
   const VH = 640;
@@ -739,7 +752,10 @@
   function drawBlock(b, index, cam, cx, cz) {
     const y0 = index * S.cfg.block_h;
     const y1 = y0 + S.cfg.block_h;
-    const hue = b.hue;
+    const hue = (Number(b.hue) + hueShift + 360) % 360;
+    const sat1 = Math.round(48 * blockSat);
+    const sat2 = Math.round(52 * blockSat);
+    const sat3 = Math.round(62 * blockSat);
 
     // Linke Seite (z = z1)
     quad([
@@ -747,7 +763,7 @@
       project(b.x1, y0, b.z1, cam, cx, cz),
       project(b.x1, y1, b.z1, cam, cx, cz),
       project(b.x0, y1, b.z1, cam, cx, cz),
-    ], 'hsl(' + hue + ' 48% 32%)');
+    ], 'hsl(' + hue + ' ' + sat1 + '% 32%)');
 
     // Rechte Seite (x = x1)
     quad([
@@ -755,7 +771,7 @@
       project(b.x1, y0, b.z1, cam, cx, cz),
       project(b.x1, y1, b.z1, cam, cx, cz),
       project(b.x1, y1, b.z0, cam, cx, cz),
-    ], 'hsl(' + hue + ' 52% 43%)');
+    ], 'hsl(' + hue + ' ' + sat2 + '% 43%)');
 
     // Deckfläche
     quad([
@@ -763,7 +779,7 @@
       project(b.x1, y1, b.z0, cam, cx, cz),
       project(b.x1, y1, b.z1, cam, cx, cz),
       project(b.x0, y1, b.z1, cam, cx, cz),
-    ], 'hsl(' + hue + ' 62% 64%)');
+    ], 'hsl(' + hue + ' ' + sat3 + '% 64%)');
   }
 
   function drawSky(view) {
@@ -772,9 +788,9 @@
     const radius = Math.max(view.w, view.h) * 0.85;
 
     const g = ctx.createRadialGradient(cx0, cy0, 10, cx0, cy0, radius);
-    g.addColorStop(0, '#5fd0ff');
-    g.addColorStop(0.45, '#2aa7ee');
-    g.addColorStop(1, '#0b3d91');
+    g.addColorStop(0, LOOKS.sky_inner);
+    g.addColorStop(0.45, LOOKS.sky_mid);
+    g.addColorStop(1, LOOKS.sky_outer);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, view.w, view.h);
 

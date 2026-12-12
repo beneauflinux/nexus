@@ -16,6 +16,11 @@ function page_header(array $opts = []): void
     $title = $opts['title'] ?? APP_NAME;
     $nav   = $opts['nav'] ?? (str_contains($_SERVER['REQUEST_URI'] ?? '', '/games/') ? 'games' : '');
     $css   = array_merge(['assets/css/style.css'], $opts['css'] ?? []);
+    // Looks laden nur auf Spielseiten; die Regeln sind dort auf die
+    // bestehenden Spiel-Namespaces begrenzt.
+    if (str_contains((string)($_SERVER['REQUEST_URI'] ?? ''), '/games/')) {
+        $css[] = 'assets/css/game-looks.css';
+    }
     $GLOBALS['page_js'] = $opts['js'] ?? [];
 
     [$lvl] = $user ? level_from_xp((int)$user['total_xp']) : [1];

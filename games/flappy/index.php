@@ -26,7 +26,9 @@ page_header([
        data-game-key="<?= e($gameKey) ?>"
        data-bests="<?= e(json_encode($flappyBests, JSON_UNESCAPED_UNICODE)) ?>"
        data-boss-target="<?= $flappyBossTarget ?>"
-       data-boss-elite="<?= $flappyBossElite ?>">
+       data-boss-elite="<?= $flappyBossElite ?>"
+       <?= game_cosmetic_attrs($gameKey) ?>>
+    <?= game_cosmetic_link($gameKey) ?>
 
     <?php if (is_logged_in() && ($_GET['daily'] ?? '') === '1'): ?>
     <div class="alert alert-info">

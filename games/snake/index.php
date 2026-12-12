@@ -32,7 +32,9 @@ page_header([
        data-bests="<?= e(json_encode($snakeBests, JSON_UNESCAPED_UNICODE)) ?>"
        data-e2e="<?= $snakeE2E ?>"
        data-boss-target="<?= $snakeBossTarget ?>"
-       data-boss-elite="<?= $snakeBossElite ?>">
+       data-boss-elite="<?= $snakeBossElite ?>"
+       <?= game_cosmetic_attrs($gameKey) ?>>
+    <?= game_cosmetic_link($gameKey) ?>
 
     <?php if (!current_user()): ?>
     <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong>

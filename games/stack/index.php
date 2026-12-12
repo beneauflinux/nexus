@@ -26,7 +26,9 @@ page_header([
        data-game-key="<?= e($gameKey) ?>"
        data-bests="<?= e(json_encode($stackBests, JSON_UNESCAPED_UNICODE)) ?>"
        data-boss-target="<?= $stackBossTarget ?>"
-       data-boss-elite="<?= $stackBossElite ?>">
+       data-boss-elite="<?= $stackBossElite ?>"
+       <?= game_cosmetic_attrs($gameKey) ?>>
+    <?= game_cosmetic_link($gameKey) ?>
 
     <?php if (!current_user()): ?>
     <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong>
