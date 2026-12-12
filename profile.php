@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/includes/init.php';
 require_once __DIR__ . '/includes/versus_picker.php';
+require_once __DIR__ . '/includes/leaderboard_week.php';
 
 $me = current_user();
 $param = trim($_GET['u'] ?? '');
@@ -104,6 +105,9 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
 // ---- Daten für das Profil ----
 [$lvl, $xpIn, $xpNeed, $xpPct] = level_from_xp((int)$profile['total_xp']);
 $rank = 1 + (int)db_val('SELECT COUNT(*) FROM user_stats WHERE total_points > ?', [(int)$profile['total_points']]);
+// Rang und Punkte der letzten sieben Tage – dieselbe Wertung wie die
+// Wochenrangliste, auch für neue Spieler ohne große Lebenszeit-Punktzahl.
+$weekRank = lb_week_own((int)$profile['id']);
 
 // ---- Eigene Übersicht: Tages-Challenges, Quests und Spielstände ----
 // Das Profil ist für angemeldete Spieler zugleich die Übersicht; die frühere
@@ -392,6 +396,22 @@ page_header([
                 <span class="scoreline-label">Erfolge</span>
             </div>
         </section>
+
+        <div class="profile-week">
+            <div class="profile-week-info">
+                <span class="profile-week-kicker"><?= icon('calendar', 12) ?> 7-Tage-Rangliste</span>
+                <span class="profile-week-line">
+                    <?php if ($weekRank !== null): ?>
+                    <strong class="profile-week-rank">#<?= nf($weekRank['rank']) ?></strong>
+                    <span class="profile-week-points"><?= nf($weekRank['points']) ?> Punkte in den letzten 7 Tagen</span>
+                    <?php else: ?>
+                    <strong class="profile-week-rank">–</strong>
+                    <span class="profile-week-points">Noch keine Punkte in den letzten 7 Tagen</span>
+                    <?php endif; ?>
+                </span>
+            </div>
+            <a class="btn btn-ghost btn-sm" href="<?= url('leaderboard.php?board=week') ?>">Zur 7-Tage-Rangliste <?= icon('arrow-right', 13) ?></a>
+        </div>
 
         <?php if ($isOwn): ?>
         <p style="text-align:right; margin:-.4rem 0 1rem;">

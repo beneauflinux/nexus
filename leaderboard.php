@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/includes/init.php';
+require_once __DIR__ . '/includes/leaderboard_week.php';
 
 $user = current_user();
 $board = $_GET['board'] ?? 'global';          // global | week | game | friends
@@ -118,69 +119,6 @@ function lb_flappy_bests(): array
         }
     }
     return $bests;
-}
-
-/** SQL-Bedingung für das rollende 7-Tage-Fenster der Punkterangliste. */
-function lb_week_window_sql(): string
-{
-    return 'created_at >= (NOW() - INTERVAL 7 DAY)';
-}
-
-/**
- * Punkte der letzten sieben Tage je Spieler aus dem Punkte-Ledger.
- *
- * Grundlage ist derselbe Ledger wie user_stats.total_points: Spielrunden,
- * Daily, 1v1, Quests und Erfolge. Käufe (negative Buchungen) senken den
- * Wochenwert nicht.
- *
- * @return list<array<string,mixed>>
- */
-function lb_week_rows(): array
-{
-    // Bewusst ohne games_played-Filter: Auch Quest- und Erfolgs-Punkte zählen,
-    // damit neue Spieler sofort in der Wochenwertung auftauchen können.
-    return dbq(
-        'SELECT u.id, u.username, u.avatar,
-                COALESCE(s.level, 1) AS level,
-                SUM(t.delta) AS week_points
-           FROM point_transactions t
-           JOIN users u ON u.id = t.user_id
-      LEFT JOIN user_stats s ON s.user_id = u.id
-          WHERE t.delta > 0
-            AND t.' . lb_week_window_sql() . '
-          GROUP BY u.id, u.username, u.avatar, s.level
-          ORDER BY week_points DESC, u.username
-          LIMIT 100'
-    )->fetchAll();
-}
-
-/**
- * Wochenpunkte und Platz eines Spielers.
- *
- * @return array{points:int,rank:int}|null null = keine Punkte in den letzten 7 Tagen
- */
-function lb_week_own(int $userId): ?array
-{
-    $points = (int)db_val(
-        'SELECT COALESCE(SUM(delta), 0)
-           FROM point_transactions
-          WHERE user_id = ? AND delta > 0
-            AND ' . lb_week_window_sql(),
-        [$userId]
-    );
-    if ($points <= 0) return null;
-
-    $better = (int)db_val(
-        'SELECT COUNT(*) FROM (
-            SELECT user_id, SUM(delta) AS pts
-              FROM point_transactions
-             WHERE delta > 0 AND ' . lb_week_window_sql() . '
-             GROUP BY user_id
-         ) w
-         WHERE w.pts > ?',
-        [$points]
-    );
-    return ['points' => $points, 'rank' => $better + 1];
 }
 
 // ------------------------------------------------------------------ Ranglisten-Daten

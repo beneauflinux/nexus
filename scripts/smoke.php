@@ -4379,11 +4379,17 @@ try {
     $weekHighName = 'sm_' . $weekSuffix . 'wz';
     $weekLowName = 'sm_' . $weekSuffix . 'wa';
     $weekOldName = 'sm_' . $weekSuffix . 'wo';
-    $weekHigh = $weekLow = $weekOld = 0;
+    $weekTieOneName = 'sm_' . $weekSuffix . 't1';
+    $weekTieTwoName = 'sm_' . $weekSuffix . 't2';
+    $weekInactiveName = 'sm_' . $weekSuffix . 'wx';
+    $weekHigh = $weekLow = $weekOld = $weekTieOne = $weekTieTwo = $weekInactive = 0;
     try {
         $weekHigh = smoke_user($weekHighName);
         $weekLow = smoke_user($weekLowName);
         $weekOld = smoke_user($weekOldName);
+        $weekTieOne = smoke_user($weekTieOneName);
+        $weekTieTwo = smoke_user($weekTieTwoName);
+        $weekInactive = smoke_user($weekInactiveName);
 
         // Punktebuchungen und Lebenszeit-Punkte bleiben zusammen stimmig.
         $addWeekPoints = function (int $userId, int $points, int $daysAgo): void {
@@ -4402,6 +4408,12 @@ try {
         // Hohe Lebenszeit-Werte, aber beide Buchungen sind älter als sieben Tage.
         $addWeekPoints($weekHigh, 5000, 9);
         $addWeekPoints($weekOld, 90000, 9);
+        // Gleichstand: Beide haben 800 Punkte, die Reihenfolge kommt vom Namen.
+        $addWeekPoints($weekTieOne, 800, 1);
+        $addWeekPoints($weekTieTwo, 800, 1);
+        // Deaktivierte Konten dürfen weder Rangliste noch Profil-Platz verschieben.
+        $addWeekPoints($weekInactive, 50000, 1);
+        dbq('UPDATE users SET is_active = 0 WHERE id = ?', [$weekInactive]);
 
         // Kauf: Die negative Buchung darf den Wochenwert nicht senken.
         dbq(
@@ -4471,8 +4483,80 @@ try {
             $weekOldLogin && $weekOldResult['code'] === 200
             && strpos($weekOldResult['body'], 'Deine Position') === false,
             $weekOldLogin ? 'HTTP ' . $weekOldResult['code'] : $weekOldClient->error());
+
+        // Profil: Rang und Wochenpunkte sind öffentlich sichtbar.
+        $weekProfilePage = $weekGuest->request('GET', '/profile.php?u=' . urlencode($weekHighName));
+        $weekProfileBlock = '';
+        if (preg_match('~<div class="profile-week">(.*?)</div>~s', $weekProfilePage['body'], $weekProfileMatch)) {
+            $weekProfileBlock = $weekProfileMatch[1];
+        }
+        check('Profil zeigt Rang und Punkte der letzten 7 Tage',
+            $weekProfilePage['code'] === 200
+            && $weekProfileBlock !== ''
+            && strpos($weekProfileBlock, nf(2500)) !== false
+            && strpos($weekProfileBlock, nf(7500)) === false
+            && strpos($weekProfileBlock, 'in den letzten 7 Tagen') !== false
+            && strpos($weekProfilePage['body'], 'leaderboard.php?board=week') !== false,
+            'HTTP ' . $weekProfilePage['code']);
+
+        $weekOldProfile = $weekGuest->request('GET', '/profile.php?u=' . urlencode($weekOldName));
+        $weekOldBlock = '';
+        if (preg_match('~<div class="profile-week">(.*?)</div>~s', $weekOldProfile['body'], $weekOldProfileMatch)) {
+            $weekOldBlock = $weekOldProfileMatch[1];
+        }
+        check('Profil ohne Wochenpunkte zeigt keinen alten Platz',
+            $weekOldProfile['code'] === 200
+            && $weekOldBlock !== ''
+            && strpos($weekOldBlock, 'Noch keine Punkte') !== false
+            && strpos($weekOldBlock, nf(90000)) === false,
+            'HTTP ' . $weekOldProfile['code']);
+
+        // Der Result-Hub bietet die Wochenrangliste nach jeder Runde an.
+        $weekHubSource = (string)@file_get_contents(APP_ROOT . '/assets/js/game-result.js');
+        check('Result-Hub verlinkt die 7-Tage-Rangliste',
+            strpos($weekHubSource, 'leaderboard.php?board=week') !== false
+            && strpos($weekHubSource, '7-Tage-Rangliste') !== false);
+
+        // Profil und Tabellenzeile müssen denselben Platz zeigen – auch bei
+        // Gleichstand und trotz deaktivierter Konten.
+        $weekBoardRank = static function (string $html, string $username): ?int {
+            foreach (preg_split('~</tr>~i', $html) ?: [] as $chunk) {
+                if (strpos($chunk, $username) === false) continue;
+                if (preg_match('~<span>#(\d+)</span>~', $chunk, $m) === 1) return (int)$m[1];
+            }
+            return null;
+        };
+        $weekProfileRank = static function (string $html): ?int {
+            return preg_match('~<div class="profile-week">.*?<strong class="profile-week-rank">#(\d+)</strong>~s', $html, $m) === 1
+                ? (int)$m[1] : null;
+        };
+        $weekHighBoardRank = $weekBoardRank($weekHtml, $weekHighName);
+        $weekHighProfileRank = $weekProfileRank($weekProfilePage['body']);
+        check('Profil-Platz entspricht der Zeile in der 7-Tage-Rangliste',
+            $weekHighBoardRank !== null && $weekHighBoardRank === $weekHighProfileRank,
+            'board=' . var_export($weekHighBoardRank, true) . ' profil=' . var_export($weekHighProfileRank, true));
+
+        $weekTieOneProfile = $weekGuest->request('GET', '/profile.php?u=' . urlencode($weekTieOneName));
+        $weekTieTwoProfile = $weekGuest->request('GET', '/profile.php?u=' . urlencode($weekTieTwoName));
+        $weekTieOneBoard = $weekBoardRank($weekHtml, $weekTieOneName);
+        $weekTieTwoBoard = $weekBoardRank($weekHtml, $weekTieTwoName);
+        $weekTieOneRank = $weekProfileRank($weekTieOneProfile['body']);
+        $weekTieTwoRank = $weekProfileRank($weekTieTwoProfile['body']);
+        check('Gleichstand: Profil zeigt den Platz aus der Rangliste',
+            $weekTieOneBoard !== null && $weekTieOneRank !== null
+            && $weekTieTwoBoard !== null && $weekTieTwoRank !== null
+            && $weekTieOneBoard === $weekTieOneRank
+            && $weekTieTwoBoard === $weekTieTwoRank,
+            'A board=' . var_export($weekTieOneBoard, true) . ' profil=' . var_export($weekTieOneRank, true)
+                . ' · B board=' . var_export($weekTieTwoBoard, true) . ' profil=' . var_export($weekTieTwoRank, true));
+        check('Gleichstand sortiert in der 7-Tage-Rangliste nach Namen',
+            $weekTieOneBoard !== null && $weekTieTwoBoard !== null
+            && ($weekTieOneBoard < $weekTieTwoBoard) === (strcmp($weekTieOneName, $weekTieTwoName) < 0));
+        check('7-Tage-Rangliste und Profilplatz ignorieren deaktivierte Konten',
+            strpos($weekHtml, $weekInactiveName) === false
+            && $weekHighBoardRank !== null && $weekHighBoardRank === $weekHighProfileRank);
     } finally {
-        foreach ([$weekHigh, $weekLow, $weekOld] as $weekId) {
+        foreach ([$weekHigh, $weekLow, $weekOld, $weekTieOne, $weekTieTwo, $weekInactive] as $weekId) {
             if ($weekId > 0) dbq('DELETE FROM users WHERE id = ?', [$weekId]);
         }
     }

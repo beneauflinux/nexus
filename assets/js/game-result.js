@@ -6,7 +6,8 @@
  *  - Fokus wandert in den Dialog, bleibt dort und kehrt danach zurück
  *  - Hintergrund wird inert; die Seite scrollt nicht weiter
  *  - × oben rechts schließt den Hub
- *  - Rangliste, Tagesrangliste und Gast-Hinweis kommen aus einer Quelle
+ *  - Rangliste, Tagesrangliste, 7-Tage-Rangliste und Gast-Hinweis kommen aus
+ *    einer Quelle
  *
  * Verwendung:
  *   GameResult.show({
@@ -190,6 +191,10 @@
     return P.url('daily.php?game=' + encodeURIComponent(opts.gameKey));
   }
 
+  function weekUrl() {
+    return P.url('leaderboard.php?board=week');
+  }
+
   function addAutoActions(list, opts, hasPrimary) {
     if (opts.autoActions === false) return list;
     let nextPrimary = hasPrimary;
@@ -211,6 +216,13 @@
       });
       nextPrimary = true;
     }
+
+    list.push({
+      label: '7-Tage-Rangliste',
+      href: weekUrl(),
+      variant: nextPrimary ? 'ghost' : 'primary',
+    });
+    nextPrimary = true;
 
     if (P.isGuest) {
       list.push({ label: 'Konto erstellen', href: P.url('register.php'), variant: 'ghost' });
@@ -425,6 +437,7 @@
     guestNote: guestNote,
     rankUrl: rankUrl,
     dailyUrl: dailyUrl,
+    weekUrl: weekUrl,
   };
 
   window.GameResult = GameResult;
