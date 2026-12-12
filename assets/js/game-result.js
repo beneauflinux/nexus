@@ -166,6 +166,8 @@
       const parent = current.parentElement;
       Array.prototype.forEach.call(parent.children, function (child) {
         if (child === current || child === liveRegion) return;
+        // Ein Notausstieg (z. B. „Vollbild beenden“) bleibt über dem Dialog bedienbar.
+        if (child.hasAttribute('data-result-keep-active')) return;
         store.push({ el: child, was: !!child.inert });
         child.inert = true;
       });

@@ -68,6 +68,7 @@ page_header([
     <div class="flappy-stage">
       <canvas id="flappy-canvas" class="flappy-canvas" width="360" height="640"
               aria-label="Flattervogel: Spielfeld mit Röhren. Tippen, klicken oder Leertaste für einen Flügelschlag."></canvas>
+      <button type="button" class="game-fs-exit" id="flappy-fs-exit" data-result-keep-active>🗗 Vollbild beenden</button>
 
     </div>
 

@@ -644,25 +644,113 @@
 
   const stage = root.querySelector('.flappy-stage');
   const fullBtn = $('flappy-full');
+  const fsExit = $('flappy-fs-exit');
+  let fsFallback = false;
+  let fsWanted = false;
 
-  // Ohne Element-Vollbild (z. B. iPhone/iPad-Safari) bleibt der Knopf versteckt.
-  if (stage && fullBtn && document.fullscreenEnabled && stage.requestFullscreen) {
+  function fsActive() {
+    return !!stage && (document.fullscreenElement === stage || stage.classList.contains('flappy-fs'));
+  }
+
+  function syncFullscreenButton() {
+    if (!fullBtn) return;
+    const active = fsActive();
+    fullBtn.textContent = active ? '🗗 Vollbild beenden' : '⛶ Vollbild';
+    fullBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+
+  /** Feste Bühne über der Seite; funktioniert auch ohne Element-Vollbild. */
+  function applyFullscreenShell(active) {
+    if (!stage) return;
+    stage.classList.toggle('flappy-fs', active);
+    document.documentElement.classList.toggle('flappy-fs-open', active);
+    syncFullscreenButton();
+    fitCanvas();
+    requestAnimationFrame(fitCanvas);
+    setTimeout(fitCanvas, 120);
+  }
+
+  function leaveNativeFullscreen() {
+    if (!document.fullscreenElement) return;
+    try {
+      const done = document.exitFullscreen();
+      if (done && done.catch) done.catch(function () {});
+    } catch (e) {
+      // Kein echtes Vollbild mehr offen.
+    }
+  }
+
+  function enterFullscreen() {
+    if (!stage) return;
+    // Sofort den festen Modus zeigen, auch wenn der Browser nicht antwortet.
+    fsWanted = true;
+    fsFallback = true;
+    applyFullscreenShell(true);
+
+    if (document.fullscreenEnabled && stage.requestFullscreen) {
+      try {
+        const done = stage.requestFullscreen();
+        if (done && done.then) {
+          done.then(function () {
+            if (!fsWanted) {
+              leaveNativeFullscreen();
+              return;
+            }
+            fsFallback = false;
+            applyFullscreenShell(true);
+          }).catch(function () {
+            // Keine Freigabe (z. B. iPhone): fester Modus bleibt.
+          });
+        }
+      } catch (e) {
+        // Keine Freigabe: fester Modus bleibt.
+      }
+    }
+  }
+
+  function exitFullscreen() {
+    fsWanted = false;
+    fsFallback = false;
+    leaveNativeFullscreen();
+    applyFullscreenShell(false);
+  }
+
+  if (fullBtn) {
     fullBtn.hidden = false;
     fullBtn.addEventListener('click', function () {
-      const done = document.fullscreenElement
-        ? document.exitFullscreen()
-        : stage.requestFullscreen();
-      if (done && done.catch) done.catch(function () {});
-    });
-    document.addEventListener('fullscreenchange', function () {
-      const active = document.fullscreenElement === stage;
-      fullBtn.textContent = active ? '🗗 Vollbild beenden' : '⛶ Vollbild';
-      fullBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      // Erst nach dem neuen Layout messen, sonst bleibt die alte Canvas-Größe.
-      fitCanvas();
-      requestAnimationFrame(fitCanvas);
+      if (fsActive()) exitFullscreen();
+      else enterFullscreen();
     });
   }
+  if (fsExit) {
+    fsExit.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      exitFullscreen();
+    });
+  }
+
+  document.addEventListener('fullscreenchange', function () {
+    if (document.fullscreenElement === stage) {
+      if (!fsWanted) {
+        leaveNativeFullscreen();
+        return;
+      }
+      fsFallback = false;
+      applyFullscreenShell(true);
+    } else if (!fsFallback) {
+      fsWanted = false;
+      applyFullscreenShell(false);
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || !stage) return;
+    if (stage.classList.contains('flappy-fs') && !document.fullscreenElement) {
+      e.preventDefault();
+      exitFullscreen();
+    }
+  });
 
   // ---------------------------------------------------------------- Loop
 

@@ -2876,6 +2876,186 @@ JS
 }
 
 /**
+ * Browser: Vollbild-Fallback ohne Element-Vollbild (iPhone/iPad).
+ *
+ * Der Test erzwingt fullscreenEnabled = false, drückt den Vollbild-Knopf,
+ * prüft die feste Bühne und die Scrollsperre und beendet den Modus einmal per
+ * Knopf und einmal per Escape. Zusätzlich liegt der Ergebnis-Dialog über der
+ * Bühne; der Beenden-Knopf muss auch dann sichtbar und bedienbar bleiben.
+ *
+ * @return array{entered:array,scrollY:int,hub:array,hubExited:array,hubOpenAfterExit:bool,exited:array,escapeExited:array}|array{error:string}|null
+ *         null = kein Browser gefunden
+ */
+function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
+{
+    $chrome = smoke_chrome();
+    if ($chrome === null) return null;
+
+    $port = smoke_cdp_free_port();
+    $profile = sys_get_temp_dir() . '/nx_smoke_fs_' . $game . '_' . bin2hex(random_bytes(4));
+    $log = $profile . '.log';
+    @mkdir($profile, 0700, true);
+    $proc = null;
+    $cdp = null;
+
+    $stageSel = json_encode('.' . $game . '-stage');
+    $fsClass = json_encode($game . '-fs');
+    $lockClass = json_encode($game . '-fs-open');
+    $buttonSel = json_encode($game . '-full');
+    $exitSel = json_encode($game . '-fs-exit');
+
+    $stateJs = '(function(){'
+        . ' var stage = document.querySelector(' . $stageSel . ');'
+        . ' var exit = document.getElementById(' . $exitSel . ');'
+        . ' var btn = document.getElementById(' . $buttonSel . ');'
+        . ' var style = stage ? getComputedStyle(stage) : null;'
+        . ' var rect = stage ? stage.getBoundingClientRect() : null;'
+        . ' return {'
+        . '  entered: !!stage && stage.classList.contains(' . $fsClass . '),'
+        . '  fixed: !!style && style.position === "fixed",'
+        . '  width: rect ? Math.round(rect.width) : -1,'
+        . '  height: rect ? Math.round(rect.height) : -1,'
+        . '  clientW: Math.round(document.documentElement.clientWidth),'
+        . '  clientH: Math.round(document.documentElement.clientHeight),'
+        . '  locked: document.documentElement.classList.contains(' . $lockClass . '),'
+        . '  exitVisible: !!exit && getComputedStyle(exit).display !== "none",'
+        . '  toolbarVisible: !!btn && !btn.hidden && btn.offsetParent !== null'
+        . ' };'
+        . '})()';
+
+    try {
+        $proc = smoke_cdp_start($chrome, $port, $profile, $log);
+        $cdp = new ChromeCdp(smoke_cdp_page_target($port, $log));
+        $cdp->call('Page.enable');
+        $cdp->call('Runtime.enable');
+        $cdp->call('Emulation.setDeviceMetricsOverride', [
+            'width' => 390,
+            'height' => 844,
+            'deviceScaleFactor' => 1,
+            'mobile' => true,
+        ]);
+        $cdp->call('Emulation.setTouchEmulationEnabled', [
+            'enabled' => true,
+            'maxTouchPoints' => 5,
+        ]);
+        $cdp->navigate($baseUrl . '/games/' . $game . '/', '/games/' . $game . '/');
+
+        $ready = false;
+        for ($i = 0; $i < 50; $i++) {
+            $ready = $cdp->evaluate(
+                '(function(){ var b = document.getElementById(' . $buttonSel . ');'
+                . ' return !!b && !b.hidden; })()'
+            );
+            if ($ready === true) break;
+            usleep(100000);
+        }
+        if ($ready !== true) {
+            return ['error' => 'Vollbild-Knopf fehlt oder bleibt verborgen.'];
+        }
+
+        $cdp->evaluate(
+            '(function(){'
+            . ' var c = document.getElementById("cookie-notice"); if (c) c.remove();'
+            . ' Object.defineProperty(document, "fullscreenEnabled", {'
+            . '  configurable: true, get: function(){ return false; } });'
+            . ' var stage = document.querySelector(' . $stageSel . ');'
+            . ' if (stage) stage.requestFullscreen = null;'
+            . ' document.getElementById(' . $buttonSel . ').click();'
+            . ' return true;'
+            . '})()'
+        );
+        usleep(500000);
+        $entered = $cdp->evaluate($stateJs);
+        if (!is_array($entered)) {
+            return ['error' => 'Vollbild-Status nicht lesbar.'];
+        }
+
+        $cdp->evaluate('window.scrollTo(0, 0); window.scrollBy(0, 300);');
+        $scrollY = (int)$cdp->evaluate('window.scrollY');
+
+        // Ergebnis-Dialog: Er wird in die Bühne gehängt und darf den
+        // Beenden-Knopf weder verdecken noch sperren.
+        $hubStateJs = '(function(){'
+            . ' var stage = document.querySelector(' . $stageSel . ');'
+            . ' var exit = document.getElementById(' . $exitSel . ');'
+            . ' var hub = document.querySelector(".result-hub-backdrop");'
+            . ' var dialog = document.querySelector(".result-hub");'
+            . ' var r = exit ? exit.getBoundingClientRect() : null;'
+            . ' var d = dialog ? dialog.getBoundingClientRect() : null;'
+            . ' var hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;'
+            . ' return {'
+            . '  open: !!(window.GameResult && window.GameResult.isOpen()),'
+            . '  hubInStage: !!(hub && stage && stage.contains(hub)),'
+            . '  exitVisible: !!exit && getComputedStyle(exit).display !== "none",'
+            . '  exitReachable: !!exit && !!hit && (hit === exit || exit.contains(hit)),'
+            . '  exitInert: !!(exit && exit.inert),'
+            . '  dialogOverlap: !!(r && d && !(d.top >= r.bottom || d.bottom <= r.top || d.left >= r.right || d.right <= r.left)),'
+            . '  x: r ? r.left + r.width / 2 : -1,'
+            . '  y: r ? r.top + r.height / 2 : -1'
+            . ' };'
+            . '})()';
+
+        $cdp->evaluate(
+            '(function(){'
+            . ' var stage = document.querySelector(' . $stageSel . ');'
+            . ' window.GameResult.show({ mount: stage, title: "Test", subtitle: "Vollbild prüfen", autoActions: false });'
+            . ' return true;'
+            . '})()'
+        );
+        usleep(400000);
+        $hubEntered = $cdp->evaluate($hubStateJs);
+
+        if (is_array($hubEntered) && (float)($hubEntered['x'] ?? -1) > 0) {
+            // Echter Tipp auf den Knopf, nicht element.click().
+            $cdp->touch('touchStart', [
+                ['x' => (float)$hubEntered['x'], 'y' => (float)$hubEntered['y'], 'id' => 1],
+            ]);
+            $cdp->touch('touchEnd', []);
+        }
+        usleep(450000);
+        $hubExited = $cdp->evaluate($stateJs);
+        $hubOpenAfterExit = $cdp->evaluate('!!(window.GameResult && window.GameResult.isOpen())');
+        $cdp->evaluate('if (window.GameResult) window.GameResult.hide(); true');
+        usleep(250000);
+
+        $cdp->evaluate('document.getElementById(' . $buttonSel . ').click();');
+        usleep(400000);
+        $cdp->evaluate('document.getElementById(' . $exitSel . ').click();');
+        usleep(400000);
+        $exited = $cdp->evaluate($stateJs);
+
+        $cdp->evaluate('document.getElementById(' . $buttonSel . ').click();');
+        usleep(400000);
+        $reentered = $cdp->evaluate($stateJs);
+        $cdp->evaluate(
+            'document.dispatchEvent(new KeyboardEvent("keydown", {'
+            . ' key: "Escape", bubbles: true, cancelable: true }));'
+        );
+        usleep(400000);
+        $escapeExited = $cdp->evaluate($stateJs);
+
+        return [
+            'entered' => $entered,
+            'scrollY' => $scrollY,
+            'hub' => is_array($hubEntered) ? $hubEntered : ['error' => true],
+            'hubExited' => is_array($hubExited) ? $hubExited : ['error' => true],
+            'hubOpenAfterExit' => $hubOpenAfterExit === true,
+            'exited' => is_array($exited) ? $exited : ['error' => true],
+            'reentered' => is_array($reentered) ? $reentered : ['error' => true],
+            'escapeExited' => is_array($escapeExited) ? $escapeExited : ['error' => true],
+        ];
+    } catch (Throwable $e) {
+        return ['error' => $e->getMessage()];
+    } finally {
+        if ($cdp instanceof ChromeCdp) {
+            try { $cdp->call('Browser.close'); } catch (Throwable $e) { /* egal */ }
+            $cdp->close();
+        }
+        smoke_cdp_stop($proc, $profile, $log);
+    }
+}
+
+/**
  * Browser: Stack-Runde beenden und den Ergebnis-Hub mit dem X schließen.
  *
  * Danach müssen Start und Schwierigkeitswahl wieder nutzbar sein. Der Test
@@ -3968,6 +4148,58 @@ try {
             && !empty($snakeClose['restart']['ok'])
             && !empty($snakeClose['running']['disabled'])
             && empty($snakeClose['running']['hub']));
+    }
+
+    echo "\nVollbild-Fallback ohne Element-Vollbild\n";
+    $fsChecks = ['stack' => smoke_game_fullscreen_fallback($baseUrl, 'stack')];
+    // Flattervogel ist Premium; für die reine Oberflächenprüfung kurz frei.
+    $flappyFlags = db_row('SELECT is_premium, unlock_price, unlock_min_level FROM games WHERE game_key = "flappy"');
+    if ($flappyFlags) {
+        dbq('UPDATE games SET is_premium = 0, unlock_price = 0, unlock_min_level = 1 WHERE game_key = "flappy"');
+    }
+    try {
+        $fsChecks['flappy'] = smoke_game_fullscreen_fallback($baseUrl, 'flappy');
+    } finally {
+        if ($flappyFlags) {
+            dbq(
+                'UPDATE games SET is_premium = ?, unlock_price = ?, unlock_min_level = ? WHERE game_key = "flappy"',
+                [(int)$flappyFlags['is_premium'], (int)$flappyFlags['unlock_price'], (int)$flappyFlags['unlock_min_level']]
+            );
+        }
+    }
+
+    foreach ($fsChecks as $fsKey => $fsResult) {
+        $fsLabel = $fsKey === 'stack' ? 'Stack Tower' : 'Flattervogel';
+        if ($fsResult === null) {
+            skip($fsLabel . ': Vollbild-Fallback', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
+            continue;
+        }
+        if (isset($fsResult['error'])) {
+            check($fsLabel . ': Vollbild-Fallback', false, (string)$fsResult['error']);
+            continue;
+        }
+        $fsEntered = (array)($fsResult['entered'] ?? []);
+        $fsExited = (array)($fsResult['exited'] ?? []);
+        $fsReentered = (array)($fsResult['reentered'] ?? []);
+        $fsEscape = (array)($fsResult['escapeExited'] ?? []);
+        check($fsLabel . ': Vollbild-Knopf ist ohne Browser-Vollbild sichtbar',
+            !empty($fsEntered['toolbarVisible']) && !empty($fsEntered['exitVisible']));
+        check($fsLabel . ': Vollbild füllt den Bildschirm und sperrt den Scroll',
+            !empty($fsEntered['entered']) && !empty($fsEntered['fixed']) && !empty($fsEntered['locked'])
+            && (int)($fsEntered['width'] ?? -1) === (int)($fsEntered['clientW'] ?? -2)
+            && (int)($fsEntered['height'] ?? -1) === (int)($fsEntered['clientH'] ?? -2)
+            && (int)($fsResult['scrollY'] ?? -1) === 0);
+        $fsHub = (array)($fsResult['hub'] ?? []);
+        $fsHubExited = (array)($fsResult['hubExited'] ?? []);
+        check($fsLabel . ': Beenden-Knopf bleibt im Ergebnis-Hub erreichbar',
+            !empty($fsHub['open']) && !empty($fsHub['hubInStage']) && !empty($fsHub['exitVisible'])
+            && !empty($fsHub['exitReachable']) && empty($fsHub['exitInert']) && empty($fsHub['dialogOverlap']));
+        check($fsLabel . ': Beenden-Knopf beendet den Modus trotz Ergebnis-Hub',
+            empty($fsHubExited['entered']) && empty($fsHubExited['locked']) && empty($fsHubExited['fixed']));
+        check($fsLabel . ': Vollbild-Knopf beendet den Modus',
+            empty($fsExited['entered']) && empty($fsExited['locked']) && empty($fsExited['fixed']));
+        check($fsLabel . ': Escape beendet den Modus',
+            !empty($fsReentered['entered']) && empty($fsEscape['entered']) && empty($fsEscape['locked']));
     }
 
     echo "\nStartseite: Installationsbanner auf 390 px\n";

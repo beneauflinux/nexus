@@ -83,6 +83,7 @@ page_header([
     <div class="stack-stage">
       <canvas id="stack-canvas" class="stack-canvas" width="360" height="640"
               aria-label="Stack Tower: Turm aus Blöcken. Tippen, klicken oder Leertaste setzt den schwebenden Block."></canvas>
+      <button type="button" class="game-fs-exit" id="stack-fs-exit" data-result-keep-active>🗗 Vollbild beenden</button>
 
     </div>
 

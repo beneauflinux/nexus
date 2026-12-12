@@ -94,6 +94,63 @@
   background: #0b3d91;
 }
 
+/* Fester Vollbild-Modus (iPhone/iPad ohne Element-Vollbild): Die Bühne liegt
+   über der Seite und blockiert Scrollgesten. */
+.gp-stack .stack-stage.stack-fs {
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  width: 100%;
+  height: 100%;
+  /* Sichtbare Höhe auf dem iPhone statt der großen Layout-Ansicht. */
+  height: 100dvh;
+  max-width: none;
+  aspect-ratio: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  touch-action: none;
+  overscroll-behavior: none;
+  background: #0b3d91;
+}
+
+html.stack-fs-open,
+html.stack-fs-open body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.gp-stack .game-fs-exit {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(8px, env(safe-area-inset-right));
+  z-index: 4;
+  display: none;
+  align-items: center;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, .28);
+  border-radius: 10px;
+  background: rgba(6, 10, 20, .62);
+  color: #fff;
+  font: 600 .78rem/1 Inter, system-ui, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.gp-stack .stack-stage.stack-fs .game-fs-exit { display: inline-flex; }
+
+/* Der Ergebnis-Hub wird in die Bühne gehängt (z-index 1800). Der
+   Beenden-Knopf bleibt darüber erreichbar, auch wenn der Dialog offen ist. */
+.gp-stack .stack-stage.stack-fs .game-fs-exit {
+  z-index: 1900;
+}
+
+/* Platz unter dem Knopf: Der Dialog beginnt erst darunter, damit sich
+   Beenden-Knopf und Schließen-X nicht überdecken. */
+.gp-stack .stack-stage.stack-fs .result-hub-backdrop {
+  padding-top: max(56px, calc(env(safe-area-inset-top) + 48px));
+}
+
 /* ------------------------------------------------------------------ Seitenleiste */
 
 .gp-stack .stack-side {
