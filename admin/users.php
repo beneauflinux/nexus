@@ -345,6 +345,26 @@ $users = dbq(
 
 // Eine Abfrage für die ganze Seite; die Berechnung bleibt in scoring.php.
 $earnedTodayMap = points_earned_today_map(array_column($users, 'id'));
+
+// Letzte interne Notiz je Konto für die Statusspalte. Eine Abfrage für die
+// ganze Seite statt einer pro Zeile.
+$latestNoteMap = [];
+if ($users && admin_log_notes_ready()) {
+    $ids = array_map('intval', array_column($users, 'id'));
+    $in = implode(',', array_fill(0, count($ids), '?'));
+    $noteRows = dbq(
+        "SELECT a.target_id, a.note
+           FROM admin_actions a
+           JOIN (SELECT target_id, MAX(id) AS latest_id
+                   FROM admin_actions
+                  WHERE note IS NOT NULL AND target_id IN ({$in})
+                  GROUP BY target_id) last ON last.latest_id = a.id",
+        $ids
+    )->fetchAll();
+    foreach ($noteRows as $noteRow) {
+        $latestNoteMap[(int)$noteRow['target_id']] = (string)$noteRow['note'];
+    }
+}
 $adminActions = admin_log_recent(20);
 
 page_header([
@@ -425,7 +445,7 @@ page_header([
                 <?php foreach ($users as $u): ?>
                 <tr>
                     <td><a class="admin-user-link" href="<?= url('admin/user.php?id=' . (int)$u['id']) ?>" title="Nutzerdetails"><?= avatar_html($u, 28) ?> <?= e($u['username']) ?></a></td>
-                    <td class="admin-email" data-label="E-Mail"><?= e($u['email']) ?></td>
+                    <td class="admin-email" data-label="E-Mail" title="<?= e($u['email']) ?>"><?= e($u['email']) ?></td>
                     <td data-label="Rolle">
                         <span class="badge role-<?= e($u['role'] ?? 'user') ?>"><?= ($u['role'] ?? 'user') === 'admin' ? icon('shield', 11) . ' Admin' : icon('user', 11) . ' User' ?></span>
                         <?php if ((int)($u['is_test'] ?? 0) === 1): ?>
@@ -434,6 +454,12 @@ page_header([
                     </td>
                     <td data-label="Status">
                         <span class="badge <?= $u['is_active'] ? 'badge-easy' : 'badge-hard' ?>"><?= $u['is_active'] ? 'Aktiv' : 'Gesperrt' ?></span>
+                        <?php $latestNote = $latestNoteMap[(int)$u['id']] ?? ''; ?>
+                        <?php if ($latestNote !== ''): ?>
+                        <div class="admin-latest-note" title="Letzte interne Notiz: <?= e($latestNote) ?>">
+                            <span>Notiz</span> <?= e($latestNote) ?>
+                        </div>
+                        <?php endif; ?>
                         <?php if (!$u['is_active']): ?>
                         <div class="admin-block-note">
                             <span><?= e($u['blocked_reason'] ?: 'Kein Grund hinterlegt') ?></span><br>

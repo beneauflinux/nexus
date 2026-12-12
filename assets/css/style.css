@@ -2743,6 +2743,24 @@ body.consent-open { overflow: hidden; }
 }
 .admin-action-details { max-width: 340px; color: var(--text-dim); }
 .admin-action-note { max-width: 220px; color: var(--text-dim); font-style: italic; overflow-wrap: anywhere; }
+.admin-latest-note {
+  margin-top: 4px;
+  min-width: 120px;
+  max-width: 190px;
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.admin-users-table .admin-email { max-width: 160px; }
+.admin-latest-note > span {
+  margin-right: 3px;
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
 .admin-note-field { position: relative; font-size: 0.72rem; }
 .admin-note-field > summary {
   display: inline-block;
@@ -2814,6 +2832,12 @@ body.consent-open { overflow: hidden; }
   }
   .admin-users-table td:last-child::before { content: none; }
   .admin-users-table .admin-email {
+    max-width: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .admin-users-table td > .admin-latest-note {
+    grid-column: 1 / -1;
     max-width: none;
     white-space: normal;
     overflow-wrap: anywhere;

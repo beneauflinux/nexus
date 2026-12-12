@@ -579,8 +579,23 @@ try {
     $blockedList = $admin->get($blockUrl);
     ok(str_contains($blockedList['body'], 'Wiederholter Spam im Chat')
         && str_contains($blockedList['body'], 'unbefristet')
+        && str_contains($blockedList['body'], 'Support-Fall 4711')
         && !str_contains($blockedList['body'], 'name="block_reason"'),
-        'Admin-Übersicht zeigt Grund und unbefristete Sperre');
+        'Admin-Übersicht zeigt Grund, unbefristete Sperre und die interne Notiz');
+
+    // Zwei interne Notizen am selben Konto: Die Liste zeigt nur die neueste.
+    admin_log_action(
+        ['id' => $adminId, 'username' => $adminName],
+        'set_test',
+        ['id' => $blockId, 'username' => $blockName],
+        'Zweite Notiz',
+        'Neuere interne Notiz'
+    );
+    $twoNotesList = $admin->get($blockUrl);
+    $twoNotesBody = $listOnly($twoNotesList['body']);
+    ok(str_contains($twoNotesBody, 'Neuere interne Notiz')
+        && !str_contains($twoNotesBody, 'Support-Fall 4711'),
+        'Nutzerliste zeigt von zwei Notizen nur die neueste', 'HTTP ' . $twoNotesList['code']);
 
     $blockedFilter = $admin->get($filterBase . '&filter=blocked');
     $blockedFilterBody = $listOnly($blockedFilter['body']);
