@@ -4373,6 +4373,110 @@ try {
             && array_key_exists('locked', $fsNativeExited) && $fsNativeExited['locked'] === false);
     }
 
+    echo "\nRangliste: letzte 7 Tage\n";
+    $weekSuffix = bin2hex(random_bytes(3));
+    // Der niedrigere Name sortiert vor dem höheren: Punkte müssen trotzdem gewinnen.
+    $weekHighName = 'sm_' . $weekSuffix . 'wz';
+    $weekLowName = 'sm_' . $weekSuffix . 'wa';
+    $weekOldName = 'sm_' . $weekSuffix . 'wo';
+    $weekHigh = $weekLow = $weekOld = 0;
+    try {
+        $weekHigh = smoke_user($weekHighName);
+        $weekLow = smoke_user($weekLowName);
+        $weekOld = smoke_user($weekOldName);
+
+        // Punktebuchungen und Lebenszeit-Punkte bleiben zusammen stimmig.
+        $addWeekPoints = function (int $userId, int $points, int $daysAgo): void {
+            $daysAgo = max(0, $daysAgo);
+            dbq(
+                'INSERT INTO point_transactions (user_id, delta, reason, game_id, created_at)
+                 VALUES (?, ?, ?, NULL, NOW() - INTERVAL ' . $daysAgo . ' DAY)',
+                [$userId, $points, 'Test: Wochenrangliste']
+            );
+            dbq('UPDATE user_stats SET total_points = total_points + ? WHERE user_id = ?', [$points, $userId]);
+        };
+        // Zwei Gutschriften: SUM muss 2.500 ergeben, MAX oder AVG nur 1.500/1.250.
+        $addWeekPoints($weekHigh, 1500, 6);
+        $addWeekPoints($weekHigh, 1000, 2);
+        $addWeekPoints($weekLow, 1200, 1);
+        // Hohe Lebenszeit-Werte, aber beide Buchungen sind älter als sieben Tage.
+        $addWeekPoints($weekHigh, 5000, 9);
+        $addWeekPoints($weekOld, 90000, 9);
+
+        // Kauf: Die negative Buchung darf den Wochenwert nicht senken.
+        dbq(
+            'INSERT INTO point_transactions (user_id, delta, reason, game_id, created_at)
+             VALUES (?, -700, ?, NULL, NOW() - INTERVAL 3 DAY)',
+            [$weekHigh, 'Test: Wochenrangliste Kauf']
+        );
+        dbq('UPDATE user_stats SET points_spent = 700 WHERE user_id = ?', [$weekHigh]);
+
+        $weekGuest = new SmokeClient($baseUrl);
+        $weekPage = $weekGuest->request('GET', '/leaderboard.php?board=week');
+        $weekHtml = $weekPage['body'];
+        check('7-Tage-Rangliste ist öffentlich',
+            $weekPage['code'] === 200 && strpos($weekHtml, 'board=week') !== false,
+            'HTTP ' . $weekPage['code']);
+        check('7-Tage-Rangliste erklärt das Zeitfenster',
+            strpos($weekHtml, 'Nur Punkte der letzten 7 Tage') !== false
+            && strpos($weekHtml, '>Punkte</th>') !== false);
+        check('7-Tage-Rangliste zeigt nur aktuelle Punkte',
+            strpos($weekHtml, $weekHighName) !== false
+            && strpos($weekHtml, $weekLowName) !== false
+            && strpos($weekHtml, $weekOldName) === false);
+        $weekHighPos = mb_strpos($weekHtml, $weekHighName);
+        $weekLowPos = mb_strpos($weekHtml, $weekLowName);
+        check('7-Tage-Rangliste sortiert nach Wochenpunkten',
+            $weekHighPos !== false && $weekLowPos !== false && $weekHighPos < $weekLowPos,
+            'high=' . ($weekHighPos === false ? 'fehlt' : (string)$weekHighPos)
+                . ' low=' . ($weekLowPos === false ? 'fehlt' : (string)$weekLowPos));
+
+        // Zeile des Spielers statt Volltext: der Wert muss zur Person gehören.
+        $weekRow = static function (string $html, string $username): string {
+            foreach (preg_split('~</tr>~i', $html) ?: [] as $chunk) {
+                if (strpos($chunk, $username) !== false) return $chunk;
+            }
+            return '';
+        };
+        $weekHighRow = $weekRow($weekHtml, $weekHighName);
+        $weekLowRow = $weekRow($weekHtml, $weekLowName);
+        check('7-Tage-Rangliste summiert alle Gutschriften',
+            $weekHighRow !== '' && strpos($weekHighRow, nf(2500)) !== false,
+            'Zeile=' . ($weekHighRow === '' ? 'fehlt' : trim(strip_tags($weekHighRow))));
+        check('7-Tage-Rangliste zeigt 1.200 Punkte für den zweiten Spieler',
+            $weekLowRow !== '' && strpos($weekLowRow, nf(1200)) !== false,
+            'Zeile=' . ($weekLowRow === '' ? 'fehlt' : trim(strip_tags($weekLowRow))));
+
+        $weekClient = new SmokeClient($baseUrl);
+        $weekLogin = $weekClient->login($weekHighName, SMOKE_PASSWORD);
+        $weekOwnPage = $weekClient->request('GET', '/leaderboard.php?board=week');
+        $weekOwn = $weekOwnPage['body'];
+        $weekOwnBlock = '';
+        if (preg_match('~<div class="lb-own">.*?</div>\s*</div>~s', $weekOwn, $weekOwnMatch)) {
+            $weekOwnBlock = $weekOwnMatch[0];
+        }
+        check('7-Tage-Rangliste zeigt die eigene Position mit Wochenpunkten',
+            $weekLogin
+            && $weekOwnPage['code'] === 200
+            && $weekOwnBlock !== ''
+            && strpos($weekOwnBlock, nf(2500)) !== false
+            && strpos($weekOwnBlock, nf(7500)) === false
+            && strpos($weekOwnBlock, 'in den letzten 7 Tagen') !== false,
+            $weekLogin ? 'HTTP ' . $weekOwnPage['code'] : $weekClient->error());
+
+        $weekOldClient = new SmokeClient($baseUrl);
+        $weekOldLogin = $weekOldClient->login($weekOldName, SMOKE_PASSWORD);
+        $weekOldResult = $weekOldClient->request('GET', '/leaderboard.php?board=week');
+        check('7-Tage-Rangliste nutzt keine Lebenszeit-Punkte für den eigenen Platz',
+            $weekOldLogin && $weekOldResult['code'] === 200
+            && strpos($weekOldResult['body'], 'Deine Position') === false,
+            $weekOldLogin ? 'HTTP ' . $weekOldResult['code'] : $weekOldClient->error());
+    } finally {
+        foreach ([$weekHigh, $weekLow, $weekOld] as $weekId) {
+            if ($weekId > 0) dbq('DELETE FROM users WHERE id = ?', [$weekId]);
+        }
+    }
+
     echo "\nStartseite: Installationsbanner auf 390 px\n";
     $heroBanner = smoke_hero_install_banner($baseUrl);
     if ($heroBanner === null) {

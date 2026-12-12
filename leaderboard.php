@@ -2,13 +2,13 @@
 require_once __DIR__ . '/includes/init.php';
 
 $user = current_user();
-$board = $_GET['board'] ?? 'global';          // global | game | friends
+$board = $_GET['board'] ?? 'global';          // global | week | game | friends
 $gameKey = $_GET['game'] ?? '';
 $difficulty = $_GET['difficulty'] ?? '';
 $variant = 'original';
 
-// Schach hat keine eigene Elo-Rangliste mehr; alte Links fallen auf Global zurück.
-if ($board === 'chess') $board = 'global';
+// Unbekannte Board-Werte (auch alte Chess-Links) fallen auf Global zurück.
+if (!in_array($board, ['global', 'week', 'game', 'friends'], true)) $board = 'global';
 
 // ------------------------------------------------------------------ Spiel-Board?
 $game = null;
@@ -120,13 +120,104 @@ function lb_flappy_bests(): array
     return $bests;
 }
 
+/** SQL-Bedingung für das rollende 7-Tage-Fenster der Punkterangliste. */
+function lb_week_window_sql(): string
+{
+    return 'created_at >= (NOW() - INTERVAL 7 DAY)';
+}
+
+/**
+ * Punkte der letzten sieben Tage je Spieler aus dem Punkte-Ledger.
+ *
+ * Grundlage ist derselbe Ledger wie user_stats.total_points: Spielrunden,
+ * Daily, 1v1, Quests und Erfolge. Käufe (negative Buchungen) senken den
+ * Wochenwert nicht.
+ *
+ * @return list<array<string,mixed>>
+ */
+function lb_week_rows(): array
+{
+    // Bewusst ohne games_played-Filter: Auch Quest- und Erfolgs-Punkte zählen,
+    // damit neue Spieler sofort in der Wochenwertung auftauchen können.
+    return dbq(
+        'SELECT u.id, u.username, u.avatar,
+                COALESCE(s.level, 1) AS level,
+                SUM(t.delta) AS week_points
+           FROM point_transactions t
+           JOIN users u ON u.id = t.user_id
+      LEFT JOIN user_stats s ON s.user_id = u.id
+          WHERE t.delta > 0
+            AND t.' . lb_week_window_sql() . '
+          GROUP BY u.id, u.username, u.avatar, s.level
+          ORDER BY week_points DESC, u.username
+          LIMIT 100'
+    )->fetchAll();
+}
+
+/**
+ * Wochenpunkte und Platz eines Spielers.
+ *
+ * @return array{points:int,rank:int}|null null = keine Punkte in den letzten 7 Tagen
+ */
+function lb_week_own(int $userId): ?array
+{
+    $points = (int)db_val(
+        'SELECT COALESCE(SUM(delta), 0)
+           FROM point_transactions
+          WHERE user_id = ? AND delta > 0
+            AND ' . lb_week_window_sql(),
+        [$userId]
+    );
+    if ($points <= 0) return null;
+
+    $better = (int)db_val(
+        'SELECT COUNT(*) FROM (
+            SELECT user_id, SUM(delta) AS pts
+              FROM point_transactions
+             WHERE delta > 0 AND ' . lb_week_window_sql() . '
+             GROUP BY user_id
+         ) w
+         WHERE w.pts > ?',
+        [$points]
+    );
+    return ['points' => $points, 'rank' => $better + 1];
+}
+
 // ------------------------------------------------------------------ Ranglisten-Daten
 $rows = [];
 $columns = [];
 $ownRank = null;
 $ownRow = null;
+$ownRowNotListed = false;
 
-if ($board === 'global') {
+if ($board === 'week') {
+    $rows = lb_week_rows();
+    $columns = ['Punkte', 'Level'];
+
+    if ($user) {
+        $ownIndex = null;
+        foreach ($rows as $i => $r) {
+            if ((int)$r['id'] === (int)$user['id']) {
+                $ownIndex = $i;
+                break;
+            }
+        }
+        if ($ownIndex !== null) {
+            // Innerhalb der Top 100: Zeile und Platz stehen schon fest.
+            $ownRow = $rows[$ownIndex];
+            $ownRank = $ownIndex + 1;
+        } else {
+            $ownWeek = lb_week_own((int)$user['id']);
+            if ($ownWeek !== null) {
+                $ownRank = $ownWeek['rank'];
+                $ownRow = $user;
+                $ownRow['week_points'] = $ownWeek['points'];
+                // Auch bei Gleichstand am Limit muss die eigene Zeile erscheinen.
+                $ownRowNotListed = true;
+            }
+        }
+    }
+} elseif ($board === 'global') {
     $rows = dbq(
         "SELECT u.id, u.username, u.avatar, s.level, s.total_points, s.games_played, s.wins,
                 COALESCE(f.best, 0) AS flappy_best,
@@ -325,7 +416,7 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
         <div class="page-head">
             <div>
                 <h1>Ranglisten</h1>
-                <p class="page-lede">Alle Werte live aus der Datenbank – nach Punkten, Level, Partien und Tages-Serie sortierbar.</p>
+                <p class="page-lede"><?= $board === 'week' ? 'Punkte der letzten 7 Tage – neue Spieler können schneller oben mitspielen.' : 'Alle Werte live aus der Datenbank – nach Punkten, Level, Partien und Tages-Serie sortierbar.' ?></p>
             </div>
             <div class="page-actions">
                 <a class="btn btn-ghost" href="<?= url('games.php') ?>"><?= icon('gamepad', 15) ?> Spiele</a>
@@ -334,11 +425,16 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
 
         <nav class="tabs" aria-label="Ranglisten">
             <a class="tab <?= $board === 'global' ? 'active' : '' ?>" href="<?= url('leaderboard.php?board=global') ?>" <?= $board === 'global' ? 'aria-current="page"' : '' ?>><?= icon('trophy', 14) ?> Global</a>
+            <a class="tab <?= $board === 'week' ? 'active' : '' ?>" href="<?= url('leaderboard.php?board=week') ?>" <?= $board === 'week' ? 'aria-current="page"' : '' ?>><?= icon('calendar', 14) ?> 7 Tage</a>
             <a class="tab <?= $board === 'game' ? 'active' : '' ?>" href="<?= url('leaderboard.php?board=game') ?>" <?= $board === 'game' ? 'aria-current="page"' : '' ?>><?= icon('gamepad', 14) ?> Pro Spiel</a>
             <?php if ($user): ?>
             <a class="tab <?= $board === 'friends' ? 'active' : '' ?>" href="<?= url('leaderboard.php?board=friends') ?>" <?= $board === 'friends' ? 'aria-current="page"' : '' ?>><?= icon('users', 14) ?> Freunde</a>
             <?php endif; ?>
         </nav>
+
+        <?php if ($board === 'week'): ?>
+        <p class="lb-note"><?= icon('calendar', 13) ?> Nur Punkte der letzten 7 Tage. Der lebenslange Punktestand steht unter Global.</p>
+        <?php endif; ?>
 
         <?php if ($board === 'game'): ?>
         <!-- Spiel- und Schwierigkeitsfilter -->
@@ -402,13 +498,17 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
             }
             ?>
             <div class="empty-state">
+                <?php if ($board === 'week'): ?>
+                <p>Noch keine Punkte in den letzten 7 Tagen.</p>
+                <?php else: ?>
                 <p>Noch keine Einträge in dieser Rangliste<?= $board === 'game' && $game ? ' für ' . e($game['name']) . ($playDiff !== '' ? ' (' . e(difficulty_label($playDiff)) . ')' : '') : '' ?>.</p>
+                <?php endif; ?>
                 <a class="btn btn-primary btn-sm" href="<?= e($playHref) ?>">Jetzt spielen</a>
             </div>
         <?php else: ?>
         <div class="card" style="padding:0; overflow:hidden;">
             <div class="table-scroll">
-            <table class="lb-table lb-board<?= ($board === 'global' || $board === 'friends') ? ' lb-stats' : '' ?>">
+            <table class="lb-table lb-board<?= ($board === 'global' || $board === 'friends') ? ' lb-stats' : '' ?><?= $board === 'week' ? ' lb-week' : '' ?>">
                 <thead>
                     <tr>
                         <th>Rang</th><th>Spieler</th>
@@ -431,7 +531,10 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                                     </span>
                                 </div>
                             </td>
-                            <?php if ($board === 'game'): ?>
+                            <?php if ($board === 'week'): ?>
+                                <td><strong class="is-score"><?= nf($r['week_points']) ?></strong></td>
+                                <td>Lv. <?= (int)$r['level'] ?></td>
+                            <?php elseif ($board === 'game'): ?>
                                 <td>
                                     <strong class="is-score"><?= $fmtValue($r['best']) ?></strong><?= !empty($r['flappy_diff']) ? ' <span class="lb-diff">' . e(difficulty_label($r['flappy_diff'])) . '</span>' : '' ?>
                                 </td>
@@ -459,8 +562,9 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                     foreach ($rest as $i => $r) $renderRow($r, $i + 4, $user && (int)$r['id'] === (int)$user['id']);
 
                     // Eigene Zeile anhängen, falls nicht in Top 100
-                    if ($user && $ownRow && $ownRank > 100) {
-                        echo '<tr><td colspan="8" class="lb-gap">…</td></tr>';
+                    if ($user && $ownRow && ($ownRowNotListed || $ownRank > 100)) {
+                        $colSpan = count($headers) + 2;
+                        echo '<tr><td colspan="' . $colSpan . '" class="lb-gap">…</td></tr>';
                         $renderRow($ownRow, $ownRank, true);
                     }
                     ?>
@@ -476,7 +580,9 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
             <div>
                 <strong>Deine Position</strong>
                 <span>
-                    <?php if ($board === 'game'): ?>
+                    <?php if ($board === 'week'): ?>
+                        mit <?= nf($ownRow['week_points']) ?> Punkten in den letzten 7 Tagen
+                    <?php elseif ($board === 'game'): ?>
                         in <?= e($game['name']) ?><?= ($game['game_key'] ?? '') === 'snake' ? ' · ' . e(snake_variant_label($variant)) : '' ?><?= valid_difficulty($difficulty, $allowBoss) ? ' (' . difficulty_label($difficulty) . ')' : '' ?>
                     <?php else: ?>
                         mit <?= nf($user['total_points']) ?> Punkten<?= $sortKey !== 'points' ? ' · sortiert nach ' . e($sortCols[$sortKey]) : '' ?>

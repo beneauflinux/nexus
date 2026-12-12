@@ -3169,6 +3169,7 @@ body.consent-open { overflow: hidden; }
   .tab { flex: none; }
   .lb-table th, .lb-table td { padding: 9px 8px; }
   .lb-board th:nth-child(n+5), .lb-board td:nth-child(n+5) { display: none; }
+  .lb-week th:nth-child(4), .lb-week td:nth-child(4) { display: none; }
   .lb-table--home th:nth-child(3), .lb-table--home td:nth-child(3),
   .lb-table--home th:nth-child(5), .lb-table--home td:nth-child(5) { display: none; }
   .lb-table--home .lb-user { gap: 8px; }

@@ -326,7 +326,8 @@ CREATE TABLE point_transactions (
   PRIMARY KEY (id),
   CONSTRAINT fk_ptx_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
   CONSTRAINT fk_ptx_game FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE SET NULL,
-  KEY idx_ptx_user (user_id, created_at)
+  KEY idx_ptx_user (user_id, created_at),
+  KEY idx_ptx_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE xp_transactions (
