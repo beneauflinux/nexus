@@ -9,6 +9,9 @@ require_once __DIR__ . '/../includes/init.php';
 require_login();
 require_admin();
 
+// Interne Notizen verfallen nach 180 Tagen; höchstens einmal pro Tag prüfen.
+admin_log_cleanup_notes();
+
 $id = (int)($_GET['id'] ?? 0);
 $blockReady = user_block_columns_ready();
 $testFlagReady = db_table_has_column('users', 'is_test');
@@ -79,15 +82,16 @@ $rounds = dbq(
 $capActions = [];
 $blocks = [];
 if ($logReady) {
+    $noteColumn = admin_log_notes_ready() ? 'note' : 'NULL AS note';
     $capActions = dbq(
-        'SELECT actor_username, action, details, created_at
+        'SELECT actor_username, action, details, ' . $noteColumn . ', created_at
            FROM admin_actions
           WHERE target_id = ? AND action IN ("reset_cap", "add_allowance", "free_pass")
           ORDER BY id DESC LIMIT 10',
         [$id]
     )->fetchAll();
     $blocks = dbq(
-        'SELECT actor_username, action, details, created_at
+        'SELECT actor_username, action, details, ' . $noteColumn . ', created_at
            FROM admin_actions
           WHERE target_id = ? AND action IN ("block", "unblock")
           ORDER BY id DESC LIMIT 10',
@@ -244,7 +248,7 @@ page_header(['title' => 'Nutzerdetails – Admin', 'nav' => 'admin']);
         <?php else: ?>
         <div class="table-scroll">
             <table class="lb-table admin-table">
-                <thead><tr><th>Zeit</th><th>Admin</th><th>Aktion</th><th>Details</th></tr></thead>
+                <thead><tr><th>Zeit</th><th>Admin</th><th>Aktion</th><th>Details</th><th>Notiz</th></tr></thead>
                 <tbody>
                     <?php foreach ($capActions as $entry): ?>
                     <tr>
@@ -252,6 +256,7 @@ page_header(['title' => 'Nutzerdetails – Admin', 'nav' => 'admin']);
                         <td>@<?= e((string)$entry['actor_username']) ?></td>
                         <td><span class="badge badge-cat"><?= e(admin_log_label((string)$entry['action'])) ?></span></td>
                         <td class="admin-action-details"><?= e((string)($entry['details'] ?? '')) ?></td>
+                        <td class="admin-action-note"><?= e((string)($entry['note'] ?? '')) ?></td>
                     </tr>
                     <?php endforeach; ?>
                 </tbody>
@@ -272,7 +277,7 @@ page_header(['title' => 'Nutzerdetails – Admin', 'nav' => 'admin']);
         <?php else: ?>
         <div class="table-scroll">
             <table class="lb-table admin-table">
-                <thead><tr><th>Zeit</th><th>Admin</th><th>Aktion</th><th>Details</th></tr></thead>
+                <thead><tr><th>Zeit</th><th>Admin</th><th>Aktion</th><th>Details</th><th>Notiz</th></tr></thead>
                 <tbody>
                     <?php foreach ($blocks as $entry): ?>
                     <tr>
@@ -280,6 +285,7 @@ page_header(['title' => 'Nutzerdetails – Admin', 'nav' => 'admin']);
                         <td>@<?= e((string)$entry['actor_username']) ?></td>
                         <td><span class="badge badge-cat"><?= e(admin_log_label((string)$entry['action'])) ?></span></td>
                         <td class="admin-action-details"><?= e((string)($entry['details'] ?? '')) ?></td>
+                        <td class="admin-action-note"><?= e((string)($entry['note'] ?? '')) ?></td>
                     </tr>
                     <?php endforeach; ?>
                 </tbody>

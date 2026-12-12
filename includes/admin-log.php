@@ -10,35 +10,87 @@
 
 declare(strict_types=1);
 
+/**
+ * Interne Notizen sind nur für Admins sichtbar. Nach dieser Frist wird nur der
+ * Notiztext geleert; der Protokolleintrag bleibt als Nachweis erhalten.
+ */
+const ADMIN_LOG_NOTE_DAYS = 180;
+
 /** Ist die Protokoll-Tabelle migriert? */
 function admin_log_ready(): bool
 {
     return db_table_exists('admin_actions');
 }
 
+/** Ist die Spalte für interne Notizen migriert? */
+function admin_log_notes_ready(): bool
+{
+    return admin_log_ready() && db_table_has_column('admin_actions', 'note');
+}
+
 /**
  * Eine Admin-Aktion protokollieren. Wirft bei Fehlern, damit die Aktion
  * nicht ohne Protokolleintrag als erfolgreich gilt.
+ *
+ * $note ist ein kurzer interner Vermerk („watch“, „Support-Fall“) und wird
+ * nur im Admin-Bereich angezeigt. Ohne die Notiz-Migration wird er verworfen,
+ * damit die Aktion trotzdem gespeichert wird.
  */
-function admin_log_action(array $actor, string $action, array $target, string $details = ''): void
+function admin_log_action(array $actor, string $action, array $target, string $details = '', string $note = ''): void
 {
     if (!admin_log_ready()) {
         throw new RuntimeException('Tabelle admin_actions fehlt – bitte die Migration ausführen.');
     }
 
+    $note = trim($note);
+    $note = $note !== '' ? mb_substr($note, 0, 200) : '';
+    $notesReady = admin_log_notes_ready();
+
+    $params = [
+        (int)($actor['id'] ?? 0),
+        (string)($actor['username'] ?? ''),
+        $action,
+        (int)($target['id'] ?? 0),
+        (string)($target['username'] ?? ''),
+        $details !== '' ? $details : null,
+    ];
+    if ($notesReady) $params[] = $note !== '' ? $note : null;
+
     dbq(
         'INSERT INTO admin_actions
-            (actor_id, actor_username, action, target_id, target_username, details, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, NOW())',
-        [
-            (int)($actor['id'] ?? 0),
-            (string)($actor['username'] ?? ''),
-            $action,
-            (int)($target['id'] ?? 0),
-            (string)($target['username'] ?? ''),
-            $details !== '' ? $details : null,
-        ]
+            (actor_id, actor_username, action, target_id, target_username, details'
+            . ($notesReady ? ', note' : '') . ', created_at)
+         VALUES (?, ?, ?, ?, ?, ?' . ($notesReady ? ', ?' : '') . ', NOW())',
+        $params
     );
+}
+
+/**
+ * Alte interne Notizen leeren. Der Protokolleintrag bleibt erhalten.
+ *
+ * Läuft höchstens einmal pro Tag, damit normale Admin-Aufrufe nicht bei jedem
+ * Seitenaufruf schreiben. $force nutzt der Aufräum-Befehl.
+ *
+ * @return int Anzahl der geleerten Notizen
+ */
+function admin_log_cleanup_notes(bool $force = false): int
+{
+    if (!admin_log_notes_ready()) return 0;
+    if (!$force && session_status() === PHP_SESSION_ACTIVE
+        && ($_SESSION['admin_log_note_cleanup_day'] ?? '') === date('Y-m-d')) {
+        return 0;
+    }
+
+    $count = dbq(
+        'UPDATE admin_actions SET note = NULL
+          WHERE note IS NOT NULL
+            AND created_at < DATE_SUB(NOW(), INTERVAL ' . ADMIN_LOG_NOTE_DAYS . ' DAY)'
+    )->rowCount();
+
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        $_SESSION['admin_log_note_cleanup_day'] = date('Y-m-d');
+    }
+    return $count;
 }
 
 /**
@@ -56,14 +108,15 @@ function admin_audit_action(
     string $action,
     array $target,
     string|Closure $details,
-    callable $change
+    callable $change,
+    string $note = ''
 ): void {
     $pdo = db();
     $pdo->beginTransaction();
     try {
         $change();
         $detailText = $details instanceof Closure ? (string)$details() : $details;
-        admin_log_action($actor, $action, $target, $detailText);
+        admin_log_action($actor, $action, $target, $detailText, $note);
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
@@ -81,8 +134,9 @@ function admin_log_recent(int $limit = 20): array
     if (!admin_log_ready()) return [];
     $limit = max(1, min(100, $limit));
     return dbq(
-        'SELECT id, actor_username, action, target_username, details, created_at
-           FROM admin_actions ORDER BY id DESC LIMIT ' . $limit
+        'SELECT id, actor_username, action, target_username, details'
+            . (admin_log_notes_ready() ? ', note' : ', NULL AS note')
+            . ', created_at FROM admin_actions ORDER BY id DESC LIMIT ' . $limit
     )->fetchAll();
 }
 

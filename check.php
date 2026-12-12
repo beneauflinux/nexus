@@ -115,6 +115,9 @@ if ($dbOk) {
         'chess_ratings' => [
             'assessed_at' => 'migrate-chess-selfassessment.sql',
         ],
+        'admin_actions' => [
+            'note' => 'migrate-admin-action-notes.sql',
+        ],
     ];
     foreach ($requiredColumns as $table => $columns) {
         if (!in_array($table, $existing, true)) continue;

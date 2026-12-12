@@ -9,6 +9,14 @@ require_admin();
 
 $me = current_user();
 const USERS_PER_PAGE = 25;
+
+// Interne Notizen verfallen nach 180 Tagen; höchstens einmal pro Tag prüfen.
+admin_log_cleanup_notes();
+
+/** Kurze interne Notiz aus dem Formular. Alte Formulare senden kein Feld. */
+$postedNote = static function (): string {
+    return trim((string)($_POST['note'] ?? ''));
+};
 $blockReady = user_block_columns_ready();
 // Testkonto-Kennzeichen aus migrate-test-accounts.sql; ohne Migration bleibt
 // der Freipass abgeschaltet, statt die Seite zu brechen.
@@ -80,7 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     $added = (int)$result['added'];
                     $newBonus = (int)$result['bonus'];
-                });
+                }, $postedNote());
         } catch (DomainException $e) {
             redirect($back . (str_contains($back, '?') ? '&' : '?') . 'err=' . urlencode($e->getMessage()));
         } catch (Throwable $e) {
@@ -114,7 +122,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (!points_cap_free_pass($uid)) {
                         throw new DomainException('already-active');
                     }
-                });
+                }, $postedNote());
         } catch (DomainException $e) {
             if ($e->getMessage() === 'already-active') $alreadyActive();
             $auditFailed($back, $e);
@@ -240,7 +248,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 static fn() => dbq(
                     'UPDATE users SET is_active = 0, blocked_reason = ?, blocked_until = ? WHERE id = ?',
                     [$reason, $until, $uid]
-                ));
+                ), $postedNote());
         } catch (Throwable $e) {
             $auditFailed($back, $e);
         }
@@ -478,6 +486,12 @@ page_header([
                                         title="<?= $bonusMaxReached ? 'Tageszusatz ausgeschöpft' : '+500 Punkte für heute (maximal ' . nf(POINTS_CAP_ALLOWANCE_MAX) . ' pro Tag)' ?>">
                                     +500 heute
                                 </button>
+                                <details class="admin-note-field">
+                                    <summary title="Interne Notiz zu dieser Aktion">Notiz</summary>
+                                    <input class="input" type="text" name="note" maxlength="200"
+                                           placeholder="intern, z. B. Event-Gewinn"
+                                           aria-label="Interne Notiz für @<?= e($u['username']) ?>">
+                                </details>
                             </form>
                             <?php if ($isTestAccount): ?>
                             <form method="post" action="<?= url('admin/users.php') ?>"
@@ -490,6 +504,12 @@ page_header([
                                 <button class="btn btn-ghost btn-sm" type="submit" title="Tageslimit für heute aufheben">
                                     <?= icon('unlock', 12) ?> Freipass
                                 </button>
+                                <details class="admin-note-field">
+                                    <summary title="Interne Notiz zu dieser Aktion">Notiz</summary>
+                                    <input class="input" type="text" name="note" maxlength="200"
+                                           placeholder="intern, z. B. Support-Fall"
+                                           aria-label="Interne Notiz für @<?= e($u['username']) ?>">
+                                </details>
                             </form>
                             <?php else: ?>
                             <span class="text-muted admin-self-hint" title="Freipass nur für Testkonten">Freipass nur für Testkonto</span>
@@ -557,6 +577,10 @@ page_header([
                                     <label>Sperre bis (optional)
                                         <input class="input" type="date" name="block_until" min="<?= e(date('Y-m-d')) ?>">
                                     </label>
+                                    <label>Interne Notiz (optional)
+                                        <input class="input" type="text" name="note" maxlength="200"
+                                               placeholder="nur Admins, z. B. Support-Fall">
+                                    </label>
                                     <button class="btn btn-danger btn-sm" type="submit">Konto sperren</button>
                                 </form>
                             </details>
@@ -604,7 +628,7 @@ page_header([
         <div class="table-scroll">
             <table class="lb-table admin-table">
                 <thead>
-                    <tr><th>Zeit</th><th>Admin</th><th>Aktion</th><th>Nutzer</th><th>Details</th></tr>
+                    <tr><th>Zeit</th><th>Admin</th><th>Aktion</th><th>Nutzer</th><th>Details</th><th>Notiz</th></tr>
                 </thead>
                 <tbody>
                     <?php foreach ($adminActions as $entry): ?>
@@ -614,6 +638,7 @@ page_header([
                         <td><span class="badge badge-cat"><?= e(admin_log_label((string)$entry['action'])) ?></span></td>
                         <td>@<?= e((string)$entry['target_username']) ?></td>
                         <td class="admin-action-details"><?= e((string)($entry['details'] ?? '')) ?></td>
+                        <td class="admin-action-note"><?= e((string)($entry['note'] ?? '')) ?></td>
                     </tr>
                     <?php endforeach; ?>
                 </tbody>

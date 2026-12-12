@@ -303,6 +303,7 @@ try {
         'action'     => 'add_allowance',
         'user_id'    => $userId,
         'back'       => '?q=' . urlencode($userName) . '&page=1',
+        'note'       => 'Event-Gewinner',
     ], null, false);
     ok($allowanceResponse['code'] === 302,
         '+500 leitet nach Erfolg zurück', 'HTTP ' . $allowanceResponse['code']);
@@ -328,6 +329,8 @@ try {
         && $allowanceLog['target_username'] === $userName
         && str_contains((string)$allowanceLog['details'], '+500 Punkte Tageszusatz'),
         'Tageszusatz wird protokolliert');
+    ok((string)($allowanceLog['note'] ?? '') === 'Event-Gewinner',
+        'Tageszusatz speichert die interne Notiz');
 
     $userListAllowance = $admin->get('/admin/users.php?q=' . urlencode($userName));
     ok(preg_match('/' . preg_quote(nf(POINTS_DAILY_CAP), '/') . '\s*\/\s*' . preg_quote(nf(POINTS_DAILY_CAP + 500), '/') . '/', $userListAllowance['body']) === 1
@@ -556,7 +559,7 @@ try {
         && !str_contains($adminBody, $userName),
         'Filter „Admins“ zeigt nur Admin-Konten', 'HTTP ' . $adminFilter['code']);
 
-    $blockPost(['block_reason' => 'Wiederholter Spam im Chat', 'block_until' => '']);
+    $blockPost(['block_reason' => 'Wiederholter Spam im Chat', 'block_until' => '', 'note' => 'Support-Fall 4711']);
     $row = $blockRow();
     ok((int)($row['is_active'] ?? 1) === 0
         && (string)($row['blocked_reason'] ?? '') === 'Wiederholter Spam im Chat'
@@ -570,6 +573,8 @@ try {
         && str_contains((string)$blockLog['details'], 'Wiederholter Spam im Chat')
         && str_contains((string)$blockLog['details'], 'unbefristet'),
         'Sperre wird mit Grund protokolliert');
+    ok((string)($blockLog['note'] ?? '') === 'Support-Fall 4711',
+        'Sperre speichert die interne Notiz');
 
     $blockedList = $admin->get($blockUrl);
     ok(str_contains($blockedList['body'], 'Wiederholter Spam im Chat')
@@ -600,6 +605,28 @@ try {
         'Gesperrtes Konto sieht Grund und unbefristete Sperre');
     ok((int)db_val('SELECT is_active FROM users WHERE id = ?', [$blockId]) === 0,
         'Gesperrtes Konto wird trotz richtigem Passwort nicht angemeldet');
+    ok(!str_contains($blockedLogin['body'], 'Support-Fall 4711'),
+        'Interne Notiz bleibt dem Nutzer verborgen');
+
+    // Interne Notizen verfallen nach 180 Tagen; der Eintrag bleibt.
+    admin_log_action(
+        ['id' => $adminId, 'username' => $adminName],
+        'block',
+        ['id' => $blockId, 'username' => $blockName],
+        'Alte Sperre',
+        str_repeat('x', 260)
+    );
+    $longNote = (string)db_val(
+        'SELECT note FROM admin_actions WHERE actor_id = ? AND details = "Alte Sperre" ORDER BY id DESC LIMIT 1',
+        [$adminId]
+    );
+    ok(mb_strlen($longNote) === 200, 'Interne Notiz wird auf 200 Zeichen gekürzt', (string)mb_strlen($longNote));
+    dbq('UPDATE admin_actions SET created_at = DATE_SUB(NOW(), INTERVAL 181 DAY) WHERE details = "Alte Sperre"');
+    $cleanedNotes = admin_log_cleanup_notes(true);
+    ok($cleanedNotes >= 1
+        && (int)db_val('SELECT COUNT(*) FROM admin_actions WHERE details = "Alte Sperre" AND note IS NOT NULL') === 0
+        && (int)db_val('SELECT COUNT(*) FROM admin_actions WHERE details = "Alte Sperre"') === 1,
+        'Alte Notizen werden nach 180 Tagen geleert, der Eintrag bleibt');
 
     // Entsperren räumt die Sperrdaten auf.
     $admin->request('POST', '/admin/users.php', [

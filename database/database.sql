@@ -82,6 +82,7 @@ CREATE TABLE admin_actions (
   target_id       INT UNSIGNED    NULL DEFAULT NULL,
   target_username VARCHAR(24)     NOT NULL,
   details         VARCHAR(500)    NULL DEFAULT NULL,
+  note            VARCHAR(200)    NULL DEFAULT NULL, -- interne Notiz, nur für Admins; nach 180 Tagen geleert
   created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_admin_actions_created (created_at),
