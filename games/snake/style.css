@@ -150,6 +150,57 @@
   outline: none;
 }
 
+/* --------------------------------------------------------------- Vollbild */
+
+/* Gilt für echtes Element-Vollbild und für den festen Fallback (iPhone/iPad).
+   Die Shell liegt dann über der Seite und nimmt keine Scrollgesten an. */
+.gp-snake.snake-fs {
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+           max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  background: #04120d;
+}
+
+html.snake-fs-open,
+html.snake-fs-open body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.gp-snake.snake-fs .guest-banner,
+.gp-snake.snake-fs .daily-banner,
+.gp-snake.snake-fs .snake-sub,
+.gp-snake.snake-fs .snake-versions,
+.gp-snake.snake-fs .snake-side,
+.gp-snake.snake-fs .snake-hint,
+.gp-snake.snake-fs .snake-diff { display: none; }
+
+.gp-snake.snake-fs .game-topbar { flex: 0 0 auto; align-items: center; margin: 0; }
+.gp-snake.snake-fs .game-topbar h1 { display: none; }
+.gp-snake.snake-fs .hud { margin-left: auto; }
+.gp-snake.snake-fs .snake-toolbar { flex: 0 0 auto; justify-content: center; }
+.gp-snake.snake-fs .snake-stage {
+  flex: 0 0 auto;
+  width: var(--snake-stage-size, min(100%, 480px));
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  margin: auto;
+}
+.gp-snake.snake-fs .snake-boss { flex: 0 0 auto; margin: 0 auto; }
+.gp-snake.snake-fs .snake-pad { flex: 0 0 auto; }
+
 /* ------------------------------------------------------------------ Boss */
 
 .gp-snake .snake-boss {
@@ -301,6 +352,12 @@
   .gp-snake .gb-short { display: inline; }
 
   .gp-snake .snake-toolbar { gap: 8px; }
+}
+
+/* Querformat und kurze Fenster: Die Richtungstasten kosten zu viel Höhe.
+   Wischen und Pfeiltasten bleiben. */
+@media (max-height: 560px) {
+  .gp-snake.snake-fs .snake-pad { display: none; }
 }
 
 @media (max-width: 479px) {

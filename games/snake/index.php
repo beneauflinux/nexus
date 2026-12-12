@@ -82,6 +82,7 @@ page_header([
     <div class="snake-toolbar">
       <button type="button" class="btn btn-primary btn-sm" id="snake-start"><?= icon("play", 12) ?> Start</button>
       <button type="button" class="btn btn-ghost btn-sm" id="snake-pause" disabled>Pause</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="snake-full" aria-pressed="false" hidden>⛶ Vollbild</button>
       <div class="snake-diff" id="snake-diff" role="group" aria-label="Schwierigkeit">
         <button type="button" class="diff-btn" data-diff="easy">Leicht</button>
         <button type="button" class="diff-btn active" data-diff="medium" aria-pressed="true">Mittel</button>

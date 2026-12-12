@@ -282,6 +282,60 @@ try {
     );
     sb_check('Snake-Seite und E2E-Hook sind bereit', $ready);
 
+    echo "\nVollbild\n";
+    $fsButton = $cdp->evaluate(
+        '(function(){ var b = document.getElementById("snake-full");'
+        . ' if (!b || b.hidden) return null; b.click(); return "ok"; })()'
+    );
+    sb_check('Vollbild-Knopf ist sichtbar und bedienbar', $fsButton === 'ok', json_encode($fsButton));
+    $fsOn = sb_wait(
+        $cdp,
+        '(function(){ var r = document.querySelector(".gp-snake");'
+        . ' return !!(r && r.classList.contains("snake-fs")); })()',
+        6,
+        'Vollbild'
+    );
+    sb_check('Vollbild legt die Spiel-Shell über die Seite', $fsOn);
+    $fsLocked = $cdp->evaluate('document.documentElement.classList.contains("snake-fs-open")');
+    sb_check('Vollbild sperrt den Seiten-Scroll', $fsLocked === true, json_encode($fsLocked));
+    $cdp->evaluate('window.scrollTo(0, 0); window.scrollBy(0, 250);');
+    $fsScroll = $cdp->evaluate('window.scrollY');
+    sb_check('Scrollversuch im Vollbild bleibt ohne Wirkung', (int)$fsScroll === 0, json_encode($fsScroll));
+    $cdp->evaluate('document.getElementById("snake-full").click()');
+    $fsOff = sb_wait(
+        $cdp,
+        '(function(){ var r = document.querySelector(".gp-snake");'
+        . ' return !document.fullscreenElement && r && !r.classList.contains("snake-fs")'
+        . ' && !document.documentElement.classList.contains("snake-fs-open"); })()',
+        6,
+        'Vollbild beenden'
+    );
+    sb_check('Vollbild lässt sich wieder beenden', $fsOff);
+
+    // Spätes fullscreenchange nach dem Beenden (z. B. verspätete Browser-
+    // Antwort) darf die Shell nicht wieder öffnen.
+    $fsRace = $cdp->evaluate(
+        '(function () {'
+        . ' var b = document.getElementById("snake-full");'
+        . ' var root = document.querySelector(".gp-snake");'
+        . ' var orig = root.requestFullscreen;'
+        . ' root.requestFullscreen = function () { return new Promise(function () {}); };'
+        . ' b.click(); b.click();'
+        . ' Object.defineProperty(document, "fullscreenElement", {'
+        . '   configurable: true, get: function () { return root; }'
+        . ' });'
+        . ' document.dispatchEvent(new Event("fullscreenchange"));'
+        . ' var out = { fs: root.classList.contains("snake-fs"),'
+        . '   lock: document.documentElement.classList.contains("snake-fs-open") };'
+        . ' delete document.fullscreenElement;'
+        . ' root.requestFullscreen = orig;'
+        . ' return out;'
+        . '})()'
+    );
+    sb_check('Spätes Vollbild nach dem Beenden bleibt aus',
+        is_array($fsRace) && empty($fsRace['fs']) && empty($fsRace['lock']),
+        json_encode($fsRace));
+
     $deep = $cdp->evaluate(
         '(function () {'
         . ' var b = document.getElementById("snake-best");'

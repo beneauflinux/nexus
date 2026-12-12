@@ -177,6 +177,7 @@ try {
         str_contains($page, 'snake-start') && str_contains($page, 'snake-canvas')
         && str_contains($page, 'width="480" height="480"')
         && str_contains($page, 'games/snake/game.js'));
+    se_check('Vollbild-Knopf steht auf der Spielseite', str_contains($page, 'id="snake-full"'));
     se_check('Versionswahl Original/Extra steht auf der Seite',
         str_contains($page, 'id="snake-variants"')
         && str_contains($page, 'data-variant="original"')

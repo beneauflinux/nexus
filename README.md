@@ -419,6 +419,32 @@ Alle Zeitstempel, die **vor** dieser Umstellung geschrieben wurden, stehen desha
 - Die IP wird nur als SHA-256-Hash gespeichert. Der Hash wird nach 30 Tagen geleert, erledigte Anfragen werden nach 180 Tagen gelöscht, nicht erledigte spätestens nach 365 Tagen. Das Aufräumen läuft zusätzlich über `php scripts/contact-cleanup.php` (z. B. täglich per Plesk-Cron).
 - Nach dem Deploy `php scripts/migrate.php` ausführen. Der Ablauf wird mit `NEXUS_TEST_DB=1 php scripts/contact-test.php [URL]` geprüft und läuft im Gesamttest mit.
 
+## Wartung
+
+### Tägliches Aufräumen (Cron)
+
+Interne Admin-Notizen werden 180 Tage nach der Aktion geleert. Ohne Cron passiert das nur, wenn in dieser Zeit ein Admin die Nutzerverwaltung öffnet. Richte deshalb eine tägliche Aufgabe ein.
+
+**Plesk:** Websites & Domains → Geplante Aufgaben → Aufgabe hinzufügen. Ausführung „täglich“ um 03:15, Befehl:
+
+```bash
+/opt/plesk/php/8.3/bin/php scripts/admin-log-cleanup.php >> storage/logs/admin-log-cleanup.log 2>&1
+```
+
+**Linux mit cron.d:** Die Vorlage `deploy/cron/nexus-cleanup` anpassen (Pfad, Benutzer, PHP-Binary) und als root installieren:
+
+```bash
+sudo install -m 644 deploy/cron/nexus-cleanup /etc/cron.d/nexus-cleanup
+```
+
+Der Lauf leert nur den Notiztext; der Protokolleintrag bleibt als Nachweis erhalten. Jeder Lauf schreibt eine Zeile in `storage/logs/admin-log-cleanup.log`, auch wenn keine Notiz fällig war; Fehler stehen dort ebenfalls. Manuell prüfen:
+
+```bash
+php scripts/admin-log-cleanup.php
+```
+
+Die Admin-Seiten prüfen den Stand zusätzlich höchstens einmal pro Sitzung. Der Cron ist trotzdem nötig, damit die 180-Tage-Zusage ohne Admin-Aufrufe gilt.
+
 ## Sicherheit
 
 - `includes/config.php` niemals committen oder weitergeben.
@@ -450,7 +476,7 @@ Alle Zeitstempel, die **vor** dieser Umstellung geschrieben wurden, stehen desha
 - Die Nutzerverwaltung filtert nach „Am Limit“ (individuelle Grenze inkl. Zusatz, ohne Freipass), „Gesperrt“, „Admins“ und „30 Tage inaktiv“ und sortiert nach „Neueste“, „Punkte“ oder „Zuletzt online“; Suche, Filter, Sortierung und Seitenzahlen bleiben beim Blättern erhalten.
 - Sperren lassen sich im Admin unter „Nutzer“ mit Grund und optionalem Enddatum setzen (`users.blocked_reason`, `users.blocked_until`, Migration `migrate-user-block-details.sql`). Der Nutzer sieht beides beim Login erst nach der richtigen Passwortprüfung; ist das Enddatum vorbei, hebt der nächste erfolgreiche Login die Sperre automatisch auf.
 - Rollenwechsel, Testkonto-Kennzeichen, Sperren/Entsperren, Tageszusätze und Freipässe schreibt der Admin-Bereich in `admin_actions` (Migration `migrate-admin-actions.sql`). Die Nutzerverwaltung zeigt die letzten 20 Einträge mit Admin, Zielnutzer, Details und Zeitpunkt.
-- Sperren und Tageslimit-Aktionen lassen sich mit einer kurzen internen Notiz versehen („watch“, „Support-Fall“, „Event-Gewinner“). Die Notiz steht in `admin_actions.note` (Migration `migrate-admin-action-notes.sql`), wird nur im Admin-Bereich angezeigt und nie an Nutzer ausgeliefert. Nach 180 Tagen leert `admin_log_cleanup_notes()` den Notiztext; der Protokolleintrag bleibt. Aufrufe der Admin-Seiten prüfen das höchstens einmal pro Sitzung; für den Dauerbetrieb läuft `php scripts/admin-log-cleanup.php` täglich per Cron.
+- Sperren und Tageslimit-Aktionen lassen sich mit einer kurzen internen Notiz versehen („watch“, „Support-Fall“, „Event-Gewinner“). Die Notiz steht in `admin_actions.note` (Migration `migrate-admin-action-notes.sql`), wird nur im Admin-Bereich angezeigt und nie an Nutzer ausgeliefert. Nach 180 Tagen leert `admin_log_cleanup_notes()` den Notiztext; der Protokolleintrag bleibt. Das Aufräumen läuft täglich per Cron (Vorlage `deploy/cron/nexus-cleanup`, Einrichtung unter „Wartung“); die Admin-Seiten prüfen zusätzlich höchstens einmal pro Sitzung.
 - Die Nutzerdetails (`admin/user.php?id=…`, erreichbar über den Namen in der Nutzerverwaltung) zeigen Punkte heute inkl. Zusatz oder Freipass, die letzten 15 Runden, die letzten 10 Tageslimit-Aktionen und die letzten 10 Sperr-Ereignisse.
 - Kürzt das Tageslimit eine Runde, nennen Ergebnisdialog und Punkteverlauf den vollen und den gutgeschriebenen Wert samt kurzem Hinweis („Tageslimit: 700 → 500“). Ein Freipass wird dort ebenfalls ausgewiesen; die Punktehistorie bleibt als Nachweis vollständig.
 - Der Punkteverlauf (`points.php`, Link im eigenen Profil) zeigt die letzten 20 Buchungen aus `point_transactions` mit Grund, Betrag und Zeitpunkt.

@@ -1037,6 +1037,10 @@
     if (dir) {
       e.preventDefault();
       turnOrStart(dir);
+    } else if (e.key === 'Escape' && root.classList.contains('snake-fs') && !document.fullscreenElement) {
+      // Fester Vollbild-Fallback ohne Browser-Vollbild: Escape beendet ihn.
+      e.preventDefault();
+      exitFullscreen();
     } else if (e.key === 'Escape' && S.phase === 'running') {
       e.preventDefault();
       setPaused(true);
@@ -1047,11 +1051,145 @@
     if (document.hidden && S.phase === 'running') setPaused(true);
   });
 
+  // ---------------------------------------------------------------- Vollbild
+
+  const fullBtn = $('snake-full');
+
+  // Die Shell wird auch ohne Element-Vollbild (iPhone/iPad) fest über die Seite
+  // gelegt. So löst kein Wischen mehr einen Seiten-Scroll aus.
+  function layoutFullscreen() {
+    const stage = root.querySelector('.snake-stage');
+    if (!stage) return;
+    if (!root.classList.contains('snake-fs')) {
+      root.style.removeProperty('--snake-stage-size');
+      fitCanvas();
+      return;
+    }
+
+    const rect = root.getBoundingClientRect();
+    const cs = getComputedStyle(root);
+    const px = function (value) { return parseFloat(value) || 0; };
+    const gap = px(cs.rowGap);
+    // Alle sichtbaren Geschwister außer der Bühne; ihre Anzahl ergibt auch die
+    // Zahl der Abstände. Neue Leisten werden so automatisch berücksichtigt.
+    const others = Array.prototype.filter.call(root.children, function (el) {
+      if (!el || el === stage || el.hidden) return false;
+      return getComputedStyle(el).display !== 'none';
+    });
+    const used = others.reduce(function (sum, el) {
+      return sum + el.getBoundingClientRect().height;
+    }, 0) + gap * others.length;
+    const width = Math.max(120, rect.width - px(cs.paddingLeft) - px(cs.paddingRight));
+    const height = Math.max(120, rect.height - px(cs.paddingTop) - px(cs.paddingBottom) - used);
+    root.style.setProperty('--snake-stage-size', Math.min(width, height).toFixed(0) + 'px');
+    fitCanvas();
+  }
+
+  // Fester Modus ohne Browser-Vollbild (iPhone/iPad). Ein fehlgeschlagener
+  // Vollbild-Versuch darf ihn nicht über ein spätes fullscreenchange wieder
+  // abschalten.
+  let fallbackFullscreen = false;
+  let fullscreenWanted = false;
+
+  function fullscreenActive() {
+    return document.fullscreenElement === root || root.classList.contains('snake-fs');
+  }
+
+  function syncFullButton() {
+    if (!fullBtn) return;
+    const active = fullscreenActive();
+    fullBtn.textContent = active ? '🗗 Vollbild beenden' : '⛶ Vollbild';
+    fullBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+
+  function applyFullscreenShell(active) {
+    root.classList.toggle('snake-fs', active);
+    document.documentElement.classList.toggle('snake-fs-open', active);
+    syncFullButton();
+    if (active) requestAnimationFrame(layoutFullscreen);
+    else {
+      root.style.removeProperty('--snake-stage-size');
+      requestAnimationFrame(fitCanvas);
+      setTimeout(fitCanvas, 120);
+    }
+  }
+
+  function enterFullscreen() {
+    // Sofort den festen Modus zeigen. Er hängt nicht von der Vollbild-Freigabe
+    // ab und bleibt aktiv, wenn der Browser sie verweigert oder nicht antwortet.
+    fullscreenWanted = true;
+    fallbackFullscreen = true;
+    applyFullscreenShell(true);
+
+    if (document.fullscreenEnabled && root.requestFullscreen) {
+      try {
+        const done = root.requestFullscreen();
+        if (done && done.then) {
+          done.then(function () {
+            if (fullscreenWanted) {
+              // Echtes Vollbild aktiv: Beim Beenden räumt fullscreenchange auf.
+              fallbackFullscreen = false;
+              applyFullscreenShell(true);
+            } else {
+              // Der Nutzer hat schon beendet: spätes Vollbild sofort schließen.
+              leaveNativeFullscreen();
+            }
+          }).catch(function () {
+            // Keine Freigabe (z. B. iPhone): fester Modus bleibt.
+          });
+        }
+      } catch (e) {
+        // Keine Freigabe: fester Modus bleibt.
+      }
+    }
+  }
+
+  function leaveNativeFullscreen() {
+    if (!document.fullscreenElement) return;
+    try {
+      const done = document.exitFullscreen();
+      if (done && done.catch) done.catch(function () {});
+    } catch (e) {
+      // Kein echtes Vollbild mehr offen.
+    }
+  }
+
+  function exitFullscreen() {
+    fullscreenWanted = false;
+    fallbackFullscreen = false;
+    leaveNativeFullscreen();
+    applyFullscreenShell(false);
+  }
+
+  if (fullBtn) {
+    fullBtn.hidden = false;
+    fullBtn.addEventListener('click', function () {
+      if (fullscreenActive()) exitFullscreen();
+      else enterFullscreen();
+    });
+  }
+
+  document.addEventListener('fullscreenchange', function () {
+    if (document.fullscreenElement === root) {
+      if (!fullscreenWanted) {
+        // Spätes echtes Vollbild nach dem Beenden nicht wieder öffnen.
+        leaveNativeFullscreen();
+        return;
+      }
+      fallbackFullscreen = false;
+      applyFullscreenShell(true);
+    } else if (!fallbackFullscreen) {
+      // Browser-Vollbild per Esc beendet; der feste Modus bleibt bestehen.
+      fullscreenWanted = false;
+      applyFullscreenShell(false);
+    }
+  });
+
   let resizeTimer = 0;
   window.addEventListener('resize', function () {
-    fitCanvas();
+    layoutFullscreen();
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(fitCanvas, 80);
+    resizeTimer = setTimeout(function () { layoutFullscreen(); fitCanvas(); }, 80);
   });
 
   if (document.fonts && document.fonts.ready) {

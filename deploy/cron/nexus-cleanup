@@ -1,0 +1,17 @@
+# NEXUS Arcade – interne Admin-Notizen nach 180 Tagen leeren.
+#
+# Vorlage für /etc/cron.d/nexus-cleanup. Vor dem Installieren anpassen:
+#   - Benutzer (hier www-data) auf den Besitzer der Web-Dateien setzen
+#   - Pfad /var/www/vhosts/duopen.de/httpdocs auf das eigene DocumentRoot
+#   - PHP-Binary /opt/plesk/php/8.3/bin/php auf die eigene Version
+#
+# Installieren (als root):
+#   install -m 644 deploy/cron/nexus-cleanup /etc/cron.d/nexus-cleanup
+#
+# Plesk-Nutzer können die Aufgabe stattdessen unter
+# Websites & Domains → Geplante Aufgaben eintragen; siehe README, „Wartung“.
+
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+15 3 * * * PLESK_BENUTZER cd /var/www/vhosts/DEINE-DOMAIN/httpdocs && /opt/plesk/php/8.3/bin/php scripts/admin-log-cleanup.php >> storage/logs/admin-log-cleanup.log 2>&1
