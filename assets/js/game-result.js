@@ -27,6 +27,9 @@
  *     dismissible: false          // Escape und X bleiben gesperrt (z. B. Extra-Chance)
  *   });
  *
+ *   Elemente mit data-result-keep-active (z. B. „Vollbild beenden“) bleiben
+ *   neben dem Dialog bedienbar und gehören zum Fokusring.
+ *
  *   GameResult.hide();
  *   GameResult.isOpen();
  *   GameResult.guestNote({ localBest: true, localSave: true });
@@ -266,6 +269,15 @@
     mount.appendChild(backdrop);
 
     const dialog = backdrop.querySelector('.result-hub');
+    // Notausstiege (z. B. „Vollbild beenden“) bleiben aktiv und im Fokusring.
+    const keepActive = Array.prototype.slice.call(
+      mount.querySelectorAll('[data-result-keep-active]')
+    );
+    if (keepActive.some(function (el) { return el.offsetParent !== null; })) {
+      // Der Dialog ist dann nicht vollständig modal; Screenreader müssen den
+      // Ausstieg erreichen können.
+      dialog.removeAttribute('aria-modal');
+    }
     const kickerEl = backdrop.querySelector('.result-hub-kicker');
     const titleEl = backdrop.querySelector('#result-hub-title');
     const subEl = backdrop.querySelector('#result-hub-sub');
@@ -340,10 +352,15 @@
     }
 
     function focusables() {
-      return Array.prototype.slice.call(
+      // Notausstieg zuerst: So schließt Tab vom letzten Dialog-Knopf wieder
+      // zum Ausstieg und Shift+Tab vom Ausstieg zurück in den Dialog.
+      const items = keepActive.slice();
+      Array.prototype.push.apply(
+        items,
         dialog.querySelectorAll('button, a[href], [tabindex]:not([tabindex="-1"])')
-      ).filter(function (el) {
-        return !el.disabled && el.offsetParent !== null;
+      );
+      return items.filter(function (el) {
+        return !el.disabled && !el.inert && el.offsetParent !== null;
       });
     }
 
@@ -363,12 +380,19 @@
       const first = items[0];
       const last = items[items.length - 1];
       const current = document.activeElement;
+      const currentIndex = items.indexOf(current);
       if (e.shiftKey) {
-        if (current === first || current === dialog || !dialog.contains(current)) {
+        if (currentIndex === 0 || (currentIndex === -1 && (current === dialog || !dialog.contains(current)))) {
           e.preventDefault();
           last.focus();
+        } else if (currentIndex > 0) {
+          e.preventDefault();
+          items[currentIndex - 1].focus();
         }
-      } else if (current === last || !dialog.contains(current)) {
+      } else if (currentIndex === items.length - 1) {
+        e.preventDefault();
+        first.focus();
+      } else if (currentIndex === -1 && !dialog.contains(current)) {
         e.preventDefault();
         first.focus();
       }

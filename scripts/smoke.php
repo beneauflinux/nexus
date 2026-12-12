@@ -2883,7 +2883,7 @@ JS
  * Knopf und einmal per Escape. Zusätzlich liegt der Ergebnis-Dialog über der
  * Bühne; der Beenden-Knopf muss auch dann sichtbar und bedienbar bleiben.
  *
- * @return array{entered:array,scrollY:int,hub:array,hubExited:array,hubOpenAfterExit:bool,exited:array,escapeExited:array}|array{error:string}|null
+ * @return array{entered:array,scrollY:int,hub:array,hubExited:array,escapeHubBefore:bool,exited:array,escapeExited:array}|array{error:string}|null
  *         null = kein Browser gefunden
  */
 function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
@@ -2983,12 +2983,25 @@ function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
             . ' var r = exit ? exit.getBoundingClientRect() : null;'
             . ' var d = dialog ? dialog.getBoundingClientRect() : null;'
             . ' var hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;'
+            . ' var focusable = false;'
+            . ' var tabWraps = false;'
+            . ' if (exit && exit.offsetParent !== null) {'
+            . '  try { exit.focus({ preventScroll: true }); focusable = document.activeElement === exit; } catch (err) {}'
+            . ' }'
+            . ' if (focusable) {'
+            . '  document.dispatchEvent(new KeyboardEvent("keydown", {'
+            . '   key: "Tab", shiftKey: true, bubbles: true, cancelable: true }));'
+            . '  tabWraps = !!(dialog && document.activeElement && dialog.contains(document.activeElement));'
+            . ' }'
             . ' return {'
             . '  open: !!(window.GameResult && window.GameResult.isOpen()),'
             . '  hubInStage: !!(hub && stage && stage.contains(hub)),'
             . '  exitVisible: !!exit && getComputedStyle(exit).display !== "none",'
             . '  exitReachable: !!exit && !!hit && (hit === exit || exit.contains(hit)),'
             . '  exitInert: !!(exit && exit.inert),'
+            . '  exitFocusable: focusable,'
+            . '  tabWraps: tabWraps,'
+            . '  modal: dialog ? dialog.getAttribute("aria-modal") : "missing",'
             . '  dialogOverlap: !!(r && d && !(d.top >= r.bottom || d.bottom <= r.top || d.left >= r.right || d.right <= r.left)),'
             . '  x: r ? r.left + r.width / 2 : -1,'
             . '  y: r ? r.top + r.height / 2 : -1'
@@ -3014,7 +3027,6 @@ function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
         }
         usleep(450000);
         $hubExited = $cdp->evaluate($stateJs);
-        $hubOpenAfterExit = $cdp->evaluate('!!(window.GameResult && window.GameResult.isOpen())');
         $cdp->evaluate('if (window.GameResult) window.GameResult.hide(); true');
         usleep(250000);
 
@@ -3026,7 +3038,18 @@ function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
 
         $cdp->evaluate('document.getElementById(' . $buttonSel . ').click();');
         usleep(400000);
+        // Escape trifft den offenen Ergebnis-Dialog zuerst und muss den
+        // Vollbild-Modus trotzdem beenden.
+        $cdp->evaluate(
+            '(function(){'
+            . ' var stage = document.querySelector(' . $stageSel . ');'
+            . ' window.GameResult.show({ mount: stage, title: "Test", subtitle: "Escape prüfen", autoActions: false });'
+            . ' return true;'
+            . '})()'
+        );
+        usleep(400000);
         $reentered = $cdp->evaluate($stateJs);
+        $escapeHubBefore = $cdp->evaluate('!!(window.GameResult && window.GameResult.isOpen())');
         $cdp->evaluate(
             'document.dispatchEvent(new KeyboardEvent("keydown", {'
             . ' key: "Escape", bubbles: true, cancelable: true }));'
@@ -3039,7 +3062,7 @@ function smoke_game_fullscreen_fallback(string $baseUrl, string $game): ?array
             'scrollY' => $scrollY,
             'hub' => is_array($hubEntered) ? $hubEntered : ['error' => true],
             'hubExited' => is_array($hubExited) ? $hubExited : ['error' => true],
-            'hubOpenAfterExit' => $hubOpenAfterExit === true,
+            'escapeHubBefore' => $escapeHubBefore === true,
             'exited' => is_array($exited) ? $exited : ['error' => true],
             'reentered' => is_array($reentered) ? $reentered : ['error' => true],
             'escapeExited' => is_array($escapeExited) ? $escapeExited : ['error' => true],
@@ -4194,12 +4217,18 @@ try {
         check($fsLabel . ': Beenden-Knopf bleibt im Ergebnis-Hub erreichbar',
             !empty($fsHub['open']) && !empty($fsHub['hubInStage']) && !empty($fsHub['exitVisible'])
             && !empty($fsHub['exitReachable']) && empty($fsHub['exitInert']) && empty($fsHub['dialogOverlap']));
+        check($fsLabel . ': Beenden-Knopf ist im Ergebnis-Hub per Tastatur erreichbar',
+            array_key_exists('modal', $fsHub) && $fsHub['modal'] === null
+            && !empty($fsHub['exitFocusable']) && !empty($fsHub['tabWraps']));
         check($fsLabel . ': Beenden-Knopf beendet den Modus trotz Ergebnis-Hub',
             empty($fsHubExited['entered']) && empty($fsHubExited['locked']) && empty($fsHubExited['fixed']));
         check($fsLabel . ': Vollbild-Knopf beendet den Modus',
             empty($fsExited['entered']) && empty($fsExited['locked']) && empty($fsExited['fixed']));
         check($fsLabel . ': Escape beendet den Modus',
             !empty($fsReentered['entered']) && empty($fsEscape['entered']) && empty($fsEscape['locked']));
+        check($fsLabel . ': Escape beendet den Modus auch mit Ergebnis-Hub',
+            !empty($fsResult['escapeHubBefore'])
+            && empty($fsEscape['entered']) && empty($fsEscape['locked']));
     }
 
     echo "\nStartseite: Installationsbanner auf 390 px\n";
