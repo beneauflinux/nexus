@@ -2742,6 +2742,69 @@ body.consent-open { overflow: hidden; }
   .lb-table.points-table td:nth-child(2) { min-width: 0; }
 }
 .admin-action-details { max-width: 340px; color: var(--text-dim); }
+
+/* Schmale Bildschirme bis Tablet-Breite: Die Nutzerverwaltung wird zur
+   Kartenliste. So sind Rolle, Tageslimit und Aktionen ohne seitliches
+   Scrollen lesbar. */
+@media (max-width: 768px) {
+  .admin-users-scroll { overflow-x: visible; }
+  .admin-users-table,
+  .admin-users-table tbody { display: block; width: 100%; }
+  .admin-users-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .admin-users-table tbody tr {
+    display: block;
+    padding: 12px 14px;
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
+  .admin-users-table tbody tr:first-child { border-top: 0; }
+  .admin-users-table tr.me-row td:first-child { box-shadow: none; }
+  .admin-users-table td {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    align-items: start;
+    gap: 10px;
+    padding: 4px 0;
+    border: 0;
+  }
+  .admin-users-table td::before {
+    content: attr(data-label);
+    padding-top: 2px;
+    color: var(--muted);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  .admin-users-table td > .badge { justify-self: start; }
+  .admin-users-table td:first-child { display: block; padding: 0 0 8px; }
+  .admin-users-table td:first-child::before { content: none; }
+  /* Mehrere Elemente in einer Zelle (Tageslimit) nutzen die volle Breite. */
+  .admin-users-table td > .admin-cap-actions,
+  .admin-users-table td > .admin-self-hint,
+  .admin-users-table td > .text-muted { grid-column: 1 / -1; }
+  .admin-users-table td:last-child {
+    display: block;
+    margin-top: 6px;
+    padding: 8px 0 0;
+    border-top: 1px solid var(--border);
+  }
+  .admin-users-table td:last-child::before { content: none; }
+  .admin-users-table .admin-email {
+    max-width: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .admin-users-table .admin-actions { justify-content: flex-start; }
+  .admin-users-table .admin-cap-actions .btn,
+  .admin-users-table .admin-actions .btn { min-height: 38px; }
+}
 .admin-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
 .role-user { background: var(--surface-2); color: var(--text-dim); }
 .role-admin { background: var(--blue-soft); border-color: rgba(88,166,255,.3); color: var(--blue); }

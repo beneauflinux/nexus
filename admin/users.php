@@ -408,8 +408,8 @@ page_header([
     </div>
     <?php else: ?>
     <div class="card" style="padding:0; overflow:hidden;">
-        <div class="table-scroll">
-        <table class="lb-table admin-table">
+        <div class="table-scroll admin-users-scroll">
+        <table class="lb-table admin-table admin-users-table">
             <thead>
                 <tr><th>Nutzer</th><th>E-Mail</th><th>Rolle</th><th>Status</th><th>Level</th><th>Punkte gesamt</th><th>Tageslimit</th><th>Registriert</th><th>Zuletzt online</th><th style="text-align:right;">Aktionen</th></tr>
             </thead>
@@ -417,14 +417,14 @@ page_header([
                 <?php foreach ($users as $u): ?>
                 <tr>
                     <td><a class="admin-user-link" href="<?= url('admin/user.php?id=' . (int)$u['id']) ?>" title="Nutzerdetails"><?= avatar_html($u, 28) ?> <?= e($u['username']) ?></a></td>
-                    <td class="admin-email"><?= e($u['email']) ?></td>
-                    <td>
+                    <td class="admin-email" data-label="E-Mail"><?= e($u['email']) ?></td>
+                    <td data-label="Rolle">
                         <span class="badge role-<?= e($u['role'] ?? 'user') ?>"><?= ($u['role'] ?? 'user') === 'admin' ? icon('shield', 11) . ' Admin' : icon('user', 11) . ' User' ?></span>
                         <?php if ((int)($u['is_test'] ?? 0) === 1): ?>
                         <span class="badge badge-cat" title="Testkonto: Freipass erlaubt">Testkonto</span>
                         <?php endif; ?>
                     </td>
-                    <td>
+                    <td data-label="Status">
                         <span class="badge <?= $u['is_active'] ? 'badge-easy' : 'badge-hard' ?>"><?= $u['is_active'] ? 'Aktiv' : 'Gesperrt' ?></span>
                         <?php if (!$u['is_active']): ?>
                         <div class="admin-block-note">
@@ -438,9 +438,9 @@ page_header([
                         </div>
                         <?php endif; ?>
                     </td>
-                    <td><?= (int)($u['level'] ?? 1) ?></td>
-                    <td><?= nf($u['total_points'] ?? 0) ?></td>
-                    <td>
+                    <td data-label="Level"><?= (int)($u['level'] ?? 1) ?></td>
+                    <td data-label="Punkte gesamt"><?= nf($u['total_points'] ?? 0) ?></td>
+                    <td data-label="Tageslimit">
                         <?php
                         $earnedTodayCount = (int)($earnedTodayMap[(int)$u['id']] ?? 0);
                         $bonusToday = (int)($u['cap_bonus_today'] ?? 0) === 1 ? max(0, (int)($u['daily_cap_bonus'] ?? 0)) : 0;
@@ -514,9 +514,9 @@ page_header([
                             <?php endif; ?>
                         </div>
                     </td>
-                    <td><?= e(date('d.m.Y', strtotime($u['created_at']))) ?></td>
-                    <td><?= e(time_ago($u['last_seen'])) ?></td>
-                    <td>
+                    <td data-label="Registriert"><?= e(date('d.m.Y', strtotime($u['created_at']))) ?></td>
+                    <td data-label="Zuletzt online"><?= e(time_ago($u['last_seen'])) ?></td>
+                    <td data-label="Aktionen">
                         <?php if ((int)$u['id'] === (int)$me['id']): ?>
                             <span class="text-muted admin-self-hint">Das bist du</span>
                         <?php else: ?>
