@@ -302,14 +302,12 @@
       ? 'Lösung: ' + res.answer
       : (solved ? 'Rätsel gelöst.' : 'Leider nicht gelöst.');
 
-    const actions = [];
-    if (!S.daily) {
-      actions.push({
-        label: 'Neue Runde',
-        variant: 'primary',
-        onClick: function () { startRun(false); },
-      });
-    }
+    // Enter startet über die Hauptaktion direkt die nächste Runde.
+    const actions = [{
+      label: S.daily ? 'Frei spielen' : 'Neue Runde',
+      variant: 'primary',
+      onClick: function () { startRun(false); },
+    }];
 
     Result.show({
       gameKey: 'wordle',

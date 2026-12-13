@@ -6,6 +6,7 @@
  *  - Fokus wandert in den Dialog, bleibt dort und kehrt danach zurück
  *  - Hintergrund wird inert; die Seite scrollt nicht weiter
  *  - × oben rechts schließt den Hub
+ *  - Enter löst die Hauptaktion der Runde aus (z. B. „Neue Runde“)
  *  - Rangliste, Tagesrangliste, 7-Tage-Rangliste und Gast-Hinweis kommen aus
  *    einer Quelle
  *
@@ -327,11 +328,20 @@
     }
 
     const actions = (opts.actions || []).slice();
+    // Enter soll die Runde fortsetzen – also die eigene Hauptaktion des Spiels,
+    // nie eine automatisch angehängte (Rangliste, Übersicht, Konto).
+    const enterAction = actions.find(function (a) {
+      return a.variant === 'primary' && !a.href && typeof a.onClick === 'function';
+    });
     const hasPrimary = actions.some(function (a) { return a.variant === 'primary'; });
     addAutoActions(actions, opts, hasPrimary);
+    let primaryEl = null;
     actions.forEach(function (action) {
-      actionsEl.appendChild(createAction(action, close));
+      const el = createAction(action, close);
+      if (action === enterAction) primaryEl = el;
+      actionsEl.appendChild(el);
     });
+    const enterToRestart = !!primaryEl && opts.dismissible !== false;
 
     function close(restoreFocus) {
       if (!active || active.backdrop !== backdrop) return;
@@ -381,6 +391,19 @@
         e.preventDefault();
         close(true);
         return;
+      }
+      // Enter startet die nächste Runde. Ein bereits fokussierter Knopf oder
+      // Link behält sein normales Verhalten, damit Tab+Enter gezielt wirkt.
+      if (e.key === 'Enter' && enterToRestart && !e.repeat) {
+        const focused = document.activeElement;
+        const onControl = focused && focused !== dialog && dialog.contains(focused)
+          && (focused.tagName === 'BUTTON' || focused.tagName === 'A');
+        if (!onControl) {
+          e.preventDefault();
+          e.stopPropagation();
+          primaryEl.click();
+          return;
+        }
       }
       if (e.key !== 'Tab') return;
       const items = focusables();

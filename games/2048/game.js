@@ -37,6 +37,7 @@
 
     let timerId = null;
     let saveTimerId = null;
+    let moveTimerId = null;   // Nachlauf der Slide-Animation (110 ms)
 
     const tilesEl = $('tiles');
     const boardEl = $('board');
@@ -193,7 +194,8 @@
         S.busy = true;
 
         // Merge-Werte nach der Slide-Animation updaten + Pop
-        setTimeout(() => {
+        moveTimerId = setTimeout(() => {
+            moveTimerId = null;
             doomed.forEach(el => el.remove());
             mergedThisMove.forEach(id => {
                 const t = S.tiles.get(id);
@@ -333,6 +335,10 @@
             });
             if (!go) return;
         }
+
+        // Ein noch laufender Zug darf nicht in die neue Runde spawnen.
+        if (moveTimerId) { clearTimeout(moveTimerId); moveTimerId = null; }
+        S.busy = false;
 
         if (P.hideStartGate) P.hideStartGate();
         clearBoard();
