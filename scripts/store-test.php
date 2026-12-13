@@ -507,6 +507,25 @@ try {
         && str_contains($copperCardAfter, 'Set anlegen')
         && !str_contains($copperCardAfter, 'shop-set-state'));
 
+    // Ein anderes Teil im gleichen Slot bleibt beim Set-Entfernen erhalten.
+    dbq('INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "frame_neon", "cosmetic", 0, NOW())', [$setBuyer['id']]);
+    store_equip_cosmetic(st_fetch($setBuyer['id']), 'frame_neon');
+    $removeForeign = store_unequip_set(st_fetch($setBuyer['id']), 'set_copper');
+    st_check('Set entfernen lässt ein anderes Teil im Slot stehen',
+        !empty($removeForeign['ok'])
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_frame"', [$setBuyer['id']]) === 'frame_neon'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "profile_theme"', [$setBuyer['id']]) === '');
+    store_unequip_cosmetic(st_fetch($setBuyer['id']), 'avatar_frame');
+    store_equip_set(st_fetch($setBuyer['id']), 'set_copper');
+
+    $removeCopper = store_unequip_set(st_fetch($setBuyer['id']), 'set_copper');
+    st_check('Set entfernen legt alle Profil-Teile in einem Schritt ab',
+        !empty($removeCopper['ok'])
+        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ?', [$setBuyer['id']]) === 0
+        && (string)db_val('SELECT avatar FROM users WHERE id = ?', [$setBuyer['id']]) === '');
+    st_check('Erneutes Set entfernen meldet „nicht angelegt“',
+        empty(store_unequip_set(st_fetch($setBuyer['id']), 'set_copper')['ok']));
+
     // Rosé-Set: Die vier Teile tragen set_only und sind nicht einzeln käuflich.
     $roseSet = store_set_item('set_rose');
     st_check('Rosé-Set bündelt vier exklusive Teile',
@@ -790,6 +809,7 @@ try {
         && $nightCardAfterEquip !== ''
         && str_contains($nightCardAfterEquip, 'Angelegt')
         && !str_contains($nightCardAfterEquip, 'Set anlegen'));
+
     st_check('Shop-Tab zeigt Spiel-Abschnitte, Sets und verdiente Looks',
         str_contains($lookShop, 'id="look-flappy"')
         && str_contains($lookShop, 'id="set-set_flappy_night"')
@@ -835,6 +855,15 @@ try {
         str_contains($flappyHtml, 'data-look-game="flappy"')
         && str_contains($flappyHtml, 'sky_top')
         && str_contains($flappyHtml, 'shop.php?tab=looks&amp;game=flappy'));
+
+    $unequipPost = $lookClient->postForm('/shop.php', ['action' => 'unequip_set', 'item' => 'set_flappy_night']);
+    $nightCardAfterRemove = st_shop_card($unequipPost['body'], 'set_flappy_night', 'set-');
+    st_check('Set-entfernen-Knopf legt alle Spiel-Teile in einem Schritt ab',
+        str_contains($unequipPost['body'], 'Nachtflug-Set abgelegt.')
+        && $nightCardAfterRemove !== ''
+        && str_contains($nightCardAfterRemove, 'Set anlegen')
+        && !str_contains($nightCardAfterRemove, 'shop-set-state')
+        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot LIKE "flappy.%"', [$lookUser['id']]) === 0);
 
     $r = store_buy_entitlement(st_fetch($lookUser['id']), 'sudoku_grid_parchment');
     st_check('DOM-Spiel-Look wird gekauft', !empty($r['ok']));

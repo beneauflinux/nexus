@@ -1190,6 +1190,49 @@ function store_equip_set(array $user, string $setKey): array
     }
 }
 
+/** Alle Teile eines angelegten Sets in einem Schritt ablegen. */
+function store_unequip_set(array $user, string $setKey): array
+{
+    $set = store_set_item($setKey);
+    if ($set === null) {
+        return ['ok' => false, 'error' => 'Dieses Set ist nicht verfügbar.'];
+    }
+
+    $userId = (int)$user['id'];
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $removed = 0;
+        $avatarRemoved = false;
+        foreach ($set['items'] as $item) {
+            $slot = game_cosmetic_slot_key($item);
+            if ($slot === '') continue;
+            // Nur die Teile dieses Sets ablegen; ein anderes Teil im Slot bleibt.
+            $stmt = $pdo->prepare('DELETE FROM user_cosmetic_equipment WHERE user_id = ? AND slot = ? AND item_key = ?');
+            $stmt->execute([$userId, $slot, (string)$item['key']]);
+            if ($stmt->rowCount() > 0) {
+                $removed++;
+                if ($slot === 'avatar_color') $avatarRemoved = true;
+            }
+        }
+        if ($removed === 0) {
+            $pdo->rollBack();
+            return ['ok' => false, 'error' => 'Dieses Set ist gerade nicht angelegt.'];
+        }
+        // Wie beim Einzelnen: Ohne angelegte Avatarfarbe greift wieder der Standard.
+        if ($avatarRemoved) {
+            $pdo->prepare('UPDATE users SET avatar = "" WHERE id = ?')->execute([$userId]);
+        }
+        $pdo->commit();
+        store_clear_cache();
+        return ['ok' => true, 'message' => (string)$set['name'] . ' abgelegt.'];
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('[GamingPlatform] store unequip set: ' . $e->getMessage());
+        return ['ok' => false, 'error' => 'Set konnte nicht abgelegt werden.'];
+    }
+}
+
 /** Tipp-Paket kaufen. */
 function store_buy_consumable(array $user, string $itemKey): array
 {

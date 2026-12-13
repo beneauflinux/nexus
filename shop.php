@@ -30,10 +30,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     ][(string)($item['kind'] ?? '')] ?? 'style';
     if ($item !== null && store_is_game_cosmetic($item)) $itemTab = 'looks';
 
-    if ($action === 'buy_set' || $action === 'equip_set') {
+    if ($action === 'buy_set' || $action === 'equip_set' || $action === 'unequip_set') {
         $result = $action === 'buy_set'
             ? store_buy_set($user, $itemKey)
-            : store_equip_set($user, $itemKey);
+            : ($action === 'equip_set' ? store_equip_set($user, $itemKey) : store_unequip_set($user, $itemKey));
         $_SESSION['store_flash'] = [
             'type'    => !empty($result['ok']) ? 'success' : 'error',
             'message' => (string)($result['message'] ?? $result['error'] ?? 'Aktion fehlgeschlagen.'),
@@ -347,6 +347,12 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
               <?php if ($allOwned): ?>
               <?php if ($setEquipped): ?>
               <span class="shop-set-state"><?= icon('check', 12) ?> Angelegt</span>
+              <form method="post" action="<?= url('shop.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="unequip_set">
+                <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
+                <button class="btn btn-ghost btn-sm" type="submit">Set entfernen</button>
+              </form>
               <?php else: ?>
               <form method="post" action="<?= url('shop.php') ?>">
                 <?= csrf_field() ?>
@@ -488,6 +494,12 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
               <?php if ($allOwned): ?>
               <?php if ($setEquipped): ?>
               <span class="shop-set-state"><?= icon('check', 12) ?> Angelegt</span>
+              <form method="post" action="<?= url('shop.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="unequip_set">
+                <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
+                <button class="btn btn-ghost btn-sm" type="submit">Set entfernen</button>
+              </form>
               <?php else: ?>
               <form method="post" action="<?= url('shop.php') ?>">
                 <?= csrf_field() ?>
