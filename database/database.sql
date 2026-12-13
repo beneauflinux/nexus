@@ -15,6 +15,7 @@ DROP TABLE IF EXISTS multiplayer_matches, game_participants, game_invitations,
   newsletter_campaign_recipients, newsletter_campaigns, newsletter_subscribers, game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts, contact_requests, password_resets,
   remember_tokens, friendships, xp_transactions, point_transactions, game_sessions,
   user_showcase, user_consumables, user_cosmetic_equipment, user_entitlements, store_catalog_overrides,
+  wordle_daily_words, wordle_words,
   chess_rating_history, chess_ratings, game_saves, game_scores, games, user_stats, users,
   analytics_pageviews, analytics_daily, user_quest_claims, schema_migrations;
 
@@ -136,6 +137,29 @@ CREATE TABLE store_catalog_overrides (
   updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (item_key),
   CONSTRAINT fk_store_override_user FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Wörtle: Admin-gepflegte Wortliste und festes Tageswort
+-- --------------------------------------------------------------------------
+CREATE TABLE wordle_words (
+  id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  -- Binär vergleichen: apfel und äpfel sind verschiedene Wörter.
+  word        VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  sort_order  INT UNSIGNED NOT NULL DEFAULT 0,
+  created_by  INT UNSIGNED NULL DEFAULT NULL,
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_wordle_word (word),
+  KEY idx_wordle_sort (sort_order),
+  CONSTRAINT fk_wordle_word_user FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE wordle_daily_words (
+  challenge_date DATE        NOT NULL,
+  word           VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  created_at     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (challenge_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------------------------

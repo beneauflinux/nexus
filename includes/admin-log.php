@@ -182,6 +182,8 @@ function admin_log_label(string $action): string
         'add_allowance' => 'Tageszusatz gewährt',
         'set_test'      => 'Testkonto geändert',
         'free_pass'     => 'Freipass für heute (Testkonto)',
+        'wordle_word_add'    => 'Wörtle-Wort hinzugefügt',
+        'wordle_word_remove' => 'Wörtle-Wort entfernt',
         default     => $action,
     };
 }

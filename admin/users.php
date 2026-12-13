@@ -636,7 +636,7 @@ page_header([
         <div class="card-head">
             <div>
                 <h2><?= icon('clock', 16) ?> Letzte Admin-Aktionen</h2>
-                <p class="card-sub">Die letzten 20 Einträge: Rollen, Testkonten, Sperren, Tageszusätze und Freipässe.</p>
+                <p class="card-sub">Die letzten 20 Einträge: Rollen, Testkonten, Sperren, Tageszusätze, Freipässe und Wörtle-Wörter.</p>
             </div>
         </div>
         <?php if (!admin_log_ready()): ?>

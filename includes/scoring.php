@@ -2579,7 +2579,7 @@ function score_wordle(array $session, array $result, int $serverDuration): array
         'reason'      => 'Wörtle: ' . ($solved ? 'gelöst in ' . $attempts . ' Versuchen' : 'nicht gelöst'),
         'detail'      => [
             'attempts' => $attempts, 'solved' => $solved,
-            'answer' => wordle_answer((int)$state['seed']),
+            'answer' => wordle_state_answer($state),
             'daily' => !empty($state['daily']), 'verified' => 'server',
         ],
         'outcome'     => $solved ? 'win' : 'loss',

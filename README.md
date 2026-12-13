@@ -14,7 +14,7 @@ NEXUS Arcade ist eine Browsergaming-Plattform mit sechzehn Spielen, täglicher C
 - **Konto & Profil:** Profil mit Kosmetik-Editor für gekaufte Rahmen, Themes, Titel, Namenseffekte und Lieblingsspiel-Pin; Benutzername, E-Mail, Passwort, Newsletter und Privatsphäre liegen gebündelt unter „⚙️ Einstellungen“. E-Mail-Adresse nur mit aktuellem Passwort änderbar; ein bestehendes Newsletter-Abo wird dabei beendet und die alte Adresse aus Abo- und Kampagnendaten entfernt.
 - **Passwort-Reset:** Link per E-Mail, 60 Minuten gültig, einmal verwendbar; in der Datenbank steht nur der Token-Hash.
 - **Newsletter:** Double-Opt-in in den Einstellungen, dauerhaft eingereihte Willkommensmail mit Retry, Abbestelllink in jeder Mail, asynchroner Batch-Versand über einen Plesk-Cron-Worker.
-- **Administration:** Nutzerverwaltung, Newsletter, Nutzungsanalyse, Shop-Einstellungen (inklusive Spiel-Looks pro Spiel) und System-Check (`check.php`, im Admin unter `/admin/check.php`).
+- **Administration:** Nutzerverwaltung, Newsletter, Nutzungsanalyse, Shop-Einstellungen (inklusive Spiel-Looks pro Spiel), Spiele-Einstellungen mit der Wörtle-Wortliste und System-Check (`check.php`, im Admin unter `/admin/check.php`).
 - **PWA:** Manifest und Service Worker für die Installation auf Android und iOS.
 - **Datenschutz:** optionale, widerrufbare Nutzungsanalyse nur mit Einwilligung.
 
@@ -385,6 +385,17 @@ Canvas-Spiele lesen die Palette aus `data-looks`; die DOM-Spiele erhalten `--loo
 ### Boss-Belohnungen
 
 Jeder Boss-Erfolg vergibt eine eigene Kosmetik: Sudoku-Titel, Flattervogel-Rahmen, Stack-Rahmen und Snake-Namenseffekt. Der Titel „Boss-Bezwinger“ bleibt die Belohnung für alle vier Ziele. Diese Artikel tragen `earned_only` und `is_active => false`; sie erscheinen im Shop im Bereich „Boss-Belohnungen“, aber ohne Kaufbutton. `database/migrate-store_99999-boss-cosmetics.sql` trägt die Belohnungen für bereits freigeschaltete Erfolge nach.
+
+## Spiele-Einstellungen
+
+Unter **Admin → 🎮 Spiele** wählst du ein Spiel aus. Bisher hat nur Wörtle Einstellungen: die Wortliste.
+
+- **Hinzufügen:** genau fünf Zeichen, nur `a–z` sowie `ä`, `ö` und `ü`. Großbuchstaben werden klein gespeichert. Duplikate, falsche Längen, Ziffern und andere Sonderzeichen lehnt die Seite ab.
+- **Entfernen:** pro Zeile ein Knopf. Mindestens ein Wort muss bleiben. Jede Änderung läuft mit CSRF und in einer Transaktion mit dem Admin-Protokoll; die letzten fünf Wortänderungen stehen direkt auf der Seite, alle im Reiter Nutzer unter „Letzte Admin-Aktionen“.
+- **Reihenfolge:** Der Startbestand aus `includes/wordle.php` wird beim ersten Zugriff einmalig nach `wordle_words` übernommen und behält seine Reihenfolge. Neue Wörter kommen ans Ende. Danach ist die Tabelle maßgeblich; die Codeliste dient nur noch als Fallback ohne Migration.
+- **Umlaute im Spiel:** Die Tastatur hat eigene Tasten für `ä`, `ö`, `ü`; auch die physische Tastatur und Großbuchstaben funktionieren. Muster und Längenprüfung arbeiten mit `mbstring`, Umlaute zählen als ein Zeichen.
+- **Feste Lösung:** Beim Rundenstart wird die Lösung im Session-Zustand gespeichert. Eine Listenänderung beeinflusst laufende Runden nicht. Das Tagesrätsel schreibt sein Wort in `wordle_daily_words` fest, damit alle Spieler desselben Tages dasselbe Wort behalten.
+- **Einrichtung:** `database/migrate-wordle-admin.sql` legt `wordle_words` und `wordle_daily_words` an (`php scripts/migrate.php`). Frische Installationen erhalten beide Tabellen über `database/database.sql`; die Wörter werden beim ersten Zugriff befüllt.
 
 ## Zeitzone
 

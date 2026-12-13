@@ -27,11 +27,23 @@ if ($daily) {
     $token = start_game_session('wordle', 'medium', ['seed' => random_int(0, 4294967295)]);
 }
 
-// Versuchsliste am Session-Zustand anlegen, ohne Tagesmarke/Seed zu verlieren.
+// Versuchsliste anlegen und die Lösung festschreiben. Dadurch ändert eine
+// spätere Admin-Bearbeitung der Wortliste keine laufende Runde.
 $session = db_row('SELECT id, state_json FROM game_sessions WHERE token = ?', [$token]);
 $state = json_decode((string)($session['state_json'] ?? ''), true) ?: [];
-if (!isset($state['guesses'])) {
+$changed = false;
+if (!isset($state['guesses']) || !is_array($state['guesses'])) {
     $state['guesses'] = [];
+    $changed = true;
+}
+if (!isset($state['answer']) || wordle_clean_word((string)$state['answer']) === null) {
+    $seed = (int)($state['seed'] ?? 0);
+    $state['answer'] = $daily
+        ? wordle_daily_answer(daily_today(), $seed)
+        : wordle_answer($seed);
+    $changed = true;
+}
+if ($changed) {
     dbq('UPDATE game_sessions SET state_json = ? WHERE id = ?', [
         json_encode($state, JSON_UNESCAPED_UNICODE),
         (int)$session['id'],

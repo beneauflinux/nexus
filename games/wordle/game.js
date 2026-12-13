@@ -30,6 +30,7 @@
   const LAYOUT = [
     'qwertzuiop'.split(''),
     'asdfghjkl'.split(''),
+    ['ä', 'ö', 'ü'],
     ['enter'].concat('yxcvbnm'.split('')).concat(['back']),
   ];
 
@@ -344,7 +345,7 @@
 
     if (ev.key === 'Enter') { ev.preventDefault(); submitGuess(); return; }
     if (ev.key === 'Backspace') { ev.preventDefault(); backspace(); return; }
-    if (/^[a-zA-Z]$/.test(ev.key)) { ev.preventDefault(); typeLetter(ev.key.toLowerCase()); }
+    if (/^[a-zA-ZäöüÄÖÜ]$/.test(ev.key)) { ev.preventDefault(); typeLetter(ev.key.toLowerCase()); }
   });
 
   // ---------------------------------------------------------------- Init

@@ -225,6 +225,17 @@ function wait_round(float $startedAt, float $min = 3.5): void
     if ($wait > 0) usleep((int)ceil($wait * 1000000));
 }
 
+/** Die beim Start festgeschriebene Lösung aus der Session lesen. */
+function smoke_wordle_answer(string $token): string
+{
+    $state = json_decode((string)db_val('SELECT state_json FROM game_sessions WHERE token = ?', [$token]), true);
+    if (is_array($state)) {
+        $stored = wordle_clean_word((string)($state['answer'] ?? ''));
+        if ($stored !== null) return $stored;
+    }
+    return wordle_answer(smoke_seed($token));
+}
+
 /** Eine vollständige Wörtle-Runde spielen und einreichen. */
 function smoke_wordle_round(SmokeClient $client, bool $daily = false): array
 {
@@ -234,7 +245,7 @@ function smoke_wordle_round(SmokeClient $client, bool $daily = false): array
     if ($token === '') return ['ok' => false, 'error' => $start['error'] ?? 'kein Token'];
 
     $startedAt = microtime(true);
-    $answer = wordle_answer(smoke_seed($token));
+    $answer = smoke_wordle_answer($token);
     $guess = $client->api('POST', '/api/wordle-guess.php', ['token' => $token, 'guess' => $answer]);
     if (($guess['ok'] ?? false) !== true) return ['ok' => false, 'error' => $guess['error'] ?? 'Vermutung abgelehnt'];
 

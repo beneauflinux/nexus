@@ -313,6 +313,7 @@ function admin_subnav(string $active): string
         ['newsletter', 'Newsletter', 'mail', 'admin/newsletter.php'],
         ['analytics', 'Analyse', 'chart', 'admin/analytics.php'],
         ['store', 'Shop', 'store', 'admin/store.php'],
+        ['games', 'Spiele', 'gamepad', 'admin/games.php'],
         ['check', 'System-Check', 'shield', 'admin/check.php'],
     ];
     $newContacts = contact_new_count();

@@ -8,18 +8,20 @@
  * Muster (grün/gelb/grau) zurück – dadurch lässt sich das Wort nicht aus dem
  * Netzwerk ablesen.
  *
- * Erlaubte Eingaben: genau fünf Buchstaben a–z. Die Wortliste enthält bewusst
- * keine Umlaute, damit Tastatur und Vergleich eindeutig bleiben.
+ * Erlaubte Eingaben: genau fünf Zeichen a–z plus ä/ö/ü. Die Wortliste liegt
+ * in ``wordle_words`` und wird beim ersten Zugriff aus der Codeliste befüllt.
+ * Umlaute zählen als ein Zeichen; Vergleiche laufen über mbstring.
  */
 
 const WORDLE_LEN = 5;
 const WORDLE_MAX_GUESSES = 6;
 
 /**
- * Lösungen (5 Buchstaben, a–z). Die Liste ist von Hand kuratiert: nur
- * geläufige deutsche Wörter, keine Eigennamen, keine Umlaute.
+ * Startbestand der Wörtle-Wörter (5 Zeichen). Die Liste ist von Hand
+ * kuratiert: nur geläufige deutsche Wörter, keine Eigennamen. Sie füllt die
+ * Tabelle einmalig; danach gilt die Admin-Liste.
  */
-function wordle_words(): array
+function wordle_builtin_words(): array
 {
     static $words = [
         'abend', 'adler', 'akten', 'album', 'alter', 'ampel', 'anker', 'anzug',
@@ -65,17 +67,133 @@ function wordle_words(): array
     return $words;
 }
 
-/** Lösung zu einem Seed – deterministisch und für alle gleich. */
+/** Ist die Wortliste in der Datenbank vorhanden? */
+function wordle_words_table_ready(): bool
+{
+    return db_table_exists('wordle_words');
+}
+
+/**
+ * Ein Wort prüfen und normalisieren: fünf Zeichen, nur a–z plus ä ö ü.
+ * Großbuchstaben werden klein; getrennte Umlaute führt NFC zusammen.
+ */
+function wordle_clean_word(string $word): ?string
+{
+    $word = trim($word);
+    if ($word === '') return null;
+    if (class_exists('Normalizer')) {
+        $normalized = Normalizer::normalize($word, Normalizer::FORM_C);
+        if (is_string($normalized)) $word = $normalized;
+    } else {
+        // Ohne intl die häufigen getrennten Umlaute zusammenziehen.
+        $word = strtr($word, [
+            "A\u{0308}" => 'Ä', "O\u{0308}" => 'Ö', "U\u{0308}" => 'Ü',
+            "a\u{0308}" => 'ä', "o\u{0308}" => 'ö', "u\u{0308}" => 'ü',
+        ]);
+    }
+    $word = mb_strtolower($word, 'UTF-8');
+    if (mb_strlen($word, 'UTF-8') !== WORDLE_LEN) return null;
+    return preg_match('/^[a-zäöü]{' . WORDLE_LEN . '}$/u', $word) === 1 ? $word : null;
+}
+
+/**
+ * Aktuelle Wortliste: zuerst die Tabelle, ohne Tabelle die Codeliste.
+ * Eine leere Tabelle wird einmalig mit dem Startbestand befüllt.
+ */
+function wordle_words(bool $refresh = false): array
+{
+    static $cache = null;
+    if ($refresh) $cache = null;
+    if (is_array($cache)) return $cache;
+    if (!wordle_words_table_ready()) return $cache = wordle_builtin_words();
+
+    if ((int)db_val('SELECT COUNT(*) FROM wordle_words') === 0) {
+        wordle_seed_words();
+    }
+
+    $rows = dbq('SELECT word FROM wordle_words ORDER BY sort_order, id')->fetchAll(PDO::FETCH_COLUMN);
+    $words = [];
+    foreach ($rows as $row) {
+        $clean = wordle_clean_word((string)$row);
+        if ($clean !== null) $words[$clean] = true;
+    }
+    $words = array_keys($words);
+    return $cache = ($words !== [] ? $words : wordle_builtin_words());
+}
+
+/** Den Startbestand einmalig in die Tabelle schreiben. */
+function wordle_seed_words(): void
+{
+    if (!wordle_words_table_ready()) return;
+    if ((int)db_val('SELECT COUNT(*) FROM wordle_words') > 0) return;
+
+    try {
+        $insert = db()->prepare(
+            'INSERT IGNORE INTO wordle_words (word, sort_order, created_at) VALUES (?, ?, NOW())'
+        );
+        $order = 0;
+        foreach (wordle_builtin_words() as $word) {
+            $clean = wordle_clean_word($word);
+            if ($clean === null) continue;
+            $order++;
+            $insert->execute([$clean, $order]);
+        }
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Wörtle-Wörter initialisieren: ' . $e->getMessage());
+    }
+}
+
+/** Lösung zu einem Seed aus der aktuellen Liste. */
 function wordle_answer(int $seed): string
 {
     $words = wordle_words();
     return $words[($seed & 0x7FFFFFFF) % count($words)];
 }
 
-/** Erlaubte Vermutung: genau fünf Buchstaben a–z. */
+/**
+ * Feste Lösung einer Runde. Neue Runden speichern sie beim Start; alte
+ * Zustände fallen auf die aktuelle Liste zurück.
+ */
+function wordle_state_answer(array $state): string
+{
+    $stored = wordle_clean_word((string)($state['answer'] ?? ''));
+    return $stored ?? wordle_answer((int)($state['seed'] ?? 0));
+}
+
+/**
+ * Tageswort für ein Datum festschreiben. So sehen alle Spieler desselben
+ * Tages dasselbe Wort, auch wenn die Liste danach geändert wird.
+ */
+function wordle_daily_answer(string $date, int $seed): string
+{
+    $word = wordle_answer($seed);
+    if (!db_table_exists('wordle_daily_words')) return $word;
+
+    $row = db_row('SELECT word FROM wordle_daily_words WHERE challenge_date = ?', [$date]);
+    if ($row) {
+        $stored = wordle_clean_word((string)$row['word']);
+        if ($stored !== null) return $stored;
+    }
+
+    try {
+        dbq(
+            'INSERT IGNORE INTO wordle_daily_words (challenge_date, word, created_at) VALUES (?, ?, NOW())',
+            [$date, $word]
+        );
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Wörtle-Tageswort speichern: ' . $e->getMessage());
+        return $word;
+    }
+
+    $row = db_row('SELECT word FROM wordle_daily_words WHERE challenge_date = ?', [$date]);
+    return $row ? (wordle_clean_word((string)$row['word']) ?? $word) : $word;
+}
+
+/** Erlaubte Vermutung: genau fünf Zeichen, a–z plus ä ö ü. */
 function wordle_is_valid_guess(string $guess): bool
 {
-    return preg_match('/^[a-z]{' . WORDLE_LEN . '}$/', $guess) === 1;
+    return mb_strlen($guess, 'UTF-8') === WORDLE_LEN
+        && preg_match('/^[a-zäöü]{' . WORDLE_LEN . '}$/u', $guess) === 1;
 }
 
 /**
@@ -84,21 +202,28 @@ function wordle_is_valid_guess(string $guess): bool
  */
 function wordle_pattern(string $guess, string $answer): array
 {
+    // Zeichenweise statt Bytes: ä, ö und ü sind in UTF-8 zwei Bytes lang.
+    $g = preg_split('//u', $guess, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    $a = preg_split('//u', $answer, -1, PREG_SPLIT_NO_EMPTY) ?: [];
     $len = WORDLE_LEN;
     $out = array_fill(0, $len, 'x');
     $left = [];
-    for ($i = 0; $i < $len; $i++) $left[$answer[$i]] = ($left[$answer[$i]] ?? 0) + 1;
+    for ($i = 0; $i < $len; $i++) {
+        $c = $a[$i] ?? '';
+        $left[$c] = ($left[$c] ?? 0) + 1;
+    }
 
     for ($i = 0; $i < $len; $i++) {
-        if ($guess[$i] === $answer[$i]) {
+        $c = $g[$i] ?? '';
+        if ($c !== '' && $c === ($a[$i] ?? '')) {
             $out[$i] = 'g';
-            $left[$answer[$i]]--;
+            $left[$c]--;
         }
     }
     for ($i = 0; $i < $len; $i++) {
         if ($out[$i] === 'g') continue;
-        $c = $guess[$i];
-        if (($left[$c] ?? 0) > 0) {
+        $c = $g[$i] ?? '';
+        if ($c !== '' && ($left[$c] ?? 0) > 0) {
             $out[$i] = 'y';
             $left[$c]--;
         }
@@ -120,7 +245,7 @@ function wordle_guesses(array $state): array
 function wordle_status(array $state): string
 {
     $guesses = wordle_guesses($state);
-    $answer = wordle_answer((int)($state['seed'] ?? 0));
+    $answer = wordle_state_answer($state);
     foreach ($guesses as $g) {
         if ($g === $answer) return 'won';
     }
@@ -133,7 +258,7 @@ function wordle_status(array $state): string
  */
 function wordle_public_state(array $state): array
 {
-    $answer = wordle_answer((int)($state['seed'] ?? 0));
+    $answer = wordle_state_answer($state);
     $status = wordle_status($state);
     $rows = [];
     foreach (wordle_guesses($state) as $g) {

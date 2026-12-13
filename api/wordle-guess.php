@@ -21,14 +21,17 @@ csrf_check();
 
 $input = json_decode(file_get_contents('php://input'), true) ?? [];
 $token = (string)($input['token'] ?? '');
-$guess = strtolower(trim((string)($input['guess'] ?? '')));
+$rawGuess = trim((string)($input['guess'] ?? ''));
+// Normalisiert Groß-/Kleinschreibung und getrennte Umlaute, prüft die Länge.
+$guess = $rawGuess === '' ? '' : wordle_clean_word($rawGuess);
 
 if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
     json_error('Ungültiges Spielsitzungs-Token.', 400);
 }
-if ($guess !== '' && !wordle_is_valid_guess($guess)) {
+if ($rawGuess !== '' && $guess === null) {
     json_error('Bitte genau fünf Buchstaben eingeben.', 422);
 }
+$guess = (string)$guess;
 
 $user = current_user();
 $pdo  = db();
