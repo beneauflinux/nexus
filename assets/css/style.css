@@ -1709,6 +1709,70 @@ select.input { cursor: pointer; }
 /* ------------------------------------------------------------------ Game shell */
 
 .game-shell { padding: 28px 0 64px; }
+
+/* Start-Gate: sichtbar nur bei manueller Runden-Einstellung oder Daily. */
+.game-start-gate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin: 0 0 20px;
+  padding: 16px 18px;
+}
+.game-start-gate[hidden] { display: none; }
+.game-start-gate-copy { min-width: 0; }
+.game-start-gate-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--green);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+.game-start-gate h2 {
+  margin: 4px 0 3px;
+  font-size: 1.05rem;
+}
+.game-start-gate p {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+.game-start-gate-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  flex-wrap: wrap;
+}
+.game-start-gate-actions .btn { white-space: nowrap; }
+
+.settings-choice-list { display: grid; gap: 8px; margin-bottom: 14px; }
+.settings-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-soft);
+  cursor: pointer;
+}
+.settings-choice:hover, .settings-choice:focus-within { border-color: var(--blue); }
+.settings-choice input[type="radio"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--green);
+  cursor: pointer;
+}
+.settings-choice strong { display: block; color: var(--text); font-size: 0.86rem; }
+.settings-choice small { display: block; margin-top: 2px; color: var(--muted); font-size: 0.78rem; line-height: 1.45; }
+.settings-games-note { margin: 12px 0 0; color: var(--muted); font-size: 0.78rem; line-height: 1.5; }
+
 .game-topbar {
   display: flex;
   align-items: flex-end;
@@ -3192,6 +3256,9 @@ body.consent-open { overflow: hidden; }
   .an-bar-value { display: none; }
   .an-bar-label { font-size: 0.52rem; }
   .game-shell { padding: 20px 0 48px; }
+  .game-start-gate { align-items: stretch; flex-direction: column; gap: 12px; padding: 14px; }
+  .game-start-gate-actions { align-items: stretch; flex-direction: column; }
+  .game-start-gate-actions .btn { width: 100%; }
   .game-topbar { align-items: flex-start; }
   .game-panel { padding: 14px; }
   .hud { width: 100%; }

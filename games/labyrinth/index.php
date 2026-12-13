@@ -34,6 +34,8 @@ page_header([
       </div>
     </div>
 
+    <?= game_start_gate() ?>
+
     <div class="maze-toolbar">
       <button type="button" id="mz-undo" class="btn btn-ghost btn-sm" disabled>Rückgängig</button>
       <button type="button" id="mz-restart" class="btn btn-ghost btn-sm"><?= icon("refresh", 13) ?> Level neu</button>

@@ -61,6 +61,8 @@ page_header([
       </div>
     </div>
 
+    <?= game_start_gate() ?>
+
     <div class="mk-toolbar">
       <div class="diff-group" id="mk-diff-group" role="group" aria-label="Schwierigkeitsgrad wählen">
         <button type="button" class="diff-btn" data-diff="easy" aria-pressed="false">Leicht</button>

@@ -323,7 +323,7 @@
     bindEvents();
 
     // Tages-Challenge: Stufe kommt vom Server, ein Versuch pro Tag.
-    S.daily = new URLSearchParams(window.location.search).get('daily') === '1';
+    S.daily = !Platform.isGuest && new URLSearchParams(window.location.search).get('daily') === '1';
     if (S.daily) {
       if (els.dailyBanner) els.dailyBanner.hidden = false;
       els.hudDiff.textContent = 'Tages-Challenge';
@@ -336,7 +336,8 @@
       els.hudDiff.textContent = DIFF_LABELS[S.difficulty];
     }
     renderStats();
-    beginRound();
+    if (Platform.startGate) Platform.startGate(beginRound, { daily: S.daily, defer: Platform.directMatch });
+    else beginRound();
   }
 
   function bindEvents() {
@@ -557,6 +558,7 @@
       return;
     }
 
+    if (Platform.hideStartGate) Platform.hideStartGate();
     S.roundSeq++;
     S.roundStartedAt = Date.now();
     const myRound = S.roundSeq;

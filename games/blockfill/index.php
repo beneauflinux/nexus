@@ -51,6 +51,8 @@ page_header([
       </div>
     </div>
 
+    <?= game_start_gate() ?>
+
     <div class="bf-toolbar">
       <button type="button" id="bf-undo" class="btn btn-ghost btn-sm" disabled>Rückgängig</button>
       <button type="button" id="bf-hint" class="btn btn-secondary btn-sm"><?= icon("info", 13) ?> Hinweis</button>

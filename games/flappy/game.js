@@ -863,6 +863,5 @@
 
   resetRun();   // setzt Punktestand + Bestwert im HUD
   fitCanvas();  // Größe setzen und Startbild zeichnen
-  if (bossStart) startRun();
   requestAnimationFrame(loop);
 })();

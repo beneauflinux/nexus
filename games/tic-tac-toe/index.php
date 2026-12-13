@@ -46,6 +46,7 @@ page_header([
     </div>
 
     <div id="ttt-mode-ai">
+    <?= game_start_gate() ?>
     <div class="ttt-layout">
       <!-- Spielbereich: Schwierigkeit, Status, Brett, Ergebnis -->
       <section class="game-panel ttt-panel" aria-label="Tic-Tac-Toe Spielbrett">

@@ -5,6 +5,9 @@
  *
  *   Platform.user            → eingeloggter Benutzer (oder null = Gast)
  *   Platform.isGuest
+ *   Platform.autostart       → true = Runden automatisch, false = Start-Gate, null = Gast/Altbestand
+ *   Platform.startGate(callback, {daily}) → Startet direkt oder nach Klick auf das Gate
+ *   Platform.hideStartGate()
  *   Platform.startSession(gameKey, difficulty)  → Token | null
  *   Platform.submitResult(token, result)        → {points, xp, level, ...} | null
  *   Platform.saveGame(gameKey, state)           → Promise<boolean>
@@ -27,7 +30,63 @@
   const Platform = {
     user: user,
     isGuest: !user,
+    autostart: user && typeof user.autostart === 'boolean' ? user.autostart : null,
+    // Direktlink auf eine laufende 1v1-Partie: KI-Start nur vormerken.
+    directMatch: !!user && parseInt(new URLSearchParams(window.location.search).get('match') || '', 10) > 0,
     apiBase: (document.querySelector('meta[name="api-base"]') || {}).content || '/api',
+  };
+
+  /** Start-Gate der aktuellen Spielseite (falls vorhanden). */
+  function startGateEl() {
+    return document.querySelector('[data-game-start-gate]');
+  }
+
+  /** Gate ausblenden, sobald eine Runde über einen anderen Weg beginnt. */
+  Platform.hideStartGate = function () {
+    const gate = startGateEl();
+    if (gate) gate.hidden = true;
+  };
+
+  /**
+   * Neue Solo-Runde starten. Bei aktivierter Manuell-Einstellung, einer
+   * Tages-Challenge oder `defer` (Direktlink auf eine 1v1-Partie) wartet der
+   * Start auf den Button im Gate.
+   */
+  Platform.startGate = function (callback, opts) {
+    const gate = startGateEl();
+    if (!gate) {
+      callback();
+      return;
+    }
+
+    const daily = !!(opts && opts.daily);
+    const defer = !!(opts && opts.defer);
+    if (!defer && Platform.autostart !== false && !daily) {
+      gate.hidden = true;
+      callback();
+      return;
+    }
+
+    const title = gate.querySelector('[data-game-start-title]');
+    const text = gate.querySelector('[data-game-start-text]');
+    const btn = gate.querySelector('[data-game-start]');
+    if (!btn) {
+      callback();
+      return;
+    }
+
+    if (daily) {
+      if (title) title.textContent = 'Tages-Challenge starten';
+      if (text) text.textContent = 'Ein Versuch pro Tag – starte die Challenge bewusst.';
+      btn.textContent = 'Tages-Challenge starten';
+    }
+
+    btn.onclick = function () {
+      btn.disabled = true;
+      gate.hidden = true;
+      callback();
+    };
+    gate.hidden = false;
   };
 
   /** Absolute URL innerhalb der Plattform (funktioniert auch in Unterverzeichnissen). */

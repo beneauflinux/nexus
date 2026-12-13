@@ -334,6 +334,7 @@
             if (!go) return;
         }
 
+        if (P.hideStartGate) P.hideStartGate();
         clearBoard();
         S.score = 0;
         S.duration = 0;
@@ -551,6 +552,10 @@
             }
         } catch (e) { /* fallback */ }
 
-        newGame(true);
+        if (P.startGate) {
+            P.startGate(function () { newGame(true); });
+        } else {
+            newGame(true);
+        }
     })();
 })();

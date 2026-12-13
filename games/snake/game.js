@@ -1299,6 +1299,5 @@
   if (S.daily) loadDailyMeta();
   resetRun();
   fitCanvas();
-  if (bossStart) startRun();
   requestAnimationFrame(loop);
 })();

@@ -331,3 +331,23 @@ function admin_subnav(string $active): string
     }
     return $html . '</div>';
 }
+
+/**
+ * Start-Gate für Solo-Runden. Bleibt versteckt, bis platform.js entscheidet,
+ * ob die Runde automatisch beginnt oder auf einen bewussten Klick wartet.
+ */
+function game_start_gate(): string
+{
+    $settingsUrl = e(url('settings.php#spiele'));
+    return '<section class="card game-start-gate" data-game-start-gate hidden aria-labelledby="game-start-title">'
+        . '<div class="game-start-gate-copy">'
+        . '<span class="game-start-gate-kicker">' . icon('play', 12) . ' Rundenstart</span>'
+        . '<h2 id="game-start-title" data-game-start-title>Bereit für eine neue Runde?</h2>'
+        . '<p data-game-start-text>Du hast eingestellt, dass neue Runden erst auf deinen Klick starten.</p>'
+        . '</div>'
+        . '<div class="game-start-gate-actions">'
+        . '<button type="button" class="btn btn-primary" data-game-start>Runde starten</button>'
+        . '<a class="btn btn-ghost btn-sm" href="' . $settingsUrl . '">Einstellungen</a>'
+        . '</div>'
+        . '</section>';
+}

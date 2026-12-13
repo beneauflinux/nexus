@@ -64,6 +64,8 @@ function page_header(array $opts = []): void
         'avatar' => $user['avatar'],
         'points' => $balance,
         'level' => (int)$user['level'],
+        'autostart' => array_key_exists('game_autostart', $user) && $user['game_autostart'] !== null
+            ? (bool)$user['game_autostart'] : null,
     ], JSON_UNESCAPED_UNICODE) ?></script>
     <?php endif; ?>
 

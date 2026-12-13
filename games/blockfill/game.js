@@ -1050,7 +1050,14 @@
     return true;
   }
 
+  function startWithGate(difficulty, daily) {
+    const begin = function () { startRun(difficulty, daily); };
+    if (P.startGate) P.startGate(begin, { daily: !!daily });
+    else begin();
+  }
+
   async function startRun(difficulty, daily) {
+    if (P.hideStartGate) P.hideStartGate();
     if (S.saveTimerId) { clearTimeout(S.saveTimerId); S.saveTimerId = null; }
     stopTimer();
     P.clearSave(GAME_KEY).catch(() => {});
@@ -1381,9 +1388,9 @@
           return;
         }
         // Offener Versuch: startRun() holt den Server-Fortschritt zurück.
-        startRun(entry && entry.difficulty ? entry.difficulty : 'medium', true);
+        startWithGate(entry && entry.difficulty ? entry.difficulty : 'medium', true);
       } else {
-        startRun(P.difficultyFromUrl(['easy', 'medium', 'hard'], 'medium'));
+        startWithGate(P.difficultyFromUrl(['easy', 'medium', 'hard'], 'medium'), false);
       }
     }
   })();

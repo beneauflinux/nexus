@@ -1963,6 +1963,196 @@ JS
 }
 
 /**
+ * Browser + Netzwerk: Ein Direktlink auf eine 1v1-Partie (?match=…) darf
+ * keine KI-Runde starten, und der Gast-Fall von Vier gewinnt mit ?daily=1
+ * bleibt eine normale Runde.
+ *
+ * Der Test hängt vor dem Laden jedes Dokuments fetch und XMLHttpRequest ab
+ * und sammelt alle angefragten URLs. Eine KI-Runde erkennt er an einer
+ * Anfrage an /api/start-game.php. Zur Gegenprobe startet dieselbe Seite
+ * ohne ?match= eine Runde und muss die Anfrage auslösen – sonst wäre der
+ * Mitschnitt blind für echte Fehler.
+ *
+ * @return array{error?:string,control?:int,direct?:array,guest?:array}|null
+ *         null = kein Browser gefunden
+ */
+function smoke_match_direct(string $baseUrl): ?array
+{
+    $chrome = smoke_chrome();
+    if ($chrome === null) return null;
+
+    $username = 'md_' . bin2hex(random_bytes(5));
+    $userId = 0;
+    $port = smoke_cdp_free_port();
+    $profile = sys_get_temp_dir() . '/nx_smoke_match_' . bin2hex(random_bytes(4));
+    $log = sys_get_temp_dir() . '/nx_smoke_match_' . bin2hex(random_bytes(4)) . '.log';
+    @mkdir($profile, 0700, true);
+    $proc = null;
+    $cdp = null;
+
+    try {
+        $userId = smoke_user($username);
+        $client = new SmokeClient($baseUrl);
+        if (!$client->login($username, SMOKE_PASSWORD)) {
+            throw new RuntimeException('Direktlink-Testkonto konnte nicht eingeloggt werden: ' . $client->error());
+        }
+
+        $proc = smoke_cdp_start($chrome, $port, $profile, $log);
+        $cdp = new ChromeCdp(smoke_cdp_page_target($port, $log));
+        $cdp->call('Page.enable');
+        $cdp->call('Runtime.enable');
+        $cdp->call('Network.enable');
+        $cdp->call('Emulation.setDeviceMetricsOverride', [
+            'width' => 390, 'height' => 844, 'deviceScaleFactor' => 2, 'mobile' => true,
+        ]);
+        foreach ($client->cookieValues() as $cookie) {
+            $cdp->call('Network.setCookie', [
+                'name' => $cookie['name'], 'value' => $cookie['value'],
+                'url' => $baseUrl . '/', 'path' => $cookie['path'] ?: '/',
+                'secure' => $cookie['secure'], 'httpOnly' => true,
+            ]);
+        }
+
+        // Vor dem ersten Dokument: fetch und XHR mitschreiben. Resource-Timing
+        // allein würde einen gepufferten Eintrag verlieren, dieser Mitschnitt
+        // sieht jede Anfrage des Spielskripts.
+        $cdp->call('Page.addScriptToEvaluateOnNewDocument', ['source' => <<<'JS'
+(() => {
+  const hits = [];
+  window.__smokeNet = hits;
+  const record = (url) => { try { hits.push(String(url)); } catch (e) {} };
+  if (window.fetch) {
+    const orig = window.fetch;
+    window.fetch = function (input) {
+      record(input && input.url ? input.url : input);
+      return orig.apply(this, arguments);
+    };
+  }
+  const open = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    record(url);
+    return open.apply(this, arguments);
+  };
+})()
+JS
+        ]);
+
+        $startRequests = function () use ($cdp): array {
+            $value = $cdp->evaluate(<<<'JS'
+(() => {
+  const hits = Array.isArray(window.__smokeNet) ? window.__smokeNet : [];
+  const out = [];
+  for (let i = 0; i < hits.length; i++) {
+    if (String(hits[i]).indexOf('/api/start-game.php') !== -1) out.push(String(hits[i]));
+  }
+  return out;
+})()
+JS
+            );
+            return is_array($value) ? array_values($value) : [];
+        };
+
+        $gateState = function () use ($cdp): array {
+            $value = $cdp->evaluate(<<<'JS'
+(() => {
+  const gate = document.querySelector('[data-game-start-gate]');
+  const banner = document.querySelector('#cf-daily-banner');
+  return {
+    gate: !!gate && !gate.hidden,
+    banner: !!banner && !banner.hidden,
+    hud: (document.querySelector('#cf-hud-diff') || {}).textContent || '',
+    filled: document.querySelectorAll('#cf-board .cf-cell.filled').length,
+    guest: window.Platform ? window.Platform.isGuest === true : null,
+    net: Array.isArray(window.__smokeNet) ? window.__smokeNet.length : -1,
+    ready: document.readyState,
+  };
+})()
+JS
+            );
+            return is_array($value) ? $value : [];
+        };
+
+        // Erwartete Anfragen abwarten, aber höchstens $seconds.
+        $waitFor = function (callable $probe, float $seconds): array {
+            $deadline = microtime(true) + $seconds;
+            $result = $probe();
+            while (microtime(true) < $deadline) {
+                if ($result !== []) break;
+                usleep(100000);
+                $result = $probe();
+            }
+            return $result;
+        };
+
+        // Gegenprobe: dieselbe Spielseite ohne ?match= startet eine Runde.
+        // Angemeldete Nutzer sehen zuerst die 1v1-Lobby; der Wechsel auf
+        // „Gegen Computer“ startet die aufgeschobene Runde.
+        $cdp->navigate($baseUrl . '/games/connect-four/', '/games/connect-four/');
+        $control = $waitFor($startRequests, 2);
+        if ($control === []) {
+            $cdp->evaluate("(() => { const tab = document.getElementById('cf-tab-ai'); if (tab) tab.click(); return true; })()");
+            $control = $waitFor($startRequests, 20);
+        }
+        $controlPage = $gateState();
+
+        $direct = [];
+        foreach (['chess', 'connect-four', 'reversi', 'tic-tac-toe'] as $game) {
+            $cdp->navigate($baseUrl . '/games/' . $game . '/?match=999999', '/games/' . $game . '/');
+            // Lange genug für einen verzögerten Start (Engine-Init, Timer).
+            usleep(2500000);
+            $page = $gateState();
+            $direct[$game] = [
+                'start' => $startRequests(),
+                'gate' => (bool)($page['gate'] ?? false),
+            ];
+        }
+
+        // Gast: ?daily=1 ist ohne Konto keine Tages-Challenge, sondern eine
+        // normale Runde. Ein Stein muss fallen können.
+        $cdp->call('Network.clearBrowserCookies');
+        $cdp->navigate($baseUrl . '/games/connect-four/?daily=1', '/games/connect-four/');
+        $deadline = microtime(true) + 10;
+        $guestPage = $gateState();
+        while (microtime(true) < $deadline && ($guestPage['ready'] ?? '') !== 'complete') {
+            usleep(100000);
+            $guestPage = $gateState();
+        }
+        usleep(400000);
+        $guestPage = $gateState();
+        $cdp->evaluate(<<<'JS'
+(() => {
+  const drop = document.querySelector('#cf-dropbar .cf-drop[data-col="3"]');
+  if (drop) drop.click();
+  return true;
+})()
+JS
+        );
+        $deadline = microtime(true) + 8;
+        while (microtime(true) < $deadline) {
+            $guestPage = $gateState();
+            if ((int)($guestPage['filled'] ?? 0) > 0) break;
+            usleep(150000);
+        }
+        $guestPage['start'] = $startRequests();
+        $guestPage['guest'] = $guestPage['guest'] ?? null;
+
+        return [
+            'control' => count($control),
+            'controlPage' => $controlPage,
+            'direct' => $direct,
+            'guest' => $guestPage,
+        ];
+    } catch (Throwable $e) {
+        return ['error' => $e->getMessage()];
+    } finally {
+        if ($cdp !== null && $proc !== null) {
+            smoke_cdp_stop($proc, $profile, $log);
+        }
+        if ($userId > 0) dbq('DELETE FROM users WHERE id = ?', [$userId]);
+    }
+}
+
+/**
  * Zellen des Gleiswegs in der Reihenfolge A→B aus der Serverlösung.
  *
  * Die Lösung enthält pro Feld die Öffnungsmaske. Vom Startfeld aus folgt
@@ -2142,6 +2332,21 @@ JS
         $cdp->navigate($baseUrl . '/', '/');
         $cdp->evaluate("(() => { localStorage.setItem('nexus_cookie_notice_v2', 'necessary'); return true; })()");
         $cdp->navigate($baseUrl . '/games/connect-tracks/?daily=1', '/games/connect-tracks/');
+
+        // Tages-Challenges warten bewusst auf das Start-Gate.
+        $deadline = microtime(true) + 10;
+        $gateClicked = false;
+        while (microtime(true) < $deadline) {
+            $clicked = $cdp->evaluate("(() => { const g = document.querySelector('[data-game-start-gate]'); const b = document.querySelector('[data-game-start]'); if (!g || g.hidden || !b || typeof b.onclick !== 'function') return false; b.click(); return true; })()");
+            if ($clicked === true) {
+                $gateClicked = true;
+                break;
+            }
+            usleep(100000);
+        }
+        if (!$gateClicked) {
+            throw new RuntimeException('Daily-Start-Gate erschien nicht: ' . json_encode($probe()));
+        }
 
         $deadline = microtime(true) + 30;
         $dailyStarted = false;
@@ -5118,6 +5323,74 @@ try {
         ]);
     };
 
+    check('Einstellungen enthalten die Spiele-Sektion',
+        str_contains($settingsPage, 'id="spiele"')
+        && str_contains($settingsPage, 'name="game_autostart" value="0"')
+        && str_contains($settingsPage, 'Startverhalten speichern'));
+
+    $gameManual = $settingsPost(['action' => 'game_start', 'game_autostart' => '0']);
+    check('Manueller Spielstart wird gespeichert',
+        str_contains($gameManual['body'], 'Spiele warten jetzt auf den Klick')
+        && (int)db_val('SELECT game_autostart FROM users WHERE id = ?', [$userA]) === 0);
+    $cardStart = strpos($gameManual['body'], 'id="spiele"');
+    $cardEnd = strpos($gameManual['body'], 'Startverhalten speichern');
+    $cardHtml = ($cardStart !== false && $cardEnd !== false && $cardEnd > $cardStart)
+        ? substr($gameManual['body'], $cardStart, $cardEnd - $cardStart) : '';
+    check('Spiele-Flash steht sichtbar in der Spiele-Karte',
+        str_contains($cardHtml, 'Spiele warten jetzt auf den Klick')
+        && str_contains($cardHtml, 'alert-success'));
+    $manualSettings = $clientA->request('GET', '/settings.php')['body'];
+    check('Flash erscheint nach dem Neuladen nicht erneut',
+        !str_contains($manualSettings, 'Spiele warten jetzt auf den Klick'));
+    check('Manueller Spielstart ist ausgewählt',
+        preg_match('~name="game_autostart" value="0"\s+checked~', $manualSettings) === 1);
+
+    $manualSudoku = $clientA->request('GET', '/games/sudoku/')['body'];
+    check('Sudoku zeigt Gate und Manuell-Flag',
+        str_contains($manualSudoku, 'data-game-start-gate')
+        && str_contains($manualSudoku, '"autostart":false'));
+    $manualDaily = $clientA->request('GET', '/games/blockfill/?daily=1')['body'];
+    check('Tages-Challenge zeigt das Gate', str_contains($manualDaily, 'data-game-start-gate'));
+
+    $gateGames = ['sudoku', '2048', 'block-blast', 'blockfill', 'labyrinth', 'meowdoku',
+                  'connect-tracks', 'chess', 'connect-four', 'reversi', 'tic-tac-toe'];
+    $missingGate = [];
+    foreach ($gateGames as $gateGame) {
+        $index = APP_ROOT . '/games/' . $gateGame . '/index.php';
+        if (!is_file($index) || !str_contains((string)file_get_contents($index), 'game_start_gate()')) {
+            $missingGate[] = $gateGame;
+        }
+    }
+    check('Alle automatisch startenden Spiele haben ein Gate', $missingGate === [],
+        'Fehlt: ' . implode(', ', $missingGate));
+
+    $bossAutoStart = [];
+    foreach (['flappy', 'snake', 'stack'] as $directGame) {
+        $source = (string)file_get_contents(APP_ROOT . '/games/' . $directGame . '/game.js');
+        if (preg_match('/if \(bossStart\) startRun\(\);/', $source) === 1) $bossAutoStart[] = $directGame;
+    }
+    check('Direktspiele starten Boss-Runden nicht automatisch', $bossAutoStart === [],
+        'Startet noch: ' . implode(', ', $bossAutoStart));
+
+    $gameAuto = $settingsPost(['action' => 'game_start', 'game_autostart' => '1']);
+    check('Automatischer Spielstart wird gespeichert',
+        str_contains($gameAuto['body'], 'Spiele starten Runden jetzt automatisch')
+        && (int)db_val('SELECT game_autostart FROM users WHERE id = ?', [$userA]) === 1);
+    $autoSudoku = $clientA->request('GET', '/games/sudoku/')['body'];
+    check('Automatik meldet autostart=true', str_contains($autoSudoku, '"autostart":true'));
+
+    $csrfBackup = $clientA->csrf;
+    $clientA->csrf = '';
+    $clientA->request('POST', '/settings.php', ['action' => 'game_start', 'game_autostart' => '0']);
+    $clientA->csrf = $csrfBackup;
+    check('Spielstart-POST ohne CSRF abgelehnt',
+        (int)db_val('SELECT game_autostart FROM users WHERE id = ?', [$userA]) === 1);
+
+    $guestSudoku = (new SmokeClient($baseUrl))->request('GET', '/games/sudoku/')['body'];
+    check('Gast behält Automatik ohne Konto-Flag',
+        !str_contains($guestSudoku, 'id="platform-user"')
+        && str_contains($guestSudoku, 'data-game-start-gate'));
+
     $wrongPassword = $settingsPost([
         'action'               => 'password',
         'current_password'     => 'Falsch123!',
@@ -5348,6 +5621,43 @@ try {
             'erwartet=' . $mazeWalls . ' · Brett=' . ($mazeActual['walls'] ?? '?')
                 . ' · gespeichert=' . ($mazeActual['savedWalls'] ?? '?')
                 . ' · Level=' . ($mazeActual['savedLevelWalls'] ?? '?'));
+    }
+
+    echo "\nDirektlinks auf laufende 1v1-Partien\n";
+    $matchDirect = smoke_match_direct($baseUrl);
+    if ($matchDirect === null) {
+        skip('Direktlinks auf 1v1-Partien starten keine KI-Runde',
+            'kein Chromium gefunden (SMOKE_CHROME setzen)');
+    } elseif (isset($matchDirect['error'])) {
+        check('Direktlinks auf 1v1-Partien starten keine KI-Runde', false, (string)$matchDirect['error']);
+    } else {
+        $controlPage = $matchDirect['controlPage'] ?? [];
+        check('Netzmitschnitt sieht den normalen Rundenstart', (int)($matchDirect['control'] ?? 0) > 0,
+            'start-game-Anfragen=' . (int)($matchDirect['control'] ?? 0)
+            . ' · Mitschnitt=' . json_encode($controlPage['net'] ?? null)
+            . ' · Gast=' . json_encode($controlPage['guest'] ?? null)
+            . ' · Gate=' . json_encode($controlPage['gate'] ?? null));
+        foreach (['chess', 'connect-four', 'reversi', 'tic-tac-toe'] as $matchGame) {
+            $entry = $matchDirect['direct'][$matchGame] ?? [];
+            check('1v1-Direktlink startet keine KI-Runde (' . $matchGame . ')',
+                ($entry['start'] ?? null) === [],
+                'Anfragen: ' . implode(', ', (array)($entry['start'] ?? [])));
+            check('1v1-Direktlink zeigt das Start-Gate (' . $matchGame . ')',
+                ($entry['gate'] ?? false) === true);
+        }
+
+        $guest = $matchDirect['guest'] ?? [];
+        check('Gast erkennt ?daily=1 nicht als Tages-Challenge',
+            ($guest['guest'] ?? null) === true
+            && ($guest['banner'] ?? true) === false
+            && ($guest['hud'] ?? '') !== 'Tages-Challenge',
+            json_encode(['gast' => $guest['guest'] ?? null, 'banner' => $guest['banner'] ?? null,
+                'hud' => $guest['hud'] ?? null]));
+        check('Gast startet ohne Start-Gate eine normale Runde',
+            ($guest['gate'] ?? true) === false && (int)($guest['filled'] ?? 0) > 0,
+            'gate=' . json_encode($guest['gate'] ?? null) . ' · Steine=' . (int)($guest['filled'] ?? 0));
+        check('Gast öffnet keine Spielsession', ($guest['start'] ?? null) === [],
+            implode(', ', (array)($guest['start'] ?? [])));
     }
 
     echo "\nMindestpunkt bei ausgeschöpftem Tageslimit\n";

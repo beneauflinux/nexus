@@ -802,6 +802,7 @@
   }
 
   async function startGame() {
+    if (P.hideStartGate) P.hideStartGate();
     if (S.saveTimerId) { clearTimeout(S.saveTimerId); S.saveTimerId = null; }
     stopTimer();
     P.clearSave(GAME_KEY).catch(() => {});
@@ -1232,6 +1233,9 @@
       }
     } catch (err) { /* ohne Spielstand neu starten */ }
 
-    if (!resumed) startGame();
+    if (!resumed) {
+      if (P.startGate) P.startGate(startGame);
+      else startGame();
+    }
   })();
 })();

@@ -253,7 +253,7 @@
   // ---------------------------------------------------------------- Züge
 
   function onSquare(i) {
-    if (!S.game || S.over || S.thinking) return;
+    if (!S.started || !S.game || S.over || S.thinking) return;
     if (S.game.turn() !== PLAYER_COLOR) return;
 
     // Klick auf ein erlaubtes Zielfeld?
@@ -469,6 +469,7 @@
   // ------------------------------------------------------------------ Aktionen
 
   function newGame() {
+    if (P.hideStartGate) P.hideStartGate();
     S.generation++;
     const gen = S.generation;
     S.game = new C.Game();
@@ -827,7 +828,8 @@
     });
 
     setInterval(tickClock, 200);
-    newGame();
+    if (P.startGate) P.startGate(newGame, { defer: P.directMatch });
+    else newGame();
   }
 
   if (document.readyState === 'loading') {

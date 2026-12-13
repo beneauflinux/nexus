@@ -59,6 +59,8 @@ page_header([
       </div>
     </div>
 
+    <?= game_start_gate() ?>
+
     <div class="gw-toolbar">
       <div class="diff-group" id="gw-diff-group" role="group" aria-label="Schwierigkeitsgrad wählen">
         <button type="button" class="diff-btn" data-diff="easy" aria-pressed="false">Leicht</button>

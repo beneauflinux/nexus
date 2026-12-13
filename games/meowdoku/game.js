@@ -1605,7 +1605,14 @@
 
   // ------------------------------------------------------------------ Runden
 
+  function startWithGate(difficulty, daily) {
+    const begin = function () { startRun(difficulty, daily); };
+    if (P.startGate) P.startGate(begin, { daily: !!daily });
+    else begin();
+  }
+
   async function startRun(difficulty, daily) {
+    if (P.hideStartGate) P.hideStartGate();
     cancelPendingTap();
     if (S.saveTimerId) { clearTimeout(S.saveTimerId); S.saveTimerId = null; }
     stopTimer();
@@ -1939,12 +1946,12 @@
         showDailyNotice(meta, true);
         return;
       }
-      startRun(entry && entry.difficulty ? entry.difficulty : 'medium', true);
+      startWithGate(entry && entry.difficulty ? entry.difficulty : 'medium', true);
     } else {
       if (wantsDaily && P.isGuest) {
         P.toast('Die Tages-Challenge ist nur für angemeldete Spieler.', 'info');
       }
-      startRun(P.difficultyFromUrl(['easy', 'medium', 'hard'], 'medium'), false);
+      startWithGate(P.difficultyFromUrl(['easy', 'medium', 'hard'], 'medium'), false);
     }
   }
 

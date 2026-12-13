@@ -36,6 +36,8 @@ page_header([
       </div>
     </div>
 
+    <?= game_start_gate() ?>
+
     <div class="gp-actions">
       <button type="button" id="btn-new" class="btn btn-secondary btn-sm"><?= icon("refresh", 13) ?> Neues Spiel</button>
       <button type="button" id="btn-finish" class="btn btn-ghost btn-sm" disabled><?= icon("check", 13) ?> Runde beenden</button>

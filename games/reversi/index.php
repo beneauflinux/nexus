@@ -45,6 +45,7 @@ page_header([
 
     <!-- ================= Gegen Computer ================= -->
     <div id="rv-mode-ai">
+      <?= game_start_gate() ?>
       <div class="rv-layout">
         <section class="game-panel rv-panel" aria-label="Reversi Spielbrett">
           <div class="rv-diff-wrap">

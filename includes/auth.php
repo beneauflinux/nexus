@@ -52,20 +52,22 @@ function current_user(): ?array
 
     // Einzelne Spalten prüfen, damit auch eine teilweise eingespielte
     // Migration die Anmeldung nicht blockiert.
-    $consentFields = implode(', ', [
+    $profileFields = implode(', ', [
         db_table_has_column('users', 'birthdate')
             ? 'u.birthdate' : 'NULL AS birthdate',
         db_table_has_column('users', 'terms_accepted_at')
             ? 'u.terms_accepted_at' : 'NULL AS terms_accepted_at',
         db_table_has_column('users', 'analytics_consent')
             ? 'u.analytics_consent' : '0 AS analytics_consent',
+        db_table_has_column('users', 'game_autostart')
+            ? 'u.game_autostart' : 'NULL AS game_autostart',
     ]);
 
     // LEFT JOIN: Konten ohne user_stats-Zeile (z. B. von Hand angelegte Admins)
     // sollen sich anmelden können, statt in einer Login-Schleife zu landen.
     $user = db_row(
         'SELECT u.id, u.username, u.email, u.avatar, u.created_at, u.last_seen, u.is_active, u.role,
-                ' . $consentFields . ',
+                ' . $profileFields . ',
                 COALESCE(s.total_points, 0) AS total_points,
                 COALESCE(s.points_spent, 0) AS points_spent,
                 COALESCE(s.total_xp, 0) AS total_xp,

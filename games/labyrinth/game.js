@@ -814,6 +814,7 @@
   }
 
   async function startRun(difficulty) {
+    if (P.hideStartGate) P.hideStartGate();
     if (S.saveTimerId) { clearTimeout(S.saveTimerId); S.saveTimerId = null; }
     stopTimer();
     P.clearSave(GAME_KEY).catch(() => {});
@@ -1093,6 +1094,10 @@
       }
     } catch (err) { /* ohne Spielstand neu starten */ }
 
-    if (!resumed) startRun(P.difficultyFromUrl(['easy', 'medium', 'hard'], 'medium'));
+    if (!resumed) {
+      const diff = P.difficultyFromUrl(['easy', 'medium', 'hard'], 'medium');
+      if (P.startGate) P.startGate(function () { startRun(diff); });
+      else startRun(diff);
+    }
   })();
 })();

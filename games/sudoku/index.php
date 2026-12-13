@@ -30,6 +30,8 @@ page_header([
       </div>
     </div>
 
+    <?= game_start_gate() ?>
+
     <section class="game-panel gp-sudoku-panel" aria-label="Spielfeld">
       <div class="gp-sudoku-layout">
         <!-- HUD: Zeit, Fehler, Hinweise -->

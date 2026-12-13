@@ -1183,6 +1183,5 @@
 
   resetRun();
   fitCanvas();
-  if (bossStart) startRun();
   requestAnimationFrame(loop);
 })();

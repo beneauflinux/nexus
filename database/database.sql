@@ -34,6 +34,7 @@ CREATE TABLE users (
   terms_accepted_at DATETIME NULL DEFAULT NULL,               -- Zustimmung zu Nutzungsbedingungen/Datenschutz
   analytics_consent TINYINT(1) NOT NULL DEFAULT 0,            -- freiwillige, widerrufbare Statistik-Einwilligung
   analytics_consent_at DATETIME NULL DEFAULT NULL,
+  game_autostart TINYINT(1) NOT NULL DEFAULT 1,               -- 1 = Solo-Runden automatisch starten, 0 = Start-Gate
   is_active     TINYINT(1)   NOT NULL DEFAULT 1,
   blocked_reason VARCHAR(300) NULL DEFAULT NULL,              -- Grund der Sperre (nur nach Login prüfen)
   blocked_until DATETIME     NULL DEFAULT NULL,                -- optionales Sperrende; NULL = unbefristet

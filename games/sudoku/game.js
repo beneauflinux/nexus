@@ -513,6 +513,7 @@
             if (!go) return;
         }
 
+        if (P.hideStartGate) P.hideStartGate();
         S.diff = diff;
         S.finished = false;
         S.paused = false;
@@ -744,7 +745,12 @@
         // Direktlink aus der Rangliste (?difficulty=hard) übernimmt die Stufe.
         const ladder = ['easy', 'medium', 'hard'];
         if (root.querySelector('#diff-picker .diff-btn[data-diff="boss"]')) ladder.push('boss');
-        newGame(bossStart ? 'boss' : P.difficultyFromUrl(ladder, 'easy'), true);
+        const startDiff = bossStart ? 'boss' : P.difficultyFromUrl(ladder, 'easy');
+        if (P.startGate) {
+            P.startGate(function () { newGame(startDiff, true); }, { daily: DAILY });
+        } else {
+            newGame(startDiff, true);
+        }
     })();
 
 })();

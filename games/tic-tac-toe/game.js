@@ -350,7 +350,8 @@
 
     els.hudDiff.textContent = DIFF_LABELS[S.difficulty];
     renderStats();
-    beginRound();
+    if (Platform.startGate) Platform.startGate(beginRound, { defer: Platform.directMatch });
+    else beginRound();
   }
 
   function bindEvents() {
@@ -439,6 +440,7 @@
   // ------------------------------------------------------------ Rundenablauf
 
   function beginRound() {
+    if (Platform.hideStartGate) Platform.hideStartGate();
     S.roundSeq++;
     S.roundStartedAt = Date.now();
     const myRound = S.roundSeq;

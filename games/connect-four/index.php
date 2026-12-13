@@ -46,6 +46,7 @@ page_header([
     </div>
 
     <div id="cf-mode-ai">
+    <?= game_start_gate() ?>
     <div class="cf-layout">
       <!-- Spielbereich: Schwierigkeit, Status, Brett, Ergebnis -->
       <section class="game-panel cf-panel" aria-label="Vier gewinnt Spielbrett">

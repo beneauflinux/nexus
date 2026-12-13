@@ -143,6 +143,9 @@
     // Buttons
     el.startBtn.addEventListener('click', startRound);
     el.changeBtn.addEventListener('click', abortToSetup);
+
+    // Automatikmodus: direkt mit dem gezeigten Standard-Setup beginnen.
+    if (P.autostart === true) startRound();
   }
 
   /** Aktiven Chip innerhalb einer Chip-Gruppe markieren. */

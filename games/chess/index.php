@@ -110,6 +110,7 @@ page_header([
 
     <!-- ============================================================ BOT-MODUS -->
     <div id="chess-mode-ai">
+      <?= game_start_gate() ?>
       <div class="chess-layout">
         <section class="game-panel chess-panel" aria-label="Schachbrett gegen den Bot">
           <div class="chess-setup" id="chess-setup">

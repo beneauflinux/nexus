@@ -367,4 +367,8 @@
   $('wd-start').addEventListener('click', function () { startRun(S.daily); });
   $('wd-restart').addEventListener('click', function () { startRun(false); });
   $('wd-daily').addEventListener('click', function () { startRun(true); });
+
+  // Automatikmodus gilt nur für die freie Runde. Das Tagesrätsel bleibt
+  // bewusst beim Start-Button, damit der eine Versuch nicht verloren geht.
+  if (P.autostart === true && !S.daily) startRun(false);
 })();

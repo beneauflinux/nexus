@@ -1,16 +1,18 @@
 <?php
 /**
- * Kontoeinstellungen: Benutzername, E-Mail, Passwort, Newsletter, Privatsphäre
- * und Kontolöschung. Das Profil zeigt nur noch die öffentlichen Inhalte und
- * den Kosmetik-Editor.
+ * Kontoeinstellungen: Benutzername, E-Mail, Passwort, Spielstart, Newsletter,
+ * Privatsphäre und Kontolöschung. Das Profil zeigt nur noch die öffentlichen
+ * Inhalte und den Kosmetik-Editor.
  */
 require_once __DIR__ . '/includes/init.php';
 require_login();
 
 $me = current_user();
 $notice = $error = '';
+$gameNotice = '';
 $usernameDraft = '';
 $newsletterMailFailed = false;
+$gameAutostartReady = array_key_exists('game_autostart', $me) && $me['game_autostart'] !== null;
 
 // Erfolgsmeldung nach einer Benutzername-Änderung: Der Redirect lädt den
 // Header mit dem neuen Namen neu, statt die alte current_user()-Kopie zu zeigen.
@@ -19,6 +21,10 @@ if (is_array($flash)) {
     unset($_SESSION['settings_flash']);
     if (($flash['type'] ?? '') === 'success') $notice = (string)($flash['message'] ?? '');
     else $error = (string)($flash['message'] ?? '');
+    if (($flash['target'] ?? '') === 'spiele') {
+        $gameNotice = $notice;
+        $notice = '';
+    }
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -56,6 +62,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             dbq('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($new, PASSWORD_DEFAULT), $me['id']]);
             $notice = 'Passwort erfolgreich geändert.';
+        }
+    } elseif ($action === 'game_start') {
+        if (!$gameAutostartReady) {
+            $error = 'Die Datenbank-Migration für das Startverhalten fehlt. Bitte den Administrator informieren.';
+        } else {
+            $value = $_POST['game_autostart'] ?? '';
+            if (!in_array($value, ['0', '1'], true)) {
+                $error = 'Bitte wähle, ob Runden automatisch oder erst auf Klick starten.';
+            } else {
+                dbq('UPDATE users SET game_autostart = ? WHERE id = ?', [(int)$value, $me['id']]);
+                $_SESSION['settings_flash'] = [
+                    'type' => 'success',
+                    'target' => 'spiele',
+                    'message' => (int)$value === 1
+                        ? 'Spiele starten Runden jetzt automatisch.'
+                        : 'Spiele warten jetzt auf den Klick auf „Runde starten“.',
+                ];
+                redirect('settings.php#spiele');
+            }
         }
     } elseif ($action === 'email') {
         $result = account_change_email(
@@ -138,6 +163,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $newsletter = newsletter_subscriber((int)$me['id']);
 $usernameChange = account_username_change_state((int)$me['id']);
 $usernameBalance = user_points_balance((int)$me['id']);
+$gameAutostart = $gameAutostartReady ? (int)$me['game_autostart'] : 1;
 
 page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
 ?>
@@ -151,7 +177,7 @@ page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
             <div>
                 <span class="settings-kicker">Konto</span>
                 <h1>Einstellungen</h1>
-                <p class="text-muted">Benutzername, E-Mail, Passwort, Newsletter und Privatsphäre – alles an einem Ort.</p>
+                <p class="text-muted">Benutzername, E-Mail, Passwort, Spiele, Newsletter und Privatsphäre – alles an einem Ort.</p>
             </div>
             <a class="btn btn-ghost" href="<?= url('profile.php') ?>"><?= icon('arrow-left', 15) ?> Zurück zum Profil</a>
         </div>
@@ -263,6 +289,47 @@ page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
             </div>
 
             <div>
+                <div class="card mb-3" id="spiele">
+                    <div class="card-head"><h2>Spiele</h2></div>
+                    <?php if ($gameNotice): ?>
+                    <div class="alert alert-success"><?= icon('check', 15) ?> <?= e($gameNotice) ?></div>
+                    <?php endif; ?>
+                    <p class="text-muted" style="font-size:.85rem; margin-top:0;">
+                        Lege fest, ob neue Solo-Runden beim Öffnen direkt beginnen oder erst nach deinem Klick.
+                    </p>
+
+                    <?php if ($gameAutostartReady): ?>
+                    <form method="post" action="<?= url('settings.php') ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="game_start">
+                        <div class="settings-choice-list" role="radiogroup" aria-label="Startverhalten für Spiele">
+                            <label class="settings-choice">
+                                <input type="radio" name="game_autostart" value="1" <?= $gameAutostart === 1 ? 'checked' : '' ?>>
+                                <span><strong>Runde automatisch starten</strong>
+                                    <small>Beim Öffnen eines Spiels beginnt direkt eine neue Runde.</small></span>
+                            </label>
+                            <label class="settings-choice">
+                                <input type="radio" name="game_autostart" value="0" <?= $gameAutostart === 0 ? 'checked' : '' ?>>
+                                <span><strong>Erst nach Klick auf „Runde starten“</strong>
+                                    <small>Du entscheidest, wann die Runde beginnt.</small></span>
+                            </label>
+                        </div>
+                        <button type="submit" class="btn btn-secondary btn-sm">Startverhalten speichern</button>
+                    </form>
+                    <?php else: ?>
+                    <div class="alert alert-warning" style="margin-bottom:0;">
+                        Die Datenbank-Migration <code>database/migrate-game-autostart.sql</code> fehlt.
+                        Bitte den Administrator informieren.
+                    </div>
+                    <?php endif; ?>
+
+                    <p class="settings-games-note">
+                        Snake, Flattervogel und Stack Tower starten immer per Tippen.
+                        Tages-Challenges und 1v1-Partien starten immer manuell.
+                        Pause gibt es nur bei Sudoku und Snake.
+                    </p>
+                </div>
+
                 <?php if (newsletter_schema_ready()): ?>
                 <div class="card mb-3" id="newsletter">
                     <div class="card-head">
