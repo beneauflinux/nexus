@@ -497,6 +497,8 @@ try {
         && str_contains($copperCard, 'shop-set-state')
         && str_contains($copperCard, 'Angelegt')
         && str_contains($copperCard, 'Teile sind angelegt')
+        && str_contains($copperCard, 'value="unequip_set"')
+        && str_contains($copperCard, 'Set entfernen')
         && !str_contains($copperCard, 'Set anlegen'));
 
     store_unequip_cosmetic(st_fetch($setBuyer['id']), 'avatar_frame');
@@ -505,7 +507,8 @@ try {
     st_check('Teilweise abgelegtes Set bietet wieder „Set anlegen“',
         $copperCardAfter !== ''
         && str_contains($copperCardAfter, 'Set anlegen')
-        && !str_contains($copperCardAfter, 'shop-set-state'));
+        && !str_contains($copperCardAfter, 'shop-set-state')
+        && !str_contains($copperCardAfter, 'unequip_set'));
 
     // Ein anderes Teil im gleichen Slot bleibt beim Set-Entfernen erhalten.
     dbq('INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "frame_neon", "cosmetic", 0, NOW())', [$setBuyer['id']]);
@@ -787,10 +790,12 @@ try {
         (string)$setRedirect['location']);
     $lookShopAfterSet = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
     $nightCard = st_shop_card($lookShopAfterSet, 'set_flappy_night', 'set-');
-    st_check('Angelegtes Spiel-Set zeigt „Angelegt“ statt des Anlege-Knopfs',
+    st_check('Angelegtes Spiel-Set zeigt „Angelegt“ und „Set entfernen“',
         $nightCard !== ''
         && str_contains($nightCard, 'shop-set-state')
         && str_contains($nightCard, 'Angelegt')
+        && str_contains($nightCard, 'value="unequip_set"')
+        && str_contains($nightCard, 'Set entfernen')
         && !str_contains($nightCard, 'Set anlegen'));
 
     // Echter Knopfpfad: Ein Teil abwerfen, dann „Set anlegen“ abschicken.
@@ -863,6 +868,7 @@ try {
         && $nightCardAfterRemove !== ''
         && str_contains($nightCardAfterRemove, 'Set anlegen')
         && !str_contains($nightCardAfterRemove, 'shop-set-state')
+        && !str_contains($nightCardAfterRemove, 'unequip_set')
         && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot LIKE "flappy.%"', [$lookUser['id']]) === 0);
 
     $r = store_buy_entitlement(st_fetch($lookUser['id']), 'sudoku_grid_parchment');
