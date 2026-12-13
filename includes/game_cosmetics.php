@@ -258,6 +258,7 @@ function game_cosmetic_items(): array
                 'board-bg' => '#f5f0e1', 'board-surface' => '#fffdf5', 'board-line' => '#c8b89a',
                 'accent' => '#111827', 'accent-2' => '#1d4ed8',
             ],
+            'tone' => 'light',
         ],
         'sudoku_numbers_ink' => [
             'key' => 'sudoku_numbers_ink', 'kind' => 'cosmetic', 'game_key' => 'sudoku', 'slot' => 'numbers',
@@ -266,6 +267,7 @@ function game_cosmetic_items(): array
             'css' => [
                 'board-bg' => '#e8eef9', 'board-surface' => '#f8fbff', 'board-line' => '#a9bdd9',
                 'accent' => '#1e3a8a', 'accent-2' => '#1e3a8a',
+                'accent-on-dark' => '#93c5fd', 'accent-2-on-dark' => '#93c5fd',
             ],
         ],
         'sudoku_grid_boss' => [
@@ -273,6 +275,7 @@ function game_cosmetic_items(): array
             'name' => 'Boss-Gitter', 'description' => 'Dunkles Gitter für den Sudoku-Boss-Sieg.',
             'price' => 1200, 'min_level' => 1, 'icon' => '👹',
             'css' => ['board-bg' => '#1c1917', 'board-surface' => '#292524', 'board-line' => '#b91c1c'],
+            'tone' => 'dark',
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'boss_sudoku', 'reward_hint' => 'Boss: Sudoku besiegen',
         ],
@@ -280,7 +283,10 @@ function game_cosmetic_items(): array
             'key' => 'sudoku_numbers_master', 'kind' => 'cosmetic', 'game_key' => 'sudoku', 'slot' => 'numbers',
             'name' => 'Meister-Zahlen', 'description' => 'Goldene Zahlen für schwere Sudokus.',
             'price' => 900, 'min_level' => 1, 'icon' => '🏆',
-            'css' => ['accent' => '#f59e0b', 'accent-2' => '#fbbf24'],
+            'css' => [
+                'accent' => '#f59e0b', 'accent-2' => '#fbbf24',
+                'accent-on-light' => '#92400e', 'accent-2-on-light' => '#92400e',
+            ],
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'sudoku_hard', 'reward_hint' => 'Erfolg „Sudoku-Meister“: ein schweres Sudoku lösen',
         ],
@@ -716,7 +722,7 @@ function game_cosmetic_sets_for_game(string $gameKey): array
 /** Effektive Looks eines Nutzers: nur ausgerüstete und besessene Artikel. */
 function game_cosmetic_state(string $gameKey, ?int $userId = null): array
 {
-    $state = ['palette' => [], 'css' => [], 'flags' => []];
+    $state = ['palette' => [], 'css' => [], 'flags' => [], 'tone' => ''];
     if ($userId === null) {
         $user = current_user();
         $userId = $user ? (int)$user['id'] : 0;
@@ -746,6 +752,8 @@ function game_cosmetic_state(string $gameKey, ?int $userId = null): array
                 $state['flags'][(string)$name] = $value;
             }
         }
+        $tone = (string)($item['tone'] ?? '');
+        if (in_array($tone, ['light', 'dark'], true)) $state['tone'] = $tone;
     }
     return $state;
 }
@@ -769,6 +777,7 @@ function game_cosmetic_attrs(string $gameKey, ?int $userId = null): string
 {
     $state = game_cosmetic_state($gameKey, $userId);
     $attrs = ' data-look-game="' . e($gameKey) . '"';
+    if ($state['tone'] !== '') $attrs .= ' data-look-tone="' . e($state['tone']) . '"';
     $json = $state['palette'];
     foreach ($state['flags'] as $name => $value) $json[$name] = $value;
     if ($json) {

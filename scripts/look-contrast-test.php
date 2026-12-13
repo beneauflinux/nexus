@@ -33,10 +33,28 @@ function lc_ratio(string $foreground, string $background): float
     return (max($a, $b) + 0.05) / (min($a, $b) + 0.05);
 }
 
+function lc_css_color(array $css, string $property): ?string
+{
+    $value = $css[$property] ?? null;
+    return is_string($value) && preg_match('/^#[0-9a-f]{6}$/i', $value) === 1 ? $value : null;
+}
+
 function lc_color(array $items, string $key, string $property): ?string
 {
-    $value = $items[$key]['css'][$property] ?? null;
-    return is_string($value) && preg_match('/^#[0-9a-f]{6}$/i', $value) === 1 ? $value : null;
+    return lc_css_color((array)($items[$key]['css'] ?? []), $property);
+}
+
+/** Führt die CSS-Werte ausgerüsteter Slots in Katalogreihenfolge zusammen. */
+function lc_merged_css(array $items, array $keys): array
+{
+    $css = [];
+    $tone = '';
+    foreach ($items as $key => $item) {
+        if (!in_array((string)$key, $keys, true)) continue;
+        $css = array_merge($css, (array)($item['css'] ?? []));
+        $tone = (string)($item['tone'] ?? $tone);
+    }
+    return [$css, $tone];
 }
 
 function lc_assert(string $label, bool $ok): void
@@ -103,6 +121,26 @@ foreach ($pairs as [$label, $foregroundSpec, $backgroundSpec, $minimum]) {
     lc_check($label, $foreground, $background, $minimum);
 }
 
+echo "\nSudoku-Kombinationen\n";
+$sudokuCombos = [
+    ['Papier + Tinte', 'sudoku_grid_parchment', 'sudoku_numbers_ink', 'light'],
+    ['Papier + Meister', 'sudoku_grid_parchment', 'sudoku_numbers_master', 'light'],
+    ['Boss + Tinte', 'sudoku_grid_boss', 'sudoku_numbers_ink', 'dark'],
+    ['Boss + Meister', 'sudoku_grid_boss', 'sudoku_numbers_master', 'dark'],
+];
+foreach ($sudokuCombos as [$label, $gridKey, $numbersKey, $expectedTone]) {
+    [$comboCss, $tone] = lc_merged_css($items, [$gridKey, $numbersKey]);
+    lc_assert("Sudoku {$label}: Helligkeitsstufe", $tone === $expectedTone);
+    $numberColor = $tone === 'dark'
+        ? lc_css_color($comboCss, 'accent-2-on-dark') ?? lc_css_color($comboCss, 'accent-2')
+        : lc_css_color($comboCss, 'accent-2-on-light') ?? lc_css_color($comboCss, 'accent-2');
+    $givenColor = $tone === 'dark'
+        ? lc_css_color($comboCss, 'accent-on-dark') ?? lc_css_color($comboCss, 'accent')
+        : lc_css_color($comboCss, 'accent-on-light') ?? lc_css_color($comboCss, 'accent');
+    lc_check("Sudoku {$label}: Zahl", $numberColor, lc_css_color($comboCss, 'board-surface'), 4.5);
+    lc_check("Sudoku {$label}: Vorgabe", $givenColor, lc_css_color($comboCss, 'board-bg'), 4.5);
+}
+
 echo "\nCSS-Verdrahtung\n";
 $css = (string)file_get_contents(APP_ROOT . '/assets/css/game-looks.css');
 preg_match('/\.gp-tictactoe \.ttt-mark-x\s*\{([^}]*)\}/', $css, $tttRule);
@@ -113,6 +151,17 @@ lc_assert('Labyrinth: Wandfilter ist getrennt', str_contains($mazeWall[1] ?? '',
 lc_assert('Labyrinth: Wegfilter ist getrennt', str_contains($mazeFloor[1] ?? '', '--look-path-filter'));
 lc_assert('Labyrinth: Katalog nutzt Wandfilter', isset($items['maze_walls_neon']['css']['wall-filter']));
 lc_assert('Labyrinth: Katalog nutzt Wegfilter', isset($items['maze_path_stars']['css']['path-filter']));
+preg_match('/\.gp-sudoku\[data-look-tone="light"\]\s*\{([^}]*)\}/', $css, $sudokuLight);
+preg_match('/\.gp-sudoku\[data-look-tone="dark"\]\s*\{([^}]*)\}/', $css, $sudokuDark);
+lc_assert('Sudoku: heller Ton nutzt die helle Zahlenvariante', str_contains($sudokuLight[1] ?? '', '--look-accent-2-on-light'));
+lc_assert('Sudoku: dunkler Ton nutzt die dunkle Zahlenvariante', str_contains($sudokuDark[1] ?? '', '--look-accent-2-on-dark'));
+lc_assert('Sudoku: Katalog liefert Variante für helle Gitter', isset($items['sudoku_numbers_master']['css']['accent-2-on-light']));
+lc_assert('Sudoku: Katalog liefert Variante für dunkle Gitter', isset($items['sudoku_numbers_ink']['css']['accent-2-on-dark']));
+$reversiCss = (string)file_get_contents(APP_ROOT . '/games/reversi/style.css');
+preg_match('/\.gp-reversi\s*\{([^}]*)\}/', $css, $reversiVars);
+preg_match('/\.rv-stone\s*\{([^}]*)\}/', $reversiCss, $reversiStone);
+lc_assert('Reversi: Look setzt den Steinrand', str_contains($reversiVars[1] ?? '', '--rv-ring: var(--look-rv-ring'));
+lc_assert('Reversi: Stein nutzt den Look-Rand', str_contains($reversiStone[1] ?? '', 'var(--rv-ring'));
 
 echo "\nLook-Farben: {$checks} Prüfungen, {$failures} Fehler.\n";
 exit($failures === 0 ? 0 : 1);

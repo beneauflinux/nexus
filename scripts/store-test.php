@@ -658,6 +658,7 @@ try {
     $sudokuHtml = $lookClient->request('GET', '/games/sudoku/index.php')['body'];
     st_check('DOM-Spielseite erhält CSS-Variablen',
         str_contains($sudokuHtml, 'data-look-game="sudoku"')
+        && str_contains($sudokuHtml, 'data-look-tone="light"')
         && str_contains($sudokuHtml, '--look-board-bg:#f5f0e1')
         && str_contains($sudokuHtml, 'assets/css/game-looks.css'));
     $pageMap = [

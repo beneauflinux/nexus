@@ -23,6 +23,16 @@
 .gp-2048 .gp-tile { filter: var(--look-tile-filter, none); }
 
 /* --------------------------------------------------------------- Sudoku */
+/* Ein helles Gitter braucht dunkle Zahlen, ein dunkles Gitter helle. Die
+   Zahlen-Looks liefern dafür je eine Variante. */
+.gp-sudoku[data-look-tone="light"] {
+  --look-sudoku-number: var(--look-accent-2-on-light, var(--look-accent-2));
+  --look-sudoku-given: var(--look-accent-on-light, var(--look-accent));
+}
+.gp-sudoku[data-look-tone="dark"] {
+  --look-sudoku-number: var(--look-accent-2-on-dark, var(--look-accent-2));
+  --look-sudoku-given: var(--look-accent-on-dark, var(--look-accent));
+}
 .gp-sudoku .gp-board {
   background: var(--look-board-bg, var(--surface));
   border-color: var(--look-board-line, var(--border-strong));
@@ -30,20 +40,20 @@
 .gp-sudoku .gp-cell:not(.given):not(.peer):not(.same):not(.selected):not(.correct):not(.wrong) {
   background: var(--look-board-surface, var(--surface));
   border-color: var(--look-board-line, var(--border));
-  color: var(--look-accent-2, var(--accent-2));
+  color: var(--look-sudoku-number, var(--look-accent-2, var(--accent-2)));
 }
 .gp-sudoku .gp-cell.given:not(.peer):not(.same):not(.selected):not(.correct):not(.wrong) {
   background: var(--look-board-bg, var(--surface-2));
-  color: var(--look-accent, var(--text));
+  color: var(--look-sudoku-given, var(--look-accent, var(--text)));
 }
 .gp-sudoku .gp-num:not(.gp-num-erase) {
   background: var(--look-board-surface, var(--surface));
-  color: var(--look-accent-2, var(--accent-2));
+  color: var(--look-sudoku-number, var(--look-accent-2, var(--accent-2)));
   border-color: var(--look-board-line, var(--border-strong));
 }
 .gp-sudoku .gp-num:not(.gp-num-erase):hover {
   background: var(--look-board-surface, var(--surface-2));
-  border-color: var(--look-accent, var(--accent));
+  border-color: var(--look-sudoku-given, var(--look-accent, var(--accent)));
 }
 
 /* ---------------------------------------------------------- Block Blast */
