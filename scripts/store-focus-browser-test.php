@@ -15,6 +15,8 @@ declare(strict_types=1);
  *     die Meldung als Beschreibung, z. B. „Kupfer-Set angelegt.“.
  *   - Der Fokusring ist sichtbar.
  *   - Der Fokus-Marker focus=set ist danach aus der URL entfernt.
+ *   - Ein Neuladen fokussiert die Karte nicht erneut und zeigt weiterhin
+ *     denselben Shop-Zustand.
  *   - Ein normaler Seitenaufruf ohne Marker fokussiert nichts.
  *
  * Aufruf:
@@ -187,9 +189,11 @@ function sf_equipped_parts(int $userId, array $slots): int
  * fokussiert ist. Der Marker focus=set fehlt in der URL, deshalb darf das
  * Fokus-Skript weder laufen noch die Karte anspringen.
  */
-function sf_reload_without_focus(ChromeCdp $cdp, string $setKey): bool
+function sf_reload_without_focus(ChromeCdp $cdp, string $setKey, bool $expectEquipped): bool
 {
     $id = json_encode('set-' . $setKey);
+    $expectedButton = $expectEquipped ? 'Set entfernen' : 'Set anlegen';
+    $expectedState = $expectEquipped ? 'Angelegt' : null;
     try {
         // Neue Seite erkennen: Der Merker lebt nur im alten Dokument.
         $cdp->evaluate('window.__sfReload = true;');
@@ -207,17 +211,27 @@ function sf_reload_without_focus(ChromeCdp $cdp, string $setKey): bool
     $state = $cdp->evaluate(
         '(function () {'
         . ' var card = document.getElementById(' . $id . ');'
+        . ' var stateEl = card ? card.querySelector(".shop-set-state") : null;'
+        . ' var button = card ? card.querySelector(".shop-set-actions button") : null;'
         . ' return {'
+        . '   path: location.pathname,'
+        . '   card: card !== null,'
         . '   activeIsCard: card !== null && document.activeElement === card,'
         . '   hasFocusScript: !!document.getElementById("set-focus"),'
-        . '   marker: location.search.indexOf("focus=set") !== -1'
+        . '   marker: location.search.indexOf("focus=set") !== -1,'
+        . '   state: stateEl ? stateEl.textContent.replace(/\s+/g, " ").trim() : null,'
+        . '   button: button ? button.textContent.replace(/\s+/g, " ").trim() : null'
         . ' };'
         . '})()'
     );
     return is_array($state)
+        && ($state['path'] ?? '') === '/shop.php'
+        && ($state['card'] ?? false) === true
         && ($state['activeIsCard'] ?? true) === false
         && ($state['hasFocusScript'] ?? true) === false
-        && ($state['marker'] ?? true) === false;
+        && ($state['marker'] ?? true) === false
+        && ($state['state'] ?? null) === $expectedState
+        && ($state['button'] ?? '') === $expectedButton;
 }
 
 /** Eine Set-Karte prüfen: normal laden, per Enter anlegen und entfernen. */
@@ -272,7 +286,7 @@ function sf_check_set(ChromeCdp $cdp, string $baseUrl, string $setKey, string $s
     sf_check($setName . ': Fokus-Marker ist nach dem Anlegen entfernt', ($state['markerGone'] ?? false) === true,
         json_encode($state));
     sf_check($setName . ': Neuladen nach dem Anlegen fokussiert die Karte nicht',
-        sf_reload_without_focus($cdp, $setKey));
+        sf_reload_without_focus($cdp, $setKey, true));
 
     echo "\n{$setName}: entfernen\n";
     sf_check($setName . ': Entfernen-Knopf reagiert auf die Enter-Taste',
@@ -301,7 +315,7 @@ function sf_check_set(ChromeCdp $cdp, string $baseUrl, string $setKey, string $s
     sf_check($setName . ': Fokus-Marker ist nach dem Entfernen entfernt', ($state['markerGone'] ?? false) === true,
         json_encode($state));
     sf_check($setName . ': Neuladen nach dem Entfernen fokussiert die Karte nicht',
-        sf_reload_without_focus($cdp, $setKey));
+        sf_reload_without_focus($cdp, $setKey, false));
 }
 
 $userId = 0;
