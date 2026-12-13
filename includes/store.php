@@ -74,6 +74,13 @@ function store_global_cosmetic_catalog(): array
             'price' => 800, 'min_level' => 16, 'avatar_value' => 'c4',
             'css_class' => 'c4', 'icon' => '🍬',
         ],
+        // Nur im Rosé-Set: Das Teil steht nicht als Einzelkarte im Shop.
+        'avatar_rose' => [
+            'key' => 'avatar_rose', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
+            'name' => 'Rosé-Avatar', 'description' => 'Leuchtendes Pink mit tiefem Beerenton. Nur im Rosé-Set.',
+            'price' => 900, 'min_level' => 15, 'avatar_value' => 'c8',
+            'css_class' => 'c8', 'icon' => '💗', 'set_only' => true,
+        ],
         'avatar_neon' => [
             'key' => 'avatar_neon', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
             'name' => 'Neon', 'description' => 'Frisches Olivgrün mit Gelbnote.',
@@ -118,6 +125,11 @@ function store_global_cosmetic_catalog(): array
             'name' => 'Aurora-Rahmen', 'description' => 'Grüner Ring mit blauer Kontur.',
             'price' => 2000, 'min_level' => 26, 'css_class' => 'frame-aurora', 'icon' => '🌌',
         ],
+        'frame_rose' => [
+            'key' => 'frame_rose', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Rosé-Rahmen', 'description' => 'Pinker Ring mit zartem Schimmer. Nur im Rosé-Set.',
+            'price' => 950, 'min_level' => 15, 'css_class' => 'frame-rose', 'icon' => '💗', 'set_only' => true,
+        ],
 
         // ---------------------------------------------------- Profil-Themes
         'theme_midnight' => [
@@ -149,6 +161,11 @@ function store_global_cosmetic_catalog(): array
             'key' => 'theme_cosmos', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
             'name' => 'Kosmos', 'description' => 'Sterne, Nebel und ein Hauch Unendlichkeit.',
             'price' => 2000, 'min_level' => 26, 'css_class' => 'theme-cosmos', 'icon' => '🪐',
+        ],
+        'theme_rose' => [
+            'key' => 'theme_rose', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Rosé-Theme', 'description' => 'Warme Pinktöne für dein Profil. Nur im Rosé-Set.',
+            'price' => 1100, 'min_level' => 15, 'css_class' => 'theme-rose', 'icon' => '🌸', 'set_only' => true,
         ],
 
         // ---------------------------------------------------- Titel
@@ -242,6 +259,11 @@ function store_global_cosmetic_catalog(): array
             'name' => 'Prisma', 'description' => 'Ein prismatischer Effekt für deinen Namen.',
             'price' => 2500, 'min_level' => 30, 'css_class' => 'name-effect-prism', 'icon' => '🔮',
         ],
+        'effect_rose' => [
+            'key' => 'effect_rose', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Rosé-Schimmer', 'description' => 'Ein pinker Farbverlauf um deinen Namen. Nur im Rosé-Set.',
+            'price' => 1000, 'min_level' => 15, 'css_class' => 'name-effect-rose', 'icon' => '✨', 'set_only' => true,
+        ],
 
         // ---------------------------------------------------- Schaufenster
         'showcase_pin' => [
@@ -291,6 +313,15 @@ function store_global_set_catalog(): array
             'discount' => 1200,
             'items' => ['avatar_void', 'frame_aurora', 'theme_cosmos', 'effect_prism'],
             'icon' => '🌌',
+        ],
+        // Die vier Teile tragen set_only und sind nicht einzeln käuflich.
+        'set_rose' => [
+            'key' => 'set_rose', 'kind' => 'set',
+            'name' => 'Rosé-Set',
+            'description' => 'Vier pinke Teile: Avatar, Rahmen, Profil-Theme und Namenseffekt. Die Teile gibt es nur im Set.',
+            'discount' => 400,
+            'items' => ['avatar_rose', 'frame_rose', 'theme_rose', 'effect_rose'],
+            'icon' => '🌸',
         ],
     ];
 }
@@ -414,13 +445,20 @@ function store_apply_catalog_overrides(array $catalog): array
             continue;
         }
         $override = $overrides[$key] ?? null;
-        $item['is_active'] = $override === null
-            ? (bool)($item['is_active'] ?? true)
-            : (bool)$override['is_active'];
         if ($override !== null) {
             if ($override['price'] !== null) $item['price'] = (int)$override['price'];
             if ($override['min_level'] !== null) $item['min_level'] = (int)$override['min_level'];
         }
+        // Nur im Set: Das Teil bleibt für sein Set verfügbar. Ein Override
+        // darf Preis und Level ändern, aber keinen Einzelverkauf aktivieren.
+        if (!empty($item['set_only'])) {
+            $item['is_active'] = true;
+            $catalog[$key] = $item;
+            continue;
+        }
+        $item['is_active'] = $override === null
+            ? (bool)($item['is_active'] ?? true)
+            : (bool)$override['is_active'];
         $catalog[$key] = $item;
     }
     return $catalog;
@@ -543,6 +581,8 @@ function store_set_item(string $setKey): ?array
     $set['savings'] = $savings;
     $set['min_level'] = $minLevel;
     $set['is_active'] = $active && $savings > 0;
+    // Ein Set aus lauter set_only-Teilen gibt es nur komplett.
+    $set['exclusive'] = !array_filter($items, static fn(array $item): bool => empty($item['set_only']));
     return $set;
 }
 
@@ -974,6 +1014,9 @@ function store_buy_entitlement(array $user, string $itemKey): array
     if (!empty($item['earned_only'])) {
         return ['ok' => false, 'error' => 'Diese Belohnung erhältst du nur über einen Boss-Sieg oder Erfolg.'];
     }
+    if (!empty($item['set_only'])) {
+        return ['ok' => false, 'error' => 'Dieses Teil gibt es nur im Set.'];
+    }
     if (array_key_exists('is_active', $item) && !$item['is_active']) {
         return ['ok' => false, 'error' => 'Dieser Artikel ist derzeit nicht im Verkauf.'];
     }
@@ -1097,7 +1140,9 @@ function store_buy_set(array $user, string $setKey): array
         $pdo->commit();
         store_clear_cache();
 
-        $saved = $state['saved'];
+        // Bei exklusiven Sets gibt es keine Einzelpreise, gegen die sich sparen
+        // ließe. Der Rabatt steckt schon im Setpreis und wird nicht behauptet.
+        $saved = !empty($set['exclusive']) ? 0 : $state['saved'];
         $message = (string)$set['name'] . ' freigeschaltet.';
         if ($saved > 0) {
             $message = (string)$set['name'] . ' freigeschaltet – ' . nf($saved) . ' Punkte gespart.';

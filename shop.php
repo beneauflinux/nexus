@@ -53,6 +53,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'message' => (string)($result['message'] ?? $result['error'] ?? 'Aktion fehlgeschlagen.'),
         ];
 
+        // Set-exklusive Teile haben keine eigene Karte; der Anker zeigt auf ihr Set.
+        if (!empty($item['set_only'])) {
+            foreach (store_set_catalog() as $setKey => $setDef) {
+                if (in_array($itemKey, (array)($setDef['items'] ?? []), true)) {
+                    redirect('shop.php?tab=style#set-' . rawurlencode((string)$setKey));
+                }
+            }
+        }
+
         $next = (string)($_POST['next'] ?? '');
         if (!empty($result['ok']) && !empty($item['game_key'])) {
             if ($next === 'daily' && daily_config((string)$item['game_key']) !== null) {
@@ -112,6 +121,8 @@ $catalog = array_filter($catalog, static function (array $item) use ($owned): bo
 // Verdiente Boss-Kosmetik erscheint im eigenen Belohnungsbereich, nicht im
 // normalen Verkaufsraster und nicht in den Set-Karten.
 $catalog = array_filter($catalog, static fn(array $item): bool => empty($item['earned_only']));
+// Set-exklusive Teile (set_only) zeigen nur ihre Set-Karte, nie eine Einzelkarte.
+$catalog = array_filter($catalog, static fn(array $item): bool => empty($item['set_only']));
 $equipped = store_equipped($userId);
 $balance = user_points_balance($userId);
 $lifetime = (int)$user['total_points'];
@@ -255,7 +266,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
       <div class="shop-set-heading">
         <div>
           <h2 id="shop-sets-title">Sets <span><?= count($sets) ?></span></h2>
-          <p class="text-muted">Mehrere passende Teile zusammen – günstiger als einzeln. Bereits gekaufte Teile werden angerechnet.</p>
+          <p class="text-muted">Mehrere passende Teile zusammen – meist günstiger als einzeln. Bereits gekaufte Teile werden angerechnet; exklusive Sets gibt es nur komplett.</p>
         </div>
       </div>
       <div class="shop-set-grid">
@@ -266,7 +277,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
             $partCount = count($set['items']);
             $allOwned = $setState['all_owned'];
             $effectivePrice = $setState['price'];
-            $savedNow = $setState['saved'];
+            $savedNow = !empty($set['exclusive']) ? 0 : $setState['saved'];
             $setLocked = $level < (int)$set['min_level'];
             $setTooPoor = !$allOwned && $balance < $effectivePrice;
             $setLockedByGame = false;
@@ -288,18 +299,21 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
               <span class="badge badge-cat">Set</span>
             </div>
             <p class="text-muted shop-set-desc"><?= e((string)$set['description']) ?></p>
+            <?php if (!empty($set['exclusive'])): ?>
+            <p class="shop-set-exclusive"><?= icon('lock', 11) ?> Diese Teile gibt es nur im Set, nicht einzeln.</p>
+            <?php endif; ?>
             <ul class="shop-set-items">
               <?php foreach ($set['items'] as $setItem):
                   $partOwned = isset($ownedParts[(string)$setItem['key']]);
               ?>
               <li class="<?= $partOwned ? 'is-owned' : '' ?>">
                 <span><?= e((string)($setItem['icon'] ?? '•')) ?> <?= e((string)$setItem['name']) ?></span>
-                <span><?= $partOwned ? icon('check', 11) . ' Dabei' : nf((int)$setItem['price']) . ' P.' ?></span>
+                <span><?= $partOwned ? icon('check', 11) . ' Dabei' : (!empty($setItem['set_only']) ? 'Nur im Set' : nf((int)$setItem['price']) . ' P.') ?></span>
               </li>
               <?php endforeach; ?>
             </ul>
             <div class="shop-set-price">
-              <span class="shop-set-value">Einzeln: <?= nf((int)$set['value']) ?> P.</span>
+              <span class="shop-set-value<?= !empty($set['exclusive']) ? ' is-exclusive' : '' ?>"><?= !empty($set['exclusive']) ? 'Nur komplett erhältlich' : 'Einzeln: ' . nf((int)$set['value']) . ' P.' ?></span>
               <strong><?= $allOwned ? 'Komplett' : nf((int)$effectivePrice) . ' P.' ?></strong>
               <?php if (!$allOwned && $savedNow > 0): ?>
               <span class="shop-set-saving">Du sparst <?= nf((int)$savedNow) ?> P.</span>
@@ -381,7 +395,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
             $setState = store_set_purchase_state($userId, $set);
             $allOwned = $setState['all_owned'];
             $effectivePrice = $setState['price'];
-            $savedNow = $setState['saved'];
+            $savedNow = !empty($set['exclusive']) ? 0 : $setState['saved'];
             $ownedCount = count($setState['owned']);
             $partCount = count($set['items']);
             $setLocked = $level < (int)$set['min_level'];
@@ -398,16 +412,19 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
               <span class="badge badge-cat">Set</span>
             </div>
             <p class="text-muted shop-set-desc"><?= e((string)$set['description']) ?></p>
+            <?php if (!empty($set['exclusive'])): ?>
+            <p class="shop-set-exclusive"><?= icon('lock', 11) ?> Diese Teile gibt es nur im Set, nicht einzeln.</p>
+            <?php endif; ?>
             <ul class="shop-set-items">
               <?php foreach ($set['items'] as $setItem): ?>
               <li class="<?= isset($setState['owned'][(string)$setItem['key']]) ? 'is-owned' : '' ?>">
                 <span><?= e((string)($setItem['icon'] ?? '•')) ?> <?= e((string)$setItem['name']) ?></span>
-                <span><?= isset($setState['owned'][(string)$setItem['key']]) ? icon('check', 11) . ' Dabei' : nf((int)$setItem['price']) . ' P.' ?></span>
+                <span><?= isset($setState['owned'][(string)$setItem['key']]) ? icon('check', 11) . ' Dabei' : (!empty($setItem['set_only']) ? 'Nur im Set' : nf((int)$setItem['price']) . ' P.') ?></span>
               </li>
               <?php endforeach; ?>
             </ul>
             <div class="shop-set-price">
-              <span class="shop-set-value">Einzeln: <?= nf((int)$set['value']) ?> P.</span>
+              <span class="shop-set-value<?= !empty($set['exclusive']) ? ' is-exclusive' : '' ?>"><?= !empty($set['exclusive']) ? 'Nur komplett erhältlich' : 'Einzeln: ' . nf((int)$set['value']) . ' P.' ?></span>
               <strong><?= $allOwned ? 'Komplett' : nf((int)$effectivePrice) . ' P.' ?></strong>
               <?php if (!$allOwned && $savedNow > 0): ?>
               <span class="shop-set-saving">Du sparst <?= nf((int)$savedNow) ?> P.</span>

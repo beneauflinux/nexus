@@ -424,6 +424,55 @@ try {
         !empty(store_equip_set(st_fetch($partialBuyer['id']), 'set_copper')['ok'])
         && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_frame"', [$partialBuyer['id']]) === 'frame_copper');
 
+    // Rosé-Set: Die vier Teile tragen set_only und sind nicht einzeln käuflich.
+    $roseSet = store_set_item('set_rose');
+    st_check('Rosé-Set bündelt vier exklusive Teile',
+        $roseSet !== null
+        && !empty($roseSet['exclusive'])
+        && array_column($roseSet['items'], 'key') === ['avatar_rose', 'frame_rose', 'theme_rose', 'effect_rose']);
+    st_check('Rosé-Set kostet 3.550 statt 3.950 Punkte',
+        (int)$roseSet['price'] === 3550 && (int)$roseSet['value'] === 3950
+        && (int)$roseSet['savings'] === 400 && (int)$roseSet['min_level'] === 15);
+    $roseOnly = true;
+    foreach (['avatar_rose', 'frame_rose', 'theme_rose', 'effect_rose'] as $roseKey) {
+        $roseItem = store_static_item($roseKey);
+        if ($roseItem === null || empty($roseItem['set_only'])) $roseOnly = false;
+    }
+    st_check('Rosé-Teile sind als nur im Set markiert', $roseOnly);
+
+    $roseSingleBuyer = st_user('rosesingle', 10000, 30);
+    $createdIds[] = $roseSingleBuyer['id'];
+    $r = store_buy_entitlement(st_fetch($roseSingleBuyer['id']), 'avatar_rose');
+    st_check('Rosé-Teil lässt sich nicht einzeln kaufen',
+        empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'nur im Set')
+        && st_spent($roseSingleBuyer['id']) === 0
+        && !user_owns($roseSingleBuyer['id'], 'avatar_rose'));
+
+    $rosePostClient = new StoreClient($baseUrl);
+    st_check('Login für den Rosé-POST',
+        $rosePostClient->login($roseSingleBuyer['username'], $roseSingleBuyer['password']), $rosePostClient->error());
+    $rosePost = $rosePostClient->postForm('/shop.php', ['action' => 'buy', 'item' => 'avatar_rose']);
+    st_check('Shop-POST für ein Set-Teil abgelehnt',
+        str_contains($rosePost['body'], 'nur im Set')
+        && !user_owns($roseSingleBuyer['id'], 'avatar_rose')
+        && st_spent($roseSingleBuyer['id']) === 0);
+
+    $roseBuyer = st_user('rose', 10000, 30);
+    $createdIds[] = $roseBuyer['id'];
+    $r = store_buy_set(st_fetch($roseBuyer['id']), 'set_rose');
+    st_check('Rosé-Set wird komplett gekauft',
+        !empty($r['ok']) && (int)($r['price'] ?? 0) === 3550
+        && st_spent($roseBuyer['id']) === 3550 && st_balance($roseBuyer['id']) === 6450);
+    st_check('Rosé-Set meldet keinen erfundenen Rabatt',
+        !str_contains((string)($r['message'] ?? ''), 'gespart')
+        && str_contains((string)($r['message'] ?? ''), 'freigeschaltet'));
+    st_check('Rosé-Set schaltet alle vier Teile frei und rüstet sie aus',
+        count(store_owned($roseBuyer['id'], 'cosmetic')) === 4
+        && (string)db_val('SELECT avatar FROM users WHERE id = ?', [$roseBuyer['id']]) === 'c8'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_frame"', [$roseBuyer['id']]) === 'frame_rose'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "profile_theme"', [$roseBuyer['id']]) === 'theme_rose'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "name_effect"', [$roseBuyer['id']]) === 'effect_rose');
+
     $earnedKeys = ['title_boss', 'title_sudoku_boss', 'frame_flappy_boss', 'frame_stack_boss', 'effect_snake_boss'];
     $earnedOk = true;
     foreach ($earnedKeys as $earnedKey) {
@@ -773,6 +822,22 @@ try {
         str_contains($styleHtml, 'id="set-set_copper"')
         && str_contains($styleHtml, 'Kupfer-Set')
         && str_contains($styleHtml, 'Du sparst'));
+    st_check('Shop zeigt das Rosé-Set ohne Einzelkarten seiner Teile',
+        str_contains($styleHtml, 'id="set-set_rose"')
+        && str_contains($styleHtml, 'Rosé-Set')
+        && str_contains($styleHtml, 'nur im Set')
+        && str_contains($styleHtml, 'Nur im Set')
+        && !str_contains($styleHtml, 'id="item-avatar_rose"')
+        && !str_contains($styleHtml, 'id="item-frame_rose"')
+        && !str_contains($styleHtml, 'id="item-theme_rose"')
+        && !str_contains($styleHtml, 'id="item-effect_rose"'));
+    $roseCardPos = strpos($styleHtml, 'id="set-set_rose"');
+    $roseCardHtml = $roseCardPos !== false ? substr($styleHtml, $roseCardPos, 2200) : '';
+    st_check('Rosé-Set verspricht keinen Rabatt auf unverkäufliche Teile',
+        $roseCardHtml !== ''
+        && str_contains($roseCardHtml, 'Nur komplett erhältlich')
+        && !str_contains($roseCardHtml, 'Du sparst')
+        && !str_contains($roseCardHtml, 'günstiger'));
     st_check('Shop zeigt Boss-Belohnungen getrennt vom Verkauf',
         str_contains($styleHtml, 'Boss-Belohnungen')
         && str_contains($styleHtml, 'Röhren-Pilot')

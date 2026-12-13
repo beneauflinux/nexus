@@ -135,7 +135,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($price === null || $level === null) {
             admin_store_redirect('err', 'Preis (1–1.000.000) und Mindestlevel (1–999) prüfen.');
         }
-        $active = admin_store_bool('is_active');
+        // Set-exklusive Teile bleiben immer für ihr Set aktiv. Der Haken
+        // fehlt in der Zeile, also nie einen Verkaufsstatus speichern.
+        $active = !empty($item['set_only']) ? 1 : admin_store_bool('is_active');
 
         dbq(
             'INSERT INTO store_catalog_overrides
@@ -312,6 +314,49 @@ function admin_store_render_item_row(string $key, array $item, array $default, b
     $level = (int)($item['min_level'] ?? 1);
     $active = !empty($item['is_active']);
     $disabled = $enabled ? '' : ' disabled';
+    if (!empty($item['set_only'])) {
+        ?>
+        <tr>
+            <td data-label="Artikel">
+                <strong><?= e((string)($item['name'] ?? $key)) ?></strong>
+                <span class="admin-store-key"><?= e($key) ?></span>
+                <span class="badge badge-cat"><?= icon('spark', 10) ?> Nur im Set</span>
+                <?php if ($custom): ?><span class="badge badge-ach">angepasst</span><?php endif; ?>
+            </td>
+            <td data-label="Preis">
+                <input form="<?= e($formId) ?>" class="input admin-store-number" type="number"
+                       name="price" min="1" max="1000000" step="1" value="<?= $price ?>" required<?= $disabled ?>
+                       aria-label="Preis für <?= e((string)($item['name'] ?? $key)) ?>">
+            </td>
+            <td data-label="Level">
+                <input form="<?= e($formId) ?>" class="input admin-store-number" type="number"
+                       name="min_level" min="1" max="999" step="1" value="<?= $level ?>" required<?= $disabled ?>
+                       aria-label="Mindestlevel für <?= e((string)($item['name'] ?? $key)) ?>">
+            </td>
+            <td data-label="Verkauf">Nein<br><span class="admin-store-hint">Nur über das Set</span></td>
+            <td>
+                <form id="<?= e($formId) ?>" method="post" action="<?= url('admin/store.php') ?>" class="admin-store-form">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="save_item">
+                    <input type="hidden" name="item_key" value="<?= e($key) ?>">
+                    <button class="btn btn-primary btn-sm" type="submit"<?= $disabled ?>>Speichern</button>
+                </form>
+                <?php if ($custom): ?>
+                <form method="post" action="<?= url('admin/store.php') ?>" class="admin-store-form">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="reset_item">
+                    <input type="hidden" name="item_key" value="<?= e($key) ?>">
+                    <button class="btn btn-ghost btn-sm" type="submit"<?= $disabled ?>>Standard</button>
+                </form>
+                <?php endif; ?>
+                <span class="admin-store-hint">
+                    Standard: <?= nf((int)($default['price'] ?? 0)) ?> Punkte · Level <?= (int)($default['min_level'] ?? 1) ?>
+                </span>
+            </td>
+        </tr>
+        <?php
+        return;
+    }
     if (!empty($item['earned_only'])) {
         ?>
         <tr>
@@ -502,9 +547,9 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
                             <?php endif; ?>
                         </td>
                         <td data-label="Teile"><?= count($set['items']) ?></td>
-                        <td data-label="Einzelwert"><?= nf((int)$set['value']) ?> P.</td>
+                        <td data-label="Einzelwert"><?= !empty($set['exclusive']) ? 'Nur im Set' : nf((int)$set['value']) . ' P.' ?></td>
                         <td data-label="Setpreis"><?= nf((int)$set['price']) ?> P.</td>
-                        <td data-label="Rabatt"><?= nf((int)$set['savings']) ?> P.</td>
+                        <td data-label="Rabatt"><?= !empty($set['exclusive']) ? '–' : nf((int)$set['savings']) . ' P.' ?></td>
                         <td data-label="Status">
                             <span class="badge <?= !empty($set['is_active']) ? 'badge-ach' : 'badge-cat' ?>">
                                 <?= !empty($set['is_active']) ? 'Im Verkauf' : 'Nicht verfügbar' ?>
