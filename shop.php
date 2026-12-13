@@ -214,6 +214,17 @@ function shop_is_equipped(array $item, array $equipped): bool
     return $slot !== '' && (($equipped[$slot] ?? '') === ($item['key'] ?? ''));
 }
 
+/** Sind alle Teile des Sets gerade angelegt? */
+function shop_set_is_equipped(array $set, array $equipped): bool
+{
+    $items = (array)($set['items'] ?? []);
+    if (!$items) return false;
+    foreach ($items as $item) {
+        if (!shop_is_equipped((array)$item, $equipped)) return false;
+    }
+    return true;
+}
+
 page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
 ?>
 
@@ -279,6 +290,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
       <div class="shop-set-grid">
         <?php foreach ($sets as $setKey => $set):
             $setState = store_set_purchase_state($userId, $set);
+            $setEquipped = shop_set_is_equipped($set, $equipped);
             $ownedParts = $setState['owned'];
             $ownedCount = count($ownedParts);
             $partCount = count($set['items']);
@@ -329,16 +341,20 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
             <?php if ($ownedCount > 0 && !$allOwned): ?>
             <p class="shop-set-note"><?= $ownedCount ?> von <?= $partCount ?> Teilen hast du schon. Für den Rest zahlst du <strong><?= nf($effectivePrice) ?> Punkte</strong>.</p>
             <?php elseif ($allOwned): ?>
-            <p class="shop-set-note is-complete"><?= icon('check', 12) ?> Alle <?= $partCount ?> Teile freigeschaltet.</p>
+            <p class="shop-set-note is-complete"><?= icon('check', 12) ?> <?= $setEquipped ? 'Alle ' . $partCount . ' Teile sind angelegt.' : 'Alle ' . $partCount . ' Teile freigeschaltet.' ?></p>
             <?php endif; ?>
             <div class="shop-set-actions">
               <?php if ($allOwned): ?>
+              <?php if ($setEquipped): ?>
+              <span class="shop-set-state"><?= icon('check', 12) ?> Angelegt</span>
+              <?php else: ?>
               <form method="post" action="<?= url('shop.php') ?>">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="equip_set">
                 <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
                 <button class="btn btn-primary btn-sm" type="submit">Set anlegen</button>
               </form>
+              <?php endif; ?>
               <?php else: ?>
               <form method="post" action="<?= url('shop.php') ?>">
                 <?= csrf_field() ?>
@@ -425,6 +441,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
       <div class="shop-set-grid looks-set-grid">
         <?php foreach ($gameSets as $setKey => $set):
             $setState = store_set_purchase_state($userId, $set);
+            $setEquipped = shop_set_is_equipped($set, $equipped);
             $allOwned = $setState['all_owned'];
             $effectivePrice = $setState['price'];
             $savedNow = !empty($set['exclusive']) ? 0 : $setState['saved'];
@@ -465,16 +482,20 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
             <?php if ($ownedCount > 0 && !$allOwned): ?>
             <p class="shop-set-note"><?= $ownedCount ?> von <?= $partCount ?> Teilen hast du schon. Für den Rest zahlst du <strong><?= nf((int)$effectivePrice) ?> Punkte</strong>.</p>
             <?php elseif ($allOwned): ?>
-            <p class="shop-set-note is-complete"><?= icon('check', 12) ?> Alle <?= $partCount ?> Teile freigeschaltet.</p>
+            <p class="shop-set-note is-complete"><?= icon('check', 12) ?> <?= $setEquipped ? 'Alle ' . $partCount . ' Teile sind angelegt.' : 'Alle ' . $partCount . ' Teile freigeschaltet.' ?></p>
             <?php endif; ?>
             <div class="shop-set-actions">
               <?php if ($allOwned): ?>
+              <?php if ($setEquipped): ?>
+              <span class="shop-set-state"><?= icon('check', 12) ?> Angelegt</span>
+              <?php else: ?>
               <form method="post" action="<?= url('shop.php') ?>">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="equip_set">
                 <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
                 <button class="btn btn-primary btn-sm" type="submit">Set anlegen</button>
               </form>
+              <?php endif; ?>
               <?php else: ?>
               <form method="post" action="<?= url('shop.php') ?>">
                 <?= csrf_field() ?>

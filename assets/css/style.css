@@ -2568,6 +2568,9 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .shop-set-exclusive { display: flex; align-items: center; gap: 5px; margin: 0 0 10px; color: #f9a8d4; font-size: 0.76rem; font-weight: 600; }
 .shop-set-note.is-complete { display: flex; align-items: center; gap: 5px; color: var(--green); }
 .shop-set-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+/* Angelegtes Set: Zustand statt Knopf, damit klar ist, dass nichts mehr zu tun ist. */
+.shop-set-state { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-soft); color: var(--text-dim); font-size: 0.8rem; font-weight: 700; }
+.shop-set-state .icon { color: var(--green); }
 .shop-set-sub { color: var(--muted); font-size: 0.72rem; }
 
 /* Boss-Belohnungen: sichtbar, aber ausdrücklich nicht im Verkauf. */

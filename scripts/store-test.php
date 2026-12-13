@@ -486,6 +486,27 @@ try {
         !empty(store_equip_set(st_fetch($partialBuyer['id']), 'set_copper')['ok'])
         && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_frame"', [$partialBuyer['id']]) === 'frame_copper');
 
+    // Angelegtes Set zeigt einen Zustand statt des grünen Anlege-Knopfs.
+    $setShopClient = new StoreClient($baseUrl);
+    st_check('Login für den Set-Zustand',
+        $setShopClient->login($setBuyer['username'], $setBuyer['password']), $setShopClient->error());
+    $setStyleHtml = $setShopClient->request('GET', '/shop.php?tab=style')['body'];
+    preg_match('#<article[^>]*id="set-set_copper".*?</article>#s', $setStyleHtml, $copperCard);
+    st_check('Angelegtes Profil-Set zeigt „Angelegt“ statt des Anlege-Knopfs',
+        !empty($copperCard[0])
+        && str_contains($copperCard[0], 'shop-set-state')
+        && str_contains($copperCard[0], 'Angelegt')
+        && str_contains($copperCard[0], 'Teile sind angelegt')
+        && !str_contains($copperCard[0], 'Set anlegen'));
+
+    store_unequip_cosmetic(st_fetch($setBuyer['id']), 'avatar_frame');
+    $setStyleAfter = $setShopClient->request('GET', '/shop.php?tab=style')['body'];
+    preg_match('#<article[^>]*id="set-set_copper".*?</article>#s', $setStyleAfter, $copperCardAfter);
+    st_check('Teilweise abgelegtes Set bietet wieder „Set anlegen“',
+        !empty($copperCardAfter[0])
+        && str_contains($copperCardAfter[0], 'Set anlegen')
+        && !str_contains($copperCardAfter[0], 'shop-set-state'));
+
     // Rosé-Set: Die vier Teile tragen set_only und sind nicht einzeln käuflich.
     $roseSet = store_set_item('set_rose');
     st_check('Rosé-Set bündelt vier exklusive Teile',
@@ -746,6 +767,13 @@ try {
         str_contains((string)$setRedirect['location'], 'tab=looks&game=flappy#set-set_flappy_night'),
         (string)$setRedirect['location']);
     $lookClient->request('GET', '/shop.php?tab=looks&game=flappy');
+    $lookShopAfterSet = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
+    preg_match('#<article[^>]*id="set-set_flappy_night".*?</article>#s', $lookShopAfterSet, $nightCard);
+    st_check('Angelegtes Spiel-Set zeigt „Angelegt“ statt des Anlege-Knopfs',
+        !empty($nightCard[0])
+        && str_contains($nightCard[0], 'shop-set-state')
+        && str_contains($nightCard[0], 'Angelegt')
+        && !str_contains($nightCard[0], 'Set anlegen'));
     st_check('Shop-Tab zeigt Spiel-Abschnitte, Sets und verdiente Looks',
         str_contains($lookShop, 'id="look-flappy"')
         && str_contains($lookShop, 'id="set-set_flappy_night"')
