@@ -28,6 +28,13 @@
 .gp-sudoku[data-look-tone="light"] {
   --look-sudoku-number: var(--look-accent-2-on-light, var(--look-accent-2));
   --look-sudoku-given: var(--look-accent-on-light, var(--look-accent));
+  --look-sudoku-peer-bg: rgba(29, 78, 216, .14);
+  --look-sudoku-correct: #047857;
+  --look-sudoku-wrong: #b91c1c;
+  --look-sudoku-counter: #57534e;
+  --look-sudoku-erase-bg: #fef2f2;
+  --look-sudoku-erase-border: #fecaca;
+  --look-sudoku-erase-hover: #fee2e2;
 }
 .gp-sudoku[data-look-tone="dark"] {
   --look-sudoku-number: var(--look-accent-2-on-dark, var(--look-accent-2));
@@ -54,6 +61,38 @@
 .gp-sudoku .gp-num:not(.gp-num-erase):hover {
   background: var(--look-board-surface, var(--surface-2));
   border-color: var(--look-sudoku-given, var(--look-accent, var(--accent)));
+}
+
+/* Zustände auf hellen Gittern: Die Standardfarben sind für das dunkle Spiel
+   gemacht. Auf Papier brauchen Markierungen dunkle, lesbare Farben. */
+.gp-sudoku[data-look-tone="light"] .gp-cell.given.peer {
+  background: var(--look-sudoku-peer-bg);
+}
+.gp-sudoku[data-look-tone="light"] .gp-cell.same {
+  color: var(--look-sudoku-number, var(--look-accent-2, var(--accent-2)));
+}
+.gp-sudoku[data-look-tone="light"] .gp-cell.given.same {
+  color: var(--look-sudoku-given, var(--look-accent, var(--text)));
+}
+.gp-sudoku[data-look-tone="light"] .gp-cell.correct,
+.gp-sudoku[data-look-tone="light"] .gp-cell.correct.peer,
+.gp-sudoku[data-look-tone="light"] .gp-cell.correct.same {
+  color: var(--look-sudoku-correct);
+}
+.gp-sudoku[data-look-tone="light"] .gp-cell.wrong,
+.gp-sudoku[data-look-tone="light"] .gp-num-erase {
+  color: var(--look-sudoku-wrong);
+}
+.gp-sudoku[data-look-tone="light"] .gp-num.gp-num-erase {
+  background: var(--look-sudoku-erase-bg);
+  border-color: var(--look-sudoku-erase-border);
+}
+.gp-sudoku[data-look-tone="light"] .gp-num.gp-num-erase:hover {
+  background: var(--look-sudoku-erase-hover);
+  border-color: var(--look-sudoku-wrong);
+}
+.gp-sudoku[data-look-tone="light"] .gp-num-left {
+  color: var(--look-sudoku-counter);
 }
 
 /* ---------------------------------------------------------- Block Blast */

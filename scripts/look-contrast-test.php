@@ -44,6 +44,12 @@ function lc_color(array $items, string $key, string $property): ?string
     return lc_css_color((array)($items[$key]['css'] ?? []), $property);
 }
 
+function lc_css_var(string $block, string $name): ?string
+{
+    $pattern = '/' . preg_quote($name, '/') . '\s*:\s*(#[0-9a-f]{6})\s*;/i';
+    return preg_match($pattern, $block, $match) === 1 ? $match[1] : null;
+}
+
 /** Führt die CSS-Werte ausgerüsteter Slots in Katalogreihenfolge zusammen. */
 function lc_merged_css(array $items, array $keys): array
 {
@@ -81,10 +87,17 @@ function lc_check(string $label, ?string $foreground, ?string $background, float
 }
 
 $items = game_cosmetic_items();
+$css = (string)file_get_contents(APP_ROOT . '/assets/css/game-looks.css');
+preg_match('/\.gp-sudoku\[data-look-tone="light"\]\s*\{([^}]*)\}/', $css, $sudokuLight);
+$sudokuLightCss = $sudokuLight[1] ?? '';
 $pairs = [
     ['Sudoku Papier: Zahl', ['sudoku_grid_parchment', 'accent-2'], ['sudoku_grid_parchment', 'board-surface'], 4.5],
     ['Sudoku Tinte: Zahl', ['sudoku_numbers_ink', 'accent-2'], ['sudoku_numbers_ink', 'board-surface'], 4.5],
     ['Sudoku Tinte: Vorgabe', ['sudoku_numbers_ink', 'accent'], ['sudoku_numbers_ink', 'board-bg'], 4.5],
+    ['Sudoku hell: richtige Zahl', lc_css_var($sudokuLightCss, '--look-sudoku-correct'), ['sudoku_grid_parchment', 'board-surface'], 4.5],
+    ['Sudoku hell: falsche Zahl', lc_css_var($sudokuLightCss, '--look-sudoku-wrong'), ['sudoku_grid_parchment', 'board-surface'], 4.5],
+    ['Sudoku hell: Nummern-Zähler', lc_css_var($sudokuLightCss, '--look-sudoku-counter'), ['sudoku_grid_parchment', 'board-surface'], 4.5],
+    ['Sudoku hell: Löschtaste', lc_css_var($sudokuLightCss, '--look-sudoku-wrong'), lc_css_var($sudokuLightCss, '--look-sudoku-erase-bg'), 4.5],
     ['Wörtle Nacht: grüne Taste', ['wordle_tiles_night', 'wd-g-text'], ['wordle_tiles_night', 'wd-g'], 4.5],
     ['Wörtle Nacht: gelbe Taste', ['wordle_tiles_night', 'wd-y-text'], ['wordle_tiles_night', 'wd-y'], 4.5],
     ['Wörtle Nacht: graue Taste', '#b9bfd0', ['wordle_tiles_night', 'wd-x'], 4.5],
@@ -123,13 +136,15 @@ foreach ($pairs as [$label, $foregroundSpec, $backgroundSpec, $minimum]) {
 
 echo "\nSudoku-Kombinationen\n";
 $sudokuCombos = [
+    ['Tinte allein', '', 'sudoku_numbers_ink', 'light'],
     ['Papier + Tinte', 'sudoku_grid_parchment', 'sudoku_numbers_ink', 'light'],
     ['Papier + Meister', 'sudoku_grid_parchment', 'sudoku_numbers_master', 'light'],
     ['Boss + Tinte', 'sudoku_grid_boss', 'sudoku_numbers_ink', 'dark'],
     ['Boss + Meister', 'sudoku_grid_boss', 'sudoku_numbers_master', 'dark'],
 ];
 foreach ($sudokuCombos as [$label, $gridKey, $numbersKey, $expectedTone]) {
-    [$comboCss, $tone] = lc_merged_css($items, [$gridKey, $numbersKey]);
+    $equippedKeys = $gridKey === '' ? [$numbersKey] : [$gridKey, $numbersKey];
+    [$comboCss, $tone] = lc_merged_css($items, $equippedKeys);
     lc_assert("Sudoku {$label}: Helligkeitsstufe", $tone === $expectedTone);
     $numberColor = $tone === 'dark'
         ? lc_css_color($comboCss, 'accent-2-on-dark') ?? lc_css_color($comboCss, 'accent-2')
@@ -142,7 +157,6 @@ foreach ($sudokuCombos as [$label, $gridKey, $numbersKey, $expectedTone]) {
 }
 
 echo "\nCSS-Verdrahtung\n";
-$css = (string)file_get_contents(APP_ROOT . '/assets/css/game-looks.css');
 preg_match('/\.gp-tictactoe \.ttt-mark-x\s*\{([^}]*)\}/', $css, $tttRule);
 lc_assert('Tic-Tac-Toe X behält den Text-Clip', str_contains($tttRule[1] ?? '', 'background-clip: text'));
 preg_match('/\.gp-maze \.maze-tile\.is-wall\s*\{([^}]*)\}/', $css, $mazeWall);
@@ -151,12 +165,21 @@ lc_assert('Labyrinth: Wandfilter ist getrennt', str_contains($mazeWall[1] ?? '',
 lc_assert('Labyrinth: Wegfilter ist getrennt', str_contains($mazeFloor[1] ?? '', '--look-path-filter'));
 lc_assert('Labyrinth: Katalog nutzt Wandfilter', isset($items['maze_walls_neon']['css']['wall-filter']));
 lc_assert('Labyrinth: Katalog nutzt Wegfilter', isset($items['maze_path_stars']['css']['path-filter']));
-preg_match('/\.gp-sudoku\[data-look-tone="light"\]\s*\{([^}]*)\}/', $css, $sudokuLight);
 preg_match('/\.gp-sudoku\[data-look-tone="dark"\]\s*\{([^}]*)\}/', $css, $sudokuDark);
-lc_assert('Sudoku: heller Ton nutzt die helle Zahlenvariante', str_contains($sudokuLight[1] ?? '', '--look-accent-2-on-light'));
+lc_assert('Sudoku: heller Ton nutzt die helle Zahlenvariante', str_contains($sudokuLightCss, '--look-accent-2-on-light'));
 lc_assert('Sudoku: dunkler Ton nutzt die dunkle Zahlenvariante', str_contains($sudokuDark[1] ?? '', '--look-accent-2-on-dark'));
 lc_assert('Sudoku: Katalog liefert Variante für helle Gitter', isset($items['sudoku_numbers_master']['css']['accent-2-on-light']));
 lc_assert('Sudoku: Katalog liefert Variante für dunkle Gitter', isset($items['sudoku_numbers_ink']['css']['accent-2-on-dark']));
+preg_match('/\.gp-sudoku\[data-look-tone="light"\] \.gp-cell\.given\.peer\s*\{([^}]*)\}/', $css, $sudokuPeer);
+lc_assert('Sudoku: helle Peer-Fläche nutzt die Look-Variable', str_contains($sudokuPeer[1] ?? '', 'background: var(--look-sudoku-peer-bg)'));
+preg_match('/\.gp-sudoku\[data-look-tone="light"\] \.gp-cell\.same\s*\{([^}]*)\}/', $css, $sudokuSame);
+lc_assert('Sudoku: gleiche Zahl nutzt die Look-Farbe', str_contains($sudokuSame[1] ?? '', 'color: var(--look-sudoku-number'));
+preg_match('/\.gp-sudoku\[data-look-tone="light"\] \.gp-cell\.correct[^{]*\{([^}]*)\}/', $css, $sudokuCorrect);
+lc_assert('Sudoku: richtige Zahl nutzt die dunkle Variable', str_contains($sudokuCorrect[1] ?? '', 'color: var(--look-sudoku-correct)'));
+preg_match('/\.gp-sudoku\[data-look-tone="light"\] \.gp-cell\.wrong[^{]*\{([^}]*)\}/', $css, $sudokuWrong);
+lc_assert('Sudoku: falsche Zahl nutzt die dunkle Variable', str_contains($sudokuWrong[1] ?? '', 'color: var(--look-sudoku-wrong)'));
+preg_match('/\.gp-sudoku\[data-look-tone="light"\] \.gp-num\.gp-num-erase\s*\{([^}]*)\}/', $css, $sudokuErase);
+lc_assert('Sudoku: Löschtaste nutzt auf hell eine helle Fläche', str_contains($sudokuErase[1] ?? '', 'background: var(--look-sudoku-erase-bg)'));
 $reversiCss = (string)file_get_contents(APP_ROOT . '/games/reversi/style.css');
 preg_match('/\.gp-reversi\s*\{([^}]*)\}/', $css, $reversiVars);
 preg_match('/\.rv-stone\s*\{([^}]*)\}/', $reversiCss, $reversiStone);

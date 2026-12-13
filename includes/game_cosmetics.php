@@ -269,6 +269,7 @@ function game_cosmetic_items(): array
                 'accent' => '#1e3a8a', 'accent-2' => '#1e3a8a',
                 'accent-on-dark' => '#93c5fd', 'accent-2-on-dark' => '#93c5fd',
             ],
+            'tone' => 'light',
         ],
         'sudoku_grid_boss' => [
             'key' => 'sudoku_grid_boss', 'kind' => 'cosmetic', 'game_key' => 'sudoku', 'slot' => 'grid',
