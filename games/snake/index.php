@@ -60,7 +60,7 @@ page_header([
     <div class="game-topbar">
       <div>
         <h1><span class="game-title-art" aria-hidden="true"><?= game_art("snake") ?></span> <?= e($game['name']) ?></h1>
-        <p class="snake-sub">Führe die Schlange zum Futter. Jeder Bissen macht sie länger – weiche Wand, Körper und im Boss den Hindernissen aus. Wähle <strong>Original</strong> für das klassische Spiel oder <strong>Extra</strong> für Superfoods.</p>
+        <p class="snake-sub">Führe die Schlange zum Futter – ohne Wand oder eigenen Körper zu berühren.</p>
       </div>
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Futter</span><span class="hud-value" id="snake-score">0</span></div>
@@ -101,6 +101,7 @@ page_header([
       <span class="snake-hint snake-boss-goal" id="snake-boss-goal" hidden>Boss-Ziel: <strong id="snake-boss-target"><?= $snakeBossTarget ?></strong> Futter · Meister ab <strong id="snake-boss-elite"><?= $snakeBossElite ?></strong></span>
     </div>
 
+    <div class="snake-play">
     <div class="snake-stage">
       <canvas id="snake-canvas" class="snake-canvas" width="480" height="480"
               aria-label="Schlange: quadratisches Spielfeld mit Schlange und Futter. Pfeiltasten, Wischen oder die Richtungstasten steuern die Schlange."></canvas>
@@ -119,6 +120,7 @@ page_header([
       <button type="button" class="snake-pad-btn snake-pad-left" data-dir="left" aria-label="Nach links">◀</button>
       <button type="button" class="snake-pad-btn snake-pad-right" data-dir="right" aria-label="Nach rechts">▶</button>
       <button type="button" class="snake-pad-btn snake-pad-down" data-dir="down" aria-label="Nach unten">▼</button>
+    </div>
     </div>
 
     <aside class="snake-side">

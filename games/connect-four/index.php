@@ -112,7 +112,7 @@ page_header([
         </div>
 
         <div class="game-panel cf-info">
-          <h2>Spielregeln</h2>
+          <h2>So funktioniert's</h2>
           <ul>
             <li>Wer zuerst vier eigene Steine waagerecht, senkrecht oder diagonal verbindet, gewinnt.</li>
             <li>Steine fallen immer auf das tiefste freie Feld der gewählten Spalte.</li>

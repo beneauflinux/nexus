@@ -43,7 +43,7 @@ page_header([
     <div class="game-topbar">
       <div>
         <h1><span class="game-title-art" aria-hidden="true"><?= game_art("blockfill") ?></span> Blockfill</h1>
-        <p class="bf-sub">Zeichne <strong>eine durchgängige Linie</strong> vom Start durch jedes graue Feld – ohne Kreuzung. Die Linie muss in einer Sackgasse enden. Jedes Level wird frisch erzeugt und ist garantiert lösbar.</p>
+        <p class="bf-sub">Zeichne <strong>eine Linie</strong> vom Start durch jedes graue Feld – ohne Kreuzung oder loses Ende.</p>
       </div>
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Sterne</span><span class="hud-value" id="bf-stars">0</span></div>

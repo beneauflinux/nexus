@@ -224,7 +224,7 @@ page_header([
           </div>
 
           <div class="game-panel chess-info">
-            <h2>So spielst du</h2>
+            <h2>So funktioniert's</h2>
             <ul>
               <li>Figur antippen, dann das Zielfeld. Grüne Punkte zeigen erlaubte Züge.</li>
               <li><strong>Leicht / Mittel / Schwer</strong> sind feste Stufen – oder stelle im <strong>Advanced</strong>-Modus die Bot-Elo frei ein (500–2800).</li>

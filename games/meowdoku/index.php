@@ -51,7 +51,7 @@ page_header([
     <div class="game-topbar">
       <div>
         <h1><span class="game-title-art" aria-hidden="true"><?= game_art("meowdoku") ?></span> Kronendoku</h1>
-        <p class="mk-sub">Setze genau <strong>eine Krone</strong> in jede Reihe, jede Spalte und jede Farbregion. Zwei Kronen dürfen sich nie berühren – auch nicht diagonal. Reine Deduktion, kein Raten.</p>
+        <p class="mk-sub">Setze <strong>eine Krone</strong> in jede Reihe, Spalte und Farbregion.</p>
       </div>
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Zeit</span><span class="hud-value" id="mk-time">0:00</span></div>

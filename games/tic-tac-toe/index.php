@@ -100,7 +100,7 @@ page_header([
         </div>
 
         <div class="game-panel ttt-info">
-          <h2>Spielregeln</h2>
+          <h2>So funktioniert's</h2>
           <ul>
             <li>Drei gleiche Zeichen in einer Reihe, Spalte oder Diagonale gewinnen.</li>
             <li>Du beginnst in Runde 1 – der Startspieler wechselt jede Runde.</li>

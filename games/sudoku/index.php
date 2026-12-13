@@ -92,11 +92,14 @@ page_header([
           <button type="button" class="gp-num gp-num-erase" data-num="0">⌫</button>
         </div>
 
-        <p class="gp-help text-muted center">
-          Tastatur: <strong>1–9</strong> setzen · <strong>0/Backspace</strong> löschen · <strong>Pfeile</strong> navigieren ·
-          richtig gesetzte Zahlen sind gesperrt. Dein Spielstand wird automatisch gespeichert.
-          Nach den 3 kostenlosen Hinweisen kannst du <a href="<?= url('shop.php?tab=hints') ?>">Tipp-Pakete im Punkte-Shop</a> kaufen.
-        </p>
+        <aside class="gp-help gp-sudoku-help">
+          <h2 class="gp-sudoku-help-title">So funktioniert's</h2>
+          <ul class="gp-sudoku-help-list">
+            <li>Jede Zahl von <strong>1–9</strong> steht genau einmal in jeder Reihe, Spalte und jedem 3×3-Block.</li>
+            <li><strong>1–9</strong> setzt eine Zahl, <strong>0/Backspace</strong> löscht, die <strong>Pfeiltasten</strong> wechseln das Feld. Richtig gesetzte Zahlen sind gesperrt.</li>
+            <li>Dein Spielstand wird automatisch gespeichert. Nach den 3 kostenlosen Hinweisen gibt es <a href="<?= url('shop.php?tab=hints') ?>">Tipp-Pakete im Punkte-Shop</a>.</li>
+          </ul>
+        </aside>
       </div>
     </section>
 

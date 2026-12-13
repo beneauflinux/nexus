@@ -247,11 +247,36 @@
   touch-action: none;
 }
 
-.gp-blast .blast-tip {
-  margin: 16px 0 0;
+.gp-blast .blast-side-help {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.gp-blast .blast-side-title {
+  margin: 0 0 10px;
+  font-size: .95rem;
+}
+
+.gp-blast .blast-rules {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   font-size: .8rem;
   line-height: 1.55;
-  color: var(--muted);
+  color: var(--text-dim);
+}
+
+.gp-blast .blast-rules li { position: relative; padding-left: 15px; }
+
+.gp-blast .blast-rules li::before {
+  content: "•";
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--accent-2);
 }
 
 /* ---------------------------------------------------------------- Responsiv */

@@ -49,7 +49,7 @@ page_header([
       <div>
         <p class="gw-kicker">Das Gleisrätsel</p>
         <h1><span class="game-title-art" aria-hidden="true"><?= game_art("connect-tracks") ?></span> Gleiswerk</h1>
-        <p class="gw-sub">Ein einziger Gleisweg von <strong>A</strong> nach <strong>B</strong> – ohne Abzweigung, Kreuzung oder loses Ende. Die Zahlen am Rand zeigen, wie viele Gleisfelder jede Reihe und Spalte enthält. Drei Herzen pro Rätsel, kein Zeitlimit.</p>
+        <p class="gw-sub">Ein einziger Gleisweg von <strong>A</strong> nach <strong>B</strong> – ohne Abzweigung oder Kreuzung.</p>
       </div>
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Zeit</span><span class="hud-value" id="gw-time">0:00</span></div>

@@ -10,6 +10,13 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* Bühne, Boss-Leiste und Steuerung bleiben zusammen in einer Spalte. */
+.gp-snake .snake-play {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
 .gp-snake [hidden] { display: none !important; }
 .gp-snake .gb-short { display: none; }
 
@@ -179,6 +186,7 @@ html.snake-fs-open body {
   overscroll-behavior: none;
 }
 
+.gp-snake.snake-fs .game-looks-bar,
 .gp-snake.snake-fs .guest-banner,
 .gp-snake.snake-fs .daily-banner,
 .gp-snake.snake-fs .snake-sub,
@@ -381,4 +389,33 @@ html.snake-fs-open body {
   .gp-snake .hud-item .hud-label { font-size: 0.46rem; letter-spacing: 0.2px; }
   .gp-snake .snake-pad { grid-template-columns: repeat(3, 42px); grid-template-rows: repeat(3, 42px); }
   .gp-snake .snake-pad-btn { width: 42px; height: 42px; }
+}
+
+/* ------------------------------------------------------------------ Desktop */
+/* Wie bei Flattervogel: Bühne links, Erklärung rechts. */
+@media (min-width: 900px) {
+  .gp-snake {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    column-gap: 22px;
+    align-items: start;
+  }
+
+  .gp-snake > .game-looks-bar,
+  .gp-snake > .guest-banner,
+  .gp-snake > .daily-banner,
+  .gp-snake > .game-topbar,
+  .gp-snake > .snake-versions,
+  .gp-snake > .snake-toolbar { grid-column: 1 / -1; }
+
+  .gp-snake > .snake-play { grid-column: 1; }
+  .gp-snake > .snake-side { grid-column: 2; }
+}
+
+/* Vollbild: Die Bühne in der verbleibenden Fläche mittig halten (der Play-
+   Wrapper ist breiter als die quadratische Bühne). */
+.gp-snake.snake-fs .snake-play {
+  width: 100%;
+  justify-content: center;
+  justify-items: center;
+  align-content: start;
 }

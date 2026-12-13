@@ -1085,16 +1085,23 @@
     const rect = root.getBoundingClientRect();
     const cs = getComputedStyle(root);
     const px = function (value) { return parseFloat(value) || 0; };
-    const gap = px(cs.rowGap);
-    // Alle sichtbaren Geschwister außer der Bühne; ihre Anzahl ergibt auch die
-    // Zahl der Abstände. Neue Leisten werden so automatisch berücksichtigt.
-    const others = Array.prototype.filter.call(root.children, function (el) {
-      if (!el || el === stage || el.hidden) return false;
-      return getComputedStyle(el).display !== 'none';
-    });
+    const visible = function (el) {
+      return !!el && !el.hidden && getComputedStyle(el).display !== 'none';
+    };
+    // Bühne, Boss-Leiste und Steuerung liegen in .snake-play. Für die Höhe
+    // zählen alle sichtbaren Leisten außer der Bühne, dazu die Abstände beider
+    // Raster. Neue Leisten werden so automatisch berücksichtigt.
+    const play = stage.closest('.snake-play');
+    const rootItems = Array.prototype.filter.call(root.children, visible);
+    const playItems = play
+      ? Array.prototype.filter.call(play.children, function (el) { return el !== stage && visible(el); })
+      : [];
+    const others = rootItems.filter(function (el) { return el !== play; }).concat(playItems);
     const used = others.reduce(function (sum, el) {
       return sum + el.getBoundingClientRect().height;
-    }, 0) + gap * others.length;
+    }, 0)
+      + px(cs.rowGap) * Math.max(0, rootItems.length - 1)
+      + (play ? px(getComputedStyle(play).rowGap) * playItems.length : 0);
     const width = Math.max(120, rect.width - px(cs.paddingLeft) - px(cs.paddingRight));
     const height = Math.max(120, rect.height - px(cs.paddingTop) - px(cs.paddingBottom) - used);
     root.style.setProperty('--snake-stage-size', Math.min(width, height).toFixed(0) + 'px');

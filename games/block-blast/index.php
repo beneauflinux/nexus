@@ -58,7 +58,15 @@ page_header([
           <span class="blast-combo-badge" id="blast-combo-badge" hidden></span>
         </div>
         <div class="blast-tray" id="blast-tray" aria-label="Verfügbare Blöcke"></div>
-        <p class="blast-tip"><?= icon("info", 13) ?> Blöcke lassen sich ziehen oder antippen. Volle <strong>Reihen und Spalten</strong> verschwinden. Kein Block passt mehr? Dann ist die Runde vorbei.</p>
+        <div class="blast-side-help">
+          <h2 class="blast-side-title">So funktioniert's</h2>
+          <ul class="blast-rules">
+            <li>Du bekommst <strong>drei Blöcke</strong> pro Runde. Zieh sie auf das Feld oder tippe erst den Block, dann das Zielfeld an.</li>
+            <li>Volle <strong>Reihen und Spalten</strong> verschwinden und geben Punkte. Mehrere gleichzeitig geräumt ergeben einen <strong>Combo</strong>-Bonus.</li>
+            <li>Jeder platzierte Block zählt Punkte. Passt kein Block mehr auf das 8×8-Feld, endet die Runde.</li>
+            <li><strong>Neues Spiel</strong> startet eine frische Runde, <strong>Runde beenden</strong> beendet sie vorzeitig. Angemeldet wird dein Bestwert gespeichert.</li>
+          </ul>
+        </div>
       </aside>
     </div>
 

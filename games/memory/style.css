@@ -437,3 +437,36 @@
   .gp-memory .gp-memory-hud { gap: 4px; }
   .gp-memory .gp-memory-hud .hud-value { font-size: .92rem; }
 }
+
+/* ---------------------------------------------------------- Erklärung rechts */
+
+.gp-memory .mem-main { display: grid; gap: 16px; }
+
+.mem-side {
+  margin-top: 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.mem-side-title { margin: 0 0 10px; font-size: 1rem; }
+.mem-rules { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: .9rem; }
+.mem-tip { margin: 14px 0 0; color: var(--muted); font-size: .85rem; }
+
+@media (min-width: 1120px) {
+  .gp-memory {
+    max-width: 1200px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    column-gap: 22px;
+    align-items: start;
+  }
+
+  .gp-memory > .game-looks-bar,
+  .gp-memory > .guest-banner,
+  .gp-memory > .game-topbar { grid-column: 1 / -1; }
+
+  .gp-memory > .mem-main { grid-column: 1; }
+  .gp-memory > .mem-side { grid-column: 2; margin-top: 0; position: sticky; top: 88px; }
+}

@@ -811,11 +811,27 @@ try {
         'tic-tac-toe' => '/games/tic-tac-toe/index.php', 'wordle' => '/games/wordle/index.php',
     ];
     $missingAttrs = [];
+    $missingHelp = [];
     foreach ($pageMap as $gameKey => $path) {
         $html = $lookClient->request('GET', $path)['body'];
         if (!str_contains($html, 'data-look-game="' . $gameKey . '"')) $missingAttrs[] = $gameKey;
+        // Echte Erklärung: Karte mit der Überschrift "So funktioniert's" und
+        // mindestens drei Regeln. Ein beliebiges <aside> genügt nicht.
+        $hasHelp = false;
+        if (preg_match_all('#<aside\b[^>]*>(.*?)</aside>#si', $html, $asides)) {
+            foreach ($asides[1] as $helpBlock) {
+                if (preg_match('#<h2\b[^>]*>\s*So funktioniert\'s#i', $helpBlock)
+                    && preg_match_all('#<li\b#i', $helpBlock) >= 3) {
+                    $hasHelp = true;
+                    break;
+                }
+            }
+        }
+        if (!$hasHelp) $missingHelp[] = $gameKey;
     }
     st_check('Alle 16 Spielseiten tragen das Look-Attribut', $missingAttrs === [], implode(', ', $missingAttrs));
+    st_check('Jede Spielseite erklärt "So funktioniert\'s" mit mindestens drei Regeln',
+        $missingHelp === [], implode(', ', $missingHelp));
 
     // Gäste sehen den Looks-Link auf allen frei zugänglichen Spielseiten.
     $guestLookClient = new StoreClient($baseUrl);

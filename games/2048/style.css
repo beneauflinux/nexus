@@ -155,3 +155,37 @@
 @media (min-width: 900px) {
   .gp-dpad { display: none; }      /* Desktop: Tastatur reicht */
 }
+
+/* ---------------------------------------------------------- Erklärung rechts */
+
+.g2048-play { display: grid; gap: 14px; }
+
+.g2048-side {
+  margin-top: 18px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.g2048-side-title { margin: 0 0 10px; font-size: 1rem; }
+.g2048-rules { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: .9rem; }
+.g2048-tip { margin: 14px 0 0; color: var(--muted); font-size: .85rem; }
+
+@media (min-width: 900px) {
+  .gp-2048 {
+    max-width: 980px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    column-gap: 24px;
+    align-items: start;
+  }
+
+  .gp-2048 > .game-looks-bar,
+  .gp-2048 > .game-topbar,
+  .gp-2048 > .game-start-gate { grid-column: 1 / -1; }
+
+  .gp-2048 > .g2048-play { grid-column: 1; }
+  .gp-2048 > .g2048-side { grid-column: 2; margin-top: 0; position: sticky; top: 88px; }
+  .gp-2048 .gp-board-wrap { width: min(100%, 500px); margin-inline: auto; }
+}

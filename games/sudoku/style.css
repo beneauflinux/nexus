@@ -25,6 +25,26 @@
 .gp-numpad { grid-area: numpad; }
 .gp-help { grid-area: help; margin: 0; font-size: .82rem; }
 
+/* Erklärung als eigene Karte, damit sie wie bei den anderen Spielen aussieht. */
+.gp-sudoku-help {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-soft);
+}
+.gp-sudoku-help-title { margin: 0 0 7px; font-size: .95rem; }
+.gp-sudoku-help-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  line-height: 1.55;
+  color: var(--text-dim);
+}
+.gp-sudoku-help-list li { position: relative; padding-left: 13px; }
+.gp-sudoku-help-list li::before { content: "•"; position: absolute; left: 0; top: 0; color: var(--accent-2); }
+
 /* HUD einzeilig (wie Memory), damit das Brett früh im Bild steht */
 .gp-sudoku .hud.gp-sudoku-hud {
   display: grid;
@@ -231,7 +251,7 @@
 @media (min-width: 920px) {
   .gp-sudoku-layout {
     grid-template-columns: minmax(0, 1fr) 260px;
-    grid-template-areas: "board hud" "board toolbar" "board numpad" "board help";
+    grid-template-areas: "board help" "board hud" "board toolbar" "board numpad";
     gap: 16px 22px;
   }
 

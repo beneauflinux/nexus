@@ -12,6 +12,10 @@
   margin: -4px 0 10px;
 }
 
+/* In Grid-Spielshells über die volle Breite: sonst sitzt der Knopf am Ende der
+   linken Inhaltsspalte statt am rechten Rand. */
+.game-shell > .game-looks-bar { grid-column: 1 / -1; }
+
 .game-looks-bar .btn {
   padding: 5px 10px;
   font-size: .76rem;

@@ -41,7 +41,7 @@ page_header([
     <div class="game-topbar">
       <div>
         <h1><span class="game-title-art" aria-hidden="true"><?= game_art("wordle") ?></span> <?= e($game['name']) ?></h1>
-        <p class="wd-sub">Sechs Versuche, ein Wort mit fünf Buchstaben. Grün heißt richtige Stelle, gelb heißt im Wort enthalten.</p>
+        <p class="wd-sub">Errate das Wort in sechs Versuchen – grün ist richtig, gelb ist im Wort enthalten.</p>
       </div>
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Versuch</span><span class="hud-value" id="wd-attempts">–/6</span></div>

@@ -27,7 +27,7 @@ page_header([
     <div class="game-topbar">
       <div>
         <h1><span class="game-title-art" aria-hidden="true"><?= game_art("g2048") ?></span> 2048</h1>
-        <p class="text-muted mb-0" style="font-size:.9rem;">Verschiebe Kacheln mit den <strong>Pfeiltasten</strong>, <strong>WASD</strong> oder per <strong>Wisch-Geste</strong>. Gleiche Zahlen verschmelzen – Ziel: die 2048!</p>
+        <p class="text-muted mb-0" style="font-size:.9rem;">Erreiche die Kachel <strong>2048</strong> – mit Pfeiltasten, WASD oder Wisch-Geste.</p>
       </div>
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Score</span><span class="hud-value" id="hud-score">0</span></div>
@@ -38,6 +38,7 @@ page_header([
 
     <?= game_start_gate() ?>
 
+    <div class="g2048-play">
     <div class="gp-actions">
       <button type="button" id="btn-new" class="btn btn-secondary btn-sm"><?= icon("refresh", 13) ?> Neues Spiel</button>
       <button type="button" id="btn-finish" class="btn btn-ghost btn-sm" disabled><?= icon("check", 13) ?> Runde beenden</button>
@@ -61,6 +62,18 @@ page_header([
     </div>
 
     <p class="text-muted center" style="font-size:.82rem;">Dein Spielstand wird automatisch gespeichert – du kannst jederzeit weitermachen.</p>
+    </div>
+
+    <aside class="g2048-side">
+      <h2 class="g2048-side-title">So funktioniert's</h2>
+      <ul class="g2048-rules">
+        <li><span>Verschiebe alle Kacheln mit den <strong>Pfeiltasten</strong>, <strong>WASD</strong> oder per <strong>Wisch-Geste</strong>.</span></li>
+        <li><span>Zwei gleiche Zahlen verschmelzen zu ihrer Summe. Nach jedem Zug erscheint eine neue <strong>2</strong> oder <strong>4</strong>.</span></li>
+        <li><span>Für jede Verschmelzung gibt es Punkte. Ziel ist die Kachel <strong>2048</strong> – weiterspielen geht danach weiter.</span></li>
+        <li><span>Passt kein Zug mehr, ist die Runde vorbei. Dein Spielstand wird automatisch gespeichert.</span></li>
+      </ul>
+      <p class="g2048-tip"><?= icon("info", 13) ?> Die Richtungstasten unter dem Feld zeigen auf dem Handy dieselben Züge.</p>
+    </aside>
 
   </div>
 </main>

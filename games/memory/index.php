@@ -33,6 +33,7 @@ page_header([
     <!-- ============================================================
          Setup: Kartenset + Schwierigkeit + Start-Button
          ============================================================ -->
+    <div class="mem-main">
     <section id="gpMemSetup" class="game-panel gp-memory-setup" aria-label="Spiel-Einstellungen">
       <div class="gp-setup-grid">
         <div class="gp-setup-block">
@@ -101,6 +102,19 @@ page_header([
         </div>
       </div>
     </section>
+    </div>
+
+    <aside class="mem-side">
+      <h2 class="mem-side-title">So funktioniert's</h2>
+      <ul class="mem-rules">
+        <li><span>Decke zwei Karten auf. Gleiche Motive bleiben offen, verschiedene Karten drehen sich wieder um.</span></li>
+        <li><span>Finde alle Paare mit so wenigen Zügen wie möglich – jeder Zug zählt zwei aufgedeckte Karten.</span></li>
+        <li><span>Die Zeit läuft ab dem ersten Zug. Weniger Züge und weniger Zeit bringen mehr Punkte.</span></li>
+        <li><span>Leicht ist 4×4, Mittel 6×4 und Schwer 6×6. Jedes Kartenset hat eigene Motive.</span></li>
+        <li><span>Dein Ergebnis wird gespeichert und zählt für die Rangliste.</span></li>
+      </ul>
+      <p class="mem-tip"><?= icon("info", 13) ?> Tipp: Präge dir die Positionen ein, auch wenn ein Paar nicht passt.</p>
+    </aside>
 
   </div>
 </main>

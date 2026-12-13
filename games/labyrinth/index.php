@@ -25,7 +25,7 @@ page_header([
     <div class="game-topbar">
       <div>
         <h1><span class="game-title-art" aria-hidden="true"><?= game_art("maze") ?></span> Labyrinth malen</h1>
-        <p class="maze-sub">Eine Bewegung läuft <strong>immer bis zur nächsten Wand</strong> – anhalten ist nicht möglich. Bemale jeden Boden des Labyrinths. Übermalen ist erlaubt, doch jede Extrarunde kostet Sterne.</p>
+        <p class="maze-sub">Bemale jedes Feld – eine Bewegung läuft <strong>immer bis zur nächsten Wand</strong>.</p>
       </div>
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Sterne</span><span class="hud-value" id="mz-stars">0</span></div>

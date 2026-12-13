@@ -104,7 +104,7 @@ page_header([
           </div>
 
           <div class="game-panel rv-info">
-            <h2>Spielregeln</h2>
+            <h2>So funktioniert's</h2>
             <ul>
               <li>Setze einen Stein so, dass er gegnerische Steine zwischen deinen einschließt – waagerecht, senkrecht oder diagonal. Alle eingeschlossenen Steine werden umgedreht.</li>
               <li>Du spielst <strong>X</strong> (schwarz) und beginnst. Grün gepunktete Felder sind deine erlaubten Züge.</li>
