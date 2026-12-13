@@ -5,11 +5,15 @@ declare(strict_types=1);
  * NEXUS Arcade – Shop: Fokus auf der Set-Karte im Browser
  * ============================================================================
  * Prüft mit einem echten Chrome (headless, CDP) und einem angemeldeten
- * Testkonto:
- *   - Nach „Set anlegen“ liegt der Tastaturfokus auf der Set-Karte.
- *   - Die Karte nennt die Meldung über aria-describedby; die Beschreibung
- *     enthält den Text „Nachtflug-Set angelegt.“.
- *   - Nach „Set entfernen“ gilt dasselbe mit „Nachtflug-Set abgelegt.“.
+ * Testkonto zwei Karten mit eigenen Vorlagen:
+ *   - „Nachtflug-Set“ im Looks-Tab (Spiel-Karte),
+ *   - „Kupfer-Set“ im Stil-Tab (globale Karte).
+ *
+ * Nach „Set anlegen“ und „Set entfernen“ gilt jeweils:
+ *   - Der Tastaturfokus liegt auf der Set-Karte (per Enter-Taste ausgelöst).
+ *   - Chromes Accessibility-Baum führt die Karte als fokussiert und liefert
+ *     die Meldung als Beschreibung, z. B. „Kupfer-Set angelegt.“.
+ *   - Der Fokusring ist sichtbar.
  *   - Der Fokus-Marker focus=set ist danach aus der URL entfernt.
  *   - Ein normaler Seitenaufruf ohne Marker fokussiert nichts.
  *
@@ -135,6 +139,121 @@ function sf_ax_card(ChromeCdp $cdp, string $setName): array
     return ['found' => false];
 }
 
+/** Wartet auf Fokus, Beschreibung und Meldung nach einer Set-Aktion. */
+function sf_wait_change(ChromeCdp $cdp, string $setKey, string $setName, string $action): bool
+{
+    $expected = $setName . ' ' . $action;
+    return chrome_test_wait(
+        $cdp,
+        '(function () {'
+        . ' var card = document.getElementById(' . json_encode('set-' . $setKey) . ');'
+        . ' var flash = document.getElementById("shop-flash");'
+        . ' if (!card || !flash || document.activeElement !== card) return false;'
+        . ' var described = (card.getAttribute("aria-describedby") || "").split(/\s+/);'
+        . ' if (described.indexOf("shop-flash") === -1) return false;'
+        . ' return flash.textContent.replace(/\s+/g, " ").trim() === ' . json_encode($expected) . ';'
+        . '})()',
+        15,
+        'Fokus und Meldung: ' . $expected
+    );
+}
+
+/** Volle Slots eines Sets, z. B. flappy.bird oder avatar_color. */
+function sf_set_slots(array $set): array
+{
+    $slots = [];
+    foreach ($set['items'] as $item) {
+        $game = (string)($item['game_key'] ?? $set['game_key'] ?? '');
+        $slots[] = ($game !== '' ? $game . '.' : '') . (string)$item['slot'];
+    }
+    return $slots;
+}
+
+/** Zählt, wie viele Teile des Sets noch ausgerüstet sind. */
+function sf_equipped_parts(int $userId, array $slots): int
+{
+    if ($slots === []) return 0;
+    $placeholders = implode(',', array_fill(0, count($slots), '?'));
+    return (int)db_val(
+        'SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot IN (' . $placeholders . ')',
+        array_merge([$userId], $slots)
+    );
+}
+
+/** Eine Set-Karte prüfen: normal laden, per Enter anlegen und entfernen. */
+function sf_check_set(ChromeCdp $cdp, string $baseUrl, string $setKey, string $setName, string $path): void
+{
+    // Ohne Fragment laden: Sonst springt Chrome schon beim Laden zum Ziel.
+    $cdp->navigate($baseUrl . $path, '/shop.php');
+
+    echo "\n{$setName}: normaler Seitenaufruf\n";
+    $plain = sf_card_state($cdp, $setKey);
+    sf_check($setName . ': Karte ist ohne Aktion nicht fokussiert',
+        empty($plain['missing']) && ($plain['activeIsCard'] ?? true) === false,
+        json_encode($plain));
+    sf_check($setName . ': Ohne Marker wird kein Fokus-Skript ausgegeben',
+        ($plain['hasFocusScript'] ?? true) === false,
+        json_encode($plain));
+
+    echo "\n{$setName}: anlegen\n";
+    sf_check($setName . ': Anlegen-Knopf reagiert auf die Enter-Taste',
+        sf_press_action($cdp, $setKey) === 'ok');
+    sf_check($setName . ': Nach dem Anlegen hat die Set-Karte den Fokus',
+        sf_wait_change($cdp, $setKey, $setName, 'angelegt.'));
+    $state = sf_card_state($cdp, $setKey);
+    sf_check($setName . ': Fokussiert ist die richtige Karte',
+        ($state['activeIsCard'] ?? false) === true && ($state['activeTag'] ?? '') === 'ARTICLE'
+        && ($state['name'] ?? '') === $setName,
+        json_encode($state));
+    $ax = sf_ax_card($cdp, $setName);
+    sf_check($setName . ': Screenreader-Baum führt die Karte als fokussiert',
+        ($ax['found'] ?? false) === true && ($ax['focused'] ?? false) === true && ($ax['ignored'] ?? true) === false,
+        json_encode($ax));
+    sf_check($setName . ': Screenreader-Baum liefert die Anlegen-Meldung als Beschreibung',
+        ($ax['description'] ?? '') === $setName . ' angelegt.' && ($ax['name'] ?? '') === $setName,
+        json_encode($ax));
+    sf_check($setName . ': Fokusring ist nach dem Anlegen sichtbar', ($state['focusRing'] ?? false) === true,
+        json_encode($state));
+    sf_check($setName . ': Anlegen-Meldung kommt als Beschreibung an',
+        ($state['describedby'] ?? '') === 'shop-flash'
+        && ($state['description'] ?? '') === $setName . ' angelegt.',
+        json_encode($state));
+    sf_check($setName . ': Meldung und Kartenzustand zeigen „Angelegt“',
+        ($state['flash'] ?? '') === $setName . ' angelegt.'
+        && ($state['state'] ?? '') === 'Angelegt'
+        && ($state['button'] ?? '') === 'Set entfernen',
+        json_encode($state));
+    sf_check($setName . ': Fokus-Marker ist nach dem Anlegen entfernt', ($state['markerGone'] ?? false) === true,
+        json_encode($state));
+
+    echo "\n{$setName}: entfernen\n";
+    sf_check($setName . ': Entfernen-Knopf reagiert auf die Enter-Taste',
+        sf_press_action($cdp, $setKey) === 'ok');
+    sf_check($setName . ': Nach dem Entfernen hat die Set-Karte den Fokus',
+        sf_wait_change($cdp, $setKey, $setName, 'abgelegt.'));
+    $state = sf_card_state($cdp, $setKey);
+    sf_check($setName . ': Entfernen-Meldung kommt als Beschreibung an',
+        ($state['activeIsCard'] ?? false) === true
+        && ($state['describedby'] ?? '') === 'shop-flash'
+        && ($state['description'] ?? '') === $setName . ' abgelegt.',
+        json_encode($state));
+    $ax = sf_ax_card($cdp, $setName);
+    sf_check($setName . ': Screenreader-Baum führt die Karte nach dem Entfernen als fokussiert',
+        ($ax['found'] ?? false) === true && ($ax['focused'] ?? false) === true && ($ax['ignored'] ?? true) === false,
+        json_encode($ax));
+    sf_check($setName . ': Screenreader-Baum liefert die Entfernen-Meldung als Beschreibung',
+        ($ax['description'] ?? '') === $setName . ' abgelegt.' && ($ax['name'] ?? '') === $setName,
+        json_encode($ax));
+    sf_check($setName . ': Fokusring ist nach dem Entfernen sichtbar', ($state['focusRing'] ?? false) === true,
+        json_encode($state));
+    sf_check($setName . ': Karte bietet danach wieder „Set anlegen“',
+        ($state['state'] ?? null) === null
+        && ($state['button'] ?? '') === 'Set anlegen',
+        json_encode($state));
+    sf_check($setName . ': Fokus-Marker ist nach dem Entfernen entfernt', ($state['markerGone'] ?? false) === true,
+        json_encode($state));
+}
+
 $userId = 0;
 $profile = '';
 $log = '';
@@ -143,11 +262,18 @@ $cdp = null;
 
 try {
     $baseUrl = rtrim((string)($argv[1] ?? (getenv('NEXUS_BASE_URL') ?: 'http://127.0.0.1:8080')), '/');
-    $setKey = 'set_flappy_night';
-    $set = store_set_item($setKey);
-    sf_check('Nachtflug-Set ist im Katalog', $set !== null && !empty($set['items']));
-    if ($set === null) throw new RuntimeException('Set fehlt im Katalog.');
-    $setName = (string)$set['name'];
+    // Zwei Karten, zwei Vorlagen: Spiel-Set im Looks-Tab, globales Set im Stil-Tab.
+    $scenarios = [
+        'set_flappy_night' => '/shop.php?tab=looks&game=flappy',
+        'set_copper' => '/shop.php?tab=style',
+    ];
+    $sets = [];
+    foreach (array_keys($scenarios) as $setKey) {
+        $set = store_set_item($setKey);
+        sf_check($setKey . ' ist im Katalog', $set !== null && !empty($set['items']));
+        if ($set === null) throw new RuntimeException('Set fehlt im Katalog: ' . $setKey);
+        $sets[$setKey] = $set;
+    }
 
     $chrome = chrome_test_find();
     if ($chrome === null) {
@@ -177,20 +303,23 @@ try {
     if (!$flappy || !$user) throw new RuntimeException('Testdaten fehlen.');
     $bought = store_buy_entitlement($user, 'game:' . (int)$flappy['id']);
     sf_check('Testkonto schaltet Flattervogel frei', !empty($bought['ok']), (string)($bought['error'] ?? ''));
-    $bought = store_buy_set(db_row('SELECT * FROM users WHERE id = ?', [$userId]), $setKey);
-    sf_check('Testkonto kauft das Nachtflug-Set', !empty($bought['ok']), (string)($bought['error'] ?? ''));
-    // Ausgangslage für den Test: alle Teile besitzen, aber nicht anlegen.
-    // Die Ausrüstung trägt den vollen Slot, z. B. flappy.bird.
-    $unequipErrors = [];
-    foreach ($set['items'] as $item) {
-        $slot = (string)($item['game_key'] ?? $set['game_key']) . '.' . (string)$item['slot'];
-        $result = store_unequip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$userId]), $slot);
-        if (empty($result['ok'])) $unequipErrors[] = $slot . ': ' . (string)($result['error'] ?? 'unbekannt');
+
+    foreach ($sets as $setKey => $set) {
+        $bought = store_buy_set(db_row('SELECT * FROM users WHERE id = ?', [$userId]), $setKey);
+        sf_check('Testkonto kauft das ' . $set['name'], !empty($bought['ok']), (string)($bought['error'] ?? ''));
     }
-    sf_check('Set-Teile sind vor dem Test abgelegt',
-        $unequipErrors === []
-        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot LIKE "flappy.%"', [$userId]) === 0,
-        implode(', ', $unequipErrors));
+
+    // Ausgangslage für den Test: alle Teile besitzen, aber nicht anlegen.
+    foreach ($sets as $set) {
+        $unequipErrors = [];
+        foreach (sf_set_slots($set) as $slot) {
+            $result = store_unequip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$userId]), $slot);
+            if (empty($result['ok'])) $unequipErrors[] = $slot . ': ' . (string)($result['error'] ?? 'unbekannt');
+        }
+        sf_check($set['name'] . '-Teile sind vor dem Test abgelegt',
+            $unequipErrors === [] && sf_equipped_parts($userId, sf_set_slots($set)) === 0,
+            implode(', ', $unequipErrors));
+    }
 
     $port = chrome_test_free_port();
     $profile = sys_get_temp_dir() . '/nx_shop_focus_' . bin2hex(random_bytes(4));
@@ -221,98 +350,11 @@ try {
         'Login'
     ));
 
-    // Ohne Fragment laden: Sonst springt Chrome schon beim Laden zum Ziel.
-    $cdp->navigate($baseUrl . '/shop.php?tab=looks&game=flappy', '/shop.php');
-
-    echo "\nNormaler Seitenaufruf\n";
-    $plain = sf_card_state($cdp, $setKey);
-    sf_check('Set-Karte ist ohne Aktion nicht fokussiert', empty($plain['missing']) && ($plain['activeIsCard'] ?? true) === false,
-        json_encode($plain));
-    sf_check('Ohne Marker wird kein Fokus-Skript ausgegeben', ($plain['hasFocusScript'] ?? true) === false,
-        json_encode($plain));
-
-    echo "\nSet anlegen\n";
-    sf_check('Anlegen-Knopf reagiert auf die Enter-Taste', sf_press_action($cdp, $setKey) === 'ok');
-    $equipped = chrome_test_wait(
-        $cdp,
-        '(function () {'
-        . ' var card = document.getElementById(' . json_encode('set-' . $setKey) . ');'
-        . ' var flash = document.getElementById("shop-flash");'
-        . ' if (!card || !flash || document.activeElement !== card) return false;'
-        . ' var described = (card.getAttribute("aria-describedby") || "").split(/\s+/);'
-        . ' if (described.indexOf("shop-flash") === -1) return false;'
-        . ' return flash.textContent.indexOf("' . $setName . ' angelegt.") !== -1;'
-        . '})()',
-        15,
-        'Fokus und Meldung nach dem Anlegen'
-    );
-    sf_check('Nach dem Anlegen hat die Set-Karte den Fokus', $equipped);
-    $state = sf_card_state($cdp, $setKey);
-    sf_check('Fokussierte Karte ist die Nachtflug-Set-Karte',
-        ($state['activeIsCard'] ?? false) === true && ($state['activeTag'] ?? '') === 'ARTICLE'
-        && ($state['name'] ?? '') === $setName,
-        json_encode($state));
-    $ax = sf_ax_card($cdp, $setName);
-    sf_check('Screenreader-Baum führt die Karte als fokussiert',
-        ($ax['found'] ?? false) === true && ($ax['focused'] ?? false) === true && ($ax['ignored'] ?? true) === false,
-        json_encode($ax));
-    sf_check('Screenreader-Baum liefert die Anlegen-Meldung als Beschreibung',
-        ($ax['description'] ?? '') === $setName . ' angelegt.' && ($ax['name'] ?? '') === $setName,
-        json_encode($ax));
-    sf_check('Fokusring ist nach dem Anlegen sichtbar', ($state['focusRing'] ?? false) === true,
-        json_encode($state));
-    sf_check('Anlegen-Meldung kommt als Beschreibung an',
-        ($state['describedby'] ?? '') === 'shop-flash'
-        && ($state['description'] ?? '') === $setName . ' angelegt.',
-        json_encode($state));
-    sf_check('Meldung und Kartenzustand zeigen „Angelegt“',
-        ($state['flash'] ?? '') === $setName . ' angelegt.'
-        && ($state['state'] ?? '') === 'Angelegt'
-        && ($state['button'] ?? '') === 'Set entfernen',
-        json_encode($state));
-    sf_check('Fokus-Marker ist nach dem Anlegen entfernt', ($state['markerGone'] ?? false) === true,
-        json_encode($state));
-
-    echo "\nSet entfernen\n";
-    sf_check('Entfernen-Knopf reagiert auf die Enter-Taste', sf_press_action($cdp, $setKey) === 'ok');
-    $removed = chrome_test_wait(
-        $cdp,
-        '(function () {'
-        . ' var card = document.getElementById(' . json_encode('set-' . $setKey) . ');'
-        . ' var flash = document.getElementById("shop-flash");'
-        . ' if (!card || !flash || document.activeElement !== card) return false;'
-        . ' var described = (card.getAttribute("aria-describedby") || "").split(/\s+/);'
-        . ' if (described.indexOf("shop-flash") === -1) return false;'
-        . ' return flash.textContent.indexOf("' . $setName . ' abgelegt.") !== -1;'
-        . '})()',
-        15,
-        'Fokus und Meldung nach dem Entfernen'
-    );
-    sf_check('Nach dem Entfernen hat die Set-Karte den Fokus', $removed);
-    $state = sf_card_state($cdp, $setKey);
-    sf_check('Entfernen-Meldung kommt als Beschreibung an',
-        ($state['activeIsCard'] ?? false) === true
-        && ($state['describedby'] ?? '') === 'shop-flash'
-        && ($state['description'] ?? '') === $setName . ' abgelegt.',
-        json_encode($state));
-    $ax = sf_ax_card($cdp, $setName);
-    sf_check('Screenreader-Baum führt die Karte nach dem Entfernen als fokussiert',
-        ($ax['found'] ?? false) === true && ($ax['focused'] ?? false) === true && ($ax['ignored'] ?? true) === false,
-        json_encode($ax));
-    sf_check('Screenreader-Baum liefert die Entfernen-Meldung als Beschreibung',
-        ($ax['description'] ?? '') === $setName . ' abgelegt.' && ($ax['name'] ?? '') === $setName,
-        json_encode($ax));
-    sf_check('Fokusring ist nach dem Entfernen sichtbar', ($state['focusRing'] ?? false) === true,
-        json_encode($state));
-    sf_check('Karte bietet danach wieder „Set anlegen“',
-        ($state['state'] ?? null) === null
-        && ($state['button'] ?? '') === 'Set anlegen',
-        json_encode($state));
-    sf_check('Fokus-Marker ist nach dem Entfernen entfernt', ($state['markerGone'] ?? false) === true,
-        json_encode($state));
-
-    $stored = db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot LIKE "flappy.%"', [$userId]);
-    sf_check('Server hat alle Spiel-Teile abgelegt', (int)$stored === 0, 'Slots=' . (int)$stored);
+    foreach ($sets as $setKey => $set) {
+        sf_check_set($cdp, $baseUrl, $setKey, (string)$set['name'], $scenarios[$setKey]);
+        $stored = sf_equipped_parts($userId, sf_set_slots($set));
+        sf_check($set['name'] . ': Server hat alle Teile abgelegt', $stored === 0, 'Slots=' . $stored);
+    }
 } catch (Throwable $e) {
     sf_check('Shop-Fokus-Browser-Test ohne Ausnahme', false, $e->getMessage());
 } finally {
