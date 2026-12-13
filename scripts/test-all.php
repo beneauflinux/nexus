@@ -5,7 +5,7 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 25 Gruppen: zuerst die internen Anker, die Quest-Rotation
+ * Der Lauf umfasst 26 Gruppen: zuerst die internen Anker, die Quest-Rotation
  * und die Replay-Tests der Extra-Chancen, danach die Ablauftests:
  *
  *   - Smoke, Kontakt, Reversi, Admin-Login und Ledger-Korrektur,
@@ -13,6 +13,7 @@
  *   - Kronendoku, Gleiswerk und ihre Belohnungspfade,
  *   - Snake-Simulation und Snake-E2E,
  *   - eine echte Snake-Runde im Browser mit Hub-/Server-Abgleich,
+ *   - der Fokus auf der Set-Karte nach Anlegen/Entfernen im Browser,
  *   - Rekord-Multiplier, Rekordvertrag (inkl. Daily/Boss), Boss-Modi, Rekordsperre
  *     und zwei parallele Set-Käufe.
  *
@@ -194,6 +195,7 @@ $tests = [
     ['Passwort-Reset',      'scripts/password-reset-test.php'],
     ['Labyrinth-Serverprüfung', 'scripts/maze-test.php'],
     ['Shop & Premium-Gates', 'scripts/store-test.php'],
+    ['Shop-Fokus (Browser)', 'scripts/store-focus-browser-test.php'],
     ['Look-Kontrast',       'scripts/look-contrast-test.php'],
     ['Newsletter',          'scripts/newsletter-test.php'],
     ['Kronendoku',          'scripts/meowdoku-selftest.php'],

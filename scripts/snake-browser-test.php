@@ -27,7 +27,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/lib/test-guard.php';
-require_once __DIR__ . '/lib/chrome-cdp.php';
+require_once __DIR__ . '/lib/chrome-test.php';
 
 test_guard('scripts/snake-browser-test.php');
 
@@ -51,148 +51,6 @@ function sb_skip(string $label, string $reason): void
     echo "  ⊘ {$label} – ÜBERSPRUNGEN: {$reason}\n";
 }
 
-/** Chrome finden; SMOKE_CHROME gilt allein (auch für den Skip-Fall). */
-function sb_chrome(): ?string
-{
-    $explicit = getenv('SMOKE_CHROME');
-    if (is_string($explicit) && $explicit !== '') {
-        return is_file($explicit) ? $explicit : null;
-    }
-    $candidates = [
-        'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-        'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-        '/usr/bin/google-chrome',
-        '/usr/bin/chromium',
-        '/usr/bin/chromium-browser',
-        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    ];
-    foreach ($candidates as $path) {
-        if (is_file($path)) return $path;
-    }
-    return null;
-}
-
-function sb_free_port(): int
-{
-    $sock = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
-    if (!$sock) throw new RuntimeException('Kein freier Port: ' . $errstr);
-    $name = (string)stream_socket_get_name($sock, false);
-    fclose($sock);
-    return (int)substr($name, strrpos($name, ':') + 1);
-}
-
-/** @return resource */
-function sb_chrome_start(string $chrome, int $port, string $profile, string $log)
-{
-    $cmd = [
-        $chrome,
-        '--headless=new',
-        '--disable-gpu',
-        '--disable-dev-shm-usage',
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--remote-debugging-port=' . $port,
-        '--remote-allow-origins=*',
-        '--user-data-dir=' . $profile,
-        '--window-size=440,900',
-        'about:blank',
-    ];
-    $descriptors = [
-        0 => ['pipe', 'r'],
-        1 => ['file', $log, 'a'],
-        2 => ['file', $log, 'a'],
-    ];
-    $pipes = [];
-    $proc = @proc_open($cmd, $descriptors, $pipes);
-    if (!is_resource($proc)) throw new RuntimeException('Chrome konnte nicht gestartet werden.');
-    if (isset($pipes[0]) && is_resource($pipes[0])) fclose($pipes[0]);
-    return $proc;
-}
-
-function sb_page_target(int $port, string $log): string
-{
-    // Etwas mehr Luft für langsame CI-Rechner.
-    $deadline = microtime(true) + 30;
-    while (microtime(true) < $deadline) {
-        $ch = curl_init('http://127.0.0.1:' . $port . '/json/list');
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_CONNECTTIMEOUT => 1,
-            CURLOPT_TIMEOUT => 2,
-        ]);
-        $json = curl_exec($ch);
-        $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        curl_close($ch);
-        if ($code === 200 && is_string($json)) {
-            $targets = json_decode($json, true);
-            if (is_array($targets)) {
-                foreach ($targets as $target) {
-                    if (($target['type'] ?? '') === 'page' && !empty($target['webSocketDebuggerUrl'])) {
-                        return (string)$target['webSocketDebuggerUrl'];
-                    }
-                }
-            }
-        }
-        usleep(100000);
-    }
-    $tail = is_file($log) ? substr((string)file_get_contents($log), -1200) : '';
-    throw new RuntimeException('CDP-Endpunkt nicht erreichbar.' . ($tail !== '' ? ' ' . $tail : ''));
-}
-
-function sb_chrome_stop($proc, string $profile, string $log): void
-{
-    if (is_resource($proc)) {
-        $status = proc_get_status($proc);
-        $pid = (int)($status['pid'] ?? 0);
-        if (PHP_OS_FAMILY === 'Windows' && $pid > 0 && !empty($status['running'])) {
-            @exec('taskkill /F /T /PID ' . $pid . ' 2>NUL');
-        } else {
-            @proc_terminate($proc, 15);
-            $deadline = microtime(true) + 2;
-            while (microtime(true) < $deadline) {
-                $status = proc_get_status($proc);
-                if (empty($status['running'])) break;
-                usleep(50000);
-            }
-            if (!empty($status['running'])) @proc_terminate($proc, 9);
-        }
-        @proc_close($proc);
-    }
-
-    if (is_dir($profile)) {
-        usleep(250000);
-        for ($attempt = 0; $attempt < 20; $attempt++) {
-            $items = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($profile, FilesystemIterator::SKIP_DOTS),
-                RecursiveIteratorIterator::CHILD_FIRST
-            );
-            foreach ($items as $item) {
-                $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
-            }
-            @rmdir($profile);
-            if (!is_dir($profile)) break;
-            usleep(100000);
-        }
-    }
-    @unlink($log);
-}
-
-/** Wartet auf einen JavaScript-Ausdruck, der wahr wird. */
-function sb_wait(ChromeCdp $cdp, string $expression, float $seconds, string $label): bool
-{
-    $deadline = microtime(true) + $seconds;
-    while (microtime(true) < $deadline) {
-        try {
-            if ($cdp->evaluate($expression)) return true;
-        } catch (Throwable $e) {
-            // Der Ausführungskontext wechselt während der Navigation.
-        }
-        usleep(200000);
-    }
-    echo "  … Timeout: {$label}\n";
-    return false;
-}
-
 $userId = 0;
 $profile = '';
 $log = '';
@@ -207,7 +65,7 @@ try {
     if (!$snakeGame) throw new RuntimeException('Snake fehlt in der Datenbank.');
     $snakeGameId = (int)$snakeGame['id'];
 
-    $chrome = sb_chrome();
+    $chrome = chrome_test_find();
     if ($chrome === null) {
         if (getenv('SMOKE_REQUIRE_BROWSER') === '1') {
             sb_check('Chrome ist für den Browser-Test vorhanden', false, 'SMOKE_CHROME oder Standardpfad fehlt');
@@ -230,12 +88,12 @@ try {
     $userId = (int)db()->lastInsertId();
     dbq('INSERT INTO user_stats (user_id) VALUES (?)', [$userId]);
 
-    $port = sb_free_port();
+    $port = chrome_test_free_port();
     $profile = sys_get_temp_dir() . '/nx_snake_browser_' . bin2hex(random_bytes(4));
     $log = sys_get_temp_dir() . '/nx_snake_browser.log';
     @unlink($log);
-    $proc = sb_chrome_start($chrome, $port, $profile, $log);
-    $cdp = new ChromeCdp(sb_page_target($port, $log));
+    $proc = chrome_test_start($chrome, $port, $profile, $log);
+    $cdp = new ChromeCdp(chrome_test_target($port, $log));
 
     echo "Browser-Login\n";
     $cdp->navigate($baseUrl . '/login.php', '/login.php');
@@ -251,7 +109,7 @@ try {
         . '})()'
     );
     sb_check('Login-Formular ist bedienbar', $login === 'ok', (string)$login);
-    $loggedIn = sb_wait(
+    $loggedIn = chrome_test_wait(
         $cdp,
         '(function(){ return String(location.pathname) !== "/login.php" && !!(window.Platform && Platform.user); })()',
         15,
@@ -273,7 +131,7 @@ try {
         '(function(){ var r = document.querySelector(".gp-snake"); return r ? r.getAttribute("data-e2e") : null; })()'
     );
     sb_check('E2E-Hook ist auf dem Testserver aktiv', $gate === '1', 'data-e2e=' . json_encode($gate));
-    $ready = sb_wait(
+    $ready = chrome_test_wait(
         $cdp,
         '(function(){ return !!window.__snakeE2E && !!document.getElementById("snake-start")'
         . ' && !!document.querySelector(\'#snake-variants [data-variant="extra"]\'); })()',
@@ -288,7 +146,7 @@ try {
         . ' if (!b || b.hidden) return null; b.click(); return "ok"; })()'
     );
     sb_check('Vollbild-Knopf ist sichtbar und bedienbar', $fsButton === 'ok', json_encode($fsButton));
-    $fsOn = sb_wait(
+    $fsOn = chrome_test_wait(
         $cdp,
         '(function(){ var r = document.querySelector(".gp-snake");'
         . ' return !!(r && r.classList.contains("snake-fs")); })()',
@@ -302,7 +160,7 @@ try {
     $fsScroll = $cdp->evaluate('window.scrollY');
     sb_check('Scrollversuch im Vollbild bleibt ohne Wirkung', (int)$fsScroll === 0, json_encode($fsScroll));
     $cdp->evaluate('document.getElementById("snake-full").click()');
-    $fsOff = sb_wait(
+    $fsOff = chrome_test_wait(
         $cdp,
         '(function(){ var r = document.querySelector(".gp-snake");'
         . ' return !document.fullscreenElement && r && !r.classList.contains("snake-fs")'
@@ -366,7 +224,7 @@ try {
         if ($roundAttempt > 1) {
             // Neue Spielseite: Die nächste Runde bekommt einen neuen Seed.
             $cdp->navigate($baseUrl . '/games/snake/?e2e=1&difficulty=hard&variant=extra', '/games/snake/');
-            sb_wait(
+            chrome_test_wait(
                 $cdp,
                 '!!window.__snakeE2E && !!document.getElementById("snake-start")'
                 . ' && !!document.querySelector(\'#snake-variants [data-variant="extra"]\')',
@@ -385,7 +243,7 @@ try {
         . '})()'
     );
     if ($roundAttempt === 1) sb_check('Extra-Version ist gewählt', $started === 'extra', (string)$started);
-    $running = sb_wait(
+    $running = chrome_test_wait(
         $cdp,
         '(function(){ var s = window.__snakeE2E.state(); return s.phase === "running" ? s : null; })()',
         15,
@@ -486,7 +344,7 @@ try {
         . '})()'
     );
 
-        if (sb_wait($cdp, '!!(window.__snakeRun && window.__snakeRun.done)', 180, 'Runde')) {
+        if (chrome_test_wait($cdp, '!!(window.__snakeRun && window.__snakeRun.done)', 180, 'Runde')) {
             $run = $cdp->evaluate('window.__snakeRun');
         }
         if (!is_array($run)) {
@@ -526,7 +384,7 @@ try {
         'Bonus=' . (int)($run['bonus'] ?? 0));
 
     // Ergebnis-Hub abwarten und den angezeigten Futter-Wert lesen.
-    $hubReady = sb_wait($cdp, '!!document.querySelector(".result-hub")', 60, 'Ergebnis-Hub');
+    $hubReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 60, 'Ergebnis-Hub');
     sb_check('Ergebnis-Hub wird angezeigt', $hubReady);
     $hub = $cdp->evaluate(
         '(function () {'
@@ -586,7 +444,7 @@ try {
     sb_check('Snake-Browser-Test ohne Ausnahme', false, $e->getMessage());
 } finally {
     if ($cdp instanceof ChromeCdp) $cdp->close();
-    if ($profile !== '') sb_chrome_stop($proc, $profile, $log);
+    if ($profile !== '') chrome_test_stop($proc, $profile, $log);
 
     if ($userId > 0) {
         try {

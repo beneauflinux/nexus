@@ -1,0 +1,276 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * NEXUS Arcade – Shop: Fokus auf der Set-Karte im Browser
+ * ============================================================================
+ * Prüft mit einem echten Chrome (headless, CDP) und einem angemeldeten
+ * Testkonto:
+ *   - Nach „Set anlegen“ liegt der Tastaturfokus auf der Set-Karte.
+ *   - Die Karte nennt die Meldung über aria-describedby; die Beschreibung
+ *     enthält den Text „Nachtflug-Set angelegt.“.
+ *   - Nach „Set entfernen“ gilt dasselbe mit „Nachtflug-Set abgelegt.“.
+ *   - Der Fokus-Marker focus=set ist danach aus der URL entfernt.
+ *   - Ein normaler Seitenaufruf ohne Marker fokussiert nichts.
+ *
+ * Aufruf:
+ *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/store-focus-browser-test.php http://127.0.0.1:8080
+ *
+ * Ohne Chrome wird der Test übersprungen (Exit 0). In der CI verlangt
+ * SMOKE_REQUIRE_BROWSER=1 einen echten Lauf.
+ */
+
+require_once __DIR__ . '/../includes/init.php';
+require_once __DIR__ . '/lib/test-guard.php';
+require_once __DIR__ . '/lib/chrome-test.php';
+
+test_guard('scripts/store-focus-browser-test.php');
+
+$checks = 0;
+$failures = 0;
+
+function sf_check(string $label, bool $ok, string $detail = ''): void
+{
+    global $checks, $failures;
+    $checks++;
+    if ($ok) {
+        echo "  ✓ {$label}\n";
+        return;
+    }
+    $failures++;
+    echo "  ✗ {$label}" . ($detail !== '' ? ' – ' . $detail : '') . "\n";
+}
+
+function sf_skip(string $label, string $reason): void
+{
+    echo "  ⊘ {$label} – ÜBERSPRUNGEN: {$reason}\n";
+}
+
+/** Liest Fokus, Beschreibung und Zustand der Set-Karte. */
+function sf_card_state(ChromeCdp $cdp, string $setKey): array
+{
+    $id = json_encode('set-' . $setKey);
+    $script = '(function () {'
+        . ' var card = document.getElementById(' . $id . ');'
+        . ' if (!card) return { missing: true };'
+        . ' var active = document.activeElement;'
+        . ' var flash = document.getElementById("shop-flash");'
+        . ' var described = (card.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);'
+        . ' var description = described.map(function (id) {'
+        . '   var el = document.getElementById(id);'
+        . '   return el ? el.textContent.replace(/\s+/g, " ").trim() : "";'
+        . ' }).join(" ");'
+        . ' var label = document.getElementById(card.getAttribute("aria-labelledby") || "");'
+        . ' return {'
+        . '   activeIsCard: active === card,'
+        . '   activeTag: active ? active.tagName : null,'
+        . '   tabindex: card.getAttribute("tabindex"),'
+        . '   describedby: card.getAttribute("aria-describedby"),'
+        . '   description: description,'
+        . '   flash: flash ? flash.textContent.replace(/\s+/g, " ").trim() : null,'
+        . '   name: label ? label.textContent.replace(/\s+/g, " ").trim() : null,'
+        . '   state: (function (el) { return el ? el.textContent.replace(/\s+/g, " ").trim() : null; })(card.querySelector(".shop-set-state")),'
+        . '   button: (function (el) { return el ? el.textContent.replace(/\s+/g, " ").trim() : null; })(card.querySelector(".shop-set-actions button")),'
+        . '   hasFocusScript: !!document.getElementById("set-focus"),'
+        . '   markerGone: location.search.indexOf("focus=set") === -1'
+        . ' };'
+        . '})()';
+    $state = $cdp->evaluate($script);
+    return is_array($state) ? $state : [];
+}
+
+/** Klickt den einzigen Aktionsknopf der Karte. */
+function sf_click_action(ChromeCdp $cdp, string $setKey): string
+{
+    $id = json_encode('set-' . $setKey);
+    $result = $cdp->evaluate(
+        '(function () {'
+        . ' var card = document.getElementById(' . $id . ');'
+        . ' var button = card ? card.querySelector(".shop-set-actions button[type=submit]") : null;'
+        . ' if (!button) return "kein Knopf";'
+        . ' button.click(); return "ok";'
+        . '})()'
+    );
+    return is_string($result) ? $result : 'kein Ergebnis';
+}
+
+$userId = 0;
+$profile = '';
+$log = '';
+$proc = null;
+$cdp = null;
+
+try {
+    $baseUrl = rtrim((string)($argv[1] ?? (getenv('NEXUS_BASE_URL') ?: 'http://127.0.0.1:8080')), '/');
+    $setKey = 'set_flappy_night';
+    $set = store_set_item($setKey);
+    sf_check('Nachtflug-Set ist im Katalog', $set !== null && !empty($set['items']));
+    if ($set === null) throw new RuntimeException('Set fehlt im Katalog.');
+    $setName = (string)$set['name'];
+
+    $chrome = chrome_test_find();
+    if ($chrome === null) {
+        if (getenv('SMOKE_REQUIRE_BROWSER') === '1') {
+            sf_check('Chrome ist für den Browser-Test vorhanden', false, 'SMOKE_CHROME oder Standardpfad fehlt');
+        } else {
+            sf_skip('Shop-Fokus-Browser-Test', 'kein Chrome/Chromium gefunden');
+        }
+        echo "\n" . ($failures === 0 ? "Optionaler Browser-Test übersprungen.\n" : "Browser-Test fehlgeschlagen.\n");
+        exit($failures === 0 ? 0 : 1);
+    }
+
+    $suffix = bin2hex(random_bytes(4));
+    $username = 'shop_focus_' . $suffix;
+    $password = 'ShopFocus123!';
+    dbq(
+        'INSERT INTO users (username, email, password_hash, avatar, birthdate, terms_accepted_at, is_active, role, created_at)
+         VALUES (?, ?, ?, "", "1990-01-01", NOW(), 1, "user", NOW())',
+        [$username, $username . '@example.invalid', password_hash($password, PASSWORD_DEFAULT)]
+    );
+    $userId = (int)db()->lastInsertId();
+    dbq('INSERT INTO user_stats (user_id, total_points, total_xp, level) VALUES (?, ?, ?, ?)',
+        [$userId, 10000, xp_for_level(30), 30]);
+
+    $flappy = db_row('SELECT * FROM games WHERE game_key = "flappy"');
+    $user = db_row('SELECT * FROM users WHERE id = ?', [$userId]);
+    if (!$flappy || !$user) throw new RuntimeException('Testdaten fehlen.');
+    $bought = store_buy_entitlement($user, 'game:' . (int)$flappy['id']);
+    sf_check('Testkonto schaltet Flattervogel frei', !empty($bought['ok']), (string)($bought['error'] ?? ''));
+    $bought = store_buy_set(db_row('SELECT * FROM users WHERE id = ?', [$userId]), $setKey);
+    sf_check('Testkonto kauft das Nachtflug-Set', !empty($bought['ok']), (string)($bought['error'] ?? ''));
+    // Ausgangslage für den Test: alle Teile besitzen, aber nicht anlegen.
+    // Die Ausrüstung trägt den vollen Slot, z. B. flappy.bird.
+    $unequipErrors = [];
+    foreach ($set['items'] as $item) {
+        $slot = (string)($item['game_key'] ?? $set['game_key']) . '.' . (string)$item['slot'];
+        $result = store_unequip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$userId]), $slot);
+        if (empty($result['ok'])) $unequipErrors[] = $slot . ': ' . (string)($result['error'] ?? 'unbekannt');
+    }
+    sf_check('Set-Teile sind vor dem Test abgelegt',
+        $unequipErrors === []
+        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot LIKE "flappy.%"', [$userId]) === 0,
+        implode(', ', $unequipErrors));
+
+    $port = chrome_test_free_port();
+    $profile = sys_get_temp_dir() . '/nx_shop_focus_' . bin2hex(random_bytes(4));
+    $log = sys_get_temp_dir() . '/nx_shop_focus.log';
+    @unlink($log);
+    $proc = chrome_test_start($chrome, $port, $profile, $log);
+    $cdp = new ChromeCdp(chrome_test_target($port, $log));
+
+    $cdp->navigate($baseUrl . '/login.php', '/login.php');
+    $login = $cdp->evaluate(
+        '(function () {'
+        . ' var i = document.getElementById("identity");'
+        . ' var p = document.getElementById("password");'
+        . ' if (!i || !p || !i.form) return "Felder fehlen";'
+        . ' i.value = ' . json_encode($username) . ';'
+        . ' p.value = ' . json_encode($password) . ';'
+        . ' i.form.submit(); return "ok";'
+        . '})()'
+    );
+    sf_check('Login-Formular ist bedienbar', $login === 'ok', (string)$login);
+    sf_check('Browser ist als Testkonto angemeldet', chrome_test_wait(
+        $cdp,
+        '(function(){ return String(location.pathname) !== "/login.php" && !!(window.Platform && Platform.user); })()',
+        15,
+        'Login'
+    ));
+
+    // Ohne Fragment laden: Sonst springt Chrome schon beim Laden zum Ziel.
+    $cdp->navigate($baseUrl . '/shop.php?tab=looks&game=flappy', '/shop.php');
+
+    echo "\nNormaler Seitenaufruf\n";
+    $plain = sf_card_state($cdp, $setKey);
+    sf_check('Set-Karte ist ohne Aktion nicht fokussiert', empty($plain['missing']) && ($plain['activeIsCard'] ?? true) === false,
+        json_encode($plain));
+    sf_check('Ohne Marker wird kein Fokus-Skript ausgegeben', ($plain['hasFocusScript'] ?? true) === false,
+        json_encode($plain));
+
+    echo "\nSet anlegen\n";
+    sf_check('Anlegen-Knopf ist im Browser bedienbar', sf_click_action($cdp, $setKey) === 'ok');
+    $equipped = chrome_test_wait(
+        $cdp,
+        '(function () {'
+        . ' var card = document.getElementById(' . json_encode('set-' . $setKey) . ');'
+        . ' var flash = document.getElementById("shop-flash");'
+        . ' if (!card || !flash || document.activeElement !== card) return false;'
+        . ' var described = (card.getAttribute("aria-describedby") || "").split(/\s+/);'
+        . ' if (described.indexOf("shop-flash") === -1) return false;'
+        . ' return flash.textContent.indexOf("' . $setName . ' angelegt.") !== -1;'
+        . '})()',
+        15,
+        'Fokus und Meldung nach dem Anlegen'
+    );
+    sf_check('Nach dem Anlegen hat die Set-Karte den Fokus', $equipped);
+    $state = sf_card_state($cdp, $setKey);
+    sf_check('Fokussierte Karte ist die Nachtflug-Set-Karte',
+        ($state['activeIsCard'] ?? false) === true && ($state['activeTag'] ?? '') === 'ARTICLE'
+        && ($state['name'] ?? '') === $setName,
+        json_encode($state));
+    sf_check('Anlegen-Meldung kommt als Beschreibung an',
+        ($state['describedby'] ?? '') === 'shop-flash'
+        && ($state['description'] ?? '') === $setName . ' angelegt.',
+        json_encode($state));
+    sf_check('Meldung und Kartenzustand zeigen „Angelegt“',
+        ($state['flash'] ?? '') === $setName . ' angelegt.'
+        && ($state['state'] ?? '') === 'Angelegt'
+        && ($state['button'] ?? '') === 'Set entfernen',
+        json_encode($state));
+    sf_check('Fokus-Marker ist nach dem Anlegen entfernt', ($state['markerGone'] ?? false) === true,
+        json_encode($state));
+
+    echo "\nSet entfernen\n";
+    sf_check('Entfernen-Knopf ist im Browser bedienbar', sf_click_action($cdp, $setKey) === 'ok');
+    $removed = chrome_test_wait(
+        $cdp,
+        '(function () {'
+        . ' var card = document.getElementById(' . json_encode('set-' . $setKey) . ');'
+        . ' var flash = document.getElementById("shop-flash");'
+        . ' if (!card || !flash || document.activeElement !== card) return false;'
+        . ' var described = (card.getAttribute("aria-describedby") || "").split(/\s+/);'
+        . ' if (described.indexOf("shop-flash") === -1) return false;'
+        . ' return flash.textContent.indexOf("' . $setName . ' abgelegt.") !== -1;'
+        . '})()',
+        15,
+        'Fokus und Meldung nach dem Entfernen'
+    );
+    sf_check('Nach dem Entfernen hat die Set-Karte den Fokus', $removed);
+    $state = sf_card_state($cdp, $setKey);
+    sf_check('Entfernen-Meldung kommt als Beschreibung an',
+        ($state['activeIsCard'] ?? false) === true
+        && ($state['describedby'] ?? '') === 'shop-flash'
+        && ($state['description'] ?? '') === $setName . ' abgelegt.',
+        json_encode($state));
+    sf_check('Karte bietet danach wieder „Set anlegen“',
+        ($state['state'] ?? null) === null
+        && ($state['button'] ?? '') === 'Set anlegen',
+        json_encode($state));
+    sf_check('Fokus-Marker ist nach dem Entfernen entfernt', ($state['markerGone'] ?? false) === true,
+        json_encode($state));
+
+    $stored = db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot LIKE "flappy.%"', [$userId]);
+    sf_check('Server hat alle Spiel-Teile abgelegt', (int)$stored === 0, 'Slots=' . (int)$stored);
+} catch (Throwable $e) {
+    sf_check('Shop-Fokus-Browser-Test ohne Ausnahme', false, $e->getMessage());
+} finally {
+    if ($cdp instanceof ChromeCdp) $cdp->close();
+    if ($profile !== '') chrome_test_stop($proc, $profile, $log);
+
+    if ($userId > 0) {
+        try {
+            dbq('DELETE FROM user_cosmetic_equipment WHERE user_id = ?', [$userId]);
+            dbq('DELETE FROM user_entitlements WHERE user_id = ?', [$userId]);
+            dbq('DELETE FROM user_stats WHERE user_id = ?', [$userId]);
+            dbq('DELETE FROM users WHERE id = ?', [$userId]);
+        } catch (Throwable $e) {
+            fwrite(STDERR, 'Aufräumen fehlgeschlagen: ' . $e->getMessage() . "\n");
+        }
+    }
+}
+
+echo "\n" . ($failures === 0
+    ? "Alle {$checks} Shop-Fokus-Browser-Prüfungen bestanden.\n"
+    : "{$failures} von {$checks} Shop-Fokus-Browser-Prüfungen fehlgeschlagen.\n");
+
+exit($failures === 0 ? 0 : 1);
