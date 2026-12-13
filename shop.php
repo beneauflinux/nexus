@@ -230,8 +230,8 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
 
 <main>
   <div class="container section">
-    <?php if ($notice): ?><div class="alert alert-success"><?= icon('check', 15) ?> <?= e($notice) ?></div><?php endif; ?>
-    <?php if ($error): ?><div class="alert alert-error"><?= icon('alert', 15) ?> <?= e($error) ?></div><?php endif; ?>
+    <?php if ($notice): ?><div class="alert alert-success" role="status"><?= icon('check', 15) ?> <?= e($notice) ?></div><?php endif; ?>
+    <?php if ($error): ?><div class="alert alert-error" role="alert"><?= icon('alert', 15) ?> <?= e($error) ?></div><?php endif; ?>
 
     <div class="shop-hero">
       <div>

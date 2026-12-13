@@ -216,9 +216,9 @@ function st_value(int $id, string $table, string $column, string $key): string
 }
 
 /** HTML einer einzelnen Shop-Karte für gezielte Zustandsprüfungen. */
-function st_shop_card(string $html, string $itemKey): string
+function st_shop_card(string $html, string $key, string $prefix = 'item-'): string
 {
-    $anchor = strpos($html, 'id="item-' . $itemKey . '"');
+    $anchor = strpos($html, 'id="' . $prefix . $key . '"');
     if ($anchor === false) return '';
     $start = strrpos(substr($html, 0, $anchor), '<article');
     if ($start === false) return '';
@@ -491,21 +491,21 @@ try {
     st_check('Login für den Set-Zustand',
         $setShopClient->login($setBuyer['username'], $setBuyer['password']), $setShopClient->error());
     $setStyleHtml = $setShopClient->request('GET', '/shop.php?tab=style')['body'];
-    preg_match('#<article[^>]*id="set-set_copper".*?</article>#s', $setStyleHtml, $copperCard);
+    $copperCard = st_shop_card($setStyleHtml, 'set_copper', 'set-');
     st_check('Angelegtes Profil-Set zeigt „Angelegt“ statt des Anlege-Knopfs',
-        !empty($copperCard[0])
-        && str_contains($copperCard[0], 'shop-set-state')
-        && str_contains($copperCard[0], 'Angelegt')
-        && str_contains($copperCard[0], 'Teile sind angelegt')
-        && !str_contains($copperCard[0], 'Set anlegen'));
+        $copperCard !== ''
+        && str_contains($copperCard, 'shop-set-state')
+        && str_contains($copperCard, 'Angelegt')
+        && str_contains($copperCard, 'Teile sind angelegt')
+        && !str_contains($copperCard, 'Set anlegen'));
 
     store_unequip_cosmetic(st_fetch($setBuyer['id']), 'avatar_frame');
     $setStyleAfter = $setShopClient->request('GET', '/shop.php?tab=style')['body'];
-    preg_match('#<article[^>]*id="set-set_copper".*?</article>#s', $setStyleAfter, $copperCardAfter);
+    $copperCardAfter = st_shop_card($setStyleAfter, 'set_copper', 'set-');
     st_check('Teilweise abgelegtes Set bietet wieder „Set anlegen“',
-        !empty($copperCardAfter[0])
-        && str_contains($copperCardAfter[0], 'Set anlegen')
-        && !str_contains($copperCardAfter[0], 'shop-set-state'));
+        $copperCardAfter !== ''
+        && str_contains($copperCardAfter, 'Set anlegen')
+        && !str_contains($copperCardAfter, 'shop-set-state'));
 
     // Rosé-Set: Die vier Teile tragen set_only und sind nicht einzeln käuflich.
     $roseSet = store_set_item('set_rose');
@@ -766,14 +766,30 @@ try {
     st_check('Set-Aktion bleibt im gewählten Spiel',
         str_contains((string)$setRedirect['location'], 'tab=looks&game=flappy#set-set_flappy_night'),
         (string)$setRedirect['location']);
-    $lookClient->request('GET', '/shop.php?tab=looks&game=flappy');
     $lookShopAfterSet = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
-    preg_match('#<article[^>]*id="set-set_flappy_night".*?</article>#s', $lookShopAfterSet, $nightCard);
+    $nightCard = st_shop_card($lookShopAfterSet, 'set_flappy_night', 'set-');
     st_check('Angelegtes Spiel-Set zeigt „Angelegt“ statt des Anlege-Knopfs',
-        !empty($nightCard[0])
-        && str_contains($nightCard[0], 'shop-set-state')
-        && str_contains($nightCard[0], 'Angelegt')
-        && !str_contains($nightCard[0], 'Set anlegen'));
+        $nightCard !== ''
+        && str_contains($nightCard, 'shop-set-state')
+        && str_contains($nightCard, 'Angelegt')
+        && !str_contains($nightCard, 'Set anlegen'));
+
+    // Echter Knopfpfad: Ein Teil abwerfen, dann „Set anlegen“ abschicken.
+    $lookClient->postForm('/shop.php', ['action' => 'unequip', 'slot' => 'flappy.pipes']);
+    $afterUnequip = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
+    $nightCardAfterUnequip = st_shop_card($afterUnequip, 'set_flappy_night', 'set-');
+    st_check('Spiel-Set ohne ein Teil bietet wieder „Set anlegen“',
+        $nightCardAfterUnequip !== ''
+        && str_contains($nightCardAfterUnequip, 'Set anlegen')
+        && !str_contains($nightCardAfterUnequip, 'shop-set-state'));
+
+    $equipPost = $lookClient->postForm('/shop.php', ['action' => 'equip_set', 'item' => 'set_flappy_night']);
+    $nightCardAfterEquip = st_shop_card($equipPost['body'], 'set_flappy_night', 'set-');
+    st_check('Set-anlegen-Knopf legt das Set an und zeigt „Angelegt“',
+        str_contains($equipPost['body'], 'Nachtflug-Set angelegt.')
+        && $nightCardAfterEquip !== ''
+        && str_contains($nightCardAfterEquip, 'Angelegt')
+        && !str_contains($nightCardAfterEquip, 'Set anlegen'));
     st_check('Shop-Tab zeigt Spiel-Abschnitte, Sets und verdiente Looks',
         str_contains($lookShop, 'id="look-flappy"')
         && str_contains($lookShop, 'id="set-set_flappy_night"')
