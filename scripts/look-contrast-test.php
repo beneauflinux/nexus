@@ -236,6 +236,8 @@ $headB = lc_css_var($profileTheme, '--pt-head-b');
 $rootVars = $ruleBody(':root');
 $pageBg = lc_css_var($rootVars, '--bg') ?? '#101114';
 $surface = lc_css_var($rootVars, '--surface') ?? '#1d2026';
+$lightest = lc_css_var($rootVars, '--surface-3') ?? '#2a2d35';
+$textDim = lc_css_var($rootVars, '--text-dim') ?? '#a0a5af';
 $effectHexes = $ruleHexes($ruleBody('.name-effect-rose'));
 lc_assert('Namenseffekt Rosé: Regel mit vier Verlaufsstufen', count($effectHexes) === 4);
 $effectDark = $darkest($effectHexes);
@@ -250,6 +252,30 @@ $roseMuted = lc_css_var($profileTheme, '--muted');
 lc_assert('Theme Rosé: eigene Textfarbe für gedämpften Text', $roseMuted !== null);
 lc_check('Theme Rosé: gedämpfter Text oben', $roseMuted, $headA, 4.5);
 lc_check('Theme Rosé: gedämpfter Text unten', $roseMuted, $headB, 4.5);
+lc_check('Theme Rosé: gedämpfter Text auf hellster Kartenfläche', $roseMuted, $lightest, 4.5);
+lc_assert('Theme Rosé: gedämpfter Text bleibt leiser als --text-dim',
+    lc_luminance((string)$roseMuted) < lc_luminance($textDim));
+
+// Sakura, Kosmos und Kupfer: gleicher Vertrag wie Rosé.
+foreach (['Sakura' => 'theme-sakura', 'Kosmos' => 'theme-cosmos', 'Kupfer' => 'theme-copper'] as $themeLabel => $themeClass) {
+    $themeBody = $ruleBody('.profile-view.' . $themeClass);
+    $themeMuted = lc_css_var($themeBody, '--muted');
+    lc_assert("Theme {$themeLabel}: eigene Textfarbe für gedämpften Text", $themeMuted !== null);
+    lc_check("Theme {$themeLabel}: gedämpfter Text oben", $themeMuted, lc_css_var($themeBody, '--pt-head-a'), 4.5);
+    lc_check("Theme {$themeLabel}: gedämpfter Text unten", $themeMuted, lc_css_var($themeBody, '--pt-head-b'), 4.5);
+    lc_check("Theme {$themeLabel}: gedämpfter Text auf hellster Kartenfläche", $themeMuted, $lightest, 4.5);
+    lc_assert("Theme {$themeLabel}: gedämpfter Text bleibt leiser als --text-dim",
+        lc_luminance((string)$themeMuted) < lc_luminance($textDim));
+
+    $themePreview = $ruleHexes($ruleBody('.theme-preview.' . $themeClass));
+    lc_assert("Theme-Vorschau {$themeLabel}: Fläche und Text", count($themePreview) >= 2);
+    if (count($themePreview) >= 2) {
+        $previewText = $themePreview[count($themePreview) - 1];
+        foreach (array_slice($themePreview, 0, -1) as $previewBg) {
+            lc_check("Theme-Vorschau {$themeLabel}: Text auf " . $previewBg, $previewText, $previewBg, 4.5);
+        }
+    }
+}
 
 // Rahmen: die sichtbaren pinken Ringbänder auf dem Seitengrund.
 $frame = $ruleHexes($ruleBody('.avatar.frame-rose'));

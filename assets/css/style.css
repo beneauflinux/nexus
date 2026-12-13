@@ -1934,9 +1934,19 @@ select.input { cursor: pointer; }
 .profile-view.theme-midnight { --pt-line: #38414f; --pt-head-a: #1b2028; --pt-head-b: #171a21; }
 .profile-view.theme-sunset { --pt-line: #4a3b32; --pt-head-a: #2a1f18; --pt-head-b: #1b191c; }
 .profile-view.theme-matrix { --pt-line: #274538; --pt-head-a: #132019; --pt-head-b: #101714; }
-.profile-view.theme-sakura { --pt-line: #45333a; --pt-head-a: #241a1e; --pt-head-b: #18161a; }
-.profile-view.theme-cosmos { --pt-line: #2c3b4e; --pt-head-a: #151e2a; --pt-head-b: #11161d; }
-.profile-view.theme-copper { --pt-line: #4a3527; --pt-head-a: #2a1c13; --pt-head-b: #1a120d; }
+.profile-view.theme-sakura {
+  --pt-line: #45333a; --pt-head-a: #241a1e; --pt-head-b: #18161a;
+  /* Gedämpfter Text muss auch auf dem hellsten Kopfverlauf 4,5:1 erreichen. */
+  --muted: #b0989f;
+}
+.profile-view.theme-cosmos {
+  --pt-line: #2c3b4e; --pt-head-a: #151e2a; --pt-head-b: #11161d;
+  --muted: #8b9db5;
+}
+.profile-view.theme-copper {
+  --pt-line: #4a3527; --pt-head-a: #2a1c13; --pt-head-b: #1a120d;
+  --muted: #b0987f;
+}
 .profile-view.theme-rose {
   --pt-line: #4a2a3a; --pt-head-a: #2c1420; --pt-head-b: #1b1016;
   /* Auf dem dunklen Pink-Rosé-Kopf braucht der gedämpfte Text mehr Helligkeit. */
