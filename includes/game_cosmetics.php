@@ -795,7 +795,7 @@ function game_cosmetic_link(string $gameKey): string
 {
     if (!isset(game_cosmetic_games()[$gameKey])) return '';
     if (!game_cosmetic_items_for_game($gameKey)) return '';
-    $href = url('shop.php?tab=looks#look-' . rawurlencode($gameKey));
+    $href = url('shop.php?tab=looks&game=' . rawurlencode($gameKey));
     return '<div class="game-looks-bar"><a class="btn btn-ghost btn-sm" href="' . e($href) . '">'
         . icon('spark', 12) . ' Looks</a></div>';
 }

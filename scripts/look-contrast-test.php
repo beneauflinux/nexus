@@ -50,6 +50,21 @@ function lc_css_var(string $block, string $name): ?string
     return preg_match($pattern, $block, $match) === 1 ? $match[1] : null;
 }
 
+function lc_css_property(string $block, string $property): ?string
+{
+    $pattern = '/' . preg_quote($property, '/') . '\s*:\s*([^;]+);/i';
+    return preg_match($pattern, $block, $match) === 1 ? trim($match[1]) : null;
+}
+
+/** Ersetzt var(--name) durch den Hex-Wert aus :root. */
+function lc_resolve_var(?string $value, string $root): ?string
+{
+    if ($value !== null && preg_match('/var\((--[\w-]+)\)/', $value, $match) === 1) {
+        return lc_css_var($root, $match[1]);
+    }
+    return $value;
+}
+
 /** Führt die CSS-Werte ausgerüsteter Slots in Katalogreihenfolge zusammen. */
 function lc_merged_css(array $items, array $keys): array
 {
@@ -185,6 +200,86 @@ preg_match('/\.gp-reversi\s*\{([^}]*)\}/', $css, $reversiVars);
 preg_match('/\.rv-stone\s*\{([^}]*)\}/', $reversiCss, $reversiStone);
 lc_assert('Reversi: Look setzt den Steinrand', str_contains($reversiVars[1] ?? '', '--rv-ring: var(--look-rv-ring'));
 lc_assert('Reversi: Stein nutzt den Look-Rand', str_contains($reversiStone[1] ?? '', 'var(--rv-ring'));
+
+echo "\nProfil-Kosmetik (Pink)\n";
+$profileCss = (string)file_get_contents(APP_ROOT . '/assets/css/style.css');
+$ruleBody = static function (string $selector) use ($profileCss): string {
+    $pattern = '/' . preg_quote($selector, '/') . '\s*\{([^}]*)\}/';
+    return preg_match($pattern, $profileCss, $match) === 1 ? $match[1] : '';
+};
+$ruleHexes = static function (string $body): array {
+    preg_match_all('/#[0-9a-f]{6}/i', $body, $match);
+    return array_map('strtolower', $match[0] ?? []);
+};
+$darkest = static function (array $colors): ?string {
+    $best = null;
+    foreach ($colors as $color) {
+        if ($best === null || lc_luminance($color) < lc_luminance($best)) $best = $color;
+    }
+    return $best;
+};
+
+// Avatar c8: dunkle Initiale auf drei Verlaufsstufen.
+$c8 = $ruleHexes($ruleBody('.avatar.c8'));
+lc_assert('Avatar c8: drei Verlaufsstufen und Textfarbe', count($c8) === 4);
+if (count($c8) === 4) {
+    $c8Text = $c8[3];
+    foreach (array_slice($c8, 0, 3) as $index => $stop) {
+        lc_check('Avatar c8: Initiale auf Stufe ' . ($index + 1), $c8Text, $stop, 4.5);
+    }
+}
+
+// Namenseffekt: der dunkelste Verlaufsstop muss auf allen Profilflächen lesbar bleiben.
+$profileTheme = $ruleBody('.profile-view.theme-rose');
+$headA = lc_css_var($profileTheme, '--pt-head-a');
+$headB = lc_css_var($profileTheme, '--pt-head-b');
+$rootVars = $ruleBody(':root');
+$pageBg = lc_css_var($rootVars, '--bg') ?? '#101114';
+$surface = lc_css_var($rootVars, '--surface') ?? '#1d2026';
+$effectHexes = $ruleHexes($ruleBody('.name-effect-rose'));
+lc_assert('Namenseffekt Rosé: Regel mit vier Verlaufsstufen', count($effectHexes) === 4);
+$effectDark = $darkest($effectHexes);
+lc_assert('Namenseffekt Rosé: dunkelster Stop gefunden', $effectDark !== null);
+foreach (['Profilkopf oben' => $headA, 'Profilkopf unten' => $headB, 'Karte ohne Theme' => $surface] as $label => $background) {
+    // Der Name steht als große fette Überschrift: 3:1 genügt nach WCAG AA.
+    lc_check('Namenseffekt Rosé: dunkelster Stop auf ' . $label, $effectDark, $background, 3.0);
+}
+
+// Theme: gedämpfter Text auf dem Rosé-Kopf.
+$roseMuted = lc_css_var($profileTheme, '--muted');
+lc_assert('Theme Rosé: eigene Textfarbe für gedämpften Text', $roseMuted !== null);
+lc_check('Theme Rosé: gedämpfter Text oben', $roseMuted, $headA, 4.5);
+lc_check('Theme Rosé: gedämpfter Text unten', $roseMuted, $headB, 4.5);
+
+// Rahmen: die sichtbaren pinken Ringbänder auf dem Seitengrund.
+$frame = $ruleHexes($ruleBody('.avatar.frame-rose'));
+lc_assert('Rahmen Rosé: Regel mit vier Ringen', count($frame) === 4);
+$frameInner = $darkest($frame);
+foreach (array_filter($frame, static fn(string $color): bool => $color !== $frameInner) as $ring) {
+    lc_check('Rahmen Rosé: Ring ' . $ring, $ring, $pageBg, 3.0);
+}
+
+// Theme-Vorschau und Set-Hinweis im Shop.
+$preview = $ruleHexes($ruleBody('.theme-preview.theme-rose'));
+lc_assert('Theme-Vorschau Rosé: zwei Flächen und Text', count($preview) === 3);
+if (count($preview) === 3) {
+    $previewText = $preview[2];
+    lc_check('Theme-Vorschau Rosé: Text oben', $previewText, $preview[0], 4.5);
+    lc_check('Theme-Vorschau Rosé: Text unten', $previewText, $preview[1], 4.5);
+}
+$exclusive = $ruleHexes($ruleBody('.shop-set-exclusive'));
+lc_assert('Shop: „Nur im Set“ hat eine Farbe', $exclusive !== []);
+if ($exclusive !== []) {
+    lc_check('Shop: „Nur im Set“ auf Kartenfläche', $exclusive[0], $surface, 4.5);
+}
+
+// Looks-Übersicht: Kacheltexte und der Hinweis über dem Raster.
+$countsColor = lc_resolve_var(lc_css_property($ruleBody('.looks-overview-counts'), 'color'), $rootVars);
+$lockColor = lc_resolve_var(lc_css_property($ruleBody('.looks-overview-lock'), 'color'), $rootVars);
+$hintColor = lc_resolve_var(lc_css_property($ruleBody('.looks-overview-hint'), 'color'), $rootVars);
+lc_check('Looks-Kachel: Anzahl auf der Kachel', $countsColor, $surface, 4.5);
+lc_check('Looks-Kachel: Sperrhinweis auf der Kachel', $lockColor, $surface, 4.5);
+lc_check('Looks-Übersicht: Hinweistext auf dem Seitengrund', $hintColor, $pageBg, 4.5);
 
 echo "\nLook-Farben: {$checks} Prüfungen, {$failures} Fehler.\n";
 exit($failures === 0 ? 0 : 1);

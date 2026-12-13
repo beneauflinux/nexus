@@ -226,7 +226,69 @@ function st_shop_card(string $html, string $itemKey): string
     return $end === false ? '' : substr($html, $start, $end - $start + 10);
 }
 
+/**
+ * Wegwerfkonten eines abgebrochenen Laufs entfernen.
+ *
+ * Der finally-Block löscht nur die Konten des aktuellen Laufs. Wird der
+ * Prozess hart beendet (Timeout, Strg+C, Fatal Error), läuft er nicht; die
+ * Konten bleiben liegen. Sie tragen immer den Präfix st_ und eine
+ * example.invalid-Adresse, deshalb ist das Muster eindeutig. Die Funktion
+ * läuft nur im Testlauf (test_guard oben) und räumt vor dem ersten neuen
+ * Konto auf.
+ */
+function st_purge_stale_users(): int
+{
+    $where = 'username LIKE "st\\_%" AND email LIKE "st\\_%@example.invalid"';
+    $count = (int)db_val('SELECT COUNT(*) FROM users WHERE ' . $where);
+    if ($count > 0) dbq('DELETE FROM users WHERE ' . $where);
+    return $count;
+}
+
+/** Löscht die übergebenen Wegwerfkonten (Cascade räumt die Daten mit ab). */
+function st_delete_users(array $ids): void
+{
+    foreach ($ids as $id) {
+        dbq('DELETE FROM users WHERE id = ?', [(int)$id]);
+    }
+}
+
 $createdIds = [];
+// Fängt Fatals ab, die den finally-Block überspringen. Nur ein hart beendeter
+// Prozess (SIGKILL/Timeout) kann noch Reste hinterlassen; die räumt der
+// nächste Start über st_purge_stale_users() ab.
+register_shutdown_function(static function () use (&$createdIds): void {
+    try {
+        st_delete_users($createdIds);
+    } catch (Throwable $e) {
+        // Datenbank evtl. schon geschlossen – der nächste Lauf räumt auf.
+    }
+});
+
+$staleRemoved = st_purge_stale_users();
+if ($staleRemoved > 0) {
+    echo "  ℹ {$staleRemoved} Reste abgebrochener Läufe entfernt.\n";
+}
+
+// Der Purge muss nur echte Wegwerfkonten treffen. Zwei Kontrollkonten
+// unterscheiden sich je in einer Bedingung (Name bzw. E-Mail).
+$probeInsert = 'INSERT INTO users
+    (username, email, password_hash, avatar, birthdate, terms_accepted_at, is_active, role, created_at)
+    VALUES (?, ?, ?, "", "1990-01-01", NOW(), 1, "user", NOW())';
+dbq($probeInsert, ['st_purge_probe', 'st_purge_probe@example.invalid', password_hash(STORE_TEST_PASSWORD, PASSWORD_DEFAULT)]);
+$probeId = (int)db()->lastInsertId();
+dbq($probeInsert, ['stx_purge_keep', 'stx_purge_keep@example.invalid', password_hash(STORE_TEST_PASSWORD, PASSWORD_DEFAULT)]);
+$keepNameId = (int)db()->lastInsertId();
+dbq($probeInsert, ['st_purge_org', 'st_purge_org@example.org', password_hash(STORE_TEST_PASSWORD, PASSWORD_DEFAULT)]);
+$keepMailId = (int)db()->lastInsertId();
+$probePurged = st_purge_stale_users();
+st_check('Aufräumen entfernt nur Wegwerfkonten',
+    $probePurged >= 1
+    && (int)db_val('SELECT COUNT(*) FROM users WHERE id = ?', [$probeId]) === 0
+    && (int)db_val('SELECT COUNT(*) FROM users WHERE id = ?', [$keepNameId]) === 1
+    && (int)db_val('SELECT COUNT(*) FROM users WHERE id = ?', [$keepMailId]) === 1,
+    'entfernt=' . $probePurged);
+dbq('DELETE FROM users WHERE id IN (?, ?)', [$keepNameId, $keepMailId]);
+
 $g2048 = db_row('SELECT * FROM games WHERE game_key = "g2048"');
 $sudoku = db_row('SELECT * FROM games WHERE game_key = "sudoku"');
 $connectFour = db_row('SELECT * FROM games WHERE game_key = "connect-four"');
@@ -661,7 +723,29 @@ try {
         && ($state['palette']['pipe_body'] ?? '') === '#7c3aed'
         && ($state['palette']['sky_top'] ?? '') === '#020617');
 
-    $lookShop = $lookClient->request('GET', '/shop.php?tab=looks')['body'];
+    $lookOverview = $lookClient->request('GET', '/shop.php?tab=looks')['body'];
+    st_check('Looks-Tab zeigt zuerst eine Übersicht aller Spiele',
+        substr_count($lookOverview, 'class="looks-overview-card"') === 16
+        && str_contains($lookOverview, 'Spiel wählen')
+        && !str_contains($lookOverview, 'class="looks-game"')
+        && !str_contains($lookOverview, 'id="look-flappy"'));
+    $lookFiltered = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
+    st_check('Looks-Filter zeigt genau ein Spiel',
+        substr_count($lookFiltered, 'class="looks-game"') === 1
+        && str_contains($lookFiltered, 'id="look-flappy"')
+        && str_contains($lookFiltered, 'aria-current="page"')
+        && !str_contains($lookFiltered, 'class="looks-overview-card"'));
+    $lookInvalid = $lookClient->request('GET', '/shop.php?tab=looks&game=unbekannt')['body'];
+    st_check('Unbekanntes Spiel fällt auf die Übersicht zurück',
+        substr_count($lookInvalid, 'class="looks-overview-card"') === 16
+        && !str_contains($lookInvalid, 'class="looks-game"'));
+
+    $lookShop = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
+    $setRedirect = $lookClient->request('POST', '/shop.php', ['action' => 'buy_set', 'item' => 'set_flappy_night'], false, false);
+    st_check('Set-Aktion bleibt im gewählten Spiel',
+        str_contains((string)$setRedirect['location'], 'tab=looks&game=flappy#set-set_flappy_night'),
+        (string)$setRedirect['location']);
+    $lookClient->request('GET', '/shop.php?tab=looks&game=flappy');
     st_check('Shop-Tab zeigt Spiel-Abschnitte, Sets und verdiente Looks',
         str_contains($lookShop, 'id="look-flappy"')
         && str_contains($lookShop, 'id="set-set_flappy_night"')
@@ -681,11 +765,11 @@ try {
             ['flappy_bird_neon']
         );
         store_clear_cache();
-        $ownerShop = $lookClient->request('GET', '/shop.php?tab=looks')['body'];
+        $ownerShop = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
         $nonOwnerClient = new StoreClient($baseUrl);
         st_check('Login Nicht-Besitzer für deaktivierten Spiel-Look',
             $nonOwnerClient->login($partialBuyer['username'], $partialBuyer['password']), $nonOwnerClient->error());
-        $nonOwnerShop = $nonOwnerClient->request('GET', '/shop.php?tab=looks')['body'];
+        $nonOwnerShop = $nonOwnerClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
         st_check('Deaktivierter Spiel-Look bleibt für Besitzer sichtbar',
             str_contains($ownerShop, 'id="item-flappy_bird_neon"')
             && str_contains($ownerShop, 'Nicht im Verkauf'));
@@ -696,11 +780,17 @@ try {
         store_clear_cache();
     }
 
+    $equipRedirect = $lookClient->request('POST', '/shop.php', ['action' => 'equip', 'item' => 'flappy_pipes_gold'], false, false);
+    st_check('Ausrüsten bleibt im gewählten Spiel',
+        str_contains((string)$equipRedirect['location'], 'tab=looks&game=flappy#item-flappy_pipes_gold'),
+        (string)$equipRedirect['location']);
+    $lookClient->request('POST', '/shop.php', ['action' => 'unequip', 'slot' => 'flappy.pipes']);
+
     $flappyHtml = $lookClient->request('GET', '/games/flappy/index.php')['body'];
     st_check('Flattervogel-Seite liefert Palette und Looks-Link',
         str_contains($flappyHtml, 'data-look-game="flappy"')
         && str_contains($flappyHtml, 'sky_top')
-        && str_contains($flappyHtml, 'shop.php?tab=looks#look-flappy'));
+        && str_contains($flappyHtml, 'shop.php?tab=looks&amp;game=flappy'));
 
     $r = store_buy_entitlement(st_fetch($lookUser['id']), 'sudoku_grid_parchment');
     st_check('DOM-Spiel-Look wird gekauft', !empty($r['ok']));
@@ -2161,9 +2251,7 @@ try {
     st_check('API ohne Login gesperrt', empty($anonymousStart['ok']) && (int)($anonymousStart['__status'] ?? 0) === 401);
 
     $deleteIds = $createdIds;
-    foreach ($deleteIds as $id) {
-        dbq('DELETE FROM users WHERE id = ?', [$id]);
-    }
+    st_delete_users($deleteIds);
     $left = 0;
     foreach ($deleteIds as $id) {
         $left += st_count('user_entitlements', $id);
@@ -2203,9 +2291,7 @@ try {
         }
         store_clear_cache();
     }
-    foreach ($createdIds as $id) {
-        dbq('DELETE FROM users WHERE id = ?', [$id]);
-    }
+    st_delete_users($createdIds);
 }
 
 echo "\n";

@@ -40,7 +40,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ];
         $setItem = store_set_item($itemKey);
         $setGame = (string)($setItem['game_key'] ?? '');
-        redirect('shop.php?tab=' . ($setGame !== '' ? 'looks' : 'style') . '#set-' . rawurlencode($itemKey));
+        redirect('shop.php?tab=' . ($setGame !== '' ? 'looks' : 'style')
+            . ($setGame !== '' ? '&game=' . rawurlencode($setGame) : '')
+            . '#set-' . rawurlencode($itemKey));
     }
 
     if ($action === 'buy' && $item !== null) {
@@ -72,7 +74,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 redirect(game_path((string)$item['game_key']));
             }
         }
-        redirect('shop.php?tab=' . $itemTab . '#item-' . rawurlencode($itemKey));
+        $gameQuery = !empty($item['game_key']) ? '&game=' . rawurlencode((string)$item['game_key']) : '';
+        redirect('shop.php?tab=' . $itemTab . $gameQuery . '#item-' . rawurlencode($itemKey));
     }
 
     if ($action === 'equip' && $item !== null) {
@@ -81,7 +84,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'type' => !empty($result['ok']) ? 'success' : 'error',
             'message' => (string)($result['message'] ?? $result['error'] ?? 'Ausrüsten fehlgeschlagen.'),
         ];
-        redirect('shop.php?tab=' . $itemTab . '#' . ((string)($item['slot'] ?? '') === 'avatar_color' ? 'style' : 'item-' . rawurlencode($itemKey)));
+        $gameQuery = !empty($item['game_key']) ? '&game=' . rawurlencode((string)$item['game_key']) : '';
+        redirect('shop.php?tab=' . $itemTab . $gameQuery . '#' . ((string)($item['slot'] ?? '') === 'avatar_color' ? 'style' : 'item-' . rawurlencode($itemKey)));
     }
 
     if ($action === 'unequip') {
@@ -163,6 +167,9 @@ foreach (game_cosmetic_games() as $gameKey => $gameInfo) {
     $gameInfo['access_error'] = store_game_look_access_error($userId, ['kind' => 'cosmetic', 'game_key' => $gameKey]);
     $lookGames[$gameKey] = $gameInfo;
 }
+// Ein Spiel öffnen statt alle 16 Listen untereinander zu zeigen.
+$lookGameParam = is_string($_GET['game'] ?? null) ? trim($_GET['game']) : '';
+$lookGame = isset($lookGames[$lookGameParam]) ? $lookGameParam : '';
 
 $groups = [
     'style' => array_filter($catalog, fn($i) => ($i['kind'] ?? '') === 'cosmetic'),
@@ -363,12 +370,37 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
 
     <?php if ($tab === 'looks'): ?>
     <nav class="looks-game-nav" aria-label="Spiele mit Looks">
+      <a class="looks-game-chip<?= $lookGame === '' ? ' is-active' : '' ?>" href="<?= e(url('shop.php?tab=looks')) ?>"<?= $lookGame === '' ? ' aria-current="page"' : '' ?>>Alle Spiele</a>
       <?php foreach ($lookGames as $gameKey => $gameInfo): ?>
-      <a class="looks-game-chip" href="#look-<?= e($gameKey) ?>"><?= e((string)$gameInfo['icon']) ?> <?= e((string)$gameInfo['name']) ?></a>
+      <a class="looks-game-chip<?= $lookGame === $gameKey ? ' is-active' : '' ?>" href="<?= e(url('shop.php?tab=looks&game=' . rawurlencode((string)$gameKey))) ?>"<?= $lookGame === $gameKey ? ' aria-current="page"' : '' ?>><?= e((string)$gameInfo['icon']) ?> <?= e((string)$gameInfo['name']) ?></a>
       <?php endforeach; ?>
     </nav>
 
-    <?php foreach ($lookGames as $gameKey => $gameInfo):
+    <?php if ($lookGame === ''): ?>
+    <section class="looks-overview" aria-labelledby="looks-overview-title">
+      <h2 class="looks-overview-title" id="looks-overview-title">Spiel wählen</h2>
+      <p class="text-muted looks-overview-hint">Jedes Spiel hat eigene Sets und Looks. Öffne ein Spiel, statt alle Listen zu durchsuchen.</p>
+      <div class="looks-overview-grid">
+        <?php foreach ($lookGames as $gameKey => $gameInfo):
+            $lookCount = count($gameInfo['items']) + count($gameInfo['earned']);
+            $setCount = count($gameInfo['sets']);
+            $setLabel = $setCount === 1 ? '1 Set' : $setCount . ' Sets';
+        ?>
+        <a class="looks-overview-card" href="<?= e(url('shop.php?tab=looks&game=' . rawurlencode((string)$gameKey))) ?>">
+          <span class="looks-game-art" aria-hidden="true"><?= game_art((string)$gameInfo['cover_key']) ?></span>
+          <span class="looks-overview-body">
+            <span class="looks-overview-name"><?= e((string)$gameInfo['name']) ?></span>
+            <span class="looks-overview-counts"><?= $setLabel ?> · <?= $lookCount ?> Looks</span>
+            <?php if ($gameInfo['access_error'] !== null): ?>
+            <span class="looks-overview-lock"><?= icon('lock', 11) ?> Spiel noch gesperrt</span>
+            <?php endif; ?>
+          </span>
+        </a>
+        <?php endforeach; ?>
+      </div>
+    </section>
+    <?php else: ?>
+    <?php foreach ([$lookGame => $lookGames[$lookGame]] as $gameKey => $gameInfo):
         $gameItems = $gameInfo['items'];
         $gameEarned = $gameInfo['earned'];
         $gameSets = $gameInfo['sets'];
@@ -385,7 +417,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
       </div>
 
       <?php if ($gameLocked): ?>
-      <p class="looks-lock-note"><?= icon('lock', 12) ?> Schalte zuerst <a href="<?= url(game_path($gameKey)) ?>"><?= e((string)$gameInfo['name']) ?></a> frei. Erst danach kannst du seine Looks kaufen und anlegen.</p>
+      <p class="looks-lock-note"><?= icon('lock', 12) ?> <span>Schalte zuerst <a href="<?= url(game_path($gameKey)) ?>"><?= e((string)$gameInfo['name']) ?></a> frei. Erst danach kannst du seine Looks kaufen und anlegen.</span></p>
       <?php endif; ?>
 
       <?php if ($gameSets): ?>
@@ -562,6 +594,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
       <?php endif; ?>
     </section>
     <?php endforeach; ?>
+    <?php endif; ?>
     <?php endif; ?>
 
     <?php if ($tab !== 'looks'): ?>
