@@ -5,7 +5,7 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 24 Gruppen: zuerst die internen Anker, die Quest-Rotation
+ * Der Lauf umfasst 25 Gruppen: zuerst die internen Anker, die Quest-Rotation
  * und die Replay-Tests der Extra-Chancen, danach die Ablauftests:
  *
  *   - Smoke, Kontakt, Reversi, Admin-Login und Ledger-Korrektur,
@@ -194,6 +194,7 @@ $tests = [
     ['Passwort-Reset',      'scripts/password-reset-test.php'],
     ['Labyrinth-Serverprüfung', 'scripts/maze-test.php'],
     ['Shop & Premium-Gates', 'scripts/store-test.php'],
+    ['Look-Kontrast',       'scripts/look-contrast-test.php'],
     ['Newsletter',          'scripts/newsletter-test.php'],
     ['Kronendoku',          'scripts/meowdoku-selftest.php'],
     ['Kronendoku-Belohnungen', 'scripts/meowdoku-reward-test.php'],

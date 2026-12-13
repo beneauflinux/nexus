@@ -157,7 +157,7 @@
   position: absolute;
   inset: 7%;
   border-radius: 50%;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, .4), inset 0 -2px 4px rgba(0, 0, 0, .35);
+  box-shadow: 0 0 0 2px var(--rv-ring, transparent), 0 2px 4px rgba(0, 0, 0, .4), inset 0 -2px 4px rgba(0, 0, 0, .35);
   transition: background .18s ease;
 }
 

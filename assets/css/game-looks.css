@@ -65,8 +65,8 @@
 .gp-maze .maze-tile.is-floor:not(.is-painted):not(.is-player) {
   background: var(--look-board-surface, linear-gradient(145deg, #596384, #3b4563));
 }
-.gp-maze .maze-tile.is-wall,
-.gp-maze .maze-tile.is-floor { filter: var(--look-tile-filter, none); }
+.gp-maze .maze-tile.is-wall { filter: var(--look-wall-filter, none); }
+.gp-maze .maze-tile.is-floor:not(.is-player) { filter: var(--look-path-filter, none); }
 
 /* ------------------------------------------------------------ Kronendoku */
 .gp-meowdoku .mk-board { background: var(--look-board-bg, #0b0d14); }
@@ -122,6 +122,7 @@
   --rv-board-dark: var(--look-rv-board-dark, #235742);
   --rv-black: var(--look-rv-black, #141821);
   --rv-white: var(--look-rv-white, #f2f5fb);
+  --rv-ring: var(--look-rv-ring, transparent);
 }
 .gp-reversi .rv-stone-white,
 .gp-reversi .rv-stone.rv-o {
@@ -145,7 +146,13 @@
   background: var(--look-board-surface, var(--surface-2));
   border-color: var(--look-line, var(--border-strong));
 }
-.gp-tictactoe .ttt-mark-x { background: var(--look-mark-x, var(--gradient)); }
+.gp-tictactoe .ttt-mark-x {
+  background: var(--look-mark-x, var(--gradient));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
 .gp-tictactoe .ttt-mark-o { color: var(--look-mark-o, var(--accent-2)); }
 
 /* ----------------------------------------------------------------- Wörtle */
