@@ -499,6 +499,8 @@ try {
         && str_contains($copperCard, 'Teile sind angelegt')
         && str_contains($copperCard, 'value="unequip_set"')
         && str_contains($copperCard, 'Set entfernen')
+        && str_contains($copperCard, 'tabindex="-1"')
+        && str_contains($copperCard, 'aria-labelledby="set-title-set_copper"')
         && !str_contains($copperCard, 'Set anlegen'));
 
     store_unequip_cosmetic(st_fetch($setBuyer['id']), 'avatar_frame');
@@ -785,8 +787,9 @@ try {
 
     $lookShop = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
     $setRedirect = $lookClient->request('POST', '/shop.php', ['action' => 'buy_set', 'item' => 'set_flappy_night'], false, false);
-    st_check('Set-Aktion bleibt im gewählten Spiel',
-        str_contains((string)$setRedirect['location'], 'tab=looks&game=flappy#set-set_flappy_night'),
+    st_check('Set-Aktion bleibt im gewählten Spiel und fokussiert die Karte',
+        str_contains((string)$setRedirect['location'], 'tab=looks&game=flappy')
+        && str_contains((string)$setRedirect['location'], 'focus=set#set-set_flappy_night'),
         (string)$setRedirect['location']);
     $lookShopAfterSet = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
     $nightCard = st_shop_card($lookShopAfterSet, 'set_flappy_night', 'set-');
@@ -796,6 +799,8 @@ try {
         && str_contains($nightCard, 'Angelegt')
         && str_contains($nightCard, 'value="unequip_set"')
         && str_contains($nightCard, 'Set entfernen')
+        && str_contains($nightCard, 'tabindex="-1"')
+        && str_contains($nightCard, 'aria-labelledby="set-title-set_flappy_night"')
         && !str_contains($nightCard, 'Set anlegen'));
 
     // Echter Knopfpfad: Ein Teil abwerfen, dann „Set anlegen“ abschicken.
@@ -813,6 +818,7 @@ try {
         str_contains($equipPost['body'], 'Nachtflug-Set angelegt.')
         && $nightCardAfterEquip !== ''
         && str_contains($nightCardAfterEquip, 'Angelegt')
+        && str_contains($equipPost['body'], 'id="set-focus"')
         && !str_contains($nightCardAfterEquip, 'Set anlegen'));
 
     st_check('Shop-Tab zeigt Spiel-Abschnitte, Sets und verdiente Looks',
@@ -823,7 +829,8 @@ try {
         && str_contains($lookShop, 'Gold-Röhren'));
     st_check('Shop-Tab zeigt nur den Looks-Bereich statt globaler Karten',
         !str_contains($lookShop, 'id="item-avatar_polar"')
-        && str_contains($lookShop, 'Spiel-Looks'));
+        && str_contains($lookShop, 'Spiel-Looks')
+        && !str_contains($lookShop, 'id="set-focus"'));
 
     // Admin-Deaktivierung: Für Nicht-Besitzer verschwindet der Look, Besitzer
     // sehen und behalten ihn. Das entspricht dem Verhalten der globalen Karten.
@@ -867,6 +874,7 @@ try {
         str_contains($unequipPost['body'], 'Nachtflug-Set abgelegt.')
         && $nightCardAfterRemove !== ''
         && str_contains($nightCardAfterRemove, 'Set anlegen')
+        && str_contains($unequipPost['body'], 'id="set-focus"')
         && !str_contains($nightCardAfterRemove, 'shop-set-state')
         && !str_contains($nightCardAfterRemove, 'unequip_set')
         && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot LIKE "flappy.%"', [$lookUser['id']]) === 0);
@@ -1058,8 +1066,7 @@ try {
         && !str_contains($styleHtml, 'id="item-frame_rose"')
         && !str_contains($styleHtml, 'id="item-theme_rose"')
         && !str_contains($styleHtml, 'id="item-effect_rose"'));
-    $roseCardPos = strpos($styleHtml, 'id="set-set_rose"');
-    $roseCardHtml = $roseCardPos !== false ? substr($styleHtml, $roseCardPos, 2200) : '';
+    $roseCardHtml = st_shop_card($styleHtml, 'set_rose', 'set-');
     st_check('Rosé-Set verspricht keinen Rabatt auf unverkäufliche Teile',
         $roseCardHtml !== ''
         && str_contains($roseCardHtml, 'Nur komplett erhältlich')

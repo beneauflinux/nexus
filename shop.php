@@ -42,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $setGame = (string)($setItem['game_key'] ?? '');
         redirect('shop.php?tab=' . ($setGame !== '' ? 'looks' : 'style')
             . ($setGame !== '' ? '&game=' . rawurlencode($setGame) : '')
-            . '#set-' . rawurlencode($itemKey));
+            . '&focus=set#set-' . rawurlencode($itemKey));
     }
 
     if ($action === 'buy' && $item !== null) {
@@ -302,7 +302,8 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
             $setLockedByGame = false;
             $visualKey = str_starts_with((string)$setKey, 'set_') ? substr((string)$setKey, 4) : (string)$setKey;
         ?>
-        <article class="card shop-set-card shop-set-<?= e($visualKey) ?>" id="set-<?= e((string)$setKey) ?>">
+        <article class="card shop-set-card shop-set-<?= e($visualKey) ?>" id="set-<?= e((string)$setKey) ?>"
+                 tabindex="-1" aria-labelledby="set-title-<?= e((string)$setKey) ?>">
           <div class="shop-set-visual" aria-hidden="true">
             <span class="shop-set-emblem"><?= e((string)$set['icon']) ?></span>
             <span class="shop-set-pieces">
@@ -314,7 +315,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
           </div>
           <div class="shop-set-body">
             <div class="shop-set-head">
-              <h3><?= e((string)$set['name']) ?></h3>
+              <h3 id="set-title-<?= e((string)$setKey) ?>"><?= e((string)$set['name']) ?></h3>
               <span class="badge badge-cat">Set</span>
             </div>
             <p class="text-muted shop-set-desc"><?= e((string)$set['description']) ?></p>
@@ -456,14 +457,15 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
             $setLocked = $level < (int)$set['min_level'];
             $setTooPoor = !$allOwned && $balance < $effectivePrice;
         ?>
-        <article class="card shop-set-card" id="set-<?= e((string)$setKey) ?>">
+        <article class="card shop-set-card" id="set-<?= e((string)$setKey) ?>"
+                 tabindex="-1" aria-labelledby="set-title-<?= e((string)$setKey) ?>">
           <div class="shop-set-visual" aria-hidden="true">
             <span class="shop-set-emblem"><?= e((string)$set['icon']) ?></span>
             <span class="shop-set-count"><?= $ownedCount ?>/<?= $partCount ?> Teile</span>
           </div>
           <div class="shop-set-body">
             <div class="shop-set-head">
-              <h3><?= e((string)$set['name']) ?></h3>
+              <h3 id="set-title-<?= e((string)$setKey) ?>"><?= e((string)$set['name']) ?></h3>
               <span class="badge badge-cat">Set</span>
             </div>
             <p class="text-muted shop-set-desc"><?= e((string)$set['description']) ?></p>
@@ -791,5 +793,19 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
     </div>
   </div>
 </main>
+
+<?php if (($_GET['focus'] ?? '') === 'set'): ?>
+<script id="set-focus">
+(function () {
+  // Nach Anlegen/Entfernen: Fokus auf die Set-Karte, damit Tastatur und
+  // Screenreader die Rückmeldung direkt mitbekommen.
+  var hash = window.location.hash;
+  if (!/^#set-[A-Za-z0-9_-]+$/.test(hash)) return;
+  var card = document.getElementById(hash.slice(1));
+  if (!card || !card.classList.contains('shop-set-card') || typeof card.focus !== 'function') return;
+  card.focus({ preventScroll: true });
+})();
+</script>
+<?php endif; ?>
 
 <?php page_footer(); ?>

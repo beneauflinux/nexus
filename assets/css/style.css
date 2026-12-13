@@ -2503,6 +2503,8 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
   overflow: hidden;
   padding: 18px;
 }
+/* Nach Anlegen/Entfernen wird die Karte fokussiert; der Ring zeigt, wo man ist. */
+.shop-set-card:focus { outline: 2px solid var(--accent-2); outline-offset: 3px; }
 .shop-set-card::before {
   content: "";
   position: absolute;
