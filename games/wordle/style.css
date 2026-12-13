@@ -180,8 +180,9 @@
 }
 
 @media (max-width: 480px) {
-  .wd-key { height: 42px; font-size: .82rem; }
-  .wd-key.wide { flex-basis: 54px; max-width: 54px; font-size: .66rem; }
+  .wd-keyrow { gap: 4px; }
+  .wd-key { height: 42px; font-size: .78rem; }
+  .wd-key.wide { flex-basis: 50px; max-width: 50px; font-size: .62rem; }
   .wd-tile { border-radius: 6px; }
 }
 

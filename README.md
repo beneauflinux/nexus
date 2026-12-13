@@ -391,9 +391,9 @@ Jeder Boss-Erfolg vergibt eine eigene Kosmetik: Sudoku-Titel, Flattervogel-Rahme
 Unter **Admin → 🎮 Spiele** wählst du ein Spiel aus. Bisher hat nur Wörtle Einstellungen: die Wortliste.
 
 - **Hinzufügen:** genau fünf Zeichen, nur `a–z` sowie `ä`, `ö` und `ü`. Großbuchstaben werden klein gespeichert. Duplikate, falsche Längen, Ziffern und andere Sonderzeichen lehnt die Seite ab.
-- **Entfernen:** pro Zeile ein Knopf. Mindestens ein Wort muss bleiben. Jede Änderung läuft mit CSRF und in einer Transaktion mit dem Admin-Protokoll; die letzten fünf Wortänderungen stehen direkt auf der Seite, alle im Reiter Nutzer unter „Letzte Admin-Aktionen“.
+- **Übersicht:** Die Wortliste steht als kompakte, scrollbare Kachelansicht mit Suche auf der Seite. Jedes Wort hat einen kleinen Entfernen-Knopf; mindestens ein Wort muss bleiben. Die Suche bleibt beim Hinzufügen und Entfernen erhalten. Jede Änderung läuft mit CSRF und in einer Transaktion mit dem Admin-Protokoll. Die letzten fünf Wortänderungen stehen oben vor der Liste, alle im Reiter Nutzer unter „Letzte Admin-Aktionen“.
 - **Reihenfolge:** Der Startbestand aus `includes/wordle.php` wird beim ersten Zugriff einmalig nach `wordle_words` übernommen und behält seine Reihenfolge. Neue Wörter kommen ans Ende. Danach ist die Tabelle maßgeblich; die Codeliste dient nur noch als Fallback ohne Migration.
-- **Umlaute im Spiel:** Die Tastatur hat eigene Tasten für `ä`, `ö`, `ü`; auch die physische Tastatur und Großbuchstaben funktionieren. Muster und Längenprüfung arbeiten mit `mbstring`, Umlaute zählen als ein Zeichen.
+- **Umlaute im Spiel:** Die Bildschirmtastatur folgt dem deutschen QWERTZ-Layout: `ü` rechts neben `p`, `ö` und `ä` rechts neben `l`. Auch die physische Tastatur und Großbuchstaben funktionieren. Muster und Längenprüfung arbeiten mit `mbstring`, Umlaute zählen als ein Zeichen.
 - **Feste Lösung:** Beim Rundenstart wird die Lösung im Session-Zustand gespeichert. Eine Listenänderung beeinflusst laufende Runden nicht. Das Tagesrätsel schreibt sein Wort in `wordle_daily_words` fest, damit alle Spieler desselben Tages dasselbe Wort behalten.
 - **Einrichtung:** `database/migrate-wordle-admin.sql` legt `wordle_words` und `wordle_daily_words` an (`php scripts/migrate.php`). Frische Installationen erhalten beide Tabellen über `database/database.sql`; die Wörter werden beim ersten Zugriff befüllt.
 

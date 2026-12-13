@@ -226,6 +226,24 @@ try {
         && str_contains($page['body'], 'apfel'),
         'HTTP ' . $page['code']);
 
+    $changesPos = strpos($page['body'], 'Letzte Wort-Änderungen');
+    $wordsPos = strpos($page['body'], 'Wörtle-Wortliste');
+    wa_check('Letzte Änderungen stehen vor der Wortliste',
+        $changesPos !== false && $wordsPos !== false && $changesPos < $wordsPos
+        && str_contains($page['body'], 'class="word-admin-changes"'));
+    wa_check('Wortliste ist kompakt und scrollbar',
+        str_contains($page['body'], 'class="word-admin-scroll"')
+        && str_contains($page['body'], 'class="word-admin-list"')
+        && str_contains($page['body'], 'class="word-admin-remove"')
+        && str_contains($page['body'], 'Liste scrollbar')
+        && str_contains($page['body'], 'aria-label="Wort „apfel“ entfernen"'));
+
+    $wordleJs = (string)file_get_contents(__DIR__ . '/../games/wordle/game.js');
+    wa_check('Bildschirmtastatur folgt dem deutschen QWERTZ-Layout',
+        str_contains($wordleJs, "'qwertzuiopü'.split('')")
+        && str_contains($wordleJs, "'asdfghjklöä'.split('')")
+        && !str_contains($wordleJs, "['ä', 'ö', 'ü']"));
+
     $otherPage = $clientAdmin->request('GET', '/admin/games.php?game=snake');
     wa_check('Andere Spiele zeigen noch keine Einstellungen',
         (int)$otherPage['code'] === 200
@@ -288,6 +306,7 @@ try {
     $search = $clientAdmin->request('GET', '/admin/games.php?game=wordle&q=m%C3%BCs');
     wa_check('Suche findet das Umlaut-Wort',
         str_contains($search['body'], 'müsli')
+        && str_contains($search['body'], 'name="q" value="müs"')
         && !str_contains($search['body'], '>apfel<'));
 
     echo "\nRunde mit Umlaut\n";
@@ -341,10 +360,14 @@ try {
     $remove = $clientAdmin->postForm('/admin/games.php', [
         'action' => 'wordle_remove_word',
         'word'   => 'müsli',
+        'q'      => 'mü',
     ]);
     wa_check('Wort wird entfernt',
         str_contains($remove['body'], 'Wort „müsli“ entfernt.')
         && (int)db_val('SELECT COUNT(*) FROM wordle_words WHERE word = ?', ['müsli']) === 0);
+    wa_check('Suche bleibt nach dem Entfernen erhalten',
+        str_contains($remove['body'], 'name="q" value="mü"')
+        && str_contains($remove['body'], 'Kein Wort passt zur Suche'));
     $removeLog = wa_last_log($adminId, 'wordle_word_remove');
     wa_check('Entfernen steht im Admin-Protokoll',
         $removeLog !== null

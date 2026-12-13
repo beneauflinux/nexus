@@ -27,10 +27,10 @@
 
   const LEN = 5;
   const MAX = 6;
+  // Deutsche QWERTZ-Reihen: Ü rechts neben P, Ö und Ä rechts neben L.
   const LAYOUT = [
-    'qwertzuiop'.split(''),
-    'asdfghjkl'.split(''),
-    ['ä', 'ö', 'ü'],
+    'qwertzuiopü'.split(''),
+    'asdfghjklöä'.split(''),
     ['enter'].concat('yxcvbnm'.split('')).concat(['back']),
   ];
 

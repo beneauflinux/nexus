@@ -39,10 +39,18 @@ $gameKey = (string)($selectedGame['game_key'] ?? '');
 $isWordle = $gameKey === 'wordle';
 $wordsReady = wordle_words_table_ready();
 
-/** Zurück zur Spiele-Seite mit lesbarer Meldung. */
+/** Zurück zur Spiele-Seite mit lesbarer Meldung und erhaltener Suche. */
 function admin_games_redirect(string $type, string $message): void
 {
-    redirect('admin/games.php?game=wordle&' . ($type === 'ok' ? 'ok' : 'err') . '=' . urlencode($message));
+    $query = trim(is_string($_POST['q'] ?? null) ? (string)$_POST['q'] : '');
+    if (mb_strlen($query, 'UTF-8') > 30) {
+        $query = mb_substr($query, 0, 30, 'UTF-8');
+    }
+    $url = 'admin/games.php?game=wordle&' . ($type === 'ok' ? 'ok' : 'err') . '=' . urlencode($message);
+    if ($query !== '') {
+        $url .= '&q=' . urlencode($query);
+    }
+    redirect($url);
 }
 
 // ------------------------------------------------------------------ Aktionen
@@ -140,6 +148,9 @@ if (!$sorted) {
 }
 
 $query = trim(is_string($_GET['q'] ?? null) ? (string)$_GET['q'] : '');
+if (mb_strlen($query, 'UTF-8') > 30) {
+    $query = mb_substr($query, 0, 30, 'UTF-8');
+}
 $shownWords = $query === ''
     ? $allWords
     : array_values(array_filter($allWords, static fn(string $word): bool => mb_stripos($word, $query, 0, 'UTF-8') !== false));
@@ -202,6 +213,31 @@ page_header(['title' => 'Spiele-Einstellungen – Admin – ' . APP_NAME, 'nav' 
     </div>
     <?php else: ?>
 
+    <div class="card mt-2">
+        <div class="admin-card-head word-admin-changes-head">
+            <h2><?= icon('clock', 16) ?> Letzte Wort-Änderungen</h2>
+            <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php#admin-actions') ?>">Alle Admin-Aktionen</a>
+        </div>
+        <?php if (!$recent): ?>
+        <p class="text-muted" style="padding:1rem 1.25rem; margin:0;">Noch keine Wort-Änderungen aufgezeichnet.</p>
+        <?php else: ?>
+        <ol class="word-admin-changes">
+            <?php foreach ($recent as $entry): ?>
+            <li class="word-admin-change">
+                <div class="word-admin-change-meta">
+                    <span class="badge badge-cat"><?= e(admin_log_label((string)$entry['action'])) ?></span>
+                    <span class="word-admin-change-actor">@<?= e((string)$entry['actor_username']) ?></span>
+                    <time datetime="<?= e(date('c', strtotime((string)$entry['created_at']))) ?>">
+                        <?= e(date('d.m.Y H:i', strtotime((string)$entry['created_at']))) ?>
+                    </time>
+                </div>
+                <p class="word-admin-change-detail"><?= e((string)($entry['details'] ?? '')) ?></p>
+            </li>
+            <?php endforeach; ?>
+        </ol>
+        <?php endif; ?>
+    </div>
+
     <div class="card admin-store-card mt-2" id="wordle-words">
         <div class="admin-card-head">
             <h2><?= icon('spark', 16) ?> Wörtle-Wortliste</h2>
@@ -220,6 +256,7 @@ page_header(['title' => 'Spiele-Einstellungen – Admin – ' . APP_NAME, 'nav' 
             <form method="post" action="<?= url('admin/games.php') ?>" class="admin-store-form" style="display:flex; gap:.6rem; flex-wrap:wrap; align-items:flex-end;">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="wordle_add_word">
+                <input type="hidden" name="q" value="<?= e($query) ?>">
                 <label style="display:flex; flex-direction:column; gap:.3rem; font-size:.84rem;">
                     Neues Wort
                     <input class="input" type="text" name="word" maxlength="5" required autocomplete="off"
@@ -243,71 +280,40 @@ page_header(['title' => 'Spiele-Einstellungen – Admin – ' . APP_NAME, 'nav' 
                 <?php if ($query !== ''): ?>
                 <a class="btn btn-ghost btn-sm" href="<?= url('admin/games.php?game=wordle') ?>">Zurücksetzen</a>
                 <?php endif; ?>
-                <span class="text-muted" style="font-size:.8rem;">
-                    <?= $query !== '' ? nf(count($shownWords)) . ' Treffer' : 'Alle Wörter' ?>
+                <span id="wordle-list-hint" class="text-muted" style="font-size:.8rem;">
+                    <?= $query !== ''
+                        ? nf(count($shownWords)) . ' von ' . nf(count($allWords)) . ' Treffern'
+                        : nf(count($allWords)) . ' Wörter · Liste scrollbar' ?>
                 </span>
             </form>
         </div>
 
         <?php if (!$shownWords): ?>
-        <p class="text-muted" style="padding:1rem 1.25rem;">Kein Wort passt zur Suche.</p>
+        <p class="text-muted word-admin-empty">Kein Wort passt zur Suche.</p>
         <?php else: ?>
-        <div class="table-scroll" style="padding:1rem 1.25rem 1.25rem;">
-            <table class="lb-table admin-table">
-                <thead>
-                    <tr><th>Wort</th><th>Länge</th><th>Aktion</th></tr>
-                </thead>
-                <tbody>
+        <form method="post" action="<?= url('admin/games.php') ?>" class="word-admin-remove-form">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="wordle_remove_word">
+            <input type="hidden" name="q" value="<?= e($query) ?>">
+            <div class="word-admin-scroll" role="region" aria-label="Wörtle-Wortliste"
+                 aria-describedby="wordle-list-hint" tabindex="0">
+                <ul class="word-admin-list">
                     <?php foreach ($shownWords as $word): ?>
-                    <tr>
-                        <td><strong><?= e($word) ?></strong></td>
-                        <td><?= mb_strlen($word, 'UTF-8') ?></td>
-                        <td>
-                            <?php if ($wordsReady): ?>
-                            <form method="post" action="<?= url('admin/games.php') ?>" class="admin-store-form">
-                                <?= csrf_field() ?>
-                                <input type="hidden" name="action" value="wordle_remove_word">
-                                <input type="hidden" name="word" value="<?= e($word) ?>">
-                                <button class="btn btn-ghost btn-sm" type="submit"
-                                        <?= count($allWords) <= 1 ? 'disabled' : '' ?>>
-                                    Entfernen
-                                </button>
-                            </form>
-                            <?php else: ?>
-                            <span class="text-muted">–</span>
-                            <?php endif; ?>
-                        </td>
-                    </tr>
+                    <li class="word-admin-item">
+                        <strong><?= e($word) ?></strong>
+                        <?php if ($wordsReady): ?>
+                        <button class="word-admin-remove" type="submit" name="word" value="<?= e($word) ?>"
+                                aria-label="Wort „<?= e($word) ?>“ entfernen"
+                                title="Wort „<?= e($word) ?>“ entfernen"
+                                <?= count($allWords) <= 1 ? 'disabled' : '' ?>>
+                            <?= icon('close', 13) ?>
+                        </button>
+                        <?php endif; ?>
+                    </li>
                     <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
-        <?php endif; ?>
-    </div>
-
-    <div class="card mt-2">
-        <div class="admin-card-head">
-            <h2><?= icon('clock', 16) ?> Letzte Wort-Änderungen</h2>
-            <a class="btn btn-ghost btn-sm" href="<?= url('admin/users.php#admin-actions') ?>">Alle Admin-Aktionen</a>
-        </div>
-        <?php if (!$recent): ?>
-        <p class="text-muted" style="padding:1rem 1.25rem; margin:0;">Noch keine Wort-Änderungen aufgezeichnet.</p>
-        <?php else: ?>
-        <div class="table-scroll">
-            <table class="lb-table admin-table">
-                <thead><tr><th>Zeit</th><th>Admin</th><th>Aktion</th><th>Details</th></tr></thead>
-                <tbody>
-                    <?php foreach ($recent as $entry): ?>
-                    <tr>
-                        <td><?= e(date('d.m.Y H:i', strtotime((string)$entry['created_at']))) ?></td>
-                        <td>@<?= e((string)$entry['actor_username']) ?></td>
-                        <td><span class="badge badge-cat"><?= e(admin_log_label((string)$entry['action'])) ?></span></td>
-                        <td><?= e((string)($entry['details'] ?? '')) ?></td>
-                    </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
+                </ul>
+            </div>
+        </form>
         <?php endif; ?>
     </div>
     <?php endif; ?>
