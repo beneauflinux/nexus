@@ -819,6 +819,8 @@ try {
         && $nightCardAfterEquip !== ''
         && str_contains($nightCardAfterEquip, 'Angelegt')
         && str_contains($equipPost['body'], 'id="set-focus"')
+        && str_contains($equipPost['body'], 'id="shop-flash"')
+        && str_contains($nightCardAfterEquip, 'aria-describedby="shop-flash"')
         && !str_contains($nightCardAfterEquip, 'Set anlegen'));
 
     st_check('Shop-Tab zeigt Spiel-Abschnitte, Sets und verdiente Looks',
@@ -875,6 +877,7 @@ try {
         && $nightCardAfterRemove !== ''
         && str_contains($nightCardAfterRemove, 'Set anlegen')
         && str_contains($unequipPost['body'], 'id="set-focus"')
+        && str_contains($nightCardAfterRemove, 'aria-describedby="shop-flash"')
         && !str_contains($nightCardAfterRemove, 'shop-set-state')
         && !str_contains($nightCardAfterRemove, 'unequip_set')
         && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot LIKE "flappy.%"', [$lookUser['id']]) === 0);

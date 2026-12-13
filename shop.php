@@ -135,6 +135,8 @@ $hintCount = store_consumable_quantity($userId, 'hint');
 
 $tab = (string)($_GET['tab'] ?? 'style');
 if (!in_array($tab, ['style', 'looks', 'hints', 'games', 'boss'], true)) $tab = 'style';
+// Nach einer Set-Aktion setzt ein Skript den Fokus auf die Karte.
+$focusSet = ($_GET['focus'] ?? '') === 'set';
 
 // Aus der Tages-Challenge heraus zum passenden Spiel zurückleiten.
 $returnDaily = '';
@@ -230,8 +232,8 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
 
 <main>
   <div class="container section">
-    <?php if ($notice): ?><div class="alert alert-success" role="status"><?= icon('check', 15) ?> <?= e($notice) ?></div><?php endif; ?>
-    <?php if ($error): ?><div class="alert alert-error" role="alert"><?= icon('alert', 15) ?> <?= e($error) ?></div><?php endif; ?>
+    <?php if ($notice): ?><div class="alert alert-success" id="shop-flash" role="status"><?= icon('check', 15) ?> <?= e($notice) ?></div><?php endif; ?>
+    <?php if ($error): ?><div class="alert alert-error" id="shop-flash" role="alert"><?= icon('alert', 15) ?> <?= e($error) ?></div><?php endif; ?>
 
     <div class="shop-hero">
       <div>
@@ -303,7 +305,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
             $visualKey = str_starts_with((string)$setKey, 'set_') ? substr((string)$setKey, 4) : (string)$setKey;
         ?>
         <article class="card shop-set-card shop-set-<?= e($visualKey) ?>" id="set-<?= e((string)$setKey) ?>"
-                 tabindex="-1" aria-labelledby="set-title-<?= e((string)$setKey) ?>">
+                 tabindex="-1" aria-labelledby="set-title-<?= e((string)$setKey) ?>"<?= $focusSet && ($notice !== '' || $error !== '') ? ' aria-describedby="shop-flash"' : '' ?>>
           <div class="shop-set-visual" aria-hidden="true">
             <span class="shop-set-emblem"><?= e((string)$set['icon']) ?></span>
             <span class="shop-set-pieces">
@@ -458,7 +460,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
             $setTooPoor = !$allOwned && $balance < $effectivePrice;
         ?>
         <article class="card shop-set-card" id="set-<?= e((string)$setKey) ?>"
-                 tabindex="-1" aria-labelledby="set-title-<?= e((string)$setKey) ?>">
+                 tabindex="-1" aria-labelledby="set-title-<?= e((string)$setKey) ?>"<?= $focusSet && ($notice !== '' || $error !== '') ? ' aria-describedby="shop-flash"' : '' ?>>
           <div class="shop-set-visual" aria-hidden="true">
             <span class="shop-set-emblem"><?= e((string)$set['icon']) ?></span>
             <span class="shop-set-count"><?= $ownedCount ?>/<?= $partCount ?> Teile</span>
@@ -794,7 +796,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
   </div>
 </main>
 
-<?php if (($_GET['focus'] ?? '') === 'set'): ?>
+<?php if ($focusSet): ?>
 <script id="set-focus">
 (function () {
   // Nach Anlegen/Entfernen: Fokus auf die Set-Karte, damit Tastatur und
@@ -804,6 +806,12 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
   var card = document.getElementById(hash.slice(1));
   if (!card || !card.classList.contains('shop-set-card') || typeof card.focus !== 'function') return;
   card.focus({ preventScroll: true });
+  // Marker entfernen: Ein Neuladen soll den Fokus nicht erneut setzen.
+  try {
+    var url = new URL(window.location.href);
+    url.searchParams.delete('focus');
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  } catch (e) {}
 })();
 </script>
 <?php endif; ?>
