@@ -229,8 +229,7 @@ try {
     $changesPos = strpos($page['body'], 'Letzte Wort-Änderungen');
     $wordsPos = strpos($page['body'], 'Wörtle-Wortliste');
     wa_check('Letzte Änderungen stehen vor der Wortliste',
-        $changesPos !== false && $wordsPos !== false && $changesPos < $wordsPos
-        && str_contains($page['body'], 'class="word-admin-changes"'));
+        $changesPos !== false && $wordsPos !== false && $changesPos < $wordsPos);
     wa_check('Wortliste ist kompakt und scrollbar',
         str_contains($page['body'], 'class="word-admin-scroll"')
         && str_contains($page['body'], 'class="word-admin-list"')
@@ -260,8 +259,13 @@ try {
     wa_check('Bestätigung nennt das neue Wort',
         str_contains($upsert['body'], 'Wort „müsli“ hinzugefügt.')
         && str_contains($upsert['body'], 'müsli'));
+    $pageAfterAdd = $clientAdmin->request('GET', '/admin/games.php?game=wordle');
     wa_check('Wortliste-Seite zeigt das neue Wort',
-        str_contains($clientAdmin->request('GET', '/admin/games.php?game=wordle')['body'], 'müsli'));
+        str_contains($pageAfterAdd['body'], 'müsli'));
+    wa_check('Letzte Änderung erscheint als kompakte Liste',
+        str_contains($pageAfterAdd['body'], 'class="word-admin-changes"')
+        && str_contains($pageAfterAdd['body'], 'Wörtle-Wort hinzugefügt')
+        && str_contains($pageAfterAdd['body'], 'Wort „müsli“ hinzugefügt'));
 
     $addLog = wa_last_log($adminId, 'wordle_word_add');
     wa_check('Hinzufügen steht im Admin-Protokoll',
