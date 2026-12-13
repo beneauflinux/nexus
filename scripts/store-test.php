@@ -815,22 +815,49 @@ try {
     foreach ($pageMap as $gameKey => $path) {
         $html = $lookClient->request('GET', $path)['body'];
         if (!str_contains($html, 'data-look-game="' . $gameKey . '"')) $missingAttrs[] = $gameKey;
-        // Echte Erklärung: Karte mit der Überschrift "So funktioniert's" und
-        // mindestens drei Regeln. Ein beliebiges <aside> genügt nicht.
+        // Echte Erklärung: sichtbare Karte mit der Überschrift "So funktioniert's"
+        // und mindestens drei Regeln mit echtem Text. Ein beliebiges <aside>,
+        // eine leere Liste oder eine versteckte Karte genügt nicht.
         $hasHelp = false;
-        if (preg_match_all('#<aside\b[^>]*>(.*?)</aside>#si', $html, $asides)) {
-            foreach ($asides[1] as $helpBlock) {
-                if (preg_match('#<h2\b[^>]*>\s*So funktioniert\'s#i', $helpBlock)
-                    && preg_match_all('#<li\b#i', $helpBlock) >= 3) {
-                    $hasHelp = true;
-                    break;
+        if (preg_match_all('#<aside\b([^>]*)>(.*?)</aside>#si', $html, $asides, PREG_SET_ORDER)) {
+            foreach ($asides as $aside) {
+                if (preg_match('#\bhidden\b|aria-hidden\s*=\s*["\']?true|display\s*:\s*none#i', $aside[1])) continue;
+
+                $helpHtml = $aside[2];
+                // Die Seitenleiste enthält oft mehrere Karten (z. B. Sitzung,
+                // Züge). Erst die passende Überschrift suchen, dann nur die
+                // Regeln darunter zählen.
+                $helpStart = null;
+                if (preg_match_all('#<h2\b[^>]*>(.*?)</h2>#si', $helpHtml, $headings, PREG_OFFSET_CAPTURE)) {
+                    foreach ($headings[1] as $i => $heading) {
+                        $helpTitle = trim(html_entity_decode(strip_tags($heading[0]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                        if ($helpTitle === "So funktioniert's") {
+                            $helpStart = $headings[0][$i][1];
+                            break;
+                        }
+                    }
                 }
+                if ($helpStart === null) continue;
+
+                preg_match_all('#<li\b[^>]*>(.*?)</li>#si', substr($helpHtml, $helpStart), $items);
+                $rules = array_map(
+                    static fn(string $item): string => trim(html_entity_decode(strip_tags($item), ENT_QUOTES | ENT_HTML5, 'UTF-8')),
+                    $items[1]
+                );
+                if (count($rules) < 3) continue;
+                foreach ($rules as $rule) {
+                    if (mb_strlen($rule) < 20) continue 2;
+                }
+                if (mb_strlen(implode(' ', $rules)) < 150) continue;
+
+                $hasHelp = true;
+                break;
             }
         }
         if (!$hasHelp) $missingHelp[] = $gameKey;
     }
     st_check('Alle 16 Spielseiten tragen das Look-Attribut', $missingAttrs === [], implode(', ', $missingAttrs));
-    st_check('Jede Spielseite erklärt "So funktioniert\'s" mit mindestens drei Regeln',
+    st_check('Jede Spielseite erklärt "So funktioniert\'s" mit mindestens drei sichtbaren Regeln',
         $missingHelp === [], implode(', ', $missingHelp));
 
     // Gäste sehen den Looks-Link auf allen frei zugänglichen Spielseiten.
