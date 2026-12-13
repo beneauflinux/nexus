@@ -71,6 +71,8 @@ function sf_card_state(ChromeCdp $cdp, string $setKey): array
         . '   name: label ? label.textContent.replace(/\s+/g, " ").trim() : null,'
         . '   state: (function (el) { return el ? el.textContent.replace(/\s+/g, " ").trim() : null; })(card.querySelector(".shop-set-state")),'
         . '   button: (function (el) { return el ? el.textContent.replace(/\s+/g, " ").trim() : null; })(card.querySelector(".shop-set-actions button")),'
+        . '   focusRing: (function () { var s = getComputedStyle(card);'
+        . '     return s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0; })(),'
         . '   hasFocusScript: !!document.getElementById("set-focus"),'
         . '   markerGone: location.search.indexOf("focus=set") === -1'
         . ' };'
@@ -79,19 +81,58 @@ function sf_card_state(ChromeCdp $cdp, string $setKey): array
     return is_array($state) ? $state : [];
 }
 
-/** Klickt den einzigen Aktionsknopf der Karte. */
-function sf_click_action(ChromeCdp $cdp, string $setKey): string
+/** Fokussiert den Aktionsknopf und aktiviert ihn per Enter-Taste. */
+function sf_press_action(ChromeCdp $cdp, string $setKey): string
 {
     $id = json_encode('set-' . $setKey);
-    $result = $cdp->evaluate(
+    $focused = $cdp->evaluate(
         '(function () {'
         . ' var card = document.getElementById(' . $id . ');'
         . ' var button = card ? card.querySelector(".shop-set-actions button[type=submit]") : null;'
         . ' if (!button) return "kein Knopf";'
-        . ' button.click(); return "ok";'
+        . ' button.focus();'
+        . ' return document.activeElement === button ? "ok" : "nicht fokussiert";'
         . '})()'
     );
-    return is_string($result) ? $result : 'kein Ergebnis';
+    if ($focused !== 'ok') return is_string($focused) ? $focused : 'kein Ergebnis';
+    // text setzen: Erst damit löst Chrome die Standardaktion des Knopfs aus.
+    $key = [
+        'key' => 'Enter', 'code' => 'Enter',
+        'windowsVirtualKeyCode' => 13, 'nativeVirtualKeyCode' => 13,
+        'text' => "\r", 'unmodifiedText' => "\r",
+    ];
+    $cdp->call('Input.dispatchKeyEvent', ['type' => 'keyDown'] + $key);
+    $cdp->call('Input.dispatchKeyEvent', ['type' => 'keyUp'] + $key);
+    return 'ok';
+}
+
+/**
+ * Liest die Set-Karte aus dem Accessibility-Baum von Chrome.
+ * Das ist die Sicht, die ein Screenreader bekommt: Rolle, Name, Beschreibung
+ * und Fokuszustand.
+ */
+function sf_ax_card(ChromeCdp $cdp, string $setName): array
+{
+    $tree = $cdp->call('Accessibility.getFullAXTree');
+    $nodes = is_array($tree['nodes'] ?? null) ? $tree['nodes'] : [];
+    foreach ($nodes as $node) {
+        if (($node['role']['value'] ?? '') !== 'article') continue;
+        if (($node['name']['value'] ?? '') !== $setName) continue;
+        $properties = [];
+        foreach (($node['properties'] ?? []) as $property) {
+            if (isset($property['name'])) {
+                $properties[(string)$property['name']] = $property['value']['value'] ?? null;
+            }
+        }
+        return [
+            'found' => true,
+            'name' => (string)($node['name']['value'] ?? ''),
+            'description' => (string)($node['description']['value'] ?? ''),
+            'focused' => !empty($properties['focused']),
+            'ignored' => !empty($node['ignored']),
+        ];
+    }
+    return ['found' => false];
 }
 
 $userId = 0;
@@ -157,6 +198,9 @@ try {
     @unlink($log);
     $proc = chrome_test_start($chrome, $port, $profile, $log);
     $cdp = new ChromeCdp(chrome_test_target($port, $log));
+    // Ohne Vordergrund-Tab bleibt document.hasFocus() falsch; dann greift
+    // :focus nicht und der Fokusring wäre im Test nie sichtbar.
+    $cdp->call('Page.bringToFront');
 
     $cdp->navigate($baseUrl . '/login.php', '/login.php');
     $login = $cdp->evaluate(
@@ -188,7 +232,7 @@ try {
         json_encode($plain));
 
     echo "\nSet anlegen\n";
-    sf_check('Anlegen-Knopf ist im Browser bedienbar', sf_click_action($cdp, $setKey) === 'ok');
+    sf_check('Anlegen-Knopf reagiert auf die Enter-Taste', sf_press_action($cdp, $setKey) === 'ok');
     $equipped = chrome_test_wait(
         $cdp,
         '(function () {'
@@ -208,6 +252,15 @@ try {
         ($state['activeIsCard'] ?? false) === true && ($state['activeTag'] ?? '') === 'ARTICLE'
         && ($state['name'] ?? '') === $setName,
         json_encode($state));
+    $ax = sf_ax_card($cdp, $setName);
+    sf_check('Screenreader-Baum führt die Karte als fokussiert',
+        ($ax['found'] ?? false) === true && ($ax['focused'] ?? false) === true && ($ax['ignored'] ?? true) === false,
+        json_encode($ax));
+    sf_check('Screenreader-Baum liefert die Anlegen-Meldung als Beschreibung',
+        ($ax['description'] ?? '') === $setName . ' angelegt.' && ($ax['name'] ?? '') === $setName,
+        json_encode($ax));
+    sf_check('Fokusring ist nach dem Anlegen sichtbar', ($state['focusRing'] ?? false) === true,
+        json_encode($state));
     sf_check('Anlegen-Meldung kommt als Beschreibung an',
         ($state['describedby'] ?? '') === 'shop-flash'
         && ($state['description'] ?? '') === $setName . ' angelegt.',
@@ -221,7 +274,7 @@ try {
         json_encode($state));
 
     echo "\nSet entfernen\n";
-    sf_check('Entfernen-Knopf ist im Browser bedienbar', sf_click_action($cdp, $setKey) === 'ok');
+    sf_check('Entfernen-Knopf reagiert auf die Enter-Taste', sf_press_action($cdp, $setKey) === 'ok');
     $removed = chrome_test_wait(
         $cdp,
         '(function () {'
@@ -241,6 +294,15 @@ try {
         ($state['activeIsCard'] ?? false) === true
         && ($state['describedby'] ?? '') === 'shop-flash'
         && ($state['description'] ?? '') === $setName . ' abgelegt.',
+        json_encode($state));
+    $ax = sf_ax_card($cdp, $setName);
+    sf_check('Screenreader-Baum führt die Karte nach dem Entfernen als fokussiert',
+        ($ax['found'] ?? false) === true && ($ax['focused'] ?? false) === true && ($ax['ignored'] ?? true) === false,
+        json_encode($ax));
+    sf_check('Screenreader-Baum liefert die Entfernen-Meldung als Beschreibung',
+        ($ax['description'] ?? '') === $setName . ' abgelegt.' && ($ax['name'] ?? '') === $setName,
+        json_encode($ax));
+    sf_check('Fokusring ist nach dem Entfernen sichtbar', ($state['focusRing'] ?? false) === true,
         json_encode($state));
     sf_check('Karte bietet danach wieder „Set anlegen“',
         ($state['state'] ?? null) === null
