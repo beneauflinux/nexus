@@ -51,7 +51,7 @@ function sf_skip(string $label, string $reason): void
 }
 
 /** Liest Fokus, Beschreibung und Zustand der Set-Karte. */
-function sf_card_state(ChromeCdp $cdp, string $setKey): array
+function sf_card_state(ChromeCdp $cdp, string $setKey, string $container): array
 {
     $id = json_encode('set-' . $setKey);
     $script = '(function () {'
@@ -78,6 +78,8 @@ function sf_card_state(ChromeCdp $cdp, string $setKey): array
         . '   focusRing: (function () { var s = getComputedStyle(card);'
         . '     return s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0; })(),'
         . '   hasFocusScript: !!document.getElementById("set-focus"),'
+        . '   inTemplate: !!card.closest(' . json_encode($container) . '),'
+        . '   uniqueId: document.querySelectorAll("[id=\\"" + card.id + "\\"]").length === 1,'
         . '   markerGone: location.search.indexOf("focus=set") === -1'
         . ' };'
         . '})()';
@@ -181,18 +183,24 @@ function sf_equipped_parts(int $userId, array $slots): int
 }
 
 /** Eine Set-Karte prüfen: normal laden, per Enter anlegen und entfernen. */
-function sf_check_set(ChromeCdp $cdp, string $baseUrl, string $setKey, string $setName, string $path): void
+function sf_check_set(ChromeCdp $cdp, string $baseUrl, string $setKey, string $setName, string $path, string $container): void
 {
     // Ohne Fragment laden: Sonst springt Chrome schon beim Laden zum Ziel.
     $cdp->navigate($baseUrl . $path, '/shop.php');
 
     echo "\n{$setName}: normaler Seitenaufruf\n";
-    $plain = sf_card_state($cdp, $setKey);
+    $plain = sf_card_state($cdp, $setKey, $container);
     sf_check($setName . ': Karte ist ohne Aktion nicht fokussiert',
         empty($plain['missing']) && ($plain['activeIsCard'] ?? true) === false,
         json_encode($plain));
     sf_check($setName . ': Ohne Marker wird kein Fokus-Skript ausgegeben',
         ($plain['hasFocusScript'] ?? true) === false,
+        json_encode($plain));
+    sf_check($setName . ': Karte sitzt im erwarteten Bereich ' . $container,
+        ($plain['inTemplate'] ?? false) === true,
+        json_encode($plain));
+    sf_check($setName . ': Karten-ID ist auf der Seite eindeutig',
+        ($plain['uniqueId'] ?? false) === true,
         json_encode($plain));
 
     echo "\n{$setName}: anlegen\n";
@@ -200,10 +208,10 @@ function sf_check_set(ChromeCdp $cdp, string $baseUrl, string $setKey, string $s
         sf_press_action($cdp, $setKey) === 'ok');
     sf_check($setName . ': Nach dem Anlegen hat die Set-Karte den Fokus',
         sf_wait_change($cdp, $setKey, $setName, 'angelegt.'));
-    $state = sf_card_state($cdp, $setKey);
+    $state = sf_card_state($cdp, $setKey, $container);
     sf_check($setName . ': Fokussiert ist die richtige Karte',
         ($state['activeIsCard'] ?? false) === true && ($state['activeTag'] ?? '') === 'ARTICLE'
-        && ($state['name'] ?? '') === $setName,
+        && ($state['name'] ?? '') === $setName && ($state['tabindex'] ?? '') === '-1',
         json_encode($state));
     $ax = sf_ax_card($cdp, $setName);
     sf_check($setName . ': Screenreader-Baum führt die Karte als fokussiert',
@@ -231,7 +239,7 @@ function sf_check_set(ChromeCdp $cdp, string $baseUrl, string $setKey, string $s
         sf_press_action($cdp, $setKey) === 'ok');
     sf_check($setName . ': Nach dem Entfernen hat die Set-Karte den Fokus',
         sf_wait_change($cdp, $setKey, $setName, 'abgelegt.'));
-    $state = sf_card_state($cdp, $setKey);
+    $state = sf_card_state($cdp, $setKey, $container);
     sf_check($setName . ': Entfernen-Meldung kommt als Beschreibung an',
         ($state['activeIsCard'] ?? false) === true
         && ($state['describedby'] ?? '') === 'shop-flash'
@@ -264,8 +272,8 @@ try {
     $baseUrl = rtrim((string)($argv[1] ?? (getenv('NEXUS_BASE_URL') ?: 'http://127.0.0.1:8080')), '/');
     // Zwei Karten, zwei Vorlagen: Spiel-Set im Looks-Tab, globales Set im Stil-Tab.
     $scenarios = [
-        'set_flappy_night' => '/shop.php?tab=looks&game=flappy',
-        'set_copper' => '/shop.php?tab=style',
+        'set_flappy_night' => ['path' => '/shop.php?tab=looks&game=flappy', 'container' => '.looks-game'],
+        'set_copper' => ['path' => '/shop.php?tab=style', 'container' => '.shop-sets'],
     ];
     $sets = [];
     foreach (array_keys($scenarios) as $setKey) {
@@ -351,7 +359,10 @@ try {
     ));
 
     foreach ($sets as $setKey => $set) {
-        sf_check_set($cdp, $baseUrl, $setKey, (string)$set['name'], $scenarios[$setKey]);
+        sf_check_set(
+            $cdp, $baseUrl, $setKey, (string)$set['name'],
+            $scenarios[$setKey]['path'], $scenarios[$setKey]['container']
+        );
         $stored = sf_equipped_parts($userId, sf_set_slots($set));
         sf_check($set['name'] . ': Server hat alle Teile abgelegt', $stored === 0, 'Slots=' . $stored);
     }
