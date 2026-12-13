@@ -231,7 +231,10 @@
 /* Kurzform des Modus (Handy) bzw. Langform (Seitenspalte) */
 .gp-memory .gp-mode-short { display: none; }
 
-@media (min-width: 920px) {
+/* Erst ab 1120 px: Darunter gibt die äußere Spalte 280 px an die Erklärung
+   ab. Würde die HUD-Spalte hier schon greifen, schrumpfte das Brett auf rund
+   250 px (bei 920–1050 px) – schmaler als die Erklärung selbst. */
+@media (min-width: 1120px) {
   .gp-memory .gp-memory-layout {
     grid-template-columns: minmax(0, 1fr) 250px;
     grid-template-areas: "board hud" "board foot";
@@ -257,7 +260,7 @@
   .gp-memory .gp-mode-full { display: inline; }
 }
 
-@media (max-width: 919px) {
+@media (max-width: 1119px) {
   .gp-memory .gp-mode-full { display: none; }
   .gp-memory .gp-mode-short { display: inline; }
 }

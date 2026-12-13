@@ -804,12 +804,27 @@ try {
     // Spiele werden automatisch mitgeprüft. game_path() löst abweichende
     // Ordnernamen auf (z. B. g2048 → games/2048/).
     $pageMap = [];
-    $gameKeys = dbq('SELECT game_key FROM games WHERE is_active = 1 ORDER BY sort_order, game_key')
-        ->fetchAll(PDO::FETCH_COLUMN);
-    foreach ($gameKeys as $gameKey) {
-        $pageMap[(string)$gameKey] = '/' . game_path((string)$gameKey) . 'index.php';
+    $premiumGames = [];
+    $gameRows = dbq('SELECT game_key, is_premium FROM games WHERE is_active = 1 ORDER BY sort_order, game_key')
+        ->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($gameRows as $gameRow) {
+        $gameKey = (string)$gameRow['game_key'];
+        $pageMap[$gameKey] = '/' . game_path($gameKey) . 'index.php';
+        if ((int)$gameRow['is_premium'] === 1) $premiumGames[$gameKey] = true;
     }
-    st_check('Die Spieleliste für den Seitentest kommt aus der Datenbank', $pageMap !== [], (string)count($pageMap));
+
+    // Gegenprobe gegen die Ordnernamen: Die Datenbankliste darf weder schrumpfen
+    // noch eine Spielseite übersehen oder doppelt auf sie zeigen.
+    $pageDirs = [];
+    foreach (glob(__DIR__ . '/../games/*/index.php') ?: [] as $gameFile) {
+        $pageDirs[] = basename(dirname($gameFile));
+    }
+    $mappedDirs = array_map(static fn(string $path): string => basename(dirname($path)), $pageMap);
+    sort($pageDirs);
+    sort($mappedDirs);
+    st_check('Die Spieleliste aus der Datenbank deckt alle Spielseiten ab',
+        $pageMap !== [] && $pageDirs === $mappedDirs,
+        count($pageDirs) . ' Ordner, ' . count($mappedDirs) . ' Einträge');
     $missingAttrs = [];
     $missingHelp = [];
     foreach ($pageMap as $gameKey => $path) {
@@ -864,7 +879,7 @@ try {
     $guestLookClient = new StoreClient($baseUrl);
     $missingGuestLinks = [];
     foreach ($pageMap as $gameKey => $path) {
-        if ($gameKey === 'flappy') continue; // Premium-Paywall zeigt keinen Spiel-Shell.
+        if (isset($premiumGames[$gameKey])) continue; // Premium-Paywall zeigt keinen Spiel-Shell.
         $html = $guestLookClient->request('GET', $path)['body'];
         if (!str_contains($html, 'class="game-looks-bar"')) $missingGuestLinks[] = $gameKey;
     }
