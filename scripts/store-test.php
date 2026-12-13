@@ -800,16 +800,16 @@ try {
         && str_contains($sudokuHtml, 'data-look-tone="light"')
         && str_contains($sudokuHtml, '--look-board-bg:#f5f0e1')
         && str_contains($sudokuHtml, 'assets/css/game-looks.css'));
-    $pageMap = [
-        'flappy' => '/games/flappy/index.php', 'snake' => '/games/snake/index.php',
-        'stack' => '/games/stack/index.php', 'sudoku' => '/games/sudoku/index.php',
-        'g2048' => '/games/2048/index.php', 'blockblast' => '/games/block-blast/index.php',
-        'blockfill' => '/games/blockfill/index.php', 'maze' => '/games/labyrinth/index.php',
-        'meowdoku' => '/games/meowdoku/index.php', 'connect-tracks' => '/games/connect-tracks/index.php',
-        'chess' => '/games/chess/index.php', 'connect-four' => '/games/connect-four/index.php',
-        'reversi' => '/games/reversi/index.php', 'memory' => '/games/memory/index.php',
-        'tic-tac-toe' => '/games/tic-tac-toe/index.php', 'wordle' => '/games/wordle/index.php',
-    ];
+    // Spieleliste aus der games-Tabelle statt aus einer festen Liste: neue
+    // Spiele werden automatisch mitgeprüft. game_path() löst abweichende
+    // Ordnernamen auf (z. B. g2048 → games/2048/).
+    $pageMap = [];
+    $gameKeys = dbq('SELECT game_key FROM games WHERE is_active = 1 ORDER BY sort_order, game_key')
+        ->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($gameKeys as $gameKey) {
+        $pageMap[(string)$gameKey] = '/' . game_path((string)$gameKey) . 'index.php';
+    }
+    st_check('Die Spieleliste für den Seitentest kommt aus der Datenbank', $pageMap !== [], (string)count($pageMap));
     $missingAttrs = [];
     $missingHelp = [];
     foreach ($pageMap as $gameKey => $path) {
@@ -856,7 +856,7 @@ try {
         }
         if (!$hasHelp) $missingHelp[] = $gameKey;
     }
-    st_check('Alle 16 Spielseiten tragen das Look-Attribut', $missingAttrs === [], implode(', ', $missingAttrs));
+    st_check('Alle ' . count($pageMap) . ' Spielseiten tragen das Look-Attribut', $missingAttrs === [], implode(', ', $missingAttrs));
     st_check('Jede Spielseite erklärt "So funktioniert\'s" mit mindestens drei sichtbaren Regeln',
         $missingHelp === [], implode(', ', $missingHelp));
 

@@ -454,7 +454,8 @@
 .mem-rules { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: .9rem; }
 .mem-tip { margin: 14px 0 0; color: var(--muted); font-size: .85rem; }
 
-@media (min-width: 1120px) {
+/* Gleiche Breite wie Flattervogel: ab 900 px steht die Erklärung rechts. */
+@media (min-width: 900px) {
   .gp-memory {
     max-width: 1200px;
     display: grid;
