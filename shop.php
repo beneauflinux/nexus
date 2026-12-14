@@ -812,6 +812,58 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
 })();
 </script>
 
+<script id="shop-target-script">
+(function () {
+  // Sprung aus einem Erfolg oder aus der Belohnungsliste: Die Zielkarte
+  // bekommt kurz einen Ring, damit man den Look in langen Rastern sofort
+  // findet. Ohne Skript springt der Browser weiterhin nur zum Anker.
+  var HIGHLIGHT_MS = 2400;
+  var marked = null;
+  var timer = 0;
+
+  function unmark() {
+    if (!marked) return;
+    marked.classList.remove('is-target');
+    marked = null;
+  }
+
+  function targetId(hash) {
+    var raw = String(hash || '');
+    if (raw.indexOf('#item-') !== 0) return '';
+    try { return decodeURIComponent(raw.slice(1)); } catch (e) { return ''; }
+  }
+
+  function mark(hash) {
+    var id = targetId(hash);
+    if (id === '') return;
+    var card = document.getElementById(id);
+    if (!card) return;
+    if (!card.classList.contains('looks-card')
+      && !card.classList.contains('shop-card')
+      && !card.classList.contains('shop-reward-card')) return;
+    unmark();
+    marked = card;
+    // Gleiche Karte erneut anspringen: Animation neu starten.
+    void card.offsetWidth;
+    card.classList.add('is-target');
+    window.clearTimeout(timer);
+    timer = window.setTimeout(unmark, HIGHLIGHT_MS + 400);
+    // Sofort springen statt weich scrollen: Der Ring soll sichtbar sein,
+    // sobald die Karte im Bild ist. scroll-margin-top hält den Kopf frei.
+    if (typeof card.scrollIntoView === 'function') {
+      var root = document.documentElement;
+      var previous = root.style.scrollBehavior;
+      root.style.scrollBehavior = 'auto';
+      card.scrollIntoView({ block: 'center', inline: 'nearest' });
+      root.style.scrollBehavior = previous;
+    }
+  }
+
+  mark(window.location.hash);
+  window.addEventListener('hashchange', function () { mark(window.location.hash); });
+})();
+</script>
+
 <?php if ($focusSet): ?>
 <script id="set-focus">
 (function () {

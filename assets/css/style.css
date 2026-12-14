@@ -2716,6 +2716,19 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .shop-reward-body p { flex: 1; margin: 0; font-size: 0.78rem; }
 .shop-reward-locked { color: var(--muted); font-size: 0.72rem; }
 
+/* Sprung aus einem Erfolg: der Ziel-Look bekommt kurz einen Ring. So findet
+   man ihn zwischen vielen Karten sofort, ohne den Rest der Seite zu ändern. */
+.looks-card, .shop-card, .shop-reward-card { scroll-margin-top: calc(var(--nav-h) + 16px); }
+@keyframes shop-target-mark {
+  0%   { box-shadow: 0 0 0 3px rgba(240, 180, 91, 0.9), 0 0 30px rgba(240, 180, 91, 0.38); }
+  70%  { box-shadow: 0 0 0 3px rgba(240, 180, 91, 0.7), 0 0 22px rgba(240, 180, 91, 0.26); }
+  100% { box-shadow: 0 0 0 0 rgba(240, 180, 91, 0); }
+}
+.is-target { outline: 3px solid var(--amber); outline-offset: 3px; animation: shop-target-mark 2.4s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .is-target { animation: none; box-shadow: 0 0 0 3px rgba(240, 180, 91, 0.7); }
+}
+
 @media (max-width: 760px) {
   .shop-set-grid { grid-template-columns: 1fr; }
   .shop-set-card { grid-template-columns: 1fr; gap: 14px; padding: 16px; }
