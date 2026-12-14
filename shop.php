@@ -114,7 +114,8 @@ if (!empty($_SESSION['store_flash'])) {
 }
 
 $owned = store_owned($userId);
-$earnedCosmetics = store_earned_cosmetics();
+// Alle nicht käuflichen Belohnungen: Profil-Extras und verdiente Spiel-Looks.
+$earnedCosmetics = store_all_earned_cosmetics();
 $catalog = store_all_catalog();
 // Admin-deaktivierte Artikel verschwinden aus dem Verkauf, bleiben aber für
 // Besitzer sichtbar und nutzbar.
@@ -149,7 +150,12 @@ $sets = store_active_sets();
 
 // Spiel-Looks: nur aktive Spiele, getrennt nach Set, Einzelteilen und
 // verdienten Belohnungen. Der globale Style-Tab bleibt unverändert.
-$activeGameKeys = dbq('SELECT game_key FROM games WHERE is_active = 1')->fetchAll(PDO::FETCH_COLUMN);
+$activeGameKeys = store_active_game_keys();
+// Looks inaktiver Spiele bleiben aus der Belohnungsliste heraus.
+$earnedCosmetics = array_filter($earnedCosmetics, static function (array $item) use ($activeGameKeys): bool {
+    $gameKey = (string)($item['game_key'] ?? '');
+    return $gameKey === '' || in_array($gameKey, $activeGameKeys, true);
+});
 $lookGames = [];
 foreach (game_cosmetic_games() as $gameKey => $gameInfo) {
     if (!in_array($gameKey, $activeGameKeys, true)) continue;
@@ -429,7 +435,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
     <?php if ($tab === 'style' && $earnedCosmetics): ?>
     <a class="shop-reward-teaser" href="#shop-rewards-title">
       <span class="shop-reward-teaser-icon"><?= icon('trophy', 18) ?></span>
-      <span class="shop-reward-teaser-text"><strong>Boss-Belohnungen</strong><small><?= count($earnedCosmetics) ?> Extras, die du nur durch Boss-Siege bekommst.</small></span>
+      <span class="shop-reward-teaser-text"><strong>Verdiente Belohnungen</strong><small><?= count($earnedCosmetics) ?> Looks und Extras, die du nur durch Erfolge bekommst.</small></span>
       <span class="shop-reward-teaser-link">Ansehen <?= icon('arrow-right', 13) ?></span>
     </a>
     <?php endif; ?>
@@ -720,15 +726,21 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
     <section class="shop-rewards" aria-labelledby="shop-rewards-title">
       <div class="shop-reward-heading">
         <div>
-          <h2 id="shop-rewards-title">Boss-Belohnungen <span>Nicht im Verkauf</span></h2>
-          <p class="text-muted">Diese Extras gibt es nur für Boss-Siege. Sie lassen sich nicht kaufen.</p>
+          <h2 id="shop-rewards-title">Verdiente Belohnungen <span>Nicht im Verkauf</span></h2>
+          <p class="text-muted">Diese Looks und Extras gibt es nur über Erfolge und Boss-Siege. Sie lassen sich nicht kaufen.</p>
         </div>
       </div>
       <div class="shop-reward-grid">
         <?php foreach ($earnedCosmetics as $rewardKey => $reward):
-            $rewardOwned = isset($owned[(string)$rewardKey]);
+            $rewardKey = (string)$rewardKey;
+            $rewardOwned = isset($owned[$rewardKey]);
+            $rewardGameKey = (string)($reward['game_key'] ?? '');
+            $rewardGame = $rewardGameKey !== '' ? (game_cosmetic_games()[$rewardGameKey] ?? null) : null;
+            $rewardHref = $rewardGame !== null
+                ? (store_earned_cosmetic_href($reward) ?? url('shop.php?tab=looks'))
+                : url('profile.php?edit=1');
         ?>
-        <article class="card shop-reward-card<?= $rewardOwned ? ' is-owned' : '' ?>">
+        <article class="card shop-reward-card<?= $rewardOwned ? ' is-owned' : '' ?>" id="item-<?= e($rewardKey) ?>">
           <div class="shop-reward-preview"><?= store_cosmetic_preview($reward) ?></div>
           <div class="shop-reward-body">
             <div class="shop-reward-head">
@@ -737,11 +749,21 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
                 <?= $rewardOwned ? icon('check', 11) . ' Freigeschaltet' : icon('lock', 11) . ' Gesperrt' ?>
               </span>
             </div>
-            <p class="text-muted"><?= e((string)($reward['reward_hint'] ?? 'Einen Boss besiegen')) ?></p>
+            <?php if ($rewardGame !== null): ?>
+            <span class="shop-reward-game"><?= e((string)$rewardGame['name']) ?></span>
+            <?php endif; ?>
+            <p class="text-muted"><?= e((string)($reward['reward_hint'] ?? 'Über einen Erfolg freischalten')) ?></p>
             <?php if ($rewardOwned): ?>
-            <a class="btn btn-ghost btn-sm" href="<?= url('profile.php?edit=1') ?>">Im Profil anlegen</a>
+              <?php if ($rewardGame !== null): ?>
+              <a class="btn btn-ghost btn-sm" href="<?= e($rewardHref) ?>" aria-label="Zum Spiel-Look: <?= e((string)$reward['name']) ?>">Zum Spiel-Look</a>
+              <?php else: ?>
+              <a class="btn btn-ghost btn-sm" href="<?= e($rewardHref) ?>" aria-label="Im Profil anlegen: <?= e((string)$reward['name']) ?>">Im Profil anlegen</a>
+              <?php endif; ?>
             <?php else: ?>
-            <span class="shop-reward-locked">Wird beim Boss-Sieg automatisch freigeschaltet.</span>
+            <span class="shop-reward-locked">Wird beim Erfolg automatisch freigeschaltet.</span>
+            <?php if ($rewardGame !== null): ?>
+            <a class="btn btn-ghost btn-sm" href="<?= e($rewardHref) ?>" aria-label="Looks ansehen: <?= e((string)$reward['name']) ?>">Looks ansehen</a>
+            <?php endif; ?>
             <?php endif; ?>
           </div>
         </article>

@@ -1483,7 +1483,9 @@ select.input { cursor: pointer; }
 .ach-card h4 { margin: 0 0 2px; font-size: 0.86rem; }
 .ach-card p { margin: 0; color: var(--text-dim); font-size: 0.76rem; line-height: 1.45; }
 .ach-card .ach-xp { display: block; margin-top: 4px; color: var(--green); font-size: 0.68rem; font-weight: 600; }
-.ach-card .ach-reward { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 2px 7px; border: 1px solid rgba(240, 180, 91, .3); border-radius: 999px; background: var(--amber-soft); color: var(--amber); font-size: 0.64rem; font-weight: 600; }
+.ach-card .ach-reward { display: inline-flex; align-items: center; gap: 4px; margin: 4px 4px 0 0; padding: 2px 7px; border: 1px solid rgba(240, 180, 91, .3); border-radius: 999px; background: var(--amber-soft); color: var(--amber); font-size: 0.64rem; font-weight: 600; text-decoration: none; }
+.ach-card .ach-reward:hover { border-color: rgba(240, 180, 91, .6); background: rgba(240, 180, 91, .16); }
+.ach-card .ach-reward:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 
 .ach-strip-wrap { max-width: 1100px; margin: 18px auto 0; }
 .ach-strip {
@@ -2710,6 +2712,7 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .shop-reward-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .shop-reward-head h3 { margin: 0; font-size: 0.94rem; }
 .shop-reward-head .badge { flex: none; font-size: 0.65rem; }
+.shop-reward-game { align-self: flex-start; padding: 2px 7px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-dim); font-size: 0.64rem; font-weight: 600; }
 .shop-reward-body p { flex: 1; margin: 0; font-size: 0.78rem; }
 .shop-reward-locked { color: var(--muted); font-size: 0.72rem; }
 

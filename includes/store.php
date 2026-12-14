@@ -595,6 +595,59 @@ function store_earned_cosmetics(): array
     return $out;
 }
 
+/** Alle verdienten Spiel-Looks, in der Reihenfolge der Spiele. */
+function store_earned_game_cosmetics(): array
+{
+    $out = [];
+    foreach (array_keys(game_cosmetic_games()) as $gameKey) {
+        foreach (game_cosmetic_earned_items((string)$gameKey) as $key => $item) {
+            $out[(string)$key] = $item;
+        }
+    }
+    return $out;
+}
+
+/**
+ * Alle Kosmetik-Belohnungen: Profil-Extras und verdiente Spiel-Looks.
+ * Diese Artikel sind nie käuflich; der Shop zeigt sie nur als Belohnung.
+ */
+function store_all_earned_cosmetics(): array
+{
+    return store_earned_cosmetics() + store_earned_game_cosmetics();
+}
+
+/** Aktive Spiel-Keys, einmal pro Request aus der Datenbank gelesen. */
+function store_active_game_keys(): array
+{
+    static $keys = null;
+    if ($keys === null) {
+        $keys = array_map('strval', dbq('SELECT game_key FROM games WHERE is_active = 1')->fetchAll(PDO::FETCH_COLUMN));
+    }
+    return $keys;
+}
+
+/** Ist ein Spiel aktiv? Looks inaktiver Spiele haben keine Shop-Seite mehr. */
+function store_game_is_active(string $gameKey): bool
+{
+    return $gameKey !== '' && in_array($gameKey, store_active_game_keys(), true);
+}
+
+/**
+ * Ziel eines verdienten Artikels: Spiel-Looks führen auf ihre Looks-Seite,
+ * globale Extras in den Style-Tab. Inaktive Spiele haben kein Ziel.
+ */
+function store_earned_cosmetic_href(array $item): ?string
+{
+    $key = (string)($item['key'] ?? '');
+    if ($key === '') return null;
+    $gameKey = trim((string)($item['game_key'] ?? ''));
+    if ($gameKey !== '') {
+        if (!store_game_is_active($gameKey)) return null;
+        return url('shop.php?tab=looks&game=' . rawurlencode($gameKey)) . '#item-' . rawurlencode($key);
+    }
+    return url('shop.php?tab=style') . '#item-' . rawurlencode($key);
+}
+
 /**
  * Ein Set mit aufgelösten Einzelartikeln und berechneten Werten.
  * Gibt null zurück, wenn ein Teil fehlt, kein Cosmetic ist, verdient wird oder

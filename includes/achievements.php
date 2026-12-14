@@ -251,12 +251,12 @@ function achievement_reward_item_keys(string $achKey): array
 }
 
 /**
- * Namen der Kosmetik-Belohnungen je Erfolg, einmal pro Request gebaut.
- * Die Erfolgskarten zeigen damit, was ein Erfolg zusätzlich einbringt.
+ * Kosmetik-Belohnungen je Erfolg als vollständige Katalogartikel. Der Map
+ * wird einmal pro Request gebaut; Profil und Shop lesen nur daraus.
  *
- * @return list<string>
+ * @return list<array<string,mixed>>
  */
-function achievement_reward_item_names(string $achKey): array
+function achievement_reward_catalog_items(string $achKey): array
 {
     static $map = null;
     if ($map === null) {
@@ -264,14 +264,15 @@ function achievement_reward_item_names(string $achKey): array
         foreach (store_static_catalog() as $key => $item) {
             if (($item['kind'] ?? '') !== 'cosmetic') continue;
             $ach = (string)($item['unlock_achievement'] ?? '');
-            if ($ach !== '') $map[$ach][] = (string)($item['name'] ?? $key);
+            if ($ach === '') continue;
+            $map[$ach][(string)$key] = $item;
         }
         foreach (achievement_reward_items() as $ach => $itemKey) {
             $item = store_static_item((string)$itemKey);
             if ($item === null || ($item['kind'] ?? '') !== 'cosmetic') continue;
-            $name = (string)($item['name'] ?? $itemKey);
-            if (!in_array($name, $map[$ach] ?? [], true)) $map[$ach][] = $name;
+            $map[$ach][(string)$itemKey] = $item;
         }
+        foreach ($map as $ach => $items) $map[$ach] = array_values($items);
     }
     return $map[$achKey] ?? [];
 }

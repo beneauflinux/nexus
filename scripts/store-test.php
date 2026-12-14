@@ -1132,10 +1132,46 @@ try {
         && str_contains($roseCardHtml, 'Nur komplett erhältlich')
         && !str_contains($roseCardHtml, 'Du sparst')
         && !str_contains($roseCardHtml, 'günstiger'));
-    st_check('Shop zeigt Boss-Belohnungen getrennt vom Verkauf',
-        str_contains($styleHtml, 'Boss-Belohnungen')
+    st_check('Shop zeigt verdiente Belohnungen getrennt vom Verkauf',
+        str_contains($styleHtml, 'Verdiente Belohnungen')
         && str_contains($styleHtml, 'Röhren-Pilot')
-        && !str_contains($styleHtml, 'id="item-frame_flappy_boss"'));
+        && str_contains($styleHtml, 'id="item-frame_flappy_boss"')
+        && !str_contains($styleHtml, 'name="item" value="frame_flappy_boss"'));
+    $earnedAll = store_all_earned_cosmetics();
+    $missingRewardCards = [];
+    foreach ($earnedAll as $earnedKey => $earnedItem) {
+        if (!str_contains($styleHtml, 'id="item-' . $earnedKey . '"')) $missingRewardCards[] = (string)$earnedKey;
+    }
+    st_check('Shop listet jede verdiente Belohnung',
+        count($earnedAll) >= 25 && $missingRewardCards === []);
+    $missingRewardLinks = [];
+    $gameRewardCount = 0;
+    foreach ($earnedAll as $earnedKey => $earnedItem) {
+        $earnedKey = (string)$earnedKey;
+        $earnedGame = (string)($earnedItem['game_key'] ?? '');
+        if ($earnedGame === '') continue;
+        $gameRewardCount++;
+        if (!str_contains($styleHtml, 'shop.php?tab=looks&amp;game=' . $earnedGame . '#item-' . $earnedKey)) {
+            $missingRewardLinks[] = $earnedKey;
+        }
+    }
+    st_check('Shop verlinkt jeden verdienten Spiel-Look zur Looks-Seite',
+        $gameRewardCount >= 25 && $missingRewardLinks === []
+        && str_contains($styleHtml, 'aria-label="Looks ansehen: '));
+    $missingProfileLinks = [];
+    foreach ($earnedAll as $earnedKey => $earnedItem) {
+        $earnedKey = (string)$earnedKey;
+        $earnedGame = (string)($earnedItem['game_key'] ?? '');
+        $expectedHref = $earnedGame !== ''
+            ? 'shop.php?tab=looks&amp;game=' . $earnedGame . '#item-' . $earnedKey
+            : 'shop.php?tab=style#item-' . $earnedKey;
+        if (!str_contains($profile, $expectedHref)) $missingProfileLinks[] = $earnedKey;
+    }
+    st_check('Erfolgskarten verlinken jede Kosmetik-Belohnung',
+        count($earnedAll) >= 30
+        && $missingProfileLinks === []
+        && str_contains($profile, '<a class="ach-reward"')
+        && str_contains($profile, 'Meister-Blöcke'));
     st_check('Lebenszeitpunkte bleiben nach Ausgaben unverändert', (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$a['id']]) === 10000);
     $unownedAvatar = $clientA->postForm('/profile.php', ['action' => 'avatar', 'preset' => 'c2']);
     st_check('Profilformular weist ungekaufte Avatarfarbe ab',
