@@ -26,7 +26,8 @@
  *     actions: [{ label: 'Neues Spiel', variant: 'primary', onClick: … }],
  *     autoActions: true,          // Rangliste/Daily/Gast/Übersicht anhängen
  *     mount: element,             // z. B. Fullscreen-Bühne; Standard body
- *     dismissible: false          // Escape und X bleiben gesperrt (z. B. Extra-Chance)
+ *     dismissible: false,         // Escape und X bleiben gesperrt (z. B. Extra-Chance)
+ *     enterAction: true           // Enter löst die Hauptaktion auch dann aus
  *   });
  *
  *   Elemente mit data-result-keep-active (z. B. „Vollbild beenden“) bleiben
@@ -341,7 +342,9 @@
       if (action === enterAction) primaryEl = el;
       actionsEl.appendChild(el);
     });
-    const enterToRestart = !!primaryEl && opts.dismissible !== false;
+    // Ein nicht schließbarer Dialog (Extra-Chance) behält Enter nur, wenn das
+    // Spiel es ausdrücklich erlaubt – Escape und X bleiben trotzdem gesperrt.
+    const enterToRestart = !!primaryEl && (opts.dismissible !== false || opts.enterAction === true);
 
     function close(restoreFocus) {
       if (!active || active.backdrop !== backdrop) return;
@@ -396,8 +399,13 @@
       // Link behält sein normales Verhalten, damit Tab+Enter gezielt wirkt.
       if (e.key === 'Enter' && enterToRestart && !e.repeat) {
         const focused = document.activeElement;
-        const onControl = focused && focused !== dialog && dialog.contains(focused)
-          && (focused.tagName === 'BUTTON' || focused.tagName === 'A');
+        // Ein fokussierter Knopf/Link behält Enter – auch ein Notausstieg
+        // außerhalb des Dialogs (z. B. „Vollbild beenden“).
+        const onControl = focused && (
+          (focused !== dialog && dialog.contains(focused)
+            && (focused.tagName === 'BUTTON' || focused.tagName === 'A'))
+          || keepActive.indexOf(focused) !== -1
+        );
         if (!onControl) {
           e.preventDefault();
           e.stopPropagation();

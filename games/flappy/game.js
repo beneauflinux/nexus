@@ -80,7 +80,7 @@
     seed: 0,
     rng: null,
     token: null,
-    phase: 'idle',        // idle | starting | running | over
+    phase: 'idle',        // idle | ready | starting | running | over
     y: 0, vy: 0,
     pipes: [], frame: 0, flaps: [], pendingFlap: false, score: 0,
     bossTarget: BOSS_TARGET,
@@ -332,12 +332,13 @@
       daily: false,
       autoActions: false,
       dismissible: false,
+      enterAction: true,
       kicker: 'Extra Chance',
       tone: 'neutral',
       title: 'Noch ein Versuch',
       subtitle: 'Du hast ' + S.score + ' Röhren geschafft.',
-      note: 'Du startest wieder bei ' + S.score + ' Röhren. Die Extra-Chance ab '
-        + mark + ' Röhren gilt einmal pro Runde.',
+      note: 'Du startest wieder bei ' + S.score + ' Röhren – tippe danach zum Losfliegen. '
+        + 'Die Extra-Chance ab ' + mark + ' Röhren gilt einmal pro Runde.',
       stats: [
         { label: 'Röhren', value: S.score },
         { label: 'Bestwert', value: S.best },
@@ -366,7 +367,10 @@
     S.frame++;   // Der Todes-Frame wird nicht noch einmal simuliert.
     S.acc = 0;
     S.last = 0;
-    S.phase = 'running';
+    // Wie am Anfang: erst das Startfeld zeigen und auf den ersten Tipp warten.
+    // Der Flug läuft sonst sofort los und der Vogel fällt ungebremst.
+    S.phase = 'ready';
+    $('flappy-start').disabled = false;
     syncDiffButtons();
     draw();
   }
@@ -415,7 +419,8 @@
     const group = $('flappy-diff');
     if (!group) return;
     // Während eines laufenden Spiels ist die Stufe gesperrt.
-    const locked = S.daily || S.phase === 'running' || S.phase === 'starting';
+    const locked = S.daily || S.phase === 'running' || S.phase === 'starting'
+      || S.phase === 'ready';
     group.querySelectorAll('.diff-btn').forEach(function (b) {
       const on = b.getAttribute('data-diff') === S.difficulty;
       b.classList.toggle('active', on);
@@ -487,6 +492,20 @@
 
     S.phase = 'running';
     S.startedAt = Date.now();
+    syncDiffButtons();
+  }
+
+  /**
+   * Nach einer Extra-Chance: Der Flug wartet wie am Anfang auf den ersten
+   * Tipp. Erst dann läuft die Simulation weiter.
+   */
+  function beginFlight() {
+    if (S.phase !== 'ready') return;
+    S.pendingFlap = true;
+    S.phase = 'running';
+    S.last = 0;
+    S.acc = 0;
+    $('flappy-start').disabled = true;
     syncDiffButtons();
   }
 
@@ -638,7 +657,7 @@
     ctx.textAlign = 'center';
     ctx.fillText(String(S.score), cx, 56);
 
-    if (S.phase === 'idle') {
+    if (S.phase === 'idle' || S.phase === 'ready') {
       // Unterhalb des Vogels, damit er beim Start sichtbar bleibt.
       const hintY = H - 214;
       const bandW = Math.min(v.w, 420);
@@ -646,7 +665,13 @@
       ctx.fillRect(cx - bandW / 2, hintY, bandW, 96);
       ctx.fillStyle = '#fff';
       ctx.font = '700 18px Inter, sans-serif';
-      ctx.fillText('Tippen oder Leertaste', cx, hintY + 38);
+      // Enter startet nur den Flug nach einer Extra-Chance; am Anfang startet
+      // der fokussierte Start-Knopf.
+      ctx.fillText(
+        S.phase === 'ready' ? 'Tippen, Enter oder Leertaste' : 'Tippen oder Leertaste',
+        cx,
+        hintY + 38
+      );
       ctx.fillStyle = 'rgba(255, 255, 255, .75)';
       ctx.font = '500 14px Inter, sans-serif';
       ctx.fillText('startet den Flug', cx, hintY + 64);
@@ -790,6 +815,8 @@
 
   function flapInput() {
     if (S.phase === 'idle') { startRun(); return; }
+    // Nach einer Extra-Chance startet der erste Tipp den wartenden Flug.
+    if (S.phase === 'ready') { beginFlight(); return; }
     // Nur im Flug zählt der Schlag; 'starting' und 'over' ignorieren ihn.
     if (S.phase === 'running') S.pendingFlap = true;
   }
@@ -799,15 +826,27 @@
     flapInput();
   });
 
-  $('flappy-start').addEventListener('click', startRun);
+  $('flappy-start').addEventListener('click', function () {
+    // Nach einer Extra-Chance setzt derselbe Knopf den laufenden Flug fort.
+    if (S.phase === 'ready') beginFlight();
+    else startRun();
+  });
 
   document.addEventListener('keydown', function (e) {
     if (Result.isOpen()) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const key = e.key;
-    if (key !== ' ' && key !== 'Spacebar' && key !== 'ArrowUp' && key !== 'w' && key !== 'W') return;
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    // Nach einer Extra-Chance startet auch Enter den wartenden Flug. Am Anfang
+    // löst Enter den fokussierten Start-Knopf aus; im Flug bleibt es wirkungslos.
+    if (key === 'Enter') {
+      if (e.repeat || S.phase !== 'ready' || tag === 'button' || tag === 'a') return;
+      e.preventDefault();
+      beginFlight();
+      return;
+    }
+    if (key !== ' ' && key !== 'Spacebar' && key !== 'ArrowUp' && key !== 'w' && key !== 'W') return;
     e.preventDefault();
     flapInput();
   });

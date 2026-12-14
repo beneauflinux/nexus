@@ -426,6 +426,7 @@
       daily: false,
       autoActions: false,
       dismissible: false,
+      enterAction: true,
       kicker: 'Extra Chance',
       tone: 'neutral',
       title: 'Noch ein Versuch',

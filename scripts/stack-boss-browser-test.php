@@ -286,6 +286,10 @@ try {
     b.click();
     return true;
   };
+  window.__stackExtraOfferOpen = function () {
+    var hub = document.querySelector('.result-hub');
+    return !!hub && hub.innerText.indexOf('Weiter bei') !== -1;
+  };
 })()
 JS;
     $cdp->call('Page.addScriptToEvaluateOnNewDocument', ['source' => $driver]);
@@ -376,8 +380,19 @@ JS;
         json_encode($p1, JSON_UNESCAPED_UNICODE));
     sbb_check('Extra-Chance nach 25 erscheint', is_array($p1) && str_contains((string)($p1['hub'] ?? ''), 'Weiter bei 25'));
 
-    $click25 = $cdp->evaluate('window.__stackClickContinue()');
-    sbb_check('Weiter bei 25 ist bedienbar', $click25 === true);
+    // Den ersten Dialog fortsetzen wir mit einer echten Enter-Taste. Der
+    // Dialog bleibt ohne X und Escape offen, Enter muss ihn trotzdem auslösen.
+    sbb_check('Extra-Chance nach 25 ist vor Enter offen', $cdp->evaluate('window.__stackExtraOfferOpen()') === true);
+    $cdp->call('Input.dispatchKeyEvent', [
+        'type' => 'keyDown', 'key' => 'Enter', 'code' => 'Enter',
+        'windowsVirtualKeyCode' => 13, 'nativeVirtualKeyCode' => 13,
+    ]);
+    $cdp->call('Input.dispatchKeyEvent', [
+        'type' => 'keyUp', 'key' => 'Enter', 'code' => 'Enter',
+        'windowsVirtualKeyCode' => 13, 'nativeVirtualKeyCode' => 13,
+    ]);
+    sbb_check('Enter schließt die Extra-Chance',
+        chrome_test_wait($cdp, '(function(){return !document.querySelector(".result-hub");})()', 10, 'Extra-Chance per Enter'));
     $after25 = $cdp->evaluate('window.__stackState()');
     sbb_check('Nach der Chance bleiben 25 Blöcke und die volle Startbreite',
         is_array($after25)
