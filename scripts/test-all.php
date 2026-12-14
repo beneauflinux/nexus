@@ -5,14 +5,15 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 30 Gruppen: zuerst die internen Anker, die Quest-Rotation
- * und die Replay-Tests der Extra-Chancen, danach die Ablauftests:
+ * Der Lauf umfasst 31 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
+ * die Quest-Rotation und die Replay-Tests der Extra-Chancen, danach die Ablauftests:
  *
  *   - Smoke, Kontakt, Reversi, Admin-Login und Ledger-Korrektur,
  *   - Passwort-Reset, Labyrinth, Shop, Wörtle-Wortliste und Newsletter,
  *   - die Wörtle-Tastatur und die Admin-Suche im echten Browser,
  *   - Spielzeit aus abgeschlossenen Runden und die Profilkarte,
  *   - Kronendoku, Gleiswerk und ihre Belohnungspfade,
+ *   - Block Blast: Formen, Drehungen und Gleichstand mit dem Client,
  *   - Snake-Simulation und Snake-E2E,
  *   - eine echte Snake-Runde im Browser mit Hub-/Server-Abgleich,
  *   - der Stack-Tower-Boss mit beiden Extra-Chancen, vollem Neustart und
@@ -187,6 +188,7 @@ if ($url === '') {
 
 $tests = [
     ['Interne Anker',       'scripts/anchor-check.php'],
+    ['Block-Blast-Formen',  'scripts/blockblast-shapes-test.php'],
     ['Quest-Rotation',      'scripts/quests-test.php'],
     ['Extra-Chancen-Replay', 'scripts/revive-replay-selftest.php'],
     ['Smoke (Kernabläufe)', 'scripts/smoke.php'],
