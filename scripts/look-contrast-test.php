@@ -14,23 +14,12 @@ $checks = 0;
 
 function lc_luminance(string $hex): float
 {
-    $hex = ltrim($hex, '#');
-    if (strlen($hex) !== 6) return 0.0;
-    $parts = [];
-    foreach ([0, 2, 4] as $offset) {
-        $channel = hexdec(substr($hex, $offset, 2)) / 255;
-        $parts[] = $channel <= 0.03928
-            ? $channel / 12.92
-            : (($channel + 0.055) / 1.055) ** 2.4;
-    }
-    return 0.2126 * $parts[0] + 0.7152 * $parts[1] + 0.0722 * $parts[2];
+    return game_palette_luminance($hex);
 }
 
 function lc_ratio(string $foreground, string $background): float
 {
-    $a = lc_luminance($foreground);
-    $b = lc_luminance($background);
-    return (max($a, $b) + 0.05) / (min($a, $b) + 0.05);
+    return game_palette_ratio($foreground, $background);
 }
 
 function lc_css_color(array $css, string $property): ?string
@@ -49,57 +38,6 @@ function lc_palette_color(array $items, string $key, string $property): ?string
 {
     $value = $items[$key]['palette'][$property] ?? null;
     return is_string($value) && preg_match('/^#[0-9a-f]{6}$/i', $value) === 1 ? $value : null;
-}
-
-/** Himmelsverlauf wie im Canvas: 0 = oben, 0,55 = Mitte, 1 = unten. */
-function lc_flappy_sky_stops(array $items, string $skyKey): array
-{
-    $stops = [];
-    foreach ([[0.0, 'sky_top'], [0.55, 'sky_mid'], [1.0, 'sky_bottom']] as [$position, $property]) {
-        $color = lc_palette_color($items, $skyKey, $property);
-        if ($color === null) return [];
-        $stops[] = ['at' => (float)$position, 'color' => $color];
-    }
-    return $stops;
-}
-
-/** Mischt zwei Hex-Farben wie ein linearer Canvas-Verlauf. */
-function lc_gradient_color(array $stops, float $position): string
-{
-    $position = max(0.0, min(1.0, $position));
-    $previous = $stops[0];
-    $next = $stops[count($stops) - 1];
-    foreach ($stops as $stop) {
-        if ($stop['at'] <= $position) $previous = $stop;
-        if ($stop['at'] >= $position) { $next = $stop; break; }
-    }
-    if ($next['at'] === $previous['at']) return $previous['color'];
-    $mix = ($position - $previous['at']) / ($next['at'] - $previous['at']);
-    $from = ltrim($previous['color'], '#');
-    $to = ltrim($next['color'], '#');
-    $color = '#';
-    for ($channel = 0; $channel < 3; $channel++) {
-        $a = hexdec(substr($from, $channel * 2, 2));
-        $b = hexdec(substr($to, $channel * 2, 2));
-        $color .= str_pad(dechex((int)round($a + ($b - $a) * $mix)), 2, '0', STR_PAD_LEFT);
-    }
-    return $color;
-}
-
-/** Kleinster Kontrast einer Farbe über den ganzen Himmel; liefert [Wert, Stelle]. */
-function lc_flappy_min_ratio(string $color, array $stops): array
-{
-    $minimum = INF;
-    $at = 0.0;
-    for ($step = 0; $step <= 200; $step++) {
-        $position = $step / 200;
-        $ratio = lc_ratio($color, lc_gradient_color($stops, $position));
-        if ($ratio < $minimum) {
-            $minimum = $ratio;
-            $at = $position;
-        }
-    }
-    return [$minimum, $at];
 }
 
 function lc_css_var(string $block, string $name): ?string
@@ -210,10 +148,24 @@ foreach ($pairs as [$label, $foregroundSpec, $backgroundSpec, $minimum]) {
     lc_check($label, $foreground, $background, $minimum);
 }
 
+// Die PHP-Standardfarben müssen zu den LOOKS im Spielskript passen. Sonst
+// prüft der Schutz eine andere Basis als der Browser zeichnet.
+echo "\nFlattervogel-Standard\n";
+$gameJs = (string)file_get_contents(APP_ROOT . '/games/flappy/game.js');
+preg_match('/const LOOKS = Object\.assign\(\{(.*?)\},/s', $gameJs, $looksBlock);
+preg_match_all('/([a-z_]+)\s*:\s*\'(#[0-9a-f]{6})\'/i', $looksBlock[1] ?? '', $defaultPairs, PREG_SET_ORDER);
+$jsDefaults = [];
+foreach ($defaultPairs as $defaultPair) $jsDefaults[strtolower($defaultPair[1])] = strtolower($defaultPair[2]);
+$phpDefaults = game_cosmetic_default_palette('flappy');
+ksort($jsDefaults);
+ksort($phpDefaults);
+lc_assert('PHP und Spiel nutzen dieselben Standardfarben', $jsDefaults === $phpDefaults);
+
 // Jedes komplette Flattervogel-Set muss über den ganzen Himmelsverlauf
 // spielbar sein: Vogel und Röhren brauchen mindestens 3:1. Der Himmel ist ein
 // Verlauf, deshalb zählt die schwächste Stelle, nicht nur der Mittelton.
 echo "\nFlattervogel-Sets: Vogel und Röhren vor dem Himmel\n";
+$flappySets = [];
 foreach (game_cosmetic_sets() as $set) {
     if (($set['game_key'] ?? '') !== 'flappy') continue;
     $bySlot = [];
@@ -223,23 +175,72 @@ foreach (game_cosmetic_sets() as $set) {
     }
     lc_assert($set['name'] . ': Set enthält Vogel, Röhren und Himmel', isset($bySlot['bird'], $bySlot['pipes'], $bySlot['sky']));
     if (!isset($bySlot['bird'], $bySlot['pipes'], $bySlot['sky'])) continue;
-    $stops = lc_flappy_sky_stops($items, $bySlot['sky']);
+    $flappySets[] = ['name' => (string)$set['name']] + $bySlot;
+    $palette = game_cosmetic_default_palette('flappy');
+    foreach ($bySlot as $itemKey) $palette = array_merge($palette, (array)($items[$itemKey]['palette'] ?? []));
+    $stops = game_flappy_sky_stops($palette);
     lc_assert($set['name'] . ': Himmel hat drei Verlaufsstufen', count($stops) === 3);
     if (count($stops) !== 3) continue;
     foreach (['bird' => ['Vogel', 'bird_body'], 'pipes' => ['Röhre', 'pipe_body']] as $slot => [$label, $property]) {
-        $color = lc_palette_color($items, $bySlot[$slot], $property);
-        if ($color === null) {
-            lc_check($set['name'] . ': ' . $label . ' vor dem Himmel', null, null, 3.0);
-            continue;
-        }
-        [$minimum, $at] = lc_flappy_min_ratio($color, $stops);
+        [$minimum, $at] = game_flappy_min_contrast((string)($palette[$property] ?? ''), $stops);
         lc_check(
             sprintf('%s: %s vor dem Himmel (schwächste Stelle bei %d %%)', $set['name'], $label, (int)round($at * 100)),
-            $color,
-            lc_gradient_color($stops, $at),
-            3.0
+            (string)($palette[$property] ?? ''),
+            game_flappy_gradient_color($stops, $at),
+            GAME_FLAPPY_MIN_CONTRAST
         );
     }
+}
+
+// Gemischte Looks: Vogel, Röhren und Himmel dürfen aus verschiedenen Sets
+// stammen. Der Schutz sperrt jede Kombination unter 3:1.
+echo "\nFlattervogel-Mischungen\n";
+$mixes = 0;
+$blocked = 0;
+$wrong = [];
+foreach ($flappySets as $birdSet) {
+    foreach ($flappySets as $pipeSet) {
+        foreach ($flappySets as $skySet) {
+            $palette = array_merge(
+                (array)($items[$birdSet['bird']]['palette'] ?? []),
+                (array)($items[$pipeSet['pipes']]['palette'] ?? []),
+                (array)($items[$skySet['sky']]['palette'] ?? [])
+            );
+            $visibility = game_flappy_visibility($palette);
+            $mixes++;
+            $expected = $visibility['bird'] >= GAME_FLAPPY_MIN_CONTRAST
+                && $visibility['pipes'] >= GAME_FLAPPY_MIN_CONTRAST;
+            if ($visibility['ok'] !== $expected) {
+                $wrong[] = $birdSet['name'] . ' / ' . $pipeSet['name'] . ' / ' . $skySet['name'];
+            }
+            if (!$visibility['ok']) $blocked++;
+        }
+    }
+}
+lc_assert('Alle Mischungen der Flattervogel-Sets geprüft', $mixes === count($flappySets) ** 3 && $mixes > 0);
+lc_assert('Der Schutz bewertet jede Mischung nach 3:1', $wrong === [], implode(', ', $wrong));
+printf("  … %d von %d Mischungen liegen unter 3:1 und werden gesperrt.\n", $blocked, $mixes);
+
+$desertBird = '';
+$nightPipes = '';
+$nightSky = '';
+foreach ($flappySets as $set) {
+    if ($set['name'] === 'Nachtflug-Set') { $nightPipes = $set['pipes']; $nightSky = $set['sky']; }
+    if ($set['name'] === 'Wüsten-Set') $desertBird = $set['bird'];
+}
+if ($desertBird !== '' && $nightPipes !== '' && $nightSky !== '') {
+    $bad = game_flappy_visibility(array_merge(
+        (array)($items[$desertBird]['palette'] ?? []),
+        (array)($items[$nightPipes]['palette'] ?? []),
+        (array)($items[$nightSky]['palette'] ?? [])
+    ));
+    lc_assert('Wüsten-Vogel auf Nacht-Himmel wird gesperrt', !$bad['ok']);
+    $rose = game_flappy_visibility(array_merge(
+        (array)($items['flappy_bird_rose']['palette'] ?? []),
+        (array)($items['flappy_pipes_rose']['palette'] ?? []),
+        (array)($items['flappy_sky_night']['palette'] ?? [])
+    ));
+    lc_assert('Rosé-Look auf Nacht-Himmel bleibt lesbar', $rose['ok']);
 }
 
 echo "\nSudoku-Kombinationen\n";

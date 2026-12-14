@@ -156,6 +156,43 @@ $earnedCosmetics = array_filter($earnedCosmetics, static function (array $item) 
     $gameKey = (string)($item['game_key'] ?? '');
     return $gameKey === '' || in_array($gameKey, $activeGameKeys, true);
 });
+$allEarnedCosmetics = $earnedCosmetics;
+
+// Verdiente Belohnungen nach Spiel und Art filtern. Die Auswahl kommt aus dem
+// Katalog; unbekannte Parameter fallen auf "Alle" zurück.
+$rewardTypeLabels = shop_reward_type_labels();
+$rewardGames = [];
+$presentRewardTypes = [];
+$hasProfileRewards = false;
+foreach ($allEarnedCosmetics as $rewardItem) {
+    $rewardGameKey = (string)($rewardItem['game_key'] ?? '');
+    if ($rewardGameKey === '') {
+        $hasProfileRewards = true;
+    } else {
+        $rewardGames[$rewardGameKey] = (string)(game_cosmetic_games()[$rewardGameKey]['name'] ?? $rewardGameKey);
+    }
+    $presentRewardTypes[shop_reward_type($rewardItem)] = true;
+}
+asort($rewardGames, SORT_NATURAL | SORT_FLAG_CASE);
+if ($hasProfileRewards) $rewardGames['profile'] = 'Profil & Extras';
+$rewardTypes = array_intersect_key($rewardTypeLabels, $presentRewardTypes);
+
+$rewardGame = is_string($_GET['reward_game'] ?? null) ? trim((string)$_GET['reward_game']) : '';
+if ($rewardGame !== '' && !isset($rewardGames[$rewardGame])) $rewardGame = '';
+$rewardType = is_string($_GET['reward_type'] ?? null) ? trim((string)$_GET['reward_type']) : '';
+if ($rewardType !== '' && !isset($rewardTypes[$rewardType])) $rewardType = '';
+$rewardFiltered = $rewardGame !== '' || $rewardType !== '';
+if ($rewardFiltered) {
+    $earnedCosmetics = array_filter($earnedCosmetics, static function (array $item) use ($rewardGame, $rewardType): bool {
+        $gameKey = (string)($item['game_key'] ?? '');
+        if ($rewardGame === 'profile') {
+            if ($gameKey !== '') return false;
+        } elseif ($rewardGame !== '' && $gameKey !== $rewardGame) {
+            return false;
+        }
+        return $rewardType === '' || shop_reward_type($item) === $rewardType;
+    });
+}
 $lookGames = [];
 foreach (game_cosmetic_games() as $gameKey => $gameInfo) {
     if (!in_array($gameKey, $activeGameKeys, true)) continue;
@@ -220,6 +257,36 @@ function shop_is_equipped(array $item, array $equipped): bool
 {
     $slot = game_cosmetic_slot_key($item);
     return $slot !== '' && (($equipped[$slot] ?? '') === ($item['key'] ?? ''));
+}
+
+/** Art einer verdienten Belohnung: Titel, Rahmen, ... oder Spiel-Look. */
+function shop_reward_type(array $item): string
+{
+    if ((string)($item['game_key'] ?? '') !== '') return 'game';
+    return match ((string)($item['slot'] ?? '')) {
+        'title' => 'title',
+        'avatar_frame' => 'frame',
+        'profile_theme' => 'theme',
+        'avatar_color' => 'color',
+        'name_effect' => 'effect',
+        'showcase' => 'showcase',
+        default => 'other',
+    };
+}
+
+/** Anzeigenamen der Belohnungsarten in fester Reihenfolge. */
+function shop_reward_type_labels(): array
+{
+    return [
+        'title' => 'Titel',
+        'frame' => 'Rahmen',
+        'theme' => 'Profil-Theme',
+        'effect' => 'Namenseffekt',
+        'color' => 'Avatarfarbe',
+        'showcase' => 'Schaufenster',
+        'game' => 'Spiel-Look',
+        'other' => 'Sonstiges',
+    ];
 }
 
 /** Sind alle Teile des Sets gerade angelegt? */
@@ -438,7 +505,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
     <?php if ($tab === 'style' && $earnedCosmetics): ?>
     <a class="shop-reward-teaser" href="#shop-rewards-title">
       <span class="shop-reward-teaser-icon"><?= icon('trophy', 18) ?></span>
-      <span class="shop-reward-teaser-text"><strong>Verdiente Belohnungen</strong><small><?= count($earnedCosmetics) ?> Looks und Extras, die du nur durch Erfolge bekommst.</small></span>
+      <span class="shop-reward-teaser-text"><strong>Verdiente Belohnungen</strong><small><?= count($allEarnedCosmetics) ?> Looks und Extras, die du nur durch Erfolge bekommst.</small></span>
       <span class="shop-reward-teaser-link">Ansehen <?= icon('arrow-right', 13) ?></span>
     </a>
     <?php endif; ?>
@@ -480,6 +547,18 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
         $gameEarned = $gameInfo['earned'];
         $gameSets = $gameInfo['sets'];
         $gameLocked = $gameInfo['access_error'] !== null;
+        // Für die Warnung an einzelnen Teilen: Set, zu dem das Teil gehört.
+        $setByItem = [];
+        foreach ($gameSets as $setKey => $setInfo) {
+            foreach ((array)($setInfo['items'] ?? []) as $setPart) {
+                if (isset($setPart['key'])) {
+                    $setByItem[(string)$setPart['key']] = [
+                        'key' => (string)$setKey,
+                        'name' => (string)($setInfo['name'] ?? ''),
+                    ];
+                }
+            }
+        }
     ?>
     <section class="looks-game" id="look-<?= e($gameKey) ?>">
       <div class="looks-game-head">
@@ -505,6 +584,10 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
         <?php foreach ($gameItems as $key => $item):
             $isOwned = isset($owned[(string)$key]);
             $isEquipped = shop_is_equipped($item, $equipped);
+            $visibilityError = ($isOwned && !$isEquipped && !$gameLocked)
+                ? store_flappy_visibility_error($userId, $item)
+                : null;
+            $itemSet = $setByItem[(string)$key] ?? null;
             $locked = $level < (int)($item['min_level'] ?? 1);
             $tooPoor = !$isOwned && $balance < (int)($item['price'] ?? 0);
             $slotLabel = (string)($gameInfo['slots'][(string)($item['slot'] ?? '')] ?? '');
@@ -519,7 +602,11 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
               <span class="badge badge-cat">ab Level <?= (int)$item['min_level'] ?></span>
               <?php if (!($item['is_active'] ?? true)): ?><span class="badge badge-cat">Nicht im Verkauf</span><?php endif; ?>
               <?php if ($isEquipped): ?><span class="badge badge-ach"><?= icon('check', 10) ?> Angelegt</span><?php endif; ?>
+              <?php if ($visibilityError !== null): ?><span class="badge badge-boss">Zu wenig Kontrast</span><?php endif; ?>
             </div>
+            <?php if ($visibilityError !== null): ?>
+            <p class="looks-warning"><?= e($visibilityError) ?><?php if ($itemSet !== null): ?> <a href="#set-<?= e($itemSet['key']) ?>">Zum <?= e($itemSet['name']) ?></a><?php endif; ?></p>
+            <?php endif; ?>
             <div class="looks-actions">
               <?php if ($isOwned): ?>
                 <?php if ($isEquipped): ?>
@@ -534,7 +621,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
                   <?= csrf_field() ?>
                   <input type="hidden" name="action" value="equip">
                   <input type="hidden" name="item" value="<?= e((string)$key) ?>">
-                  <button class="btn btn-secondary btn-sm" type="submit">Anlegen</button>
+                  <button class="btn btn-secondary btn-sm" type="submit"<?= $visibilityError !== null ? ' disabled' : '' ?>>Anlegen</button>
                 </form>
                 <?php endif; ?>
               <?php else: ?>
@@ -560,6 +647,9 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
         <?php foreach ($gameEarned as $key => $item):
             $isOwned = isset($owned[(string)$key]);
             $isEquipped = shop_is_equipped($item, $equipped);
+            $visibilityError = ($isOwned && !$isEquipped && !$gameLocked)
+                ? store_flappy_visibility_error($userId, $item)
+                : null;
             $slotLabel = (string)($gameInfo['slots'][(string)($item['slot'] ?? '')] ?? '');
         ?>
         <article class="card looks-card looks-earned-card<?= $isOwned ? ' is-owned' : '' ?><?= $isEquipped ? ' is-equipped' : '' ?>" id="item-<?= e((string)$key) ?>">
@@ -574,7 +664,11 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
               <?php else: ?>
               <span class="badge badge-boss"><?= icon('lock', 10) ?> Gesperrt</span>
               <?php endif; ?>
+              <?php if ($visibilityError !== null): ?><span class="badge badge-boss">Zu wenig Kontrast</span><?php endif; ?>
             </div>
+            <?php if ($visibilityError !== null): ?>
+            <p class="looks-warning"><?= e($visibilityError) ?></p>
+            <?php endif; ?>
             <?php if ($isOwned): ?>
             <div class="looks-actions">
               <?php if ($isEquipped): ?>
@@ -589,7 +683,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="equip">
                 <input type="hidden" name="item" value="<?= e((string)$key) ?>">
-                <button class="btn btn-secondary btn-sm" type="submit">Anlegen</button>
+                <button class="btn btn-secondary btn-sm" type="submit"<?= $visibilityError !== null ? ' disabled' : '' ?>>Anlegen</button>
               </form>
               <?php endif; ?>
             </div>
@@ -703,7 +797,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="equip">
                     <input type="hidden" name="item" value="<?= e($key) ?>">
-                    <button class="btn btn-secondary btn-sm" type="submit">Anlegen</button>
+                    <button class="btn btn-secondary btn-sm" type="submit"<?= $visibilityError !== null ? ' disabled' : '' ?>>Anlegen</button>
                   </form>
                 <?php endif; ?>
               <?php else: ?>
@@ -725,14 +819,45 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
     <?php endforeach; ?>
     <?php endif; ?>
 
-    <?php if ($tab === 'style' && $earnedCosmetics): ?>
+    <?php if ($tab === 'style' && $allEarnedCosmetics): ?>
     <section class="shop-rewards" aria-labelledby="shop-rewards-title">
       <div class="shop-reward-heading">
         <div>
           <h2 id="shop-rewards-title">Verdiente Belohnungen <span>Nicht im Verkauf</span></h2>
           <p class="text-muted">Diese Looks und Extras gibt es nur über Erfolge und Boss-Siege. Sie lassen sich nicht kaufen.</p>
+          <?php if ($rewardFiltered): ?>
+          <p class="shop-reward-count"><?= count($earnedCosmetics) ?> von <?= count($allEarnedCosmetics) ?> Belohnungen</p>
+          <?php endif; ?>
         </div>
+        <form class="shop-reward-filters" method="get" action="<?= e(url('shop.php') . '#shop-rewards') ?>">
+          <input type="hidden" name="tab" value="style">
+          <label class="shop-reward-filter">
+            <span>Spiel</span>
+            <select class="input" name="reward_game">
+              <option value="">Alle Spiele</option>
+              <?php foreach ($rewardGames as $gameFilterKey => $gameFilterLabel): ?>
+              <option value="<?= e((string)$gameFilterKey) ?>"<?= $rewardGame === (string)$gameFilterKey ? ' selected' : '' ?>><?= e((string)$gameFilterLabel) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+          <label class="shop-reward-filter">
+            <span>Art</span>
+            <select class="input" name="reward_type">
+              <option value="">Alle Arten</option>
+              <?php foreach ($rewardTypes as $typeFilterKey => $typeFilterLabel): ?>
+              <option value="<?= e((string)$typeFilterKey) ?>"<?= $rewardType === (string)$typeFilterKey ? ' selected' : '' ?>><?= e((string)$typeFilterLabel) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+          <button class="btn btn-ghost btn-sm" type="submit">Anzeigen</button>
+          <?php if ($rewardFiltered): ?>
+          <a class="btn btn-ghost btn-sm" href="<?= e(url('shop.php?tab=style') . '#shop-rewards') ?>">Zurücksetzen</a>
+          <?php endif; ?>
+        </form>
       </div>
+      <?php if (!$earnedCosmetics): ?>
+      <p class="shop-reward-empty">Keine Belohnungen für diese Auswahl. <a href="<?= e(url('shop.php?tab=style') . '#shop-rewards') ?>">Alle Belohnungen anzeigen</a></p>
+      <?php else: ?>
       <div class="shop-reward-grid">
         <?php foreach ($earnedCosmetics as $rewardKey => $reward):
             $rewardKey = (string)$rewardKey;
@@ -772,6 +897,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
         </article>
         <?php endforeach; ?>
       </div>
+      <?php endif; ?>
     </section>
     <?php endif; ?>
     <?php endif; ?>

@@ -848,6 +848,64 @@ try {
         && ($state['palette']['pipe_body'] ?? '') === '#c4b5fd'
         && ($state['palette']['sky_top'] ?? '') === '#020617');
 
+    // Gemischte Looks: Der Wüsten-Vogel verschwindet auf dem Nacht-Himmel.
+    foreach (['flappy_bird_desert', 'flappy_bird_rose', 'flappy_sky_desert'] as $extraLook) {
+        dbq(
+            'INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, ?, "cosmetic", 0, NOW())',
+            [$lookUser['id'], $extraLook]
+        );
+    }
+    $r = store_equip_cosmetic(st_fetch($lookUser['id']), 'flappy_bird_desert');
+    st_check('Unlesbarer Vogel auf Nacht-Himmel wird abgelehnt',
+        empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'unter 3:1')
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.bird"', [$lookUser['id']]) === 'flappy_bird_neon',
+        (string)($r['error'] ?? ''));
+    $r = store_equip_cosmetic(st_fetch($lookUser['id']), 'flappy_bird_rose');
+    st_check('Lesbarer Vogel auf Nacht-Himmel wird angelegt',
+        !empty($r['ok'])
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.bird"', [$lookUser['id']]) === 'flappy_bird_rose',
+        (string)($r['error'] ?? ''));
+    store_equip_cosmetic(st_fetch($lookUser['id']), 'flappy_bird_neon');
+    $r = store_equip_cosmetic(st_fetch($lookUser['id']), 'flappy_sky_desert');
+    st_check('Unlesbarer Himmel auf Nacht-Look wird abgelehnt',
+        empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'unter 3:1')
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.sky"', [$lookUser['id']]) === 'flappy_sky_night',
+        (string)($r['error'] ?? ''));
+
+    // Kauf legt einzelne Looks direkt an. Bei einer unlesbaren Kombination
+    // muss der Kauf trotzdem klappen, aber ohne Ausrüsten.
+    $r = store_buy_entitlement(st_fetch($lookUser['id']), 'flappy_pipes_sandstone');
+    st_check('Unlesbarer Look wird gekauft, aber nicht angelegt',
+        !empty($r['ok']) && str_contains((string)($r['message'] ?? ''), 'bleibt abgelegt')
+        && user_owns((int)$lookUser['id'], 'flappy_pipes_sandstone')
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.pipes"', [$lookUser['id']]) === 'flappy_pipes_neon',
+        (string)($r['message'] ?? $r['error'] ?? ''));
+    $r = store_equip_cosmetic(st_fetch($lookUser['id']), 'flappy_pipes_sandstone');
+    st_check('Unlesbare Röhren auf Nacht-Himmel werden abgelehnt',
+        empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'unter 3:1')
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.pipes"', [$lookUser['id']]) === 'flappy_pipes_neon',
+        (string)($r['error'] ?? ''));
+
+    $mixedLooks = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
+    $desertCard = st_shop_card($mixedLooks, 'flappy_bird_desert');
+    st_check('Look-Karte markiert die unlesbare Kombination',
+        $desertCard !== ''
+        && str_contains($desertCard, 'Zu wenig Kontrast')
+        && str_contains($desertCard, 'looks-warning')
+        && str_contains($desertCard, 'disabled')
+        && str_contains($desertCard, '#set-set_flappy_desert'),
+        'Karte unvollständig');
+    $goldCard = st_shop_card($mixedLooks, 'flappy_pipes_gold');
+    st_check('Verdiente Look-Karte markiert die unlesbare Kombination',
+        $goldCard !== ''
+        && str_contains($goldCard, 'Zu wenig Kontrast')
+        && str_contains($goldCard, 'looks-warning')
+        && str_contains($goldCard, 'disabled'),
+        $goldCard === '' ? 'Karte fehlt' : 'badge=' . (int)str_contains($goldCard, 'Zu wenig Kontrast')
+            . ' warning=' . (int)str_contains($goldCard, 'looks-warning')
+            . ' disabled=' . (int)str_contains($goldCard, 'disabled')
+            . ' equipped=' . (int)str_contains($goldCard, 'Angelegt'));
+
     $lookOverview = $lookClient->request('GET', '/shop.php?tab=looks')['body'];
     st_check('Looks-Tab zeigt zuerst eine Übersicht aller Spiele',
         substr_count($lookOverview, 'class="looks-overview-card"') === 16
@@ -864,6 +922,21 @@ try {
     st_check('Unbekanntes Spiel fällt auf die Übersicht zurück',
         substr_count($lookInvalid, 'class="looks-overview-card"') === 16
         && !str_contains($lookInvalid, 'class="looks-game"'));
+
+    $rewardsByGame = $lookClient->request('GET', '/shop.php?tab=style&reward_game=flappy')['body'];
+    st_check('Belohnungen lassen sich nach Spiel filtern',
+        substr_count($rewardsByGame, 'class="shop-reward-filters"') === 1
+        && str_contains($rewardsByGame, 'id="item-flappy_bird_ember"')
+        && !str_contains($rewardsByGame, 'id="item-title_boss"'),
+        'Filter fehlt oder zeigt fremde Belohnungen');
+    $rewardsByType = $lookClient->request('GET', '/shop.php?tab=style&reward_type=title')['body'];
+    st_check('Belohnungen lassen sich nach Art filtern',
+        str_contains($rewardsByType, 'id="item-title_boss"')
+        && !str_contains($rewardsByType, 'id="item-flappy_bird_ember"'));
+    $rewardsEmpty = $lookClient->request('GET', '/shop.php?tab=style&reward_game=flappy&reward_type=title')['body'];
+    st_check('Leere Belohnungsauswahl zeigt einen Hinweis',
+        str_contains($rewardsEmpty, 'Keine Belohnungen für diese Auswahl.')
+        && str_contains($rewardsEmpty, 'class="shop-reward-filters"'));
 
     $lookShop = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
     $flappyRoseSet = store_set_item('set_flappy_rose');
@@ -888,6 +961,10 @@ try {
         && str_contains($lookShop, 'id="set-set_flappy_violet"')
         && str_contains($lookShop, 'Rosé-Set')
         && str_contains($lookShop, 'Dunkellila-Set'));
+    $styleCss = (string)file_get_contents(APP_ROOT . '/assets/css/style.css');
+    st_check('Set-Leiste nutzt eine dunkle Scrollbar',
+        str_contains($styleCss, 'scrollbar-color: var(--surface-3) var(--bg-soft)')
+        && str_contains($styleCss, '.set-shelf-track::-webkit-scrollbar-thumb'));
     $setRedirect = $lookClient->request('POST', '/shop.php', ['action' => 'buy_set', 'item' => 'set_flappy_night'], false, false);
     st_check('Set-Aktion bleibt im gewählten Spiel und fokussiert die Karte',
         str_contains((string)$setRedirect['location'], 'tab=looks&game=flappy')

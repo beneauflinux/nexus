@@ -2633,6 +2633,12 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 /* Sets: zwei breite Karten mit Einzelteilen, Preisvergleich und Rabatt. */
 .shop-sets { margin: 8px 0 12px; }
 .shop-set-heading, .shop-reward-heading { margin: 8px 0 16px; }
+.shop-reward-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.shop-reward-filters { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.shop-reward-filter { display: flex; flex-direction: column; gap: 4px; color: var(--text-dim); font-size: 0.72rem; font-weight: 600; }
+.shop-reward-filter select.input { min-width: 148px; padding: 8px 30px 8px 10px; font-size: 0.8rem; }
+.shop-reward-count { color: var(--muted); font-size: 0.76rem; }
+.shop-reward-empty { margin: 8px 0 0; color: var(--text-dim); font-size: 0.84rem; }
 .shop-set-heading h2, .shop-reward-heading h2 {
   display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1.05rem;
 }
@@ -2782,8 +2788,13 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
   scroll-snap-type: x mandatory;
   padding: 0 0 10px;
   scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) var(--bg-soft);
   -webkit-overflow-scrolling: touch;
 }
+.set-shelf-track::-webkit-scrollbar { height: 8px; }
+.set-shelf-track::-webkit-scrollbar-track { background: var(--bg-soft); border-radius: 999px; }
+.set-shelf-track::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 999px; }
+.set-shelf-track::-webkit-scrollbar-thumb:hover { background: #424852; }
 .set-shelf-track > .shop-set-card { flex: 0 0 min(460px, 86%); scroll-snap-align: start; }
 .set-shelf-track > .shop-set-card:focus { scroll-margin-inline: 8px; }
 
@@ -3661,6 +3672,8 @@ body.consent-open { overflow: hidden; }
   flex-wrap: wrap;
   gap: 8px;
   margin: 0 0 22px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) var(--bg-soft);
 }
 
 .looks-game-chip {
@@ -3856,6 +3869,16 @@ body.consent-open { overflow: hidden; }
 .looks-actions { margin-top: 6px; }
 .looks-actions form { margin: 0; }
 .looks-actions .btn { width: 100%; padding-inline: 8px; }
+.looks-warning {
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid rgba(240, 180, 91, 0.32);
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: var(--text-dim);
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
 
 /* Vorschau-Formen für den Shop (nur aus Katalogfarben). */
 .look-preview {

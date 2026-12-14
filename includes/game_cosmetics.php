@@ -737,6 +737,130 @@ function game_cosmetic_items(): array
     ];
 }
 
+/** Mindestkontrast für Vogel und Röhren vor dem Himmel (WCAG AA, Grafik). */
+const GAME_FLAPPY_MIN_CONTRAST = 3.0;
+
+/** Standard-Palette eines Canvas-Spiels. Muss zu den LOOKS-Defaults in den
+ *  Spielskripten passen; die Prüfung braucht sie auch für leere Slots. */
+function game_cosmetic_default_palette(string $gameKey): array
+{
+    return match ($gameKey) {
+        'flappy' => [
+            'sky_top' => '#0b1026', 'sky_mid' => '#17324d', 'sky_bottom' => '#0f2d1f',
+            'pipe_body' => '#2f9e58', 'pipe_cap' => '#267a45',
+            'ground' => '#14301f', 'ground_edge' => '#1d4a2f',
+            'bird_body' => '#fde047', 'bird_belly' => '#f59e0b',
+            'bird_eye' => '#0b1026', 'bird_beak' => '#fb923c',
+        ],
+        default => [],
+    };
+}
+
+/** Ein Spiel-Look nach Schlüssel. */
+function game_cosmetic_item(string $key): ?array
+{
+    $items = game_cosmetic_items();
+    return isset($items[$key]) && is_array($items[$key]) ? $items[$key] : null;
+}
+
+/** Relative Helligkeit einer Hex-Farbe (WCAG 2). */
+function game_palette_luminance(string $hex): float
+{
+    $hex = ltrim($hex, '#');
+    if (preg_match('/^[0-9a-f]{6}$/i', $hex) !== 1) return 0.0;
+    $parts = [];
+    foreach ([0, 2, 4] as $offset) {
+        $channel = hexdec(substr($hex, $offset, 2)) / 255;
+        $parts[] = $channel <= 0.03928
+            ? $channel / 12.92
+            : (($channel + 0.055) / 1.055) ** 2.4;
+    }
+    return 0.2126 * $parts[0] + 0.7152 * $parts[1] + 0.0722 * $parts[2];
+}
+
+/** Kontrastverhältnis zweier Hex-Farben. */
+function game_palette_ratio(string $foreground, string $background): float
+{
+    $a = game_palette_luminance($foreground);
+    $b = game_palette_luminance($background);
+    return (max($a, $b) + 0.05) / (min($a, $b) + 0.05);
+}
+
+/** Himmelsstufen des Flattervogels wie im Canvas (0 = oben, 0,55 = Mitte, 1 = unten). */
+function game_flappy_sky_stops(array $palette): array
+{
+    $stops = [];
+    foreach ([[0.0, 'sky_top'], [0.55, 'sky_mid'], [1.0, 'sky_bottom']] as [$at, $name]) {
+        $color = (string)($palette[$name] ?? '');
+        if (preg_match('/^#[0-9a-f]{6}$/i', $color) !== 1) return [];
+        $stops[] = ['at' => (float)$at, 'color' => $color];
+    }
+    return $stops;
+}
+
+/** Mischt zwei Hex-Farben wie ein linearer Canvas-Verlauf. */
+function game_flappy_gradient_color(array $stops, float $position): string
+{
+    $position = max(0.0, min(1.0, $position));
+    $previous = $stops[0];
+    $next = $stops[count($stops) - 1];
+    foreach ($stops as $stop) {
+        if ($stop['at'] <= $position) $previous = $stop;
+        if ($stop['at'] >= $position) { $next = $stop; break; }
+    }
+    if ($next['at'] === $previous['at']) return $previous['color'];
+    $mix = ($position - $previous['at']) / ($next['at'] - $previous['at']);
+    $from = ltrim($previous['color'], '#');
+    $to = ltrim($next['color'], '#');
+    $color = '#';
+    for ($channel = 0; $channel < 3; $channel++) {
+        $a = hexdec(substr($from, $channel * 2, 2));
+        $b = hexdec(substr($to, $channel * 2, 2));
+        $color .= str_pad(dechex((int)round($a + ($b - $a) * $mix)), 2, '0', STR_PAD_LEFT);
+    }
+    return $color;
+}
+
+/** Kleinster Kontrast einer Farbe über den ganzen Himmel; liefert [Wert, Stelle]. */
+function game_flappy_min_contrast(string $color, array $stops): array
+{
+    if ($stops === []) return [0.0, 0.0];
+    $minimum = INF;
+    $at = 0.0;
+    for ($step = 0; $step <= 200; $step++) {
+        $position = $step / 200;
+        $ratio = game_palette_ratio($color, game_flappy_gradient_color($stops, $position));
+        if ($ratio < $minimum) {
+            $minimum = $ratio;
+            $at = $position;
+        }
+    }
+    return [$minimum, $at];
+}
+
+/**
+ * Prüft einen kompletten Flattervogel-Look: Vogel und Röhren müssen an jeder
+ * Stelle des Himmels mindestens 3:1 erreichen. Fehlende Teile kommen aus dem
+ * Standard-Look, damit auch ein einzelnes Teil geprüft werden kann.
+ *
+ * @return array{ok:bool,bird:float,bird_at:float,pipes:float,pipes_at:float}
+ */
+function game_flappy_visibility(array $palette): array
+{
+    $palette = array_merge(game_cosmetic_default_palette('flappy'), $palette);
+    $stops = game_flappy_sky_stops($palette);
+    if ($stops === []) {
+        return ['ok' => false, 'bird' => 0.0, 'bird_at' => 0.0, 'pipes' => 0.0, 'pipes_at' => 0.0];
+    }
+    [$bird, $birdAt] = game_flappy_min_contrast((string)$palette['bird_body'], $stops);
+    [$pipes, $pipeAt] = game_flappy_min_contrast((string)$palette['pipe_body'], $stops);
+    return [
+        'ok' => $bird >= GAME_FLAPPY_MIN_CONTRAST && $pipes >= GAME_FLAPPY_MIN_CONTRAST,
+        'bird' => $bird, 'bird_at' => $birdAt,
+        'pipes' => $pipes, 'pipes_at' => $pipeAt,
+    ];
+}
+
 /** Sets der Spiel-Looks. Jedes Set enthält nur kaufbare Teile eines Spiels. */
 function game_cosmetic_sets(): array
 {

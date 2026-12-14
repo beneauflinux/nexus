@@ -1191,6 +1191,12 @@ function store_buy_entitlement(array $user, string $itemKey): array
     if (user_owns($userId, $itemKey)) {
         return ['ok' => false, 'error' => 'Diesen Artikel besitzt du bereits.'];
     }
+    // Einzelne Looks werden beim Kauf direkt angelegt. Ist die Kombination
+    // unlesbar, bleibt der Look abgelegt und kann später mit einem passenden
+    // Himmel angelegt werden.
+    $visibilityError = ($item['kind'] ?? '') === 'cosmetic'
+        ? store_flappy_visibility_error($userId, $item)
+        : null;
 
     $pdo = db();
     $pdo->beginTransaction();
@@ -1213,13 +1219,17 @@ function store_buy_entitlement(array $user, string $itemKey): array
              VALUES (?, ?, ?, ?, NOW())'
         )->execute([$userId, $itemKey, (string)$item['kind'], (int)$item['price']]);
 
-        if (($item['kind'] ?? '') === 'cosmetic') {
+        if (($item['kind'] ?? '') === 'cosmetic' && $visibilityError === null) {
             store_equip_internal($pdo, $userId, $item);
         }
 
         $pdo->commit();
         store_clear_cache();
-        return ['ok' => true, 'message' => $item['name'] . ' freigeschaltet.'];
+        $message = $item['name'] . ' freigeschaltet.';
+        if ($visibilityError !== null) {
+            $message .= ' Der Look bleibt abgelegt, weil er mit dem aktuellen Himmel zu schlecht sichtbar wäre.';
+        }
+        return ['ok' => true, 'message' => $message];
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         if ((string)$e->getCode() === '23000') {
@@ -1249,6 +1259,10 @@ function store_buy_set(array $user, string $setKey): array
     }
     $accessError = store_game_look_access_error($userId, $set);
     if ($accessError !== null) return ['ok' => false, 'error' => $accessError];
+    // Das Set wird beim Kauf direkt angelegt. Eine unlesbare Kombination darf
+    // deshalb auch nicht über den Kauf in den Slot kommen.
+    $visibilityError = store_set_visibility_error($userId, $set);
+    if ($visibilityError !== null) return ['ok' => false, 'error' => $visibilityError];
 
     $pdo = db();
     $pdo->beginTransaction();
@@ -1323,6 +1337,8 @@ function store_equip_set(array $user, string $setKey): array
     if (!$state['all_owned']) {
         return ['ok' => false, 'error' => 'Dafür fehlen dir noch ' . count($state['missing']) . ' Teile des Sets.'];
     }
+    $visibilityError = store_set_visibility_error($userId, $set);
+    if ($visibilityError !== null) return ['ok' => false, 'error' => $visibilityError];
 
     $pdo = db();
     $pdo->beginTransaction();
@@ -1423,6 +1439,50 @@ function store_buy_consumable(array $user, string $itemKey): array
     }
 }
 
+/**
+ * Flappy-Palette aus dem aktuellen Look und den Kandidaten-Teilen.
+ * Kandidaten überschreiben ihren Slot; fehlende Slots bleiben Standard.
+ */
+function store_flappy_candidate_palette(int $userId, array $candidates): array
+{
+    $palette = game_cosmetic_default_palette('flappy');
+    $equipped = store_equipped($userId);
+    foreach (['bird', 'pipes', 'sky'] as $part) {
+        $current = game_cosmetic_item((string)($equipped['flappy.' . $part] ?? ''));
+        if ($current !== null) $palette = array_merge($palette, (array)($current['palette'] ?? []));
+    }
+    foreach ($candidates as $candidate) {
+        if (is_array($candidate)) $palette = array_merge($palette, (array)($candidate['palette'] ?? []));
+    }
+    return $palette;
+}
+
+/**
+ * Warnt vor einer Flappy-Kombination unter 3:1. null bedeutet: lesbar.
+ * Geprüft wird der Look, der nach dem Ausrüsten sichtbar wäre.
+ */
+function store_flappy_visibility_error(int $userId, array $item): ?string
+{
+    if ((string)($item['game_key'] ?? '') !== 'flappy') return null;
+    $slot = (string)($item['slot'] ?? '');
+    if (!in_array($slot, ['bird', 'pipes', 'sky'], true)) return null;
+    $visibility = game_flappy_visibility(store_flappy_candidate_palette($userId, [$item]));
+    if ($visibility['ok']) return null;
+    return match ($slot) {
+        'bird' => 'Der Vogel wäre mit diesem Himmel zu schlecht sichtbar (unter 3:1). Wähle eine andere Kombination oder lege das passende Set an.',
+        'pipes' => 'Die Röhren wären mit diesem Himmel zu schlecht sichtbar (unter 3:1). Wähle eine andere Kombination oder lege das passende Set an.',
+        default => 'Mit diesem Himmel wären Vogel oder Röhren zu schlecht sichtbar (unter 3:1). Wähle einen anderen Himmel oder lege das passende Set an.',
+    };
+}
+
+/** Warnt, wenn ein ganzes Flappy-Set zu schlecht sichtbar wäre; null = lesbar. */
+function store_set_visibility_error(int $userId, array $set): ?string
+{
+    if ((string)($set['game_key'] ?? '') !== 'flappy') return null;
+    $visibility = game_flappy_visibility(store_flappy_candidate_palette($userId, (array)($set['items'] ?? [])));
+    return $visibility['ok'] ? null : 'Dieses Set wäre auf dem Flattervogel-Himmel zu schlecht sichtbar (unter 3:1).';
+}
+
 /** Kosmetik ausrüsten. */
 function store_equip_cosmetic(array $user, string $itemKey): array
 {
@@ -1436,6 +1496,8 @@ function store_equip_cosmetic(array $user, string $itemKey): array
     }
     $accessError = store_game_look_access_error($userId, $item);
     if ($accessError !== null) return ['ok' => false, 'error' => $accessError];
+    $visibilityError = store_flappy_visibility_error($userId, $item);
+    if ($visibilityError !== null) return ['ok' => false, 'error' => $visibilityError];
 
     $pdo = db();
     $pdo->beginTransaction();
