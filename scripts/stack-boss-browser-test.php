@@ -8,7 +8,8 @@ declare(strict_types=1);
  *   - die Extra-Chance nach 25 Blöcken und die Fortsetzung,
  *   - die volle Startbreite der neuen Plattform,
  *   - die zweite Extra-Chance nach 60 Blöcken,
- *   - dieselbe Chance nach dem Rundenende „Turm zu schmal“.
+ *   - dieselbe Chance nach dem Rundenende „Turm zu schmal“,
+ *   - die serverseitige Wertung einer fortgesetzten Runde (Blöcke, Chance).
  *
  * Der Test braucht den Testserver mit NEXUS_E2E=1 für den schreibgeschützten
  * Zustands-Hook. Die Tipps laufen über echte pointerdown-Ereignisse; die
@@ -315,7 +316,7 @@ JS;
         $deadline = microtime(true) + 15;
         while (microtime(true) < $deadline) {
             $session = db_row(
-                'SELECT id, token, difficulty, state_json FROM game_sessions
+                'SELECT id, token, difficulty, state_json, started_at FROM game_sessions
                   WHERE user_id = ? AND id > ? ORDER BY id DESC LIMIT 1',
                 [$userId, $beforeId]
             );
@@ -337,6 +338,7 @@ JS;
         return [
             'seed' => (int)($state['seed'] ?? 0),
             'client_seed' => (int)$clientSeed,
+            'started_at' => (string)($session['started_at'] ?? ''),
         ];
     };
 
@@ -452,6 +454,75 @@ JS;
         && (int)($dNarrow['state']['width'] ?? 0) === (int)$base['base_w']
         && (int)($dNarrow['state']['perfect'] ?? 0) === 25,
         json_encode($dNarrow));
+
+    // Die fortgesetzte Runde wird jetzt wirklich eingereicht. Der Server spielt
+    // die Tipps samt Extra-Chance nach und vergibt die Blöcke. Vorher muss die
+    // echte Sitzungszeit zur Replay-Länge passen, sonst lehnt der Server den
+    // Lauf als „Spieldauer unplausibel“ ab; die Frames laufen hier gesteuert.
+    $blockFrame = (int)($dNarrow['state']['frame'] ?? 0) - 1;
+    // Vier Frames Abstand zum letzten Tipp: score_stack() weist dichtere
+    // Eingaben ab. Bei t=3 liegt der Block noch neben der Plattform → Fehlwurf.
+    $finalMiss = $blockFrame + 4;
+    $framesSubmitted = $finalMiss + 1;
+    $minSeconds = max(3, (int)ceil($framesSubmitted / max(1, (int)$base['fps'])) - 5 + 1);
+    $startedTs = strtotime((string)($run2['started_at'] ?? ''));
+    $waitSeconds = $startedTs > 0 ? $startedTs + $minSeconds - time() : 0;
+    if ($waitSeconds > 0) sleep($waitSeconds);
+
+    $afterSubmit = $cdp->evaluate('window.__stackDropAt(' . $finalMiss . ')');
+    sbb_check('Die fortgesetzte Runde endet mit einem Fehlwurf bei 26 Blöcken',
+        is_array($afterSubmit)
+        && (int)($afterSubmit['state']['score'] ?? 0) === 26
+        && (int)($afterSubmit['state']['level'] ?? 0) === 27
+        && ($afterSubmit['state']['endReason'] ?? '') === 'miss',
+        json_encode($afterSubmit));
+    sbb_check('Ergebnis der fortgesetzten Runde ist bereit',
+        chrome_test_wait($cdp, '(function(){return !!document.querySelector(".result-hub");})()', 20, 'Ergebnis der fortgesetzten Runde'));
+    $submitHub = $cdp->evaluate(
+        '(function(){var h=document.querySelector(".result-hub");'
+        . ' var r=document.querySelector(".result-hub-reward");'
+        . ' return {state:window.__stackState(),'
+        . ' hub:h?h.innerText.replace(/\\s+/g," ").trim():null,'
+        . ' reward:(r&&!r.hidden)?r.innerText.replace(/\\s+/g," ").trim():null};})()'
+    );
+    // Die Belohnung erscheint nur, wenn der Server die Runde angenommen hat
+    // (rewardHtml() ist ohne awarded.points leer).
+    sbb_check('Der Ergebnis-Hub zeigt die gewertete Runde ohne Fehlerhinweis',
+        is_array($submitHub)
+        && is_string($submitHub['hub'] ?? null)
+        && is_string($submitHub['reward'] ?? null)
+        && str_contains((string)$submitHub['reward'], 'Punkte')
+        && str_contains((string)$submitHub['hub'], '26')
+        && !str_contains((string)$submitHub['hub'], 'nicht gespeichert')
+        && !str_contains((string)$submitHub['hub'], 'nicht gewertet')
+        && !str_contains((string)$submitHub['hub'], 'keine Punkte'),
+        json_encode($submitHub, JSON_UNESCAPED_UNICODE));
+
+    $scoreRow = null;
+    $deadline = microtime(true) + 20;
+    while (microtime(true) < $deadline) {
+        $scoreRow = db_row(
+            'SELECT gs.score_value, gs.difficulty, gs.detail, gs.points_earned
+               FROM game_scores gs JOIN games g ON g.id = gs.game_id
+              WHERE gs.user_id = ? AND g.game_key = "stack"
+              ORDER BY gs.id DESC LIMIT 1',
+            [$userId]
+        );
+        if ($scoreRow) break;
+        usleep(200000);
+    }
+    $scoreDetail = $scoreRow ? (json_decode((string)$scoreRow['detail'], true) ?: []) : [];
+    sbb_check('Die fortgesetzte Runde vergibt 26 Blöcke und eine Extra-Chance',
+        $scoreRow !== null
+        && (int)$scoreRow['score_value'] === 26
+        && (string)$scoreRow['difficulty'] === 'boss'
+        && (int)($scoreDetail['blocks'] ?? 0) === 26
+        && (int)($scoreDetail['revives'] ?? 0) === 1
+        && (string)($scoreDetail['verified'] ?? '') === 'server',
+        json_encode(['row' => $scoreRow, 'detail' => $scoreDetail], JSON_UNESCAPED_UNICODE));
+    sbb_check('Die gewertete Runde erhält Punkte',
+        $scoreRow !== null && (int)$scoreRow['points_earned'] > 0,
+        json_encode($scoreRow));
 
     // Dritter Lauf: Auch an der 60er-Marke löst „Turm zu schmal“ die Chance aus.
     $run3 = $newBossRun('Dritter Lauf ist bereit');

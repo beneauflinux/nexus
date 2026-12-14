@@ -15,7 +15,8 @@
  *   - Kronendoku, Gleiswerk und ihre Belohnungspfade,
  *   - Snake-Simulation und Snake-E2E,
  *   - eine echte Snake-Runde im Browser mit Hub-/Server-Abgleich,
- *   - der Stack-Tower-Boss mit beiden Extra-Chancen und vollem Neustart,
+ *   - der Stack-Tower-Boss mit beiden Extra-Chancen, vollem Neustart und
+ *     gewerteter Fortsetzung,
  *   - der Fokus auf der Set-Karte nach Anlegen/Entfernen im Browser,
  *   - Rekord-Multiplier, Rekordvertrag (inkl. Daily/Boss), Boss-Modi, Rekordsperre
  *     und zwei parallele Set-Käufe.
