@@ -44,6 +44,13 @@ function lc_color(array $items, string $key, string $property): ?string
     return lc_css_color((array)($items[$key]['css'] ?? []), $property);
 }
 
+/** Canvas-Looks (Flattervogel, Snake) liefern Farben im Feld palette. */
+function lc_palette_color(array $items, string $key, string $property): ?string
+{
+    $value = $items[$key]['palette'][$property] ?? null;
+    return is_string($value) && preg_match('/^#[0-9a-f]{6}$/i', $value) === 1 ? $value : null;
+}
+
 function lc_css_var(string $block, string $name): ?string
 {
     $pattern = '/' . preg_quote($name, '/') . '\s*:\s*(#[0-9a-f]{6})\s*;/i';
@@ -152,6 +159,23 @@ foreach ($pairs as [$label, $foregroundSpec, $backgroundSpec, $minimum]) {
     lc_check($label, $foreground, $background, $minimum);
 }
 
+// Die neuen Flattervogel-Sets müssen als komplette Sets spielbar bleiben:
+// Vogel und Röhren dürfen nicht im Himmel verschwinden.
+echo "\nFlattervogel-Sets (neu)\n";
+$flappyPairs = [
+    ['Rosé: Vogel auf Himmel', ['flappy_bird_rose', 'bird_body'], ['flappy_sky_rose', 'sky_mid'], 3.0],
+    ['Rosé: Röhre auf Himmel', ['flappy_pipes_rose', 'pipe_body'], ['flappy_sky_rose', 'sky_mid'], 3.0],
+    ['Rosé: Vogel auf unterem Himmel', ['flappy_bird_rose', 'bird_body'], ['flappy_sky_rose', 'sky_bottom'], 3.0],
+    ['Rosé: Röhre auf unterem Himmel', ['flappy_pipes_rose', 'pipe_body'], ['flappy_sky_rose', 'sky_bottom'], 3.0],
+    ['Dunkellila: Vogel auf Himmel', ['flappy_bird_violet', 'bird_body'], ['flappy_sky_violet', 'sky_mid'], 3.0],
+    ['Dunkellila: Röhre auf Himmel', ['flappy_pipes_violet', 'pipe_body'], ['flappy_sky_violet', 'sky_mid'], 3.0],
+    ['Dunkellila: Vogel auf unterem Himmel', ['flappy_bird_violet', 'bird_body'], ['flappy_sky_violet', 'sky_bottom'], 3.0],
+    ['Dunkellila: Röhre auf unterem Himmel', ['flappy_pipes_violet', 'pipe_body'], ['flappy_sky_violet', 'sky_bottom'], 3.0],
+];
+foreach ($flappyPairs as [$label, $foregroundSpec, $backgroundSpec, $minimum]) {
+    lc_check($label, lc_palette_color($items, ...$foregroundSpec), lc_palette_color($items, ...$backgroundSpec), $minimum);
+}
+
 echo "\nSudoku-Kombinationen\n";
 $sudokuCombos = [
     ['Tinte allein', '', 'sudoku_numbers_ink', 'light'],
@@ -251,6 +275,26 @@ foreach (['Profilkopf oben' => $headA, 'Profilkopf unten' => $headB, 'Karte ohne
     lc_check('Namenseffekt Rosé: dunkelster Stop auf ' . $label, $effectDark, $background, 3.0);
 }
 
+// Rosen-Avatar c11: dunkle Initiale auf dem Rotwein-Verlauf.
+$c11 = $ruleHexes($ruleBody('.avatar.c11'));
+lc_assert('Avatar c11: drei Verlaufsstufen und Textfarbe', count($c11) === 4);
+if (count($c11) === 4) {
+    $c11Text = $c11[3];
+    foreach (array_slice($c11, 0, 3) as $index => $stop) {
+        lc_check('Avatar c11: Initiale auf Stufe ' . ($index + 1), $c11Text, $stop, 4.5);
+    }
+}
+
+// Rosen-Namenseffekt: alle Stufen bleiben auf dem dunklen Rosenkopf lesbar.
+$rosesTheme = $ruleBody('.profile-view.theme-roses');
+$rosesEffectHexes = $ruleHexes($ruleBody('.name-effect-roses'));
+lc_assert('Namenseffekt Rosen: Regel mit vier Verlaufsstufen', count($rosesEffectHexes) === 4);
+$rosesEffectDark = $darkest($rosesEffectHexes);
+lc_assert('Namenseffekt Rosen: dunkelster Stop gefunden', $rosesEffectDark !== null);
+foreach (['Profilkopf oben' => lc_css_var($rosesTheme, '--pt-head-a'), 'Profilkopf unten' => lc_css_var($rosesTheme, '--pt-head-b'), 'Karte ohne Theme' => $surface] as $label => $background) {
+    lc_check('Namenseffekt Rosen: dunkelster Stop auf ' . $label, $rosesEffectDark, $background, 3.0);
+}
+
 // Theme: gedämpfter Text auf dem Rosé-Kopf.
 $roseMuted = lc_css_var($profileTheme, '--muted');
 lc_assert('Theme Rosé: eigene Textfarbe für gedämpften Text', $roseMuted !== null);
@@ -260,8 +304,8 @@ lc_check('Theme Rosé: gedämpfter Text auf hellster Kartenfläche', $roseMuted,
 lc_assert('Theme Rosé: gedämpfter Text bleibt leiser als --text-dim',
     lc_luminance((string)$roseMuted) < lc_luminance($textDim));
 
-// Sakura, Kosmos und Kupfer: gleicher Vertrag wie Rosé.
-foreach (['Sakura' => 'theme-sakura', 'Kosmos' => 'theme-cosmos', 'Kupfer' => 'theme-copper'] as $themeLabel => $themeClass) {
+// Sakura, Kosmos, Kupfer und Rosen: gleicher Vertrag wie Rosé.
+foreach (['Sakura' => 'theme-sakura', 'Kosmos' => 'theme-cosmos', 'Kupfer' => 'theme-copper', 'Rosen' => 'theme-roses'] as $themeLabel => $themeClass) {
     $themeBody = $ruleBody('.profile-view.' . $themeClass);
     $themeMuted = lc_css_var($themeBody, '--muted');
     lc_assert("Theme {$themeLabel}: eigene Textfarbe für gedämpften Text", $themeMuted !== null);

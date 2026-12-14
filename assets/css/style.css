@@ -578,6 +578,7 @@ select.input { cursor: pointer; }
 .avatar.c8 { background: linear-gradient(135deg, #ffa8d4 0%, #f472b6 50%, #e0447f 100%); color: #2a0714; }
 .avatar.c9 { background: linear-gradient(135deg, #bae6fd 0%, #38bdf8 55%, #0369a1 100%); color: #041b2b; }
 .avatar.c10 { background: linear-gradient(135deg, #bbf7d0 0%, #34d399 55%, #059669 100%); color: #04211a; }
+.avatar.c11 { background: linear-gradient(135deg, #be123c 0%, #9f1239 55%, #701a33 100%); color: #fff1f2; }
 
 .avatar.frame-bronze { box-shadow: 0 0 0 2px #b7794b, inset 0 0 0 1px rgba(255,255,255,.18); }
 /* Kupfer-Rahmen: polierter Ring mit dunkler Patina, warmen Lichtkanten und
@@ -649,6 +650,41 @@ select.input { cursor: pointer; }
     0 0 0 4px #f472b6,
     0 0 0 5px #ffd1e6,
     0 4px 12px rgba(190, 24, 93, .28);
+}
+/* Rosen-Set: Ring mit Blüte und Blatt. Die Zeichen skalieren mit der
+   Avatar-Schriftgröße, damit Navbar und Profil gleich aussehen. */
+.avatar.frame-roses {
+  position: relative;
+  isolation: isolate;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 241, 242, .6),
+    0 0 0 1px #4c0519,
+    0 0 0 3px #9f1239,
+    0 0 0 4px #f472b6,
+    0 0 0 6px #4c0519,
+    0 0 16px rgba(190, 24, 93, .32);
+}
+.avatar.frame-roses::before {
+  content: "🌹";
+  position: absolute;
+  top: -.48em;
+  right: -.46em;
+  font-size: .56em;
+  line-height: 1;
+  pointer-events: none;
+  transform: rotate(10deg);
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .55));
+}
+.avatar.frame-roses::after {
+  content: "🌿";
+  position: absolute;
+  left: -.4em;
+  bottom: -.38em;
+  font-size: .46em;
+  line-height: 1;
+  pointer-events: none;
+  transform: rotate(-18deg);
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .55));
 }
 .avatar.frame-flappy-boss {
   box-shadow:
@@ -1983,8 +2019,50 @@ select.input { cursor: pointer; }
   /* Auf dem dunklen Pink-Rosé-Kopf braucht der gedämpfte Text mehr Helligkeit. */
   --muted: #9aa0ab;
 }
+.profile-view.theme-roses {
+  --pt-line: #5b2338; --pt-head-a: #2b0f1c; --pt-head-b: #170a10;
+  --muted: #b08b99;
+}
 .profile-view.has-theme .profile-card {
   background: linear-gradient(135deg, var(--pt-head-a), var(--pt-head-b));
+}
+/* Rosen-Set: Kopf mit Rosenmuster, Blüten-Girlande und großer Rose am Rand. */
+.profile-view.theme-roses .profile-card {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 86% 10%, rgba(244, 114, 182, .18), transparent 42%),
+    radial-gradient(circle at 8% 92%, rgba(190, 24, 93, .22), transparent 46%),
+    linear-gradient(135deg, var(--pt-head-a), var(--pt-head-b));
+}
+.profile-view.theme-roses .profile-head { position: relative; z-index: 1; }
+.profile-view.theme-roses .profile-card::before {
+  content: "🌿 🌹 🌿 🌹 🌿 🌹 🌿";
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  z-index: 1;
+  transform: translateX(-50%);
+  font-size: 15px;
+  letter-spacing: 5px;
+  white-space: nowrap;
+  opacity: .48;
+  pointer-events: none;
+}
+.profile-view.theme-roses .profile-card::after {
+  content: "🌹";
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%) rotate(14deg);
+  font-size: 84px;
+  line-height: 1;
+  opacity: .2;
+  pointer-events: none;
+}
+@media (max-width: 640px) {
+  .profile-view.theme-roses .profile-card::after { right: -10px; font-size: 56px; }
+  .profile-view.theme-roses .profile-card::before { left: 14px; transform: none; font-size: 12px; letter-spacing: 5px; }
 }
 .profile-view .chess-elo-item { border-color: var(--pt-line); }
 
@@ -2110,6 +2188,8 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .name-effect-prism { background: linear-gradient(90deg, var(--green), var(--blue), var(--amber), var(--green)); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 5s linear infinite; }
 .name-effect-copper { background: linear-gradient(90deg, #f0c08a, #b87333, #8a4a22, #f0c08a); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 7s linear infinite; }
 .name-effect-rose { background: linear-gradient(90deg, #fbcfe8, #f472b6 30%, #ef7fac 60%, #f9a8d4); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 6s linear infinite; filter: drop-shadow(0 0 6px rgba(244, 114, 182, .3)); }
+/* Rosen-Set: alle Stufen bleiben hell genug für den dunklen Profilkopf. */
+.name-effect-roses { background: linear-gradient(90deg, #ffe4e6, #fda4af 30%, #fb7185 60%, #fecdd3); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 7s linear infinite; filter: drop-shadow(0 0 7px rgba(190, 24, 93, .35)); }
 .name-effect-snake-boss { background: linear-gradient(90deg, #bbf7d0, #22c55e 30%, #facc15 55%, #22c55e 75%, #bbf7d0); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 6s linear infinite; filter: drop-shadow(0 0 8px rgba(34, 197, 94, .35)); }
 .name-effect-ice { background: linear-gradient(90deg, #e0f2fe, #7dd3fc 30%, #38bdf8 60%, #bae6fd); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 6s linear infinite; filter: drop-shadow(0 0 6px rgba(56, 189, 248, .3)); }
 .name-effect-ember { background: linear-gradient(90deg, #fef3c7, #fdba74 30%, #f97316 60%, #fca5a5); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 6s linear infinite; filter: drop-shadow(0 0 6px rgba(249, 115, 22, .3)); }
@@ -2544,6 +2624,7 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .theme-preview.theme-cosmos { background: #172433; color: #a9d1ff; }
 .theme-preview.theme-copper { background: linear-gradient(135deg, #3a2417, #1e140e); color: #e8b27a; }
 .theme-preview.theme-rose { background: linear-gradient(135deg, #3a1e2c, #23131b); color: #f9a8d4; }
+.theme-preview.theme-roses { background: linear-gradient(135deg, #4c1024, #2b0f1c); color: #fda4af; }
 .theme-preview.theme-ice { background: linear-gradient(135deg, #0e2433, #0b1721); color: #7dd3fc; }
 .theme-preview.theme-ember { background: linear-gradient(135deg, #33190f, #1d1110); color: #fdba74; }
 .shop-empty { padding: 36px 24px; }
@@ -2603,6 +2684,26 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
   border-color: rgba(244, 114, 182, 0.32);
   background: linear-gradient(145deg, rgba(88, 28, 60, 0.6), rgba(30, 16, 24, 0.6));
 }
+/* Rosen-Set im Shop: Rotwein-Verlauf mit Blütenranken auf der Karte. */
+.shop-set-roses .shop-set-visual {
+  border-color: rgba(251, 113, 133, .38);
+  background:
+    radial-gradient(circle at 70% 28%, rgba(251, 113, 133, .22), transparent 46%),
+    repeating-radial-gradient(circle at 22% 78%, rgba(244, 114, 182, .11) 0 2px, transparent 2px 10px),
+    linear-gradient(145deg, rgba(76, 16, 36, .92), rgba(23, 10, 16, .92));
+}
+.shop-set-roses .shop-set-emblem { font-size: 2.5rem; filter: drop-shadow(0 4px 10px rgba(190, 24, 93, .45)); }
+.shop-set-roses .shop-set-pieces { grid-template-columns: repeat(2, 34px); gap: 6px; }
+.shop-set-roses .shop-set-piece { width: 34px; height: 34px; border-radius: 50%; border-color: rgba(244, 114, 182, .38); background: rgba(255, 228, 230, .12); font-size: 1.15rem; }
+/* Flattervogel-Sets: Rosé und Dunkellila statt des neutralen Brauntons. */
+.shop-set-flappy_rose .shop-set-visual {
+  border-color: rgba(244, 114, 182, .35);
+  background: linear-gradient(145deg, rgba(88, 28, 60, .72), rgba(30, 16, 24, .72));
+}
+.shop-set-flappy_violet .shop-set-visual {
+  border-color: rgba(124, 58, 237, .35);
+  background: linear-gradient(145deg, rgba(46, 16, 101, .72), rgba(16, 10, 26, .72));
+}
 .shop-set-glacier .shop-set-visual {
   border-color: rgba(56, 189, 248, 0.3);
   background: linear-gradient(145deg, rgba(12, 74, 110, 0.6), rgba(12, 22, 34, 0.62));
@@ -2629,6 +2730,8 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .shop-set-body { position: relative; z-index: 1; min-width: 0; }
 .shop-set-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .shop-set-head h3 { margin: 0; font-size: 1.05rem; }
+.shop-set-tags { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.shop-set-tags .badge { white-space: nowrap; }
 .shop-set-desc { margin: 4px 0 8px; font-size: 0.78rem; }
 /* Teileliste erst auf Klick: hält jede Set-Karte kurz, egal wie viele Sets es gibt. */
 .shop-set-parts { margin: 0 0 10px; }

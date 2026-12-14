@@ -273,7 +273,10 @@ function shop_set_card(array $set, int $userId, array $equipped, int $level, int
           <div class="shop-set-body">
             <div class="shop-set-head">
               <h3 id="set-title-<?= e($setKey) ?>"><?= e((string)$set['name']) ?></h3>
-              <span class="badge badge-cat">Set</span>
+              <span class="shop-set-tags">
+                <span class="badge badge-cat">Set</span>
+                <span class="badge badge-level">ab Level <?= (int)$set['min_level'] ?></span>
+              </span>
             </div>
             <p class="text-muted shop-set-desc"><?= e((string)$set['description']) ?></p>
             <?php if (!empty($set['exclusive'])): ?>

@@ -7,9 +7,9 @@
  * gehört über game_key und slot zu genau einer Spielfläche.
  *
  * Flattervogel hat die drei sichtbaren Teile Vogel, Röhren und Himmel. Die
- * übrigen Spiele haben zwei bis vier passende Looks; Flattervogel, Stack
- * Tower, Sudoku und Schlange bündeln je zwei Sets. Sets bündeln nur kaufbare
- * Teile desselben Spiels. Verdiente Looks tragen earned_only und nennen den
+ * übrigen Spiele haben zwei bis vier passende Looks; Flattervogel bündelt
+ * vier Sets, Stack Tower, Sudoku und Schlange je zwei. Sets bündeln nur
+ * kaufbare Teile desselben Spiels. Verdiente Looks tragen earned_only und nennen den
  * Erfolg in unlock_achievement; sie sind nie käuflich.
  *
  * Looks ändern ausschließlich Farben. Geometrie, Physik und Wertung bleiben
@@ -158,6 +158,54 @@ function game_cosmetic_items(): array
             'palette' => [
                 'sky_top' => '#fef3c7', 'sky_mid' => '#fdba74', 'sky_bottom' => '#f97316',
                 'ground' => '#b45309', 'ground_edge' => '#fde68a',
+            ],
+        ],
+        'flappy_bird_rose' => [
+            'key' => 'flappy_bird_rose', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'bird',
+            'name' => 'Rosé-Vogel', 'description' => 'Zartes Rosé mit tiefem Beerenschnabel.',
+            'price' => 400, 'min_level' => 12, 'icon' => '🌸',
+            'palette' => [
+                'bird_body' => '#f9a8d4', 'bird_belly' => '#ec4899',
+                'bird_eye' => '#2a0714', 'bird_beak' => '#9f1239',
+            ],
+        ],
+        'flappy_pipes_rose' => [
+            'key' => 'flappy_pipes_rose', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'pipes',
+            'name' => 'Rosé-Röhren', 'description' => 'Helle Rosé-Röhren mit fast weißen Kappen.',
+            'price' => 400, 'min_level' => 12, 'icon' => '🌷',
+            'palette' => ['pipe_body' => '#f472b6', 'pipe_cap' => '#ffe4e6'],
+        ],
+        'flappy_sky_rose' => [
+            'key' => 'flappy_sky_rose', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'sky',
+            'name' => 'Rosé-Himmel', 'description' => 'Dunkler Rosé-Verlauf mit hellem Horizont.',
+            'price' => 400, 'min_level' => 12, 'icon' => '🌅',
+            'palette' => [
+                'sky_top' => '#2a0714', 'sky_mid' => '#6b0f2b', 'sky_bottom' => '#831843',
+                'ground' => '#2a0714', 'ground_edge' => '#f9a8d4',
+            ],
+        ],
+        'flappy_bird_violet' => [
+            'key' => 'flappy_bird_violet', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'bird',
+            'name' => 'Dunkellila-Vogel', 'description' => 'Helles Lavendel mit dunklem Auge und Schnabel.',
+            'price' => 450, 'min_level' => 16, 'icon' => '🟣',
+            'palette' => [
+                'bird_body' => '#ddd6fe', 'bird_belly' => '#c4b5fd',
+                'bird_eye' => '#2e1065', 'bird_beak' => '#7c3aed',
+            ],
+        ],
+        'flappy_pipes_violet' => [
+            'key' => 'flappy_pipes_violet', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'pipes',
+            'name' => 'Dunkellila-Röhren', 'description' => 'Helle Violet-Röhren mit klarer Kante.',
+            'price' => 450, 'min_level' => 16, 'icon' => '🟪',
+            'palette' => ['pipe_body' => '#a78bfa', 'pipe_cap' => '#ede9fe'],
+        ],
+        'flappy_sky_violet' => [
+            'key' => 'flappy_sky_violet', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'sky',
+            'name' => 'Dunkellila-Himmel', 'description' => 'Schwarzer Nachthimmel mit violettem Licht.',
+            'price' => 450, 'min_level' => 16, 'icon' => '🌌',
+            'palette' => [
+                'sky_top' => '#0f0524', 'sky_mid' => '#2e1065', 'sky_bottom' => '#4c1d95',
+                'ground' => '#0f0524', 'ground_edge' => '#7c3aed',
             ],
         ],
         'flappy_bird_ember' => [
@@ -704,6 +752,18 @@ function game_cosmetic_sets(): array
             'name' => 'Wüsten-Set', 'description' => 'Wüstenvogel, Sandstein-Röhren und Wüstenhimmel.',
             'discount' => 150, 'icon' => '🌵',
             'items' => ['flappy_bird_desert', 'flappy_pipes_sandstone', 'flappy_sky_desert'],
+        ],
+        'set_flappy_rose' => [
+            'key' => 'set_flappy_rose', 'kind' => 'set', 'game_key' => 'flappy',
+            'name' => 'Rosé-Set', 'description' => 'Rosé-Vogel, Rosé-Röhren und Rosé-Himmel zusammen.',
+            'discount' => 200, 'icon' => '🌸',
+            'items' => ['flappy_bird_rose', 'flappy_pipes_rose', 'flappy_sky_rose'],
+        ],
+        'set_flappy_violet' => [
+            'key' => 'set_flappy_violet', 'kind' => 'set', 'game_key' => 'flappy',
+            'name' => 'Dunkellila-Set', 'description' => 'Dunkellila Vogel, Röhren und Himmel zusammen.',
+            'discount' => 220, 'icon' => '🟣',
+            'items' => ['flappy_bird_violet', 'flappy_pipes_violet', 'flappy_sky_violet'],
         ],
         'set_snake_neon' => [
             'key' => 'set_snake_neon', 'kind' => 'set', 'game_key' => 'snake',

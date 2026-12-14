@@ -502,10 +502,10 @@ try {
     st_check('Login für den Set-Zustand',
         $setShopClient->login($setBuyer['username'], $setBuyer['password']), $setShopClient->error());
     $setStyleHtml = $setShopClient->request('GET', '/shop.php?tab=style')['body'];
-    st_check('Fünf Profil-Sets nutzen die kompakte Set-Leiste',
+    st_check('Sechs Profil-Sets nutzen die kompakte Set-Leiste',
         str_contains($setStyleHtml, 'class="set-shelf"')
         && str_contains($setStyleHtml, 'data-set-step="1"')
-        && substr_count($setStyleHtml, 'shop-set-card') >= 5);
+        && substr_count($setStyleHtml, 'shop-set-card') >= 6);
     $copperCard = st_shop_card($setStyleHtml, 'set_copper', 'set-');
     st_check('Angelegtes Profil-Set zeigt „Angelegt“ statt des Anlege-Knopfs',
         $copperCard !== ''
@@ -561,6 +561,32 @@ try {
         if ($roseItem === null || empty($roseItem['set_only'])) $roseOnly = false;
     }
     st_check('Rosé-Teile sind als nur im Set markiert', $roseOnly);
+
+    // Rosen-Set (Blume): ab Level 30, nur komplett, mit Blüten-Dekor.
+    $rosesSet = store_set_item('set_roses');
+    st_check('Rosen-Set bündelt vier exklusive Blumen-Teile',
+        $rosesSet !== null
+        && !empty($rosesSet['exclusive'])
+        && array_column($rosesSet['items'], 'key') === ['avatar_roses', 'frame_roses', 'theme_roses', 'effect_roses']);
+    st_check('Rosen-Set startet ab Level 30 und kostet 5.500 Punkte',
+        $rosesSet !== null
+        && (int)$rosesSet['price'] === 5500 && (int)$rosesSet['value'] === 6200
+        && (int)$rosesSet['savings'] === 700 && (int)$rosesSet['min_level'] === 30);
+    $rosesOnly = true;
+    foreach (['avatar_roses', 'frame_roses', 'theme_roses', 'effect_roses'] as $rosesKey) {
+        $rosesItem = store_static_item($rosesKey);
+        if ($rosesItem === null || empty($rosesItem['set_only']) || (int)$rosesItem['min_level'] !== 30) {
+            $rosesOnly = false;
+        }
+    }
+    st_check('Rosen-Teile gibt es nur im Set ab Level 30', $rosesOnly);
+    $styleCss = (string)file_get_contents(APP_ROOT . '/assets/css/style.css');
+    st_check('Rosen-Set bringt Blüten-Dekor an Rahmen, Profil und Karte',
+        str_contains($styleCss, '.avatar.frame-roses::before')
+        && str_contains($styleCss, 'content: "🌹"')
+        && str_contains($styleCss, '.profile-view.theme-roses .profile-card::before')
+        && str_contains($styleCss, '.name-effect-roses')
+        && str_contains($styleCss, '.shop-set-roses .shop-set-visual'));
 
     $roseSingleBuyer = st_user('rosesingle', 10000, 30);
     $createdIds[] = $roseSingleBuyer['id'];
@@ -629,7 +655,7 @@ try {
         // Mehrere kaufbare Looks und mehrere Sets pro Spiel sind erlaubt,
         // solange jeder Look einzeln bleibt und jedes Set 15–20 % spart.
         $buyable = array_filter(game_cosmetic_items_for_game($gameKey), fn($i) => empty($i['earned_only']));
-        if (count($buyable) < 2 || count($buyable) > 6) $lookSlotsOk = false;
+        if (count($buyable) < 2 || count($buyable) > 12) $lookSlotsOk = false;
         $buyableSlots = array_unique(array_column($buyable, 'slot'));
         if (count($buyableSlots) < 2 || count($buyableSlots) > 3) $lookSlotsOk = false;
         foreach ($buyable as $item) {
@@ -637,7 +663,7 @@ try {
             if ((int)$item['min_level'] < 3 || (int)$item['min_level'] > 30) $lookPricesOk = false;
         }
         $sets = game_cosmetic_sets_for_game($gameKey);
-        if (count($sets) < 1 || count($sets) > 3) {
+        if (count($sets) < 1 || count($sets) > 4) {
             $lookSetOk = false;
             continue;
         }
@@ -657,9 +683,9 @@ try {
             }
         }
     }
-    st_check('Jedes Spiel hat 2–6 kaufbare Looks, Preise 150–800, Level 3–30',
+    st_check('Jedes Spiel hat 2–12 kaufbare Looks, Preise 150–800, Level 3–30',
         $lookSlotsOk && $lookPricesOk);
-    st_check('Jedes Spiel hat 1–3 Sets mit 15–20 % Rabatt und ohne verdiente Teile',
+    st_check('Jedes Spiel hat 1–4 Sets mit 15–20 % Rabatt und ohne verdiente Teile',
         $lookSetOk);
 
     // Feste Zuordnung aller Meister-Erfolge. Der Test nennt die Erwartung
@@ -840,9 +866,28 @@ try {
         && !str_contains($lookInvalid, 'class="looks-game"'));
 
     $lookShop = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
-    st_check('Zwei Spiel-Sets bleiben im normalen Raster',
-        str_contains($lookShop, 'shop-set-grid')
-        && !str_contains($lookShop, 'class="set-shelf"'));
+    $flappyRoseSet = store_set_item('set_flappy_rose');
+    $flappyVioletSet = store_set_item('set_flappy_violet');
+    st_check('Flattervogel hat ein Rosé-Set und ein Dunkellila-Set',
+        $flappyRoseSet !== null && (int)$flappyRoseSet['min_level'] === 12
+        && array_column($flappyRoseSet['items'], 'key') === ['flappy_bird_rose', 'flappy_pipes_rose', 'flappy_sky_rose']
+        && $flappyVioletSet !== null && (int)$flappyVioletSet['min_level'] === 16
+        && array_column($flappyVioletSet['items'], 'key') === ['flappy_bird_violet', 'flappy_pipes_violet', 'flappy_sky_violet']);
+    st_check('Rosé-Set liefert Vogel-, Röhren- und Himmelsfarben',
+        (store_static_item('flappy_bird_rose')['palette']['bird_body'] ?? '') === '#f9a8d4'
+        && (store_static_item('flappy_pipes_rose')['palette']['pipe_body'] ?? '') === '#f472b6'
+        && (store_static_item('flappy_sky_rose')['palette']['sky_top'] ?? '') === '#2a0714');
+    st_check('Dunkellila-Set liefert Vogel-, Röhren- und Himmelsfarben',
+        (store_static_item('flappy_bird_violet')['palette']['bird_body'] ?? '') === '#ddd6fe'
+        && (store_static_item('flappy_pipes_violet')['palette']['pipe_body'] ?? '') === '#a78bfa'
+        && (store_static_item('flappy_sky_violet')['palette']['sky_top'] ?? '') === '#0f0524');
+    st_check('Vier Flattervogel-Sets nutzen die Set-Leiste',
+        str_contains($lookShop, 'class="set-shelf"')
+        && substr_count($lookShop, 'shop-set-card') >= 4
+        && str_contains($lookShop, 'id="set-set_flappy_rose"')
+        && str_contains($lookShop, 'id="set-set_flappy_violet"')
+        && str_contains($lookShop, 'Rosé-Set')
+        && str_contains($lookShop, 'Dunkellila-Set'));
     $setRedirect = $lookClient->request('POST', '/shop.php', ['action' => 'buy_set', 'item' => 'set_flappy_night'], false, false);
     st_check('Set-Aktion bleibt im gewählten Spiel und fokussiert die Karte',
         str_contains((string)$setRedirect['location'], 'tab=looks&game=flappy')
@@ -1132,6 +1177,21 @@ try {
         && str_contains($roseCardHtml, 'Nur komplett erhältlich')
         && !str_contains($roseCardHtml, 'Du sparst')
         && !str_contains($roseCardHtml, 'günstiger'));
+    $rosesCardHtml = st_shop_card($styleHtml, 'set_roses', 'set-');
+    st_check('Shop zeigt das Rosen-Set ab Level 30 mit Blumen-Teilen',
+        str_contains($styleHtml, 'id="set-set_roses"')
+        && str_contains($styleHtml, 'Rosen-Set')
+        && $rosesCardHtml !== ''
+        && str_contains($rosesCardHtml, 'ab Level 30')
+        && str_contains($rosesCardHtml, 'Nur komplett erhältlich')
+        && str_contains($rosesCardHtml, 'Rosen-Glanz')
+        && str_contains($rosesCardHtml, 'Rosen-Rahmen')
+        && str_contains($rosesCardHtml, 'Rosengarten')
+        && str_contains($rosesCardHtml, 'Rosenrot')
+        && !str_contains($styleHtml, 'id="item-avatar_roses"')
+        && !str_contains($styleHtml, 'id="item-frame_roses"')
+        && !str_contains($styleHtml, 'id="item-theme_roses"')
+        && !str_contains($styleHtml, 'id="item-effect_roses"'));
     st_check('Shop zeigt verdiente Belohnungen getrennt vom Verkauf',
         str_contains($styleHtml, 'Verdiente Belohnungen')
         && str_contains($styleHtml, 'Röhren-Pilot')

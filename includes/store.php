@@ -81,6 +81,13 @@ function store_global_cosmetic_catalog(): array
             'price' => 900, 'min_level' => 15, 'avatar_value' => 'c8',
             'css_class' => 'c8', 'icon' => '💗', 'set_only' => true,
         ],
+        // Nur im Rosen-Set (Blume): dunkles Rosenrot mit Blattgrün-Note.
+        'avatar_roses' => [
+            'key' => 'avatar_roses', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
+            'name' => 'Rosen-Glanz', 'description' => 'Tiefes Rosenrot mit dunkler Blattnote. Nur im Rosen-Set.',
+            'price' => 1200, 'min_level' => 30, 'avatar_value' => 'c11',
+            'css_class' => 'c11', 'icon' => '🌹', 'set_only' => true,
+        ],
         'avatar_neon' => [
             'key' => 'avatar_neon', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
             'name' => 'Neon', 'description' => 'Frisches Olivgrün mit Gelbnote.',
@@ -143,6 +150,12 @@ function store_global_cosmetic_catalog(): array
             'name' => 'Rosé-Rahmen', 'description' => 'Pinker Ring mit zartem Schimmer. Nur im Rosé-Set.',
             'price' => 950, 'min_level' => 15, 'css_class' => 'frame-rose', 'icon' => '💗', 'set_only' => true,
         ],
+        // Rosen-Set: Ring plus echte Rosenblüte und Blatt am Avatar.
+        'frame_roses' => [
+            'key' => 'frame_roses', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Rosen-Rahmen', 'description' => 'Rosenring mit Blüte und Blatt am Bildrand. Nur im Rosen-Set.',
+            'price' => 1600, 'min_level' => 30, 'css_class' => 'frame-roses', 'icon' => '🌹', 'set_only' => true,
+        ],
 
         'frame_ice' => [
             'key' => 'frame_ice', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
@@ -190,6 +203,12 @@ function store_global_cosmetic_catalog(): array
             'key' => 'theme_rose', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
             'name' => 'Rosé-Theme', 'description' => 'Warme Pinktöne für dein Profil. Nur im Rosé-Set.',
             'price' => 1100, 'min_level' => 15, 'css_class' => 'theme-rose', 'icon' => '🌸', 'set_only' => true,
+        ],
+        // Rosen-Set: Rotwein-Verlauf mit Rosenmuster und Blüten im Kopf.
+        'theme_roses' => [
+            'key' => 'theme_roses', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Rosengarten', 'description' => 'Profil in Rotwein mit Rosenmuster und Blüten. Nur im Rosen-Set.',
+            'price' => 1800, 'min_level' => 30, 'css_class' => 'theme-roses', 'icon' => '🌹', 'set_only' => true,
         ],
 
         'theme_ice' => [
@@ -299,6 +318,12 @@ function store_global_cosmetic_catalog(): array
             'name' => 'Rosé-Schimmer', 'description' => 'Ein pinker Farbverlauf um deinen Namen. Nur im Rosé-Set.',
             'price' => 1000, 'min_level' => 15, 'css_class' => 'name-effect-rose', 'icon' => '✨', 'set_only' => true,
         ],
+        // Rosen-Set: tiefer Blütenverlauf, bewusst ohne zusätzliche Zeichen.
+        'effect_roses' => [
+            'key' => 'effect_roses', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Rosenrot', 'description' => 'Tiefer Rosenverlauf um deinen Namen. Nur im Rosen-Set.',
+            'price' => 1600, 'min_level' => 30, 'css_class' => 'name-effect-roses', 'icon' => '🌹', 'set_only' => true,
+        ],
 
         'effect_ice' => [
             'key' => 'effect_ice', 'kind' => 'cosmetic', 'slot' => 'name_effect',
@@ -368,6 +393,16 @@ function store_global_set_catalog(): array
             'discount' => 400,
             'items' => ['avatar_rose', 'frame_rose', 'theme_rose', 'effect_rose'],
             'icon' => '🌸',
+        ],
+        // Rosen (Blume) statt Rosé (Farbe): ab Level 30, nur komplett, mit
+        // echten Blüten und Blättern an Rahmen und Profil.
+        'set_roses' => [
+            'key' => 'set_roses', 'kind' => 'set',
+            'name' => 'Rosen-Set',
+            'description' => 'Vier Rosen-Teile mit Blüten und Blättern: Rosen-Avatar, Rahmen, Rosengarten und Namensfarbe. Die Teile gibt es nur im Set.',
+            'discount' => 700,
+            'items' => ['avatar_roses', 'frame_roses', 'theme_roses', 'effect_roses'],
+            'icon' => '🌹',
         ],
         'set_glacier' => [
             'key' => 'set_glacier', 'kind' => 'set',
