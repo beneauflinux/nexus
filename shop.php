@@ -667,7 +667,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
               <?php if ($visibilityError !== null): ?><span class="badge badge-boss">Zu wenig Kontrast</span><?php endif; ?>
             </div>
             <?php if ($visibilityError !== null): ?>
-            <p class="looks-warning"><?= e($visibilityError) ?></p>
+            <p class="looks-warning"><?= e($visibilityError) ?> Wähle eine andere Kombination.</p>
             <?php endif; ?>
             <?php if ($isOwned): ?>
             <div class="looks-actions">

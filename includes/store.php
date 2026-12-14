@@ -1469,9 +1469,9 @@ function store_flappy_visibility_error(int $userId, array $item): ?string
     $visibility = game_flappy_visibility(store_flappy_candidate_palette($userId, [$item]));
     if ($visibility['ok']) return null;
     return match ($slot) {
-        'bird' => 'Der Vogel wäre mit diesem Himmel zu schlecht sichtbar (unter 3:1). Wähle eine andere Kombination oder lege das passende Set an.',
-        'pipes' => 'Die Röhren wären mit diesem Himmel zu schlecht sichtbar (unter 3:1). Wähle eine andere Kombination oder lege das passende Set an.',
-        default => 'Mit diesem Himmel wären Vogel oder Röhren zu schlecht sichtbar (unter 3:1). Wähle einen anderen Himmel oder lege das passende Set an.',
+        'bird' => 'Der Vogel wäre mit diesem Himmel zu schlecht sichtbar (unter 3:1).',
+        'pipes' => 'Die Röhren wären mit diesem Himmel zu schlecht sichtbar (unter 3:1).',
+        default => 'Vogel oder Röhren wären mit diesem Himmel zu schlecht sichtbar (unter 3:1).',
     };
 }
 
