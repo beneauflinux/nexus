@@ -7,7 +7,8 @@
  * gehört über game_key und slot zu genau einer Spielfläche.
  *
  * Flattervogel hat die drei sichtbaren Teile Vogel, Röhren und Himmel. Die
- * übrigen Spiele bekommen zwei passende Looks. Sets bündeln nur kaufbare
+ * übrigen Spiele haben zwei bis vier passende Looks; Flattervogel, Stack
+ * Tower, Sudoku und Schlange bündeln je zwei Sets. Sets bündeln nur kaufbare
  * Teile desselben Spiels. Verdiente Looks tragen earned_only und nennen den
  * Erfolg in unlock_achievement; sie sind nie käuflich.
  *
@@ -135,6 +136,30 @@ function game_cosmetic_items(): array
                 'ground' => '#0b1026', 'ground_edge' => '#4338ca',
             ],
         ],
+        'flappy_bird_desert' => [
+            'key' => 'flappy_bird_desert', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'bird',
+            'name' => 'Wüstenvogel', 'description' => 'Sandgelber Vogel mit orangem Schnabel.',
+            'price' => 300, 'min_level' => 8, 'icon' => '🌵',
+            'palette' => [
+                'bird_body' => '#fbbf24', 'bird_belly' => '#d97706',
+                'bird_eye' => '#1c1917', 'bird_beak' => '#f97316',
+            ],
+        ],
+        'flappy_pipes_sandstone' => [
+            'key' => 'flappy_pipes_sandstone', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'pipes',
+            'name' => 'Sandstein-Röhren', 'description' => 'Warme Röhren aus Sandstein.',
+            'price' => 300, 'min_level' => 8, 'icon' => '🏜️',
+            'palette' => ['pipe_body' => '#b45309', 'pipe_cap' => '#fde68a'],
+        ],
+        'flappy_sky_desert' => [
+            'key' => 'flappy_sky_desert', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'sky',
+            'name' => 'Wüstenhimmel', 'description' => 'Heller Himmel über warmem Sand.',
+            'price' => 300, 'min_level' => 9, 'icon' => '☀️',
+            'palette' => [
+                'sky_top' => '#fef3c7', 'sky_mid' => '#fdba74', 'sky_bottom' => '#f97316',
+                'ground' => '#b45309', 'ground_edge' => '#fde68a',
+            ],
+        ],
         'flappy_bird_ember' => [
             'key' => 'flappy_bird_ember', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'bird',
             'name' => 'Glut-Vogel', 'description' => 'Belohnung für 50 Röhren in einer Runde.',
@@ -195,6 +220,25 @@ function game_cosmetic_items(): array
                 'board_line' => 'rgba(34, 197, 94, .10)', 'board_wall' => 'rgba(34, 197, 94, .45)',
             ],
         ],
+        'snake_skin_ice' => [
+            'key' => 'snake_skin_ice', 'kind' => 'cosmetic', 'game_key' => 'snake', 'slot' => 'skin',
+            'name' => 'Eis-Schlange', 'description' => 'Helle Schuppen in Eisblau.',
+            'price' => 300, 'min_level' => 9, 'icon' => '🧊',
+            'palette' => [
+                'snake_light' => '#e0f2fe', 'snake_mid' => '#38bdf8', 'snake_dark' => '#0369a1',
+                'snake_head' => '#7dd3fc', 'snake_outline' => '#0c4a6e',
+            ],
+        ],
+        'snake_board_ice' => [
+            'key' => 'snake_board_ice', 'kind' => 'cosmetic', 'game_key' => 'snake', 'slot' => 'board',
+            'name' => 'Eis-Feld', 'description' => 'Dunkles Feld mit eisblauen Linien.',
+            'price' => 300, 'min_level' => 9, 'icon' => '❄️',
+            'palette' => [
+                'board_sky_top' => '#020617', 'board_sky_mid' => '#0c4a6e', 'board_sky_bottom' => '#020617',
+                'board_bg' => 'rgba(2, 12, 27, .94)', 'board_check' => 'rgba(56, 189, 248, .05)',
+                'board_line' => 'rgba(56, 189, 248, .10)', 'board_wall' => 'rgba(56, 189, 248, .45)',
+            ],
+        ],
         'snake_skin_boss' => [
             'key' => 'snake_skin_boss', 'kind' => 'cosmetic', 'game_key' => 'snake', 'slot' => 'skin',
             'name' => 'Boss-Schuppen', 'description' => 'Goldene Schuppen für den Snake-Boss-Sieg.',
@@ -219,6 +263,19 @@ function game_cosmetic_items(): array
             'unlock_achievement' => 'snake_rainbow', 'reward_hint' => 'Erfolg „Regenbogen“: Regenbogen-Frucht sammeln',
         ],
 
+        'snake_board_master' => [
+            'key' => 'snake_board_master', 'kind' => 'cosmetic', 'game_key' => 'snake', 'slot' => 'board',
+            'name' => 'Meister-Feld', 'description' => 'Schwarz-Goldenes Feld für 100 Futter im Boss-Modus.',
+            'price' => 1500, 'min_level' => 1, 'icon' => '👑',
+            'palette' => [
+                'board_sky_top' => '#0b1026', 'board_sky_mid' => '#1e1b4b', 'board_sky_bottom' => '#020617',
+                'board_bg' => 'rgba(8, 12, 30, .94)', 'board_check' => 'rgba(250, 204, 21, .05)',
+                'board_line' => 'rgba(250, 204, 21, .14)', 'board_wall' => 'rgba(250, 204, 21, .5)',
+            ],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss100_snake', 'reward_hint' => 'Boss-Meister: 100 Futter im Snake-Boss',
+        ],
+
         // ------------------------------------------------------------- Stack Tower
         'stack_blocks_sunset' => [
             'key' => 'stack_blocks_sunset', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'blocks',
@@ -231,6 +288,19 @@ function game_cosmetic_items(): array
             'name' => 'Abendhimmel', 'description' => 'Orange und rosé statt Blau.',
             'price' => 250, 'min_level' => 5, 'icon' => '🌅',
             'palette' => ['sky_inner' => '#fde68a', 'sky_mid' => '#fb923c', 'sky_outer' => '#7c2d12'],
+        ],
+        'stack_blocks_neon' => [
+            'key' => 'stack_blocks_neon', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'blocks',
+            'name' => 'Neon-Blöcke', 'description' => 'Kräftige Blöcke mit kühlem Neonstich.',
+            'price' => 300, 'min_level' => 8, 'icon' => '🟩',
+            'palette' => ['block_hue_shift' => 150, 'block_saturation' => 1.25],
+            'preview' => ['#34d399', '#22d3ee', '#a78bfa'],
+        ],
+        'stack_sky_neon' => [
+            'key' => 'stack_sky_neon', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'sky',
+            'name' => 'Neon-Himmel', 'description' => 'Türkis und Violett hinter dem Turm.',
+            'price' => 300, 'min_level' => 8, 'icon' => '🌃',
+            'palette' => ['sky_inner' => '#22d3ee', 'sky_mid' => '#7c3aed', 'sky_outer' => '#020617'],
         ],
         'stack_blocks_boss' => [
             'key' => 'stack_blocks_boss', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'blocks',
@@ -247,6 +317,16 @@ function game_cosmetic_items(): array
             'palette' => ['sky_inner' => '#f8fafc', 'sky_mid' => '#93c5fd', 'sky_outer' => '#1d4ed8'],
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'stack_25', 'reward_hint' => 'Erfolg „Wolkenkratzer“: 25 Blöcke in einer Runde',
+        ],
+
+        'stack_blocks_master' => [
+            'key' => 'stack_blocks_master', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'blocks',
+            'name' => 'Meister-Blöcke', 'description' => 'Goldene Blöcke für 100 Blöcke im Boss-Modus.',
+            'price' => 1500, 'min_level' => 1, 'icon' => '👑',
+            'palette' => ['block_hue_shift' => 45, 'block_saturation' => 1.35],
+            'preview' => ['#fde68a', '#f59e0b', '#78350f'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss100_stack', 'reward_hint' => 'Boss-Meister: 100 Blöcke im Stack-Tower-Boss',
         ],
 
         // ------------------------------------------------------------------- Sudoku
@@ -270,6 +350,25 @@ function game_cosmetic_items(): array
                 'accent-on-dark' => '#93c5fd', 'accent-2-on-dark' => '#93c5fd',
             ],
             'tone' => 'light',
+        ],
+        'sudoku_grid_midnight' => [
+            'key' => 'sudoku_grid_midnight', 'kind' => 'cosmetic', 'game_key' => 'sudoku', 'slot' => 'grid',
+            'name' => 'Mitternachts-Gitter', 'description' => 'Dunkles Gitter mit kühlen Linien.',
+            'price' => 250, 'min_level' => 8, 'icon' => '🌌',
+            'css' => [
+                'board-bg' => '#0b1026', 'board-surface' => '#151a33', 'board-line' => '#475569',
+                'accent' => '#e2e8f0', 'accent-2' => '#38bdf8',
+            ],
+            'tone' => 'dark',
+        ],
+        'sudoku_numbers_ice' => [
+            'key' => 'sudoku_numbers_ice', 'kind' => 'cosmetic', 'game_key' => 'sudoku', 'slot' => 'numbers',
+            'name' => 'Eis-Zahlen', 'description' => 'Helle Blautöne für klare Zahlen.',
+            'price' => 250, 'min_level' => 9, 'icon' => '❄️',
+            'css' => [
+                'accent' => '#38bdf8', 'accent-2' => '#7dd3fc',
+                'accent-on-light' => '#0369a1', 'accent-2-on-light' => '#0369a1',
+            ],
         ],
         'sudoku_grid_boss' => [
             'key' => 'sudoku_grid_boss', 'kind' => 'cosmetic', 'game_key' => 'sudoku', 'slot' => 'grid',
@@ -457,6 +556,15 @@ function game_cosmetic_items(): array
             'unlock_achievement' => 'chess_hard', 'reward_hint' => 'Erfolg „Stockfish-Bezwinger“: Schach auf Schwer gewinnen',
         ],
 
+        'chess_board_castle' => [
+            'key' => 'chess_board_castle', 'kind' => 'cosmetic', 'game_key' => 'chess', 'slot' => 'board',
+            'name' => 'Rochade-Brett', 'description' => 'Warmes Brett für den Erfolg „Rochade-Meister“.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🏰',
+            'css' => ['square-light' => '#f7edd0', 'square-dark' => '#8a6b3f'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'chess_castle', 'reward_hint' => 'Erfolg „Rochade-Meister“: eine Rochade ausführen',
+        ],
+
         // --------------------------------------------------------------- Vier gewinnt
         'connect_four_tokens_glow' => [
             'key' => 'connect_four_tokens_glow', 'kind' => 'cosmetic', 'game_key' => 'connect-four', 'slot' => 'tokens',
@@ -477,6 +585,15 @@ function game_cosmetic_items(): array
             'css' => ['cf-x' => '#a78bfa', 'cf-o' => '#f87171'],
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'connect_four_hard', 'reward_hint' => 'Erfolg „KI-Besieger (Vier gewinnt)“: auf Schwer gewinnen',
+        ],
+
+        'connect_four_tokens_master' => [
+            'key' => 'connect_four_tokens_master', 'kind' => 'cosmetic', 'game_key' => 'connect-four', 'slot' => 'tokens',
+            'name' => 'Meister-Steine', 'description' => 'Gold und Violett für zehn gewonnene Partien.',
+            'price' => 1100, 'min_level' => 1, 'icon' => '🟡',
+            'css' => ['cf-x' => '#facc15', 'cf-o' => '#a78bfa'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'connect_four_10', 'reward_hint' => 'Erfolg „Reihenmeister“: zehn Partien Vier gewinnt gewinnen',
         ],
 
         // ------------------------------------------------------------------- Reversi
@@ -582,11 +699,23 @@ function game_cosmetic_sets(): array
             'discount' => 150, 'icon' => '🌙',
             'items' => ['flappy_bird_neon', 'flappy_pipes_neon', 'flappy_sky_night'],
         ],
+        'set_flappy_desert' => [
+            'key' => 'set_flappy_desert', 'kind' => 'set', 'game_key' => 'flappy',
+            'name' => 'Wüsten-Set', 'description' => 'Wüstenvogel, Sandstein-Röhren und Wüstenhimmel.',
+            'discount' => 150, 'icon' => '🌵',
+            'items' => ['flappy_bird_desert', 'flappy_pipes_sandstone', 'flappy_sky_desert'],
+        ],
         'set_snake_neon' => [
             'key' => 'set_snake_neon', 'kind' => 'set', 'game_key' => 'snake',
             'name' => 'Neon-Set', 'description' => 'Neon-Schlange, Beeren-Futter und Moos-Feld.',
             'discount' => 110, 'icon' => '🐍',
             'items' => ['snake_skin_neon', 'snake_food_berry', 'snake_board_moss'],
+        ],
+        'set_snake_ice' => [
+            'key' => 'set_snake_ice', 'kind' => 'set', 'game_key' => 'snake',
+            'name' => 'Eis-Set', 'description' => 'Eis-Schlange und Eis-Feld.',
+            'discount' => 100, 'icon' => '🧊',
+            'items' => ['snake_skin_ice', 'snake_board_ice'],
         ],
         'set_stack_sunset' => [
             'key' => 'set_stack_sunset', 'kind' => 'set', 'game_key' => 'stack',
@@ -594,11 +723,23 @@ function game_cosmetic_sets(): array
             'discount' => 80, 'icon' => '🌇',
             'items' => ['stack_blocks_sunset', 'stack_sky_sunset'],
         ],
+        'set_stack_neon' => [
+            'key' => 'set_stack_neon', 'kind' => 'set', 'game_key' => 'stack',
+            'name' => 'Neon-Set', 'description' => 'Neon-Blöcke und Neon-Himmel.',
+            'discount' => 100, 'icon' => '🌃',
+            'items' => ['stack_blocks_neon', 'stack_sky_neon'],
+        ],
         'set_sudoku_paper' => [
             'key' => 'set_sudoku_paper', 'kind' => 'set', 'game_key' => 'sudoku',
             'name' => 'Papier & Tinte', 'description' => 'Papier-Gitter und Tinten-Zahlen.',
             'discount' => 80, 'icon' => '📜',
             'items' => ['sudoku_grid_parchment', 'sudoku_numbers_ink'],
+        ],
+        'set_sudoku_midnight' => [
+            'key' => 'set_sudoku_midnight', 'kind' => 'set', 'game_key' => 'sudoku',
+            'name' => 'Mitternachts-Set', 'description' => 'Mitternachts-Gitter und Eis-Zahlen.',
+            'discount' => 80, 'icon' => '🌌',
+            'items' => ['sudoku_grid_midnight', 'sudoku_numbers_ice'],
         ],
         'set_g2048_candy' => [
             'key' => 'set_g2048_candy', 'kind' => 'set', 'game_key' => 'g2048',

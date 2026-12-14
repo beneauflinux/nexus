@@ -746,13 +746,19 @@ page_header([
                                 <span class="ach-group-caret" aria-hidden="true">▾</span>
                             </summary>
                             <div class="ach-grid">
-                                <?php foreach ($group['items'] as $a): $unlocked = !empty($a['unlocked']); ?>
+                                <?php foreach ($group['items'] as $a):
+                                    $unlocked = !empty($a['unlocked']);
+                                    $achRewards = achievement_reward_item_names((string)$a['ach_key']);
+                                ?>
                                 <div class="ach-card <?= $unlocked ? '' : 'locked' ?>" title="<?= $unlocked ? 'Freigeschaltet am ' . date('d.m.Y', strtotime($unlockedMap[(int)$a['id']])) : 'Noch gesperrt' ?>">
                                     <div class="ach-icon"><?= $unlocked ? icon('trophy', 16) : icon('lock', 15) ?></div>
                                     <div>
                                         <h4><?= e($a['name']) ?></h4>
                                         <p><?= e($a['description']) ?></p>
                                         <span class="ach-xp"><?= $unlocked ? 'geschafft' : '+' . (int)$a['xp_reward'] . ' XP' ?></span>
+                                        <?php if ($achRewards): ?>
+                                        <span class="ach-reward" title="Kosmetik-Belohnung"><?= icon('spark', 10) ?> <?= e(implode(', ', $achRewards)) ?></span>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                                 <?php endforeach; ?>

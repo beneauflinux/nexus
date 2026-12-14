@@ -302,6 +302,9 @@ if (!$g2048 || !$sudoku || !$connectFour || !$flappy || !$snake) {
     st_check('Filter-Looks haben Vorschaufarben',
         str_contains(game_cosmetic_preview(store_item('g2048_tiles_candy')), '--p1:#')
         && str_contains(game_cosmetic_preview(store_item('chess_pieces_marble')), '--p1:#'));
+    st_check('Neue Block-Looks haben Vorschaufarben',
+        str_contains(game_cosmetic_preview(store_item('stack_blocks_master')), '--p1:#')
+        && str_contains(game_cosmetic_preview(store_item('stack_blocks_neon')), '--p1:#'));
 
     $migrationFiles = migration_files();
 $storeMigrationPos = array_search('migrate-store.sql', $migrationFiles, true);
@@ -382,6 +385,14 @@ try {
     $cosmosSet = store_set_item('set_cosmos');
     st_check('Kosmos-Set ist ebenfalls vollständig und günstiger',
         $cosmosSet !== null && (int)$cosmosSet['savings'] === 1200 && (int)$cosmosSet['min_level'] === 30);
+    $glacierSet = store_set_item('set_glacier');
+    $emberSet = store_set_item('set_ember');
+    st_check('Neue Profil-Sets bündeln ihre Teile und sparen mindestens 15 %',
+        $glacierSet !== null && $emberSet !== null
+        && array_column($glacierSet['items'], 'key') === ['avatar_ice', 'frame_ice', 'theme_ice', 'effect_ice']
+        && array_column($emberSet['items'], 'key') === ['avatar_ember', 'frame_ember', 'theme_ember', 'effect_ember']
+        && (int)$glacierSet['savings'] / (int)$glacierSet['value'] >= .15
+        && (int)$emberSet['savings'] / (int)$emberSet['value'] >= .15);
 
     // Regression: Ein Admin kann einzelne Preise stark senken. Der Setpreis
     // muss dann mitgehen und darf nie über dem aktuellen Einzelwert liegen.
@@ -491,6 +502,10 @@ try {
     st_check('Login für den Set-Zustand',
         $setShopClient->login($setBuyer['username'], $setBuyer['password']), $setShopClient->error());
     $setStyleHtml = $setShopClient->request('GET', '/shop.php?tab=style')['body'];
+    st_check('Fünf Profil-Sets nutzen die kompakte Set-Leiste',
+        str_contains($setStyleHtml, 'class="set-shelf"')
+        && str_contains($setStyleHtml, 'data-set-step="1"')
+        && substr_count($setStyleHtml, 'shop-set-card') >= 5);
     $copperCard = st_shop_card($setStyleHtml, 'set_copper', 'set-');
     st_check('Angelegtes Profil-Set zeigt „Angelegt“ statt des Anlege-Knopfs',
         $copperCard !== ''
@@ -611,8 +626,10 @@ try {
     $lookSlotsOk = true;
     $lookSetOk = true;
     foreach (game_cosmetic_games() as $gameKey => $gameInfo) {
+        // Mehrere kaufbare Looks und mehrere Sets pro Spiel sind erlaubt,
+        // solange jeder Look einzeln bleibt und jedes Set 15–20 % spart.
         $buyable = array_filter(game_cosmetic_items_for_game($gameKey), fn($i) => empty($i['earned_only']));
-        if (count($buyable) < 2 || count($buyable) > 3) $lookSlotsOk = false;
+        if (count($buyable) < 2 || count($buyable) > 6) $lookSlotsOk = false;
         $buyableSlots = array_unique(array_column($buyable, 'slot'));
         if (count($buyableSlots) < 2 || count($buyableSlots) > 3) $lookSlotsOk = false;
         foreach ($buyable as $item) {
@@ -620,31 +637,67 @@ try {
             if ((int)$item['min_level'] < 3 || (int)$item['min_level'] > 30) $lookPricesOk = false;
         }
         $sets = game_cosmetic_sets_for_game($gameKey);
-        if (count($sets) !== 1) {
+        if (count($sets) < 1 || count($sets) > 3) {
             $lookSetOk = false;
             continue;
         }
-        $set = reset($sets);
-        if ((string)($set['game_key'] ?? '') !== $gameKey) $lookSetOk = false;
-        if ((int)$set['value'] > 0
-            && ((int)$set['savings'] / (int)$set['value'] < .15 || (int)$set['savings'] / (int)$set['value'] > .20)) {
-            $lookSetOk = false;
-        }
-        foreach ($set['items'] as $setItem) {
-            if (!empty($setItem['earned_only']) || (string)($setItem['game_key'] ?? '') !== $gameKey) $lookSetOk = false;
+        $setItemsSeen = [];
+        foreach ($sets as $set) {
+            if ((string)($set['game_key'] ?? '') !== $gameKey) $lookSetOk = false;
+            if ((int)$set['value'] > 0
+                && ((int)$set['savings'] / (int)$set['value'] < .15 || (int)$set['savings'] / (int)$set['value'] > .20)) {
+                $lookSetOk = false;
+            }
+            foreach ($set['items'] as $setItem) {
+                if (!empty($setItem['earned_only']) || (string)($setItem['game_key'] ?? '') !== $gameKey) $lookSetOk = false;
+                // Ein Teil darf nicht in zwei Sets desselben Spiels stecken.
+                $setItemKey = (string)$setItem['key'];
+                if (isset($setItemsSeen[$setItemKey])) $lookSetOk = false;
+                $setItemsSeen[$setItemKey] = true;
+            }
         }
     }
-    st_check('Jedes Spiel hat 2–3 kaufbare Looks, Preise 150–800, Level 3–30',
+    st_check('Jedes Spiel hat 2–6 kaufbare Looks, Preise 150–800, Level 3–30',
         $lookSlotsOk && $lookPricesOk);
-    st_check('Jedes Spiel hat genau ein Set mit 15–20 % Rabatt und ohne verdiente Teile',
+    st_check('Jedes Spiel hat 1–3 Sets mit 15–20 % Rabatt und ohne verdiente Teile',
         $lookSetOk);
+
+    // Feste Zuordnung aller Meister-Erfolge. Der Test nennt die Erwartung
+    // ausdrücklich, damit ein falscher Katalogschlüssel auffällt.
+    $meisterRewards = [
+        'sudoku_hard'      => 'sudoku_numbers_master',
+        'maze_perfect'     => 'maze_path_stars',
+        'chess_castle'     => 'chess_board_castle',
+        'connect_four_10'  => 'connect_four_tokens_master',
+        'boss100_flappy'   => 'flappy_sky_boss',
+        'boss100_stack'    => 'stack_blocks_master',
+        'boss100_snake'    => 'snake_board_master',
+    ];
+    $meisterRewardOk = true;
+    foreach ($meisterRewards as $achKey => $itemKey) {
+        $rewardItem = store_item($itemKey);
+        if (!in_array($itemKey, achievement_reward_item_keys($achKey), true)
+            || $rewardItem === null
+            || empty($rewardItem['earned_only'])) {
+            $meisterRewardOk = false;
+        }
+    }
+    st_check('Jeder Meister-Erfolg vergibt seinen festen Look', $meisterRewardOk);
+    $meisterNoReward = [];
+    foreach (dbq('SELECT ach_key FROM achievements WHERE name LIKE "%Meister%"')->fetchAll(PDO::FETCH_COLUMN) as $meisterKey) {
+        if (achievement_reward_item_keys((string)$meisterKey) === []) $meisterNoReward[] = (string)$meisterKey;
+    }
+    st_check('Kein Meister-Erfolg geht leer aus', $meisterNoReward === [], implode(', ', $meisterNoReward));
     st_check('Sets mischen keine Spiele',
         store_set_item('set_flappy_night') !== null
         && array_column(store_set_item('set_flappy_night')['items'], 'game_key') === ['flappy', 'flappy', 'flappy']);
     $gameMigrationPos = array_search('migrate-store_999999-game-cosmetics.sql', $migrationFiles, true);
     $bossMigrationPos = array_search('migrate-store_99999-boss-cosmetics.sql', $migrationFiles, true);
+    $meisterMigrationPos = array_search('migrate-store_9999999-meister-cosmetics.sql', $migrationFiles, true);
     st_check('Spiel-Looks-Migration läuft nach der Boss-Kosmetik-Migration',
         $gameMigrationPos !== false && $bossMigrationPos !== false && $bossMigrationPos < $gameMigrationPos);
+    st_check('Meister-Kosmetik-Migration läuft zuletzt',
+        $meisterMigrationPos !== false && $gameMigrationPos !== false && $gameMigrationPos < $meisterMigrationPos);
     $slotLength = (int)db_val(
         "SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS
           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_cosmetic_equipment' AND COLUMN_NAME = 'slot'"
@@ -669,8 +722,8 @@ try {
     st_check('Nachgetragene Looks werden nicht automatisch ausgerüstet',
         (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.pipes"', [$oldAchiever['id']]) === '');
 
-    // Alle 21 verdienten Looks müssen für alte Erfolge nachgetragen werden,
-    // nicht nur die Flattervogel-Beispiele.
+    // Alle verdienten Looks müssen für alte Erfolge nachgetragen werden,
+    // nicht nur die Flattervogel-Beispiele. Dafür laufen beide Migrationen.
     $allEarnedByAchievement = [];
     foreach ($gameCosmetics as $earnedKey => $earnedItem) {
         if (empty($earnedItem['earned_only'])) continue;
@@ -690,6 +743,7 @@ try {
         );
     }
     $runMigrationFile('migrate-store_999999-game-cosmetics.sql');
+    $runMigrationFile('migrate-store_9999999-meister-cosmetics.sql');
     $missingBackfill = [];
     foreach ($allEarnedByAchievement as $achKey => $earnedKeys) {
         foreach ($earnedKeys as $earnedKey) {
@@ -786,6 +840,9 @@ try {
         && !str_contains($lookInvalid, 'class="looks-game"'));
 
     $lookShop = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
+    st_check('Zwei Spiel-Sets bleiben im normalen Raster',
+        str_contains($lookShop, 'shop-set-grid')
+        && !str_contains($lookShop, 'class="set-shelf"'));
     $setRedirect = $lookClient->request('POST', '/shop.php', ['action' => 'buy_set', 'item' => 'set_flappy_night'], false, false);
     st_check('Set-Aktion bleibt im gewählten Spiel und fokussiert die Karte',
         str_contains((string)$setRedirect['location'], 'tab=looks&game=flappy')

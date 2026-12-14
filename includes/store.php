@@ -94,6 +94,19 @@ function store_global_cosmetic_catalog(): array
             'css_class' => 'c6', 'icon' => '🌑',
         ],
 
+        'avatar_ice' => [
+            'key' => 'avatar_ice', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
+            'name' => 'Eisblau', 'description' => 'Klares Blau mit hellem Licht.',
+            'price' => 700, 'min_level' => 14, 'avatar_value' => 'c9',
+            'css_class' => 'c9', 'icon' => '🧊',
+        ],
+        'avatar_mint' => [
+            'key' => 'avatar_mint', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
+            'name' => 'Minze', 'description' => 'Frisches Grün mit türkiser Note.',
+            'price' => 450, 'min_level' => 9, 'avatar_value' => 'c10',
+            'css_class' => 'c10', 'icon' => '🌿',
+        ],
+
         // ---------------------------------------------------- Avatar-Rahmen
         'frame_bronze' => [
             'key' => 'frame_bronze', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
@@ -131,6 +144,17 @@ function store_global_cosmetic_catalog(): array
             'price' => 950, 'min_level' => 15, 'css_class' => 'frame-rose', 'icon' => '💗', 'set_only' => true,
         ],
 
+        'frame_ice' => [
+            'key' => 'frame_ice', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Eis-Rahmen', 'description' => 'Kalte Blau-Ringe um dein Profilbild.',
+            'price' => 850, 'min_level' => 15, 'css_class' => 'frame-ice', 'icon' => '🧊',
+        ],
+        'frame_ember' => [
+            'key' => 'frame_ember', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Glut-Rahmen', 'description' => 'Warme Ringe aus Rot und Orange.',
+            'price' => 950, 'min_level' => 16, 'css_class' => 'frame-ember', 'icon' => '🔥',
+        ],
+
         // ---------------------------------------------------- Profil-Themes
         'theme_midnight' => [
             'key' => 'theme_midnight', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
@@ -166,6 +190,17 @@ function store_global_cosmetic_catalog(): array
             'key' => 'theme_rose', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
             'name' => 'Rosé-Theme', 'description' => 'Warme Pinktöne für dein Profil. Nur im Rosé-Set.',
             'price' => 1100, 'min_level' => 15, 'css_class' => 'theme-rose', 'icon' => '🌸', 'set_only' => true,
+        ],
+
+        'theme_ice' => [
+            'key' => 'theme_ice', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Eiszeit', 'description' => 'Kühles Blau und stille Tiefe.',
+            'price' => 700, 'min_level' => 12, 'css_class' => 'theme-ice', 'icon' => '❄️',
+        ],
+        'theme_ember' => [
+            'key' => 'theme_ember', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Glut', 'description' => 'Warme Rottöne wie glühende Kohle.',
+            'price' => 750, 'min_level' => 13, 'css_class' => 'theme-ember', 'icon' => '🔥',
         ],
 
         // ---------------------------------------------------- Titel
@@ -265,6 +300,17 @@ function store_global_cosmetic_catalog(): array
             'price' => 1000, 'min_level' => 15, 'css_class' => 'name-effect-rose', 'icon' => '✨', 'set_only' => true,
         ],
 
+        'effect_ice' => [
+            'key' => 'effect_ice', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Eisglanz', 'description' => 'Dein Name flimmert in kühlem Blau.',
+            'price' => 1100, 'min_level' => 19, 'css_class' => 'name-effect-ice', 'icon' => '❄️',
+        ],
+        'effect_ember' => [
+            'key' => 'effect_ember', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Glutschrift', 'description' => 'Orange und Rot glühen um deinen Namen.',
+            'price' => 1200, 'min_level' => 20, 'css_class' => 'name-effect-ember', 'icon' => '🔥',
+        ],
+
         // ---------------------------------------------------- Schaufenster
         'showcase_pin' => [
             'key' => 'showcase_pin', 'kind' => 'cosmetic', 'slot' => 'showcase',
@@ -322,6 +368,22 @@ function store_global_set_catalog(): array
             'discount' => 400,
             'items' => ['avatar_rose', 'frame_rose', 'theme_rose', 'effect_rose'],
             'icon' => '🌸',
+        ],
+        'set_glacier' => [
+            'key' => 'set_glacier', 'kind' => 'set',
+            'name' => 'Gletscher-Set',
+            'description' => 'Eisblauer Avatar, Rahmen, Profil-Theme und Namenseffekt.',
+            'discount' => 510,
+            'items' => ['avatar_ice', 'frame_ice', 'theme_ice', 'effect_ice'],
+            'icon' => '🧊',
+        ],
+        'set_ember' => [
+            'key' => 'set_ember', 'kind' => 'set',
+            'name' => 'Glut-Set',
+            'description' => 'Warme Glut für Avatar, Rahmen, Profil und Namen.',
+            'discount' => 490,
+            'items' => ['avatar_ember', 'frame_ember', 'theme_ember', 'effect_ember'],
+            'icon' => '🔥',
         ],
     ];
 }

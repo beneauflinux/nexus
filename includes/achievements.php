@@ -251,6 +251,32 @@ function achievement_reward_item_keys(string $achKey): array
 }
 
 /**
+ * Namen der Kosmetik-Belohnungen je Erfolg, einmal pro Request gebaut.
+ * Die Erfolgskarten zeigen damit, was ein Erfolg zusätzlich einbringt.
+ *
+ * @return list<string>
+ */
+function achievement_reward_item_names(string $achKey): array
+{
+    static $map = null;
+    if ($map === null) {
+        $map = [];
+        foreach (store_static_catalog() as $key => $item) {
+            if (($item['kind'] ?? '') !== 'cosmetic') continue;
+            $ach = (string)($item['unlock_achievement'] ?? '');
+            if ($ach !== '') $map[$ach][] = (string)($item['name'] ?? $key);
+        }
+        foreach (achievement_reward_items() as $ach => $itemKey) {
+            $item = store_static_item((string)$itemKey);
+            if ($item === null || ($item['kind'] ?? '') !== 'cosmetic') continue;
+            $name = (string)($item['name'] ?? $itemKey);
+            if (!in_array($name, $map[$ach] ?? [], true)) $map[$ach][] = $name;
+        }
+    }
+    return $map[$achKey] ?? [];
+}
+
+/**
  * Achievement freischalten (idempotent) inkl. Bonus-Punkte/XP.
  * Muss innerhalb einer laufenden Transaktion ODER autocommit aufgerufen werden.
  */

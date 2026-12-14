@@ -227,6 +227,139 @@ function shop_set_is_equipped(array $set, array $equipped): bool
     return true;
 }
 
+/**
+ * Eine Set-Karte.
+ *
+ * Die Teileliste startet zugeklappt. Dadurch bleibt jede Karte kurz, und die
+ * Seite wächst nicht mit jedem neuen Set. Der Kauf- und Ausrüstweg bleibt
+ * unverändert: ein Formular mit dem Set-Schlüssel.
+ */
+function shop_set_card(array $set, int $userId, array $equipped, int $level, int $balance, bool $focusSet, bool $gameLocked, bool $hasFlash): string
+{
+    $setKey = (string)($set['key'] ?? '');
+    if ($setKey === '') return '';
+
+    $setState = store_set_purchase_state($userId, $set);
+    $setEquipped = shop_set_is_equipped($set, $equipped);
+    $ownedParts = $setState['owned'];
+    $ownedCount = count($ownedParts);
+    $partCount = count((array)$set['items']);
+    $allOwned = $setState['all_owned'];
+    $effectivePrice = (int)$setState['price'];
+    // Exklusive Sets haben keine Einzelpreise; dort wird kein Rabatt behauptet.
+    $savedNow = !empty($set['exclusive']) ? 0 : (int)$setState['saved'];
+    $setLocked = $level < (int)$set['min_level'];
+    $setTooPoor = !$allOwned && $balance < $effectivePrice;
+    $visualKey = str_starts_with($setKey, 'set_') ? substr($setKey, 4) : $setKey;
+    ob_start();
+    ?>
+        <article class="card shop-set-card shop-set-<?= e($visualKey) ?>" id="set-<?= e($setKey) ?>"
+                 tabindex="-1" aria-labelledby="set-title-<?= e($setKey) ?>"<?= $focusSet && $hasFlash ? ' aria-describedby="shop-flash"' : '' ?>>
+          <div class="shop-set-visual" aria-hidden="true">
+            <span class="shop-set-emblem"><?= e((string)$set['icon']) ?></span>
+            <span class="shop-set-pieces">
+              <?php foreach ($set['items'] as $setItem): ?>
+              <span class="shop-set-piece<?= isset($ownedParts[(string)$setItem['key']]) ? ' is-owned' : '' ?>" title="<?= e((string)$setItem['name']) ?>"><?= e((string)($setItem['icon'] ?? '•')) ?></span>
+              <?php endforeach; ?>
+            </span>
+            <span class="shop-set-count"><?= $ownedCount ?>/<?= $partCount ?> Teile</span>
+          </div>
+          <div class="shop-set-body">
+            <div class="shop-set-head">
+              <h3 id="set-title-<?= e($setKey) ?>"><?= e((string)$set['name']) ?></h3>
+              <span class="badge badge-cat">Set</span>
+            </div>
+            <p class="text-muted shop-set-desc"><?= e((string)$set['description']) ?></p>
+            <?php if (!empty($set['exclusive'])): ?>
+            <p class="shop-set-exclusive"><?= icon('lock', 11) ?> Diese Teile gibt es nur im Set, nicht einzeln.</p>
+            <?php endif; ?>
+            <details class="shop-set-parts">
+              <summary>Teile ansehen <span><?= $ownedCount ?>/<?= $partCount ?></span></summary>
+              <ul class="shop-set-items">
+                <?php foreach ($set['items'] as $setItem):
+                    $partOwned = isset($ownedParts[(string)$setItem['key']]);
+                ?>
+                <li class="<?= $partOwned ? 'is-owned' : '' ?>">
+                  <span><?= e((string)($setItem['icon'] ?? '•')) ?> <?= e((string)$setItem['name']) ?></span>
+                  <span><?= $partOwned ? icon('check', 11) . ' Dabei' : (!empty($setItem['set_only']) ? 'Nur im Set' : nf((int)$setItem['price']) . ' P.') ?></span>
+                </li>
+                <?php endforeach; ?>
+              </ul>
+            </details>
+            <div class="shop-set-price">
+              <span class="shop-set-value<?= !empty($set['exclusive']) ? ' is-exclusive' : '' ?>"><?= !empty($set['exclusive']) ? 'Nur komplett erhältlich' : 'Einzeln: ' . nf((int)$set['value']) . ' P.' ?></span>
+              <strong><?= $allOwned ? 'Komplett' : nf($effectivePrice) . ' P.' ?></strong>
+              <?php if (!$allOwned && $savedNow > 0): ?>
+              <span class="shop-set-saving">Du sparst <?= nf($savedNow) ?> P.</span>
+              <?php endif; ?>
+            </div>
+            <?php if ($ownedCount > 0 && !$allOwned): ?>
+            <p class="shop-set-note"><?= $ownedCount ?> von <?= $partCount ?> Teilen hast du schon. Für den Rest zahlst du <strong><?= nf($effectivePrice) ?> Punkte</strong>.</p>
+            <?php elseif ($allOwned): ?>
+            <p class="shop-set-note is-complete"><?= icon('check', 12) ?> <?= $setEquipped ? 'Alle ' . $partCount . ' Teile sind angelegt.' : 'Alle ' . $partCount . ' Teile freigeschaltet.' ?></p>
+            <?php endif; ?>
+            <div class="shop-set-actions">
+              <?php if ($allOwned): ?>
+              <?php if ($setEquipped): ?>
+              <span class="shop-set-state"><?= icon('check', 12) ?> Angelegt</span>
+              <form method="post" action="<?= url('shop.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="unequip_set">
+                <input type="hidden" name="item" value="<?= e($setKey) ?>">
+                <button class="btn btn-ghost btn-sm" type="submit">Set entfernen</button>
+              </form>
+              <?php else: ?>
+              <form method="post" action="<?= url('shop.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="equip_set">
+                <input type="hidden" name="item" value="<?= e($setKey) ?>">
+                <button class="btn btn-primary btn-sm" type="submit">Set anlegen</button>
+              </form>
+              <?php endif; ?>
+              <?php else: ?>
+              <form method="post" action="<?= url('shop.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="buy_set">
+                <input type="hidden" name="item" value="<?= e($setKey) ?>">
+                <button class="btn btn-primary btn-sm" type="submit" <?= $gameLocked || $setLocked || $setTooPoor ? 'disabled' : '' ?>>
+                  <?= $gameLocked ? 'Spiel freischalten' : ($setLocked ? 'Ab Level ' . (int)$set['min_level'] : ($setTooPoor ? 'Zu wenig Punkte' : 'Set kaufen – ' . nf($effectivePrice) . ' P.')) ?>
+                </button>
+              </form>
+              <?php if ($savedNow > 0): ?>
+              <span class="shop-set-sub">Noch <?= nf($savedNow) ?> P. günstiger</span>
+              <?php endif; ?>
+              <?php endif; ?>
+            </div>
+          </div>
+        </article>
+    <?php
+    return trim((string)ob_get_clean());
+}
+
+/**
+ * Set-Übersicht: bei wenigen Sets ein Raster, ab drei Sets eine Leiste mit
+ * einer Zeile. Die Leiste hält die Seitenhöhe konstant; die Pfeile sind nur
+ * eine Zugabe für Maus und Tastatur, Scrollen funktioniert auch ohne Skript.
+ */
+function shop_set_shelf(array $sets, int $userId, array $equipped, int $level, int $balance, bool $focusSet, bool $gameLocked, bool $hasFlash): string
+{
+    if (!$sets) return '';
+    $cards = '';
+    foreach ($sets as $set) {
+        $cards .= shop_set_card($set, $userId, $equipped, $level, $balance, $focusSet, $gameLocked, $hasFlash);
+    }
+    if (count($sets) <= 2) {
+        return '<div class="shop-set-grid">' . $cards . '</div>';
+    }
+    return '<div class="set-shelf" data-set-shelf>'
+        . '<div class="set-shelf-nav" data-set-nav hidden>'
+        . '<button class="btn btn-ghost btn-sm" type="button" data-set-step="-1" aria-label="Vorherige Sets">' . icon('arrow-left', 13) . ' Zurück</button>'
+        . '<button class="btn btn-ghost btn-sm" type="button" data-set-step="1" aria-label="Nächste Sets">Weiter ' . icon('arrow-right', 13) . '</button>'
+        . '</div>'
+        . '<div class="set-shelf-track">' . $cards . '</div>'
+        . '</div>';
+}
+
 page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
 ?>
 
@@ -289,99 +422,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
           <p class="text-muted">Mehrere passende Teile zusammen – meist günstiger als einzeln. Bereits gekaufte Teile werden angerechnet; exklusive Sets gibt es nur komplett.</p>
         </div>
       </div>
-      <div class="shop-set-grid">
-        <?php foreach ($sets as $setKey => $set):
-            $setState = store_set_purchase_state($userId, $set);
-            $setEquipped = shop_set_is_equipped($set, $equipped);
-            $ownedParts = $setState['owned'];
-            $ownedCount = count($ownedParts);
-            $partCount = count($set['items']);
-            $allOwned = $setState['all_owned'];
-            $effectivePrice = $setState['price'];
-            $savedNow = !empty($set['exclusive']) ? 0 : $setState['saved'];
-            $setLocked = $level < (int)$set['min_level'];
-            $setTooPoor = !$allOwned && $balance < $effectivePrice;
-            $setLockedByGame = false;
-            $visualKey = str_starts_with((string)$setKey, 'set_') ? substr((string)$setKey, 4) : (string)$setKey;
-        ?>
-        <article class="card shop-set-card shop-set-<?= e($visualKey) ?>" id="set-<?= e((string)$setKey) ?>"
-                 tabindex="-1" aria-labelledby="set-title-<?= e((string)$setKey) ?>"<?= $focusSet && ($notice !== '' || $error !== '') ? ' aria-describedby="shop-flash"' : '' ?>>
-          <div class="shop-set-visual" aria-hidden="true">
-            <span class="shop-set-emblem"><?= e((string)$set['icon']) ?></span>
-            <span class="shop-set-pieces">
-              <?php foreach ($set['items'] as $setItem): ?>
-              <span class="shop-set-piece<?= isset($ownedParts[(string)$setItem['key']]) ? ' is-owned' : '' ?>" title="<?= e((string)$setItem['name']) ?>"><?= e((string)($setItem['icon'] ?? '•')) ?></span>
-              <?php endforeach; ?>
-            </span>
-            <span class="shop-set-count"><?= $ownedCount ?>/<?= $partCount ?> Teile</span>
-          </div>
-          <div class="shop-set-body">
-            <div class="shop-set-head">
-              <h3 id="set-title-<?= e((string)$setKey) ?>"><?= e((string)$set['name']) ?></h3>
-              <span class="badge badge-cat">Set</span>
-            </div>
-            <p class="text-muted shop-set-desc"><?= e((string)$set['description']) ?></p>
-            <?php if (!empty($set['exclusive'])): ?>
-            <p class="shop-set-exclusive"><?= icon('lock', 11) ?> Diese Teile gibt es nur im Set, nicht einzeln.</p>
-            <?php endif; ?>
-            <ul class="shop-set-items">
-              <?php foreach ($set['items'] as $setItem):
-                  $partOwned = isset($ownedParts[(string)$setItem['key']]);
-              ?>
-              <li class="<?= $partOwned ? 'is-owned' : '' ?>">
-                <span><?= e((string)($setItem['icon'] ?? '•')) ?> <?= e((string)$setItem['name']) ?></span>
-                <span><?= $partOwned ? icon('check', 11) . ' Dabei' : (!empty($setItem['set_only']) ? 'Nur im Set' : nf((int)$setItem['price']) . ' P.') ?></span>
-              </li>
-              <?php endforeach; ?>
-            </ul>
-            <div class="shop-set-price">
-              <span class="shop-set-value<?= !empty($set['exclusive']) ? ' is-exclusive' : '' ?>"><?= !empty($set['exclusive']) ? 'Nur komplett erhältlich' : 'Einzeln: ' . nf((int)$set['value']) . ' P.' ?></span>
-              <strong><?= $allOwned ? 'Komplett' : nf((int)$effectivePrice) . ' P.' ?></strong>
-              <?php if (!$allOwned && $savedNow > 0): ?>
-              <span class="shop-set-saving">Du sparst <?= nf((int)$savedNow) ?> P.</span>
-              <?php endif; ?>
-            </div>
-            <?php if ($ownedCount > 0 && !$allOwned): ?>
-            <p class="shop-set-note"><?= $ownedCount ?> von <?= $partCount ?> Teilen hast du schon. Für den Rest zahlst du <strong><?= nf($effectivePrice) ?> Punkte</strong>.</p>
-            <?php elseif ($allOwned): ?>
-            <p class="shop-set-note is-complete"><?= icon('check', 12) ?> <?= $setEquipped ? 'Alle ' . $partCount . ' Teile sind angelegt.' : 'Alle ' . $partCount . ' Teile freigeschaltet.' ?></p>
-            <?php endif; ?>
-            <div class="shop-set-actions">
-              <?php if ($allOwned): ?>
-              <?php if ($setEquipped): ?>
-              <span class="shop-set-state"><?= icon('check', 12) ?> Angelegt</span>
-              <form method="post" action="<?= url('shop.php') ?>">
-                <?= csrf_field() ?>
-                <input type="hidden" name="action" value="unequip_set">
-                <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
-                <button class="btn btn-ghost btn-sm" type="submit">Set entfernen</button>
-              </form>
-              <?php else: ?>
-              <form method="post" action="<?= url('shop.php') ?>">
-                <?= csrf_field() ?>
-                <input type="hidden" name="action" value="equip_set">
-                <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
-                <button class="btn btn-primary btn-sm" type="submit">Set anlegen</button>
-              </form>
-              <?php endif; ?>
-              <?php else: ?>
-              <form method="post" action="<?= url('shop.php') ?>">
-                <?= csrf_field() ?>
-                <input type="hidden" name="action" value="buy_set">
-                <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
-                <button class="btn btn-primary btn-sm" type="submit" <?= $setLockedByGame || $setLocked || $setTooPoor ? 'disabled' : '' ?>>
-                  <?= $setLockedByGame ? 'Spiel freischalten' : ($setLocked ? 'Ab Level ' . (int)$set['min_level'] : ($setTooPoor ? 'Zu wenig Punkte' : 'Set kaufen – ' . nf($effectivePrice) . ' P.')) ?>
-                </button>
-              </form>
-              <?php if ($savedNow > 0): ?>
-              <span class="shop-set-sub">Noch <?= nf($savedNow) ?> P. günstiger</span>
-              <?php endif; ?>
-              <?php endif; ?>
-            </div>
-          </div>
-        </article>
-        <?php endforeach; ?>
-      </div>
+    <?= shop_set_shelf($sets, $userId, $equipped, $level, $balance, $focusSet, false, $notice !== '' || $error !== '') ?>
     </section>
     <?php endif; ?>
 
@@ -430,7 +471,6 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
         $gameEarned = $gameInfo['earned'];
         $gameSets = $gameInfo['sets'];
         $gameLocked = $gameInfo['access_error'] !== null;
-        $setLockedByGame = $gameLocked;
     ?>
     <section class="looks-game" id="look-<?= e($gameKey) ?>">
       <div class="looks-game-head">
@@ -447,86 +487,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
 
       <?php if ($gameSets): ?>
       <h3 class="looks-subtitle">Sets <span><?= count($gameSets) ?></span></h3>
-      <div class="shop-set-grid looks-set-grid">
-        <?php foreach ($gameSets as $setKey => $set):
-            $setState = store_set_purchase_state($userId, $set);
-            $setEquipped = shop_set_is_equipped($set, $equipped);
-            $allOwned = $setState['all_owned'];
-            $effectivePrice = $setState['price'];
-            $savedNow = !empty($set['exclusive']) ? 0 : $setState['saved'];
-            $ownedCount = count($setState['owned']);
-            $partCount = count($set['items']);
-            $setLocked = $level < (int)$set['min_level'];
-            $setTooPoor = !$allOwned && $balance < $effectivePrice;
-        ?>
-        <article class="card shop-set-card" id="set-<?= e((string)$setKey) ?>"
-                 tabindex="-1" aria-labelledby="set-title-<?= e((string)$setKey) ?>"<?= $focusSet && ($notice !== '' || $error !== '') ? ' aria-describedby="shop-flash"' : '' ?>>
-          <div class="shop-set-visual" aria-hidden="true">
-            <span class="shop-set-emblem"><?= e((string)$set['icon']) ?></span>
-            <span class="shop-set-count"><?= $ownedCount ?>/<?= $partCount ?> Teile</span>
-          </div>
-          <div class="shop-set-body">
-            <div class="shop-set-head">
-              <h3 id="set-title-<?= e((string)$setKey) ?>"><?= e((string)$set['name']) ?></h3>
-              <span class="badge badge-cat">Set</span>
-            </div>
-            <p class="text-muted shop-set-desc"><?= e((string)$set['description']) ?></p>
-            <?php if (!empty($set['exclusive'])): ?>
-            <p class="shop-set-exclusive"><?= icon('lock', 11) ?> Diese Teile gibt es nur im Set, nicht einzeln.</p>
-            <?php endif; ?>
-            <ul class="shop-set-items">
-              <?php foreach ($set['items'] as $setItem): ?>
-              <li class="<?= isset($setState['owned'][(string)$setItem['key']]) ? 'is-owned' : '' ?>">
-                <span><?= e((string)($setItem['icon'] ?? '•')) ?> <?= e((string)$setItem['name']) ?></span>
-                <span><?= isset($setState['owned'][(string)$setItem['key']]) ? icon('check', 11) . ' Dabei' : (!empty($setItem['set_only']) ? 'Nur im Set' : nf((int)$setItem['price']) . ' P.') ?></span>
-              </li>
-              <?php endforeach; ?>
-            </ul>
-            <div class="shop-set-price">
-              <span class="shop-set-value<?= !empty($set['exclusive']) ? ' is-exclusive' : '' ?>"><?= !empty($set['exclusive']) ? 'Nur komplett erhältlich' : 'Einzeln: ' . nf((int)$set['value']) . ' P.' ?></span>
-              <strong><?= $allOwned ? 'Komplett' : nf((int)$effectivePrice) . ' P.' ?></strong>
-              <?php if (!$allOwned && $savedNow > 0): ?>
-              <span class="shop-set-saving">Du sparst <?= nf((int)$savedNow) ?> P.</span>
-              <?php endif; ?>
-            </div>
-            <?php if ($ownedCount > 0 && !$allOwned): ?>
-            <p class="shop-set-note"><?= $ownedCount ?> von <?= $partCount ?> Teilen hast du schon. Für den Rest zahlst du <strong><?= nf((int)$effectivePrice) ?> Punkte</strong>.</p>
-            <?php elseif ($allOwned): ?>
-            <p class="shop-set-note is-complete"><?= icon('check', 12) ?> <?= $setEquipped ? 'Alle ' . $partCount . ' Teile sind angelegt.' : 'Alle ' . $partCount . ' Teile freigeschaltet.' ?></p>
-            <?php endif; ?>
-            <div class="shop-set-actions">
-              <?php if ($allOwned): ?>
-              <?php if ($setEquipped): ?>
-              <span class="shop-set-state"><?= icon('check', 12) ?> Angelegt</span>
-              <form method="post" action="<?= url('shop.php') ?>">
-                <?= csrf_field() ?>
-                <input type="hidden" name="action" value="unequip_set">
-                <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
-                <button class="btn btn-ghost btn-sm" type="submit">Set entfernen</button>
-              </form>
-              <?php else: ?>
-              <form method="post" action="<?= url('shop.php') ?>">
-                <?= csrf_field() ?>
-                <input type="hidden" name="action" value="equip_set">
-                <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
-                <button class="btn btn-primary btn-sm" type="submit">Set anlegen</button>
-              </form>
-              <?php endif; ?>
-              <?php else: ?>
-              <form method="post" action="<?= url('shop.php') ?>">
-                <?= csrf_field() ?>
-                <input type="hidden" name="action" value="buy_set">
-                <input type="hidden" name="item" value="<?= e((string)$setKey) ?>">
-                <button class="btn btn-primary btn-sm" type="submit" <?= $setLockedByGame || $setLocked || $setTooPoor ? 'disabled' : '' ?>>
-                  <?= $setLockedByGame ? 'Spiel freischalten' : ($setLocked ? 'Ab Level ' . (int)$set['min_level'] : ($setTooPoor ? 'Zu wenig Punkte' : 'Set kaufen – ' . nf($effectivePrice) . ' P.')) ?>
-                </button>
-              </form>
-              <?php endif; ?>
-            </div>
-          </div>
-        </article>
-        <?php endforeach; ?>
-      </div>
+      <?= shop_set_shelf($gameSets, $userId, $equipped, $level, $balance, $focusSet, $gameLocked, $notice !== '' || $error !== '') ?>
       <?php endif; ?>
 
       <?php if ($gameItems): ?>
@@ -796,6 +757,39 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
   </div>
 </main>
 
+<script id="set-shelf-script">
+(function () {
+  // Set-Leiste: Pfeile nur zeigen, wenn es wirklich mehr als eine Seite gibt.
+  // Ohne Skript bleibt die Leiste normal scrollbar.
+  var shelves = document.querySelectorAll('[data-set-shelf]');
+  if (!shelves.length) return;
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  Array.prototype.forEach.call(shelves, function (shelf) {
+    var track = shelf.querySelector('.set-shelf-track');
+    var nav = shelf.querySelector('[data-set-nav]');
+    if (!track || !nav) return;
+    function maxScroll() { return track.scrollWidth - track.clientWidth; }
+    function sync() {
+      nav.hidden = maxScroll() <= 4;
+      Array.prototype.forEach.call(nav.querySelectorAll('[data-set-step]'), function (button) {
+        var dir = Number(button.getAttribute('data-set-step'));
+        button.disabled = dir < 0 ? track.scrollLeft <= 4 : track.scrollLeft >= maxScroll() - 4;
+      });
+    }
+    nav.addEventListener('click', function (event) {
+      var button = event.target.closest ? event.target.closest('[data-set-step]') : null;
+      if (!button) return;
+      var dir = Number(button.getAttribute('data-set-step'));
+      var amount = Math.max(280, Math.round(track.clientWidth * 0.85));
+      track.scrollBy({ left: dir * amount, behavior: reduce ? 'auto' : 'smooth' });
+    });
+    track.addEventListener('scroll', sync, { passive: true });
+    window.addEventListener('resize', sync);
+    sync();
+  });
+})();
+</script>
+
 <?php if ($focusSet): ?>
 <script id="set-focus">
 (function () {
@@ -805,7 +799,9 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
   if (!/^#set-[A-Za-z0-9_-]+$/.test(hash)) return;
   var card = document.getElementById(hash.slice(1));
   if (!card || !card.classList.contains('shop-set-card') || typeof card.focus !== 'function') return;
+  // In der Set-Leiste muss die Karte auch seitlich sichtbar werden.
   card.focus({ preventScroll: true });
+  card.scrollIntoView({ block: 'nearest', inline: 'center' });
   // Marker entfernen: Ein Neuladen soll den Fokus nicht erneut setzen.
   try {
     var url = new URL(window.location.href);

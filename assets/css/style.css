@@ -576,6 +576,8 @@ select.input { cursor: pointer; }
 .avatar.c6 { background: #4c5563; color: #f2f3f5; }
 .avatar.c7 { background: linear-gradient(135deg, #d98a4f 0%, #b87333 55%, #8a4a22 100%); color: #1d0f06; }
 .avatar.c8 { background: linear-gradient(135deg, #ffa8d4 0%, #f472b6 50%, #e0447f 100%); color: #2a0714; }
+.avatar.c9 { background: linear-gradient(135deg, #bae6fd 0%, #38bdf8 55%, #0369a1 100%); color: #041b2b; }
+.avatar.c10 { background: linear-gradient(135deg, #bbf7d0 0%, #34d399 55%, #059669 100%); color: #04211a; }
 
 .avatar.frame-bronze { box-shadow: 0 0 0 2px #b7794b, inset 0 0 0 1px rgba(255,255,255,.18); }
 /* Kupfer-Rahmen: polierter Ring mit dunkler Patina, warmen Lichtkanten und
@@ -621,6 +623,24 @@ select.input { cursor: pointer; }
 .avatar.frame-gold { box-shadow: 0 0 0 2px #e0b64f, inset 0 0 0 1px rgba(255,255,255,.24); }
 .avatar.frame-neon { box-shadow: 0 0 0 2px var(--green), inset 0 0 0 1px rgba(255,255,255,.24); }
 .avatar.frame-aurora { box-shadow: 0 0 0 2px var(--green), 0 0 0 4px rgba(88,166,255,.25), inset 0 0 0 1px rgba(255,255,255,.24); }
+.avatar.frame-ice {
+  box-shadow:
+    inset 0 0 0 1px rgba(224, 242, 254, .7),
+    0 0 0 2px #0c4a6e,
+    0 0 0 4px #38bdf8,
+    0 0 0 5px #bae6fd,
+    0 0 0 7px #0369a1,
+    0 0 16px rgba(56, 189, 248, .3);
+}
+.avatar.frame-ember {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 237, 213, .65),
+    0 0 0 2px #450a0a,
+    0 0 0 4px #f97316,
+    0 0 0 5px #fdba74,
+    0 0 0 7px #b91c1c,
+    0 0 16px rgba(249, 115, 22, .3);
+}
 .avatar.frame-rose {
   box-shadow:
     inset 0 0 0 1px rgba(255, 235, 245, .7),
@@ -1463,6 +1483,7 @@ select.input { cursor: pointer; }
 .ach-card h4 { margin: 0 0 2px; font-size: 0.86rem; }
 .ach-card p { margin: 0; color: var(--text-dim); font-size: 0.76rem; line-height: 1.45; }
 .ach-card .ach-xp { display: block; margin-top: 4px; color: var(--green); font-size: 0.68rem; font-weight: 600; }
+.ach-card .ach-reward { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 2px 7px; border: 1px solid rgba(240, 180, 91, .3); border-radius: 999px; background: var(--amber-soft); color: var(--amber); font-size: 0.64rem; font-weight: 600; }
 
 .ach-strip-wrap { max-width: 1100px; margin: 18px auto 0; }
 .ach-strip {
@@ -1943,6 +1964,14 @@ select.input { cursor: pointer; }
   --pt-line: #2c3b4e; --pt-head-a: #151e2a; --pt-head-b: #11161d;
   --muted: #8b9db5;
 }
+.profile-view.theme-ice {
+  --pt-line: #2b4a61; --pt-head-a: #0e2433; --pt-head-b: #0b1721;
+  --muted: #93b4c9;
+}
+.profile-view.theme-ember {
+  --pt-line: #5a3426; --pt-head-a: #33190f; --pt-head-b: #1d1110;
+  --muted: #c4a294;
+}
 .profile-view.theme-copper {
   --pt-line: #4a3527; --pt-head-a: #2a1c13; --pt-head-b: #1a120d;
   --muted: #b0987f;
@@ -2080,6 +2109,8 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .name-effect-copper { background: linear-gradient(90deg, #f0c08a, #b87333, #8a4a22, #f0c08a); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 7s linear infinite; }
 .name-effect-rose { background: linear-gradient(90deg, #fbcfe8, #f472b6 30%, #ef7fac 60%, #f9a8d4); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 6s linear infinite; filter: drop-shadow(0 0 6px rgba(244, 114, 182, .3)); }
 .name-effect-snake-boss { background: linear-gradient(90deg, #bbf7d0, #22c55e 30%, #facc15 55%, #22c55e 75%, #bbf7d0); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 6s linear infinite; filter: drop-shadow(0 0 8px rgba(34, 197, 94, .35)); }
+.name-effect-ice { background: linear-gradient(90deg, #e0f2fe, #7dd3fc 30%, #38bdf8 60%, #bae6fd); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 6s linear infinite; filter: drop-shadow(0 0 6px rgba(56, 189, 248, .3)); }
+.name-effect-ember { background: linear-gradient(90deg, #fef3c7, #fdba74 30%, #f97316 60%, #fca5a5); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 6s linear infinite; filter: drop-shadow(0 0 6px rgba(249, 115, 22, .3)); }
 @keyframes name-pulse { 0%, 100% { text-shadow: 0 0 0 rgba(54, 211, 153, 0); } 50% { text-shadow: 0 0 14px rgba(54, 211, 153, 0.55); } }
 @keyframes name-prism { to { background-position: 200% center; } }
 
@@ -2511,6 +2542,8 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .theme-preview.theme-cosmos { background: #172433; color: #a9d1ff; }
 .theme-preview.theme-copper { background: linear-gradient(135deg, #3a2417, #1e140e); color: #e8b27a; }
 .theme-preview.theme-rose { background: linear-gradient(135deg, #3a1e2c, #23131b); color: #f9a8d4; }
+.theme-preview.theme-ice { background: linear-gradient(135deg, #0e2433, #0b1721); color: #7dd3fc; }
+.theme-preview.theme-ember { background: linear-gradient(135deg, #33190f, #1d1110); color: #fdba74; }
 .shop-empty { padding: 36px 24px; }
 .shop-footnote { margin: 24px 0 0; color: var(--muted); font-size: 0.76rem; }
 
@@ -2528,10 +2561,10 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .shop-set-card {
   position: relative;
   display: grid;
-  grid-template-columns: 150px minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: 126px minmax(0, 1fr);
+  gap: 16px;
   overflow: hidden;
-  padding: 18px;
+  padding: 16px;
 }
 /* Nach Anlegen/Entfernen wird die Karte fokussiert; der Ring zeigt, wo man ist. */
 .shop-set-card:focus { outline: 2px solid var(--accent-2); outline-offset: 3px; }
@@ -2553,9 +2586,9 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  min-height: 168px;
-  padding: 14px;
+  gap: 8px;
+  min-height: 132px;
+  padding: 12px;
   border: 1px solid rgba(217, 138, 79, 0.3);
   border-radius: 12px;
   background: linear-gradient(145deg, rgba(92, 47, 23, 0.5), rgba(28, 20, 16, 0.55));
@@ -2568,25 +2601,51 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
   border-color: rgba(244, 114, 182, 0.32);
   background: linear-gradient(145deg, rgba(88, 28, 60, 0.6), rgba(30, 16, 24, 0.6));
 }
-.shop-set-emblem { font-size: 2.2rem; line-height: 1; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .35)); }
-.shop-set-pieces { display: grid; grid-template-columns: repeat(2, 34px); gap: 6px; }
+.shop-set-glacier .shop-set-visual {
+  border-color: rgba(56, 189, 248, 0.3);
+  background: linear-gradient(145deg, rgba(12, 74, 110, 0.6), rgba(12, 22, 34, 0.62));
+}
+.shop-set-ember .shop-set-visual {
+  border-color: rgba(249, 115, 22, 0.3);
+  background: linear-gradient(145deg, rgba(92, 32, 12, 0.6), rgba(30, 16, 12, 0.62));
+}
+.shop-set-emblem { font-size: 1.9rem; line-height: 1; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .35)); }
+.shop-set-pieces { display: grid; grid-template-columns: repeat(2, 28px); gap: 5px; }
 .shop-set-piece {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
+  border-radius: 7px;
   background: rgba(0, 0, 0, 0.18);
-  font-size: 1rem;
+  font-size: 0.86rem;
   opacity: 0.62;
 }
 .shop-set-piece.is-owned { border-color: rgba(54, 211, 153, 0.55); opacity: 1; box-shadow: inset 0 0 8px rgba(54, 211, 153, 0.12); }
 .shop-set-count { color: var(--muted); font-size: 0.7rem; }
 .shop-set-body { position: relative; z-index: 1; min-width: 0; }
 .shop-set-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.shop-set-head h3 { margin: 0; font-size: 1.18rem; }
-.shop-set-desc { margin: 6px 0 10px; font-size: 0.8rem; }
+.shop-set-head h3 { margin: 0; font-size: 1.05rem; }
+.shop-set-desc { margin: 4px 0 8px; font-size: 0.78rem; }
+/* Teileliste erst auf Klick: hält jede Set-Karte kurz, egal wie viele Sets es gibt. */
+.shop-set-parts { margin: 0 0 10px; }
+.shop-set-parts summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--text-dim);
+  font-size: 0.78rem;
+  font-weight: 600;
+  list-style: none;
+}
+.shop-set-parts summary::-webkit-details-marker { display: none; }
+.shop-set-parts summary::before { content: "▸"; color: var(--muted); }
+.shop-set-parts[open] summary::before { content: "▾"; }
+.shop-set-parts summary span { color: var(--muted); font-weight: 600; }
+.shop-set-parts[open] summary { margin-bottom: 8px; }
+.shop-set-parts .shop-set-items { margin: 0; }
 .shop-set-items { display: grid; gap: 5px; margin: 0 0 12px; padding: 0; list-style: none; }
 .shop-set-items li { display: flex; justify-content: space-between; gap: 10px; color: var(--text-dim); font-size: 0.76rem; }
 .shop-set-items li span:last-child { flex: none; color: var(--muted); white-space: nowrap; }
@@ -2604,6 +2663,24 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .shop-set-state { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-soft); color: var(--text-dim); font-size: 0.8rem; font-weight: 700; }
 .shop-set-state .icon { color: var(--green); }
 .shop-set-sub { color: var(--muted); font-size: 0.72rem; }
+/* Platzsparende Set-Leiste: eine Zeile, seitlich scrollbar. So wächst die
+   Seite nicht mit jedem neuen Set. Ohne JavaScript bleibt die Leiste mit
+   Tastatur und Touch normal scrollbar. */
+.set-shelf { position: relative; margin: 0 0 4px; }
+.set-shelf-nav { display: flex; justify-content: flex-end; gap: 8px; margin: 0 0 8px; }
+.set-shelf-nav[hidden] { display: none; }
+.set-shelf-track {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  padding: 0 0 10px;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+.set-shelf-track > .shop-set-card { flex: 0 0 min(460px, 86%); scroll-snap-align: start; }
+.set-shelf-track > .shop-set-card:focus { scroll-margin-inline: 8px; }
 
 /* Boss-Belohnungen: sichtbar, aber ausdrücklich nicht im Verkauf. */
 .shop-reward-teaser {
@@ -2639,9 +2716,10 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 @media (max-width: 760px) {
   .shop-set-grid { grid-template-columns: 1fr; }
   .shop-set-card { grid-template-columns: 1fr; gap: 14px; padding: 16px; }
-  .shop-set-visual { min-height: 124px; }
-  .shop-set-pieces { grid-template-columns: repeat(4, 34px); }
+  .shop-set-visual { min-height: 112px; }
+  .shop-set-pieces { grid-template-columns: repeat(4, 28px); }
   .shop-set-actions .btn { flex: 1; }
+  .set-shelf-track > .shop-set-card { flex-basis: 88%; }
   .shop-reward-teaser { flex-wrap: wrap; }
   .shop-reward-teaser-link { margin-left: 30px; }
 }

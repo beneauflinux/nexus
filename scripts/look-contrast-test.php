@@ -134,6 +134,9 @@ $pairs = [
     ['Vier gewinnt Glow: O', ['connect_four_tokens_glow', 'cf-o'], ['connect_four_board_deep', 'cf-board-2'], 3.0],
     ['Vier gewinnt KI: X', ['connect_four_tokens_ai', 'cf-x'], ['connect_four_board_deep', 'cf-board-2'], 3.0],
     ['Vier gewinnt KI: O', ['connect_four_tokens_ai', 'cf-o'], ['connect_four_board_deep', 'cf-board-2'], 3.0],
+    ['Vier gewinnt Meister: X', ['connect_four_tokens_master', 'cf-x'], ['connect_four_board_deep', 'cf-board-2'], 3.0],
+    ['Vier gewinnt Meister: O', ['connect_four_tokens_master', 'cf-o'], ['connect_four_board_deep', 'cf-board-2'], 3.0],
+    ['Schach Rochade: helle Fläche', ['chess_board_castle', 'square-light'], ['chess_board_castle', 'square-dark'], 3.0],
     ['Reversi Eisbrett: heller Stein', ['reversi_discs_ember', 'rv-white'], ['reversi_board_ice', 'rv-board'], 3.0],
     ['Reversi Eisbrett: KI-Stein', ['reversi_discs_ai', 'rv-white'], ['reversi_board_ice', 'rv-board'], 3.0],
     ['Reversi Eisbrett: Stein-Rand', ['reversi_board_ice', 'rv-ring'], ['reversi_board_ice', 'rv-board'], 3.0],
@@ -156,6 +159,7 @@ $sudokuCombos = [
     ['Papier + Meister', 'sudoku_grid_parchment', 'sudoku_numbers_master', 'light'],
     ['Boss + Tinte', 'sudoku_grid_boss', 'sudoku_numbers_ink', 'dark'],
     ['Boss + Meister', 'sudoku_grid_boss', 'sudoku_numbers_master', 'dark'],
+    ['Mitternacht + Eis', 'sudoku_grid_midnight', 'sudoku_numbers_ice', 'dark'],
 ];
 foreach ($sudokuCombos as [$label, $gridKey, $numbersKey, $expectedTone]) {
     $equippedKeys = $gridKey === '' ? [$numbersKey] : [$gridKey, $numbersKey];
