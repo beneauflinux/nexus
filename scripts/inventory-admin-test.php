@@ -1,0 +1,419 @@
+<?php
+/**
+ * Inventar-Sichtbarkeit und Admin-Inventar
+ * ============================================================================
+ * Prüft:
+ *   - all: Gäste sehen das Inventar.
+ *   - friends: Gäste und Nicht-Freunde sehen nur den Hinweis, Freunde das
+ *     Inventar; Admins sehen es immer.
+ *   - Einstellung in settings.php speichern.
+ *   - Admin hinzufügen/entfernen, Avatar-Reset und Admin-Protokoll.
+ *   - Duplikat, nicht besessener Artikel und Nicht-Admin werden abgelehnt.
+ *   - Nicht-Kosmetik bleibt unangetastet; alte unbekannte Artikel lassen sich
+ *     entfernen, auch wenn ihre Avatarfarbe ausgerüstet ist.
+ *
+ * Aufruf (Server läuft, z. B. php -d extension=pdo_mysql -S 127.0.0.1:8080 -t .):
+ *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/inventory-admin-test.php http://127.0.0.1:8080
+ *
+ * Exit-Code 0 = alle Prüfungen bestanden.
+ */
+
+declare(strict_types=1);
+
+$base = rtrim((string)($argv[1] ?? 'http://127.0.0.1:8080'), '/');
+putenv('NEXUS_BASE_URL=' . $base);
+
+require_once __DIR__ . '/../includes/init.php';
+require_once __DIR__ . '/lib/test-guard.php';
+
+if (PHP_SAPI !== 'cli') exit("Nur CLI.\n");
+test_guard('scripts/inventory-admin-test.php');
+
+if (!function_exists('curl_init')) {
+    fwrite(STDERR, "PHP-Erweiterung curl fehlt.\n");
+    exit(2);
+}
+if (!store_inventory_visibility_ready()) {
+    fwrite(STDERR, "Spalte users.inventory_visibility fehlt. Bitte database/migrate-profile-inventory-visibility.sql einspielen.\n");
+    exit(2);
+}
+if (!admin_log_ready() || !db_table_exists('user_entitlements') || !db_table_exists('user_cosmetic_equipment')) {
+    fwrite(STDERR, "admin_actions, user_entitlements oder user_cosmetic_equipment fehlt.\n");
+    exit(2);
+}
+
+$probe = @file_get_contents($base . '/login.php', false, stream_context_create([
+    'http' => ['timeout' => 5, 'ignore_errors' => true],
+]));
+if ($probe === false) {
+    fwrite(STDERR, "Server nicht erreichbar: {$base}\nStarte ihn zuerst, z. B.:\n  php -d extension=pdo_mysql -S 127.0.0.1:8080 -t .\n");
+    exit(2);
+}
+
+$failures = 0;
+function inv_ok(bool $cond, string $label, string $detail = ''): void
+{
+    global $failures;
+    if ($cond) {
+        echo "  ✓ {$label}\n";
+        return;
+    }
+    $failures++;
+    echo "  ✗ {$label}" . ($detail !== '' ? " – {$detail}" : '') . "\n";
+}
+
+final class InvClient
+{
+    private string $base;
+    private string $jar;
+    public string $csrf = '';
+
+    public function __construct(string $base)
+    {
+        $this->base = $base;
+        $this->jar = (string)tempnam(sys_get_temp_dir(), 'inv_client_');
+    }
+
+    public function __destruct()
+    {
+        @unlink($this->jar);
+    }
+
+    /** @return array{code:int,url:string,body:string} */
+    public function request(string $method, string $path, ?array $post = null, bool $follow = true): array
+    {
+        $ch = curl_init($this->base . $path);
+        $opts = [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => $follow,
+            CURLOPT_COOKIEJAR      => $this->jar,
+            CURLOPT_COOKIEFILE     => $this->jar,
+            CURLOPT_TIMEOUT        => 30,
+            CURLOPT_HTTPHEADER     => ['X-Requested-With: fetch'],
+        ];
+        if ($post !== null) {
+            if ($method === 'POST') {
+                $opts[CURLOPT_POST] = true;
+            } else {
+                $opts[CURLOPT_CUSTOMREQUEST] = $method;
+            }
+            $opts[CURLOPT_POSTFIELDS] = http_build_query($post);
+        } elseif ($method !== 'GET') {
+            $opts[CURLOPT_CUSTOMREQUEST] = $method;
+        }
+        curl_setopt_array($ch, $opts);
+        $body = (string)curl_exec($ch);
+        $res = [
+            'code' => (int)curl_getinfo($ch, CURLINFO_HTTP_CODE),
+            'url'  => (string)curl_getinfo($ch, CURLINFO_EFFECTIVE_URL),
+            'body' => $body,
+        ];
+        curl_close($ch);
+        return $res;
+    }
+
+    public function get(string $path): array
+    {
+        return $this->request('GET', $path);
+    }
+
+    public function login(string $user, string $pass): bool
+    {
+        $page = $this->get('/login.php');
+        if (!preg_match('/name="csrf_token" value="([^"]+)"/', $page['body'], $m)) return false;
+
+        $res = $this->request('POST', '/login.php', [
+            'csrf_token' => $m[1],
+            'identity'   => $user,
+            'password'   => $pass,
+            'redirect'   => '',
+        ]);
+        if (preg_match('/<meta name="csrf-token" content="([^"]+)"/', $res['body'], $mm)) {
+            $this->csrf = $mm[1];
+        }
+        return !str_contains($res['url'], '/login.php');
+    }
+
+    public function csrfFrom(string $html): string
+    {
+        if (preg_match('/<meta name="csrf-token" content="([^"]+)"/', $html, $m)) return $m[1];
+        if (preg_match('/name="csrf_token" value="([^"]+)"/', $html, $m)) return $m[1];
+        return '';
+    }
+}
+
+const INV_PASSWORD = 'InventoryTest123!';
+
+function inv_make_user(string $name, string $role = 'user'): int
+{
+    dbq(
+        'INSERT INTO users (username, email, password_hash, avatar, birthdate, terms_accepted_at, is_active, role, created_at)
+         VALUES (?, ?, ?, "", "1990-01-01", NOW(), 1, ?, NOW())',
+        [$name, $name . '@example.invalid', password_hash(INV_PASSWORD, PASSWORD_DEFAULT), $role]
+    );
+    $id = (int)db()->lastInsertId();
+    dbq('INSERT INTO user_stats (user_id) VALUES (?)', [$id]);
+    return $id;
+}
+
+/** @param list<int> $ids @param list<string> $names */
+function inv_cleanup(array $ids, array $names): void
+{
+    if ($ids) {
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        dbq("DELETE FROM admin_actions WHERE actor_id IN ({$in}) OR target_id IN ({$in})", array_merge($ids, $ids));
+        dbq("DELETE FROM users WHERE id IN ({$in})", $ids);
+    }
+    if ($names) {
+        $in = implode(',', array_fill(0, count($names), '?'));
+        dbq("DELETE FROM login_attempts WHERE username IN ({$in})", $names);
+    }
+}
+
+$suffix = bin2hex(random_bytes(4));
+$adminName = 'inva_' . $suffix;
+$targetName = 'invt_' . $suffix;
+$friendName = 'invf_' . $suffix;
+$strangerName = 'invs_' . $suffix;
+$createdIds = [];
+$createdNames = [$adminName, $targetName, $friendName, $strangerName];
+
+register_shutdown_function(static function () use (&$createdIds, &$createdNames): void {
+    try {
+        inv_cleanup($createdIds, $createdNames);
+    } catch (Throwable $e) {
+        // Datenbank evtl. schon geschlossen; der nächste Lauf räumt nicht auf.
+    }
+});
+
+try {
+    $adminId = inv_make_user($adminName, 'admin');
+    $createdIds[] = $adminId;
+    $targetId = inv_make_user($targetName);
+    $createdIds[] = $targetId;
+    $friendId = inv_make_user($friendName);
+    $createdIds[] = $friendId;
+    $strangerId = inv_make_user($strangerName);
+    $createdIds[] = $strangerId;
+
+    $adminUser = db_row('SELECT * FROM users WHERE id = ?', [$adminId]);
+    $targetUser = db_row('SELECT * FROM users WHERE id = ?', [$targetId]);
+    $strangerUser = db_row('SELECT * FROM users WHERE id = ?', [$strangerId]);
+    if (!$adminUser || !$targetUser || !$strangerUser) {
+        throw new RuntimeException('Testkonten konnten nicht geladen werden.');
+    }
+
+    // Zwei Artikel, beide ausgerüstet. Die Avatarfarbe setzt users.avatar.
+    dbq('INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "avatar_copper", "cosmetic", 0, NOW())', [$targetId]);
+    dbq('INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "frame_copper", "cosmetic", 0, NOW())', [$targetId]);
+    dbq('INSERT INTO user_cosmetic_equipment (user_id, slot, item_key) VALUES (?, "avatar_color", "avatar_copper")', [$targetId]);
+    dbq('INSERT INTO user_cosmetic_equipment (user_id, slot, item_key) VALUES (?, "avatar_frame", "frame_copper")', [$targetId]);
+    dbq('UPDATE users SET avatar = "c7" WHERE id = ?', [$targetId]);
+    dbq('INSERT INTO friendships (user_id_a, user_id_b, status, created_at, responded_at) VALUES (?, ?, "accepted", NOW(), NOW())', [$targetId, $friendId]);
+
+    store_clear_cache();
+    $snapshot = store_inventory_snapshot($targetId);
+    inv_ok(store_inventory_visibility_ready(), 'Spalte für Inventar-Sichtbarkeit ist vorhanden');
+    inv_ok(store_inventory_visibility($targetUser) === 'all', 'Standard-Sichtbarkeit ist all');
+    inv_ok($snapshot['count'] === 2, 'Inventar zählt beide Artikel', 'count=' . $snapshot['count']);
+    inv_ok(count($snapshot['equipped_items']) === 2, 'Beide Artikel sind als ausgerüstet markiert');
+    inv_ok(($snapshot['groups'][0]['title'] ?? '') === 'Profil & Extras', 'Profil-Gruppe wird zuerst geliefert');
+
+    // ---------------------------------------------------------------- Admin
+    $admin = new InvClient($base);
+    inv_ok($admin->login($adminName, INV_PASSWORD), 'Admin kann sich anmelden');
+    $adminProfile = $admin->get('/profile.php?u=' . urlencode($targetName));
+    inv_ok(str_contains($adminProfile['body'], 'Kosmetik &amp; Inventar'), 'Admin sieht die Inventar-Karte');
+    inv_ok(str_contains($adminProfile['body'], 'Admin: Inventar verwalten'), 'Admin sieht den Verwaltungsbereich');
+    inv_ok(str_contains($adminProfile['body'], 'inventory-date'), 'Kacheln zeigen das Inventar-Datum');
+    inv_ok(substr_count($adminProfile['body'], 'aria-label="Kupfer-Avatar entfernen"') >= 2,
+        'Entfernen-Knopf sitzt auch an ausgerüsteten Kacheln');
+    $csrf = $admin->csrfFrom($adminProfile['body']);
+    inv_ok($csrf !== '', 'CSRF-Token auf dem Profil gefunden');
+
+    $add = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
+        'csrf_token' => $csrf,
+        'action'     => 'admin_inventory_add',
+        'item'       => 'frame_silver',
+    ]);
+    inv_ok(str_contains($add['body'], 'wurde dem Inventar hinzugefügt'), 'Admin kann einen Artikel hinzufügen');
+    inv_ok((int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key = "frame_silver"', [$targetId]) === 1,
+        'Hinzugefügter Artikel ist freigeschaltet');
+    inv_ok((int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND item_key = "frame_silver"', [$targetId]) === 0,
+        'Hinzufügen rüstet den Artikel nicht aus');
+    $addLog = db_row(
+        'SELECT * FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "inventory_add" ORDER BY id DESC LIMIT 1',
+        [$adminId, $targetId]
+    );
+    inv_ok($addLog !== null && str_contains((string)$addLog['details'], 'Silber-Rahmen'),
+        'Hinzufügen wird mit Artikelname protokolliert');
+    inv_ok(admin_log_label('inventory_add') === 'Inventar-Item hinzugefügt', 'Deutsches Label für inventory_add');
+
+    $remove = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
+        'csrf_token' => $csrf,
+        'action'     => 'admin_inventory_remove',
+        'item'       => 'avatar_copper',
+    ]);
+    inv_ok(str_contains($remove['body'], 'wurde aus dem Inventar entfernt'), 'Admin kann einen Artikel entfernen');
+    inv_ok((int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key = "avatar_copper"', [$targetId]) === 0,
+        'Entfernter Artikel ist nicht mehr freigeschaltet');
+    inv_ok((int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND item_key = "avatar_copper"', [$targetId]) === 0,
+        'Entfernter Artikel ist nicht mehr ausgerüstet');
+    inv_ok((string)db_val('SELECT avatar FROM users WHERE id = ?', [$targetId]) === '',
+        'Ausgerüstete Avatarfarbe fällt auf Standard zurück');
+    $removeLog = db_row(
+        'SELECT * FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "inventory_remove" ORDER BY id DESC LIMIT 1',
+        [$adminId, $targetId]
+    );
+    inv_ok($removeLog !== null && str_contains((string)$removeLog['details'], 'war ausgerüstet'),
+        'Entfernen protokolliert den ausgerüsteten Zustand');
+
+    $logCount = (int)db_val('SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action IN ("inventory_add", "inventory_remove")', [$targetId]);
+    $noCsrf = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
+        'action' => 'admin_inventory_add',
+        'item'   => 'frame_gold',
+    ]);
+    inv_ok((int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key = "frame_gold"', [$targetId]) === 0,
+        'CSRF-Schutz verhindert Hinzufügen ohne Token');
+    inv_ok((int)db_val('SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action IN ("inventory_add", "inventory_remove")', [$targetId]) === $logCount,
+        'CSRF-Ablehnung erzeugt keinen Log-Eintrag');
+
+    $duplicate = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
+        'csrf_token' => $csrf,
+        'action'     => 'admin_inventory_add',
+        'item'       => 'frame_silver',
+    ]);
+    inv_ok(str_contains($duplicate['body'], 'bereits im Inventar'), 'Doppeltes Hinzufügen wird abgelehnt');
+    inv_ok((int)db_val('SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action IN ("inventory_add", "inventory_remove")', [$targetId]) === $logCount,
+        'Fehlgeschlagenes Hinzufügen erzeugt keinen Log-Eintrag');
+
+    $notOwned = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
+        'csrf_token' => $csrf,
+        'action'     => 'admin_inventory_remove',
+        'item'       => 'frame_gold',
+    ]);
+    inv_ok(str_contains($notOwned['body'], 'nicht im Inventar'), 'Entfernen eines nicht besessenen Artikels wird abgelehnt');
+    inv_ok((int)db_val('SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action IN ("inventory_add", "inventory_remove")', [$targetId]) === $logCount,
+        'Fehlgeschlagenes Entfernen erzeugt keinen Log-Eintrag');
+
+    $stranger = new InvClient($base);
+    inv_ok($stranger->login($strangerName, INV_PASSWORD), 'Nicht-Admin kann sich anmelden');
+    $strangerProfile = $stranger->get('/profile.php?u=' . urlencode($targetName));
+    $strangerCsrf = $stranger->csrfFrom($strangerProfile['body']);
+    $stranger->request('POST', '/profile.php?u=' . urlencode($targetName), [
+        'csrf_token' => $strangerCsrf,
+        'action'     => 'admin_inventory_add',
+        'item'       => 'frame_gold',
+    ]);
+    inv_ok((int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key = "frame_gold"', [$targetId]) === 0,
+        'Nicht-Admin kann nichts hinzufügen');
+    inv_ok((int)db_val('SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action IN ("inventory_add", "inventory_remove")', [$targetId]) === $logCount,
+        'Nicht-Admin erzeugt keinen Log-Eintrag');
+
+    try {
+        store_inventory_admin_add($strangerUser, $targetUser, 'frame_gold');
+        inv_ok(false, 'Store-Funktion lehnt Nicht-Admin ab');
+    } catch (DomainException $e) {
+        inv_ok(true, 'Store-Funktion lehnt Nicht-Admin ab');
+    }
+
+    // Nicht-Kosmetik darf der Admin nicht über das Inventar entfernen.
+    dbq('INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "game:1", "game", 0, NOW())', [$targetId]);
+    $logBeforeNonCosmetic = (int)db_val('SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action IN ("inventory_add", "inventory_remove")', [$targetId]);
+    try {
+        store_inventory_admin_remove($adminUser, $targetUser, 'game:1');
+        inv_ok(false, 'Nicht-Kosmetik kann nicht entfernt werden');
+    } catch (DomainException $e) {
+        inv_ok(true, 'Nicht-Kosmetik kann nicht entfernt werden');
+    }
+    inv_ok((int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key = "game:1"', [$targetId]) === 1,
+        'Nicht-Kosmetik bleibt freigeschaltet');
+    inv_ok((int)db_val('SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action IN ("inventory_add", "inventory_remove")', [$targetId]) === $logBeforeNonCosmetic,
+        'Nicht-Kosmetik erzeugt keinen Log-Eintrag');
+
+    // Alte unbekannte Artikel bleiben entfernbar; ihre Ausrüstung wird erkannt.
+    dbq('INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "legacy_unknown", "cosmetic", 0, NOW())', [$targetId]);
+    dbq('INSERT INTO user_cosmetic_equipment (user_id, slot, item_key) VALUES (?, "avatar_color", "legacy_unknown")', [$targetId]);
+    dbq('UPDATE users SET avatar = "c7" WHERE id = ?', [$targetId]);
+    try {
+        $unknownMessage = store_inventory_admin_remove($adminUser, $targetUser, 'legacy_unknown');
+        inv_ok(str_contains($unknownMessage, 'entfernt'), 'Unbekannter Artikel lässt sich entfernen');
+    } catch (DomainException $e) {
+        inv_ok(false, 'Unbekannter Artikel lässt sich entfernen', $e->getMessage());
+    }
+    inv_ok((int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key = "legacy_unknown"', [$targetId]) === 0,
+        'Unbekannter Artikel ist entfernt');
+    inv_ok((string)db_val('SELECT avatar FROM users WHERE id = ?', [$targetId]) === '',
+        'Unbekannte ausgerüstete Avatarfarbe wird zurückgesetzt');
+    $unknownLog = db_row(
+        'SELECT details FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "inventory_remove" ORDER BY id DESC LIMIT 1',
+        [$adminId, $targetId]
+    );
+    inv_ok($unknownLog !== null && str_contains((string)$unknownLog['details'], 'war ausgerüstet'),
+        'Unbekannte Ausrüstung wird protokolliert');
+
+    // ------------------------------------------------------------ Sichtbarkeit
+    dbq('UPDATE users SET inventory_visibility = "friends" WHERE id = ?', [$targetId]);
+    $guest = new InvClient($base);
+    $guestPage = $guest->get('/profile.php?u=' . urlencode($targetName));
+    inv_ok(str_contains($guestPage['body'], 'zeigt das Kosmetik-Inventar nur Freunden'), 'Gast sieht den Freunde-Hinweis');
+    inv_ok(!str_contains($guestPage['body'], 'Silber-Rahmen'), 'Gast sieht keine Inventar-Artikel');
+
+    $friend = new InvClient($base);
+    inv_ok($friend->login($friendName, INV_PASSWORD), 'Freund kann sich anmelden');
+    $friendPage = $friend->get('/profile.php?u=' . urlencode($targetName));
+    inv_ok(str_contains($friendPage['body'], 'Kosmetik &amp; Inventar'), 'Freund sieht die Inventar-Karte');
+    inv_ok(str_contains($friendPage['body'], 'Silber-Rahmen'), 'Freund sieht die Inventar-Artikel');
+
+    $strangerPage = $stranger->get('/profile.php?u=' . urlencode($targetName));
+    inv_ok(str_contains($strangerPage['body'], 'zeigt das Kosmetik-Inventar nur Freunden'), 'Nicht-Freund sieht den Freunde-Hinweis');
+    inv_ok(!str_contains($strangerPage['body'], 'Silber-Rahmen'), 'Nicht-Freund sieht keine Inventar-Artikel');
+
+    $adminPage = $admin->get('/profile.php?u=' . urlencode($targetName));
+    inv_ok(str_contains($adminPage['body'], 'Admin: Inventar verwalten'), 'Admin sieht das Inventar trotz Freunde-Einstellung');
+    inv_ok(str_contains($adminPage['body'], 'Silber-Rahmen'), 'Admin sieht die Artikel trotz Freunde-Einstellung');
+
+    $adminOwn = $admin->get('/profile.php');
+    inv_ok(!str_contains($adminOwn['body'], 'Admin: Inventar verwalten'), 'Admin sieht den Verwaltungsbereich nicht am eigenen Profil');
+
+    $targetClient = new InvClient($base);
+    inv_ok($targetClient->login($targetName, INV_PASSWORD), 'Zielnutzer kann sich anmelden');
+    $ownProfile = $targetClient->get('/profile.php');
+    inv_ok(!str_contains($ownProfile['body'], 'Kosmetik &amp; Inventar'), 'Eigenes Profil zeigt keine zusätzliche Inventar-Karte');
+
+    $settings = $targetClient->get('/settings.php');
+    inv_ok(str_contains($settings['body'], 'Inventar-Sichtbarkeit'), 'Einstellungen zeigen die Inventar-Sichtbarkeit');
+    inv_ok(str_contains($settings['body'], 'value="friends" checked'), 'Gespeicherte Freunde-Einstellung ist ausgewählt');
+    $settingsCsrf = $targetClient->csrfFrom($settings['body']);
+    $save = $targetClient->request('POST', '/settings.php', [
+        'csrf_token'           => $settingsCsrf,
+        'action'               => 'inventory_visibility',
+        'inventory_visibility' => 'all',
+    ]);
+    inv_ok(str_contains($save['body'], 'für alle Besucher sichtbar'), 'Einstellung lässt sich auf Alle speichern');
+    inv_ok((string)db_val('SELECT inventory_visibility FROM users WHERE id = ?', [$targetId]) === 'all',
+        'Sichtbarkeit steht als all in der Datenbank');
+
+    $guestAll = $guest->get('/profile.php?u=' . urlencode($targetName));
+    inv_ok(str_contains($guestAll['body'], 'Kosmetik &amp; Inventar'), 'Gast sieht das Inventar bei all');
+    inv_ok(str_contains($guestAll['body'], 'Silber-Rahmen'), 'Gast sieht die Artikel bei all');
+
+    // ------------------------------------------------------------ Admin-Seiten
+    $adminUserPage = $admin->get('/admin/user.php?id=' . $targetId);
+    inv_ok(str_contains($adminUserPage['body'], 'Inventar-Verlauf'), 'Nutzerdetails zeigen die Inventar-Karte');
+    inv_ok(str_contains($adminUserPage['body'], 'Inventar-Item hinzugefügt'), 'Nutzerdetails zeigen den Inventar-Verlauf');
+
+    $adminUsersPage = $admin->get('/admin/users.php?q=' . urlencode($targetName));
+    inv_ok(str_contains($adminUsersPage['body'], 'Inventar-Item hinzugefügt'), 'Admin-Übersicht zeigt Inventar-Änderungen');
+} catch (Throwable $e) {
+    inv_ok(false, 'Unerwarteter Fehler', $e->getMessage());
+} finally {
+    inv_cleanup($createdIds, $createdNames);
+    $createdIds = [];
+    $createdNames = [];
+}
+
+echo $failures === 0
+    ? "\nAlle Inventar-Prüfungen bestanden.\n"
+    : "\n{$failures} Inventar-Prüfung(en) fehlgeschlagen.\n";
+exit($failures === 0 ? 0 : 1);

@@ -2101,6 +2101,38 @@ select.input { cursor: pointer; }
 .chess-elo-item.total strong { color: var(--green); }
 .chess-elo-item.total { background: var(--surface); }
 
+/* Kosmetik & Inventar im Profil */
+.profile-inventory-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.inventory-subtitle { display: flex; align-items: center; gap: 8px; margin: 20px 0 10px; font-size: 0.95rem; }
+.inventory-subtitle:first-of-type { margin-top: 4px; }
+.inventory-count { color: var(--muted); font-size: 0.75rem; font-weight: 600; }
+.inventory-equipped { margin-bottom: 4px; }
+.inventory-context { color: var(--muted); font-size: 0.64rem; line-height: 1.3; }
+.inventory-date { color: var(--muted); font-size: 0.6rem; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.inventory-badges { display: flex; align-items: center; justify-content: center; gap: 4px; flex-wrap: wrap; }
+.inventory-groups { display: grid; gap: 9px; }
+.inventory-group { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.inventory-group[open] { border-color: var(--border-strong); }
+.inventory-group > summary { display: flex; align-items: center; gap: 9px; padding: 11px 13px; cursor: pointer; list-style: none; font-size: 0.86rem; }
+.inventory-group > summary::-webkit-details-marker { display: none; }
+.inventory-group > summary:hover { background: var(--surface-2); }
+.inventory-group-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; }
+.inventory-group-name { min-width: 0; font-weight: 500; }
+.inventory-group-count { color: var(--green); font-size: 0.72rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.inventory-group-caret { width: 15px; height: 15px; margin-left: auto; color: var(--muted); transition: transform 0.15s ease; }
+.inventory-group[open] .inventory-group-caret { transform: rotate(180deg); }
+.inventory-grid { padding: 0 12px 12px; }
+.profile-inventory .pe-tile { cursor: default; }
+.inventory-remove-form { width: 100%; margin-top: 2px; }
+.inventory-remove-form .btn { width: 100%; }
+.inventory-admin { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-soft); }
+.inventory-admin > summary { cursor: pointer; font-size: 0.86rem; font-weight: 600; }
+.inventory-admin-note { margin: 8px 0 12px; font-size: 0.78rem; }
+.inventory-admin-form { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.inventory-admin-form label { display: block; width: 100%; color: var(--text-dim); font-size: 0.72rem; font-weight: 600; }
+.inventory-admin-form select { flex: 1; min-width: 220px; max-width: 100%; }
+.profile-inventory-hidden { padding: 14px 16px; }
+
 .profile-edit-backdrop .modal-box { width: min(760px, 100%); max-height: 88vh; overflow-y: auto; }
 .profile-edit-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .profile-edit-head .btn { flex: none; }

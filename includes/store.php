@@ -1021,6 +1021,293 @@ function store_equipped(int $userId): array
     return $cache[$userId] = $out;
 }
 
+// ---------------------------------------------------------------- Inventar
+
+/** Ist die Spalte für die Inventar-Sichtbarkeit migriert? */
+function store_inventory_visibility_ready(): bool
+{
+    return db_table_has_column('users', 'inventory_visibility');
+}
+
+/** Sichtbarkeit des Inventars: all (Standard) oder friends. */
+function store_inventory_visibility(array $user): string
+{
+    $value = (string)($user['inventory_visibility'] ?? 'all');
+    return in_array($value, ['all', 'friends'], true) ? $value : 'all';
+}
+
+/** Lesbarer Bereich eines Kosmetik-Artikels für Profil und Admin-Formular. */
+function store_cosmetic_context_label(array $item): string
+{
+    $slot = (string)($item['slot'] ?? '');
+    $gameKey = trim((string)($item['game_key'] ?? ''));
+    if ($gameKey !== '') {
+        $game = game_cosmetic_games()[$gameKey] ?? null;
+        $gameName = (string)($game['name'] ?? $gameKey);
+        $slotName = (string)($game['slots'][$slot] ?? $slot);
+        return $gameName . ' · ' . $slotName;
+    }
+
+    $labels = [
+        'avatar_color'  => 'Avatarfarbe',
+        'avatar_frame'  => 'Avatar-Rahmen',
+        'profile_theme' => 'Profil-Theme',
+        'name_effect'   => 'Nameneffekt',
+        'title'         => 'Titel',
+        'showcase'      => 'Lieblingsspiel-Pin',
+    ];
+    return $labels[$slot] ?? ($slot !== '' ? $slot : 'Kosmetik');
+}
+
+/**
+ * Inventar eines Nutzers: besessene Kosmetik, gruppiert für das Profil.
+ *
+ * Unbekannte alte Schlüssel bleiben enthalten, damit Admins sie entfernen
+ * können. Ausgerüstete Artikel werden über den Slot erkannt.
+ *
+ * @return array{count:int,groups:list<array<string,mixed>>,equipped_items:list<array<string,mixed>>}
+ */
+function store_inventory_snapshot(int $userId): array
+{
+    $owned = store_owned($userId, 'cosmetic');
+    $equipped = store_equipped($userId);
+    $catalog = store_cosmetic_catalog();
+    $gameDefs = game_cosmetic_games();
+    $profileSlots = [
+        'avatar_color'  => 'Avatarfarbe',
+        'avatar_frame'  => 'Avatar-Rahmen',
+        'profile_theme' => 'Profil-Theme',
+        'name_effect'   => 'Nameneffekt',
+        'title'         => 'Titel',
+        'showcase'      => 'Lieblingsspiel-Pin',
+    ];
+    $profileOrder = array_flip(array_keys($profileSlots));
+    $profileItems = [];
+    $gameItems = [];
+    $unknownItems = [];
+
+    foreach ($owned as $key => $row) {
+        $key = (string)$key;
+        $item = $catalog[$key] ?? null;
+        $slot = $item !== null ? game_cosmetic_slot_key($item) : '';
+        $gameKey = $item !== null ? trim((string)($item['game_key'] ?? '')) : '';
+        $entry = [
+            'key'         => $key,
+            'item'        => $item,
+            'name'        => $item !== null ? (string)($item['name'] ?? $key) : $key,
+            'context'     => $item !== null ? store_cosmetic_context_label($item) : 'Unbekannter Artikel',
+            'slot'        => $slot,
+            'game_key'    => $gameKey,
+            'equipped'    => $slot !== '' && (($equipped[$slot] ?? '') === $key),
+            'earned'      => $item !== null && !empty($item['earned_only']),
+            'price_paid'  => (int)($row['price_paid'] ?? 0),
+            'acquired_at' => (string)($row['acquired_at'] ?? ''),
+        ];
+
+        if ($item === null) {
+            $unknownItems[] = $entry;
+        } elseif ($gameKey !== '') {
+            $gameItems[$gameKey][] = $entry;
+        } else {
+            $profileItems[] = $entry;
+        }
+    }
+
+    $sortItems = static function (array &$items, array $slotOrder): void {
+        usort($items, static function (array $a, array $b) use ($slotOrder): int {
+            $sa = $slotOrder[(string)($a['item']['slot'] ?? '')] ?? 999;
+            $sb = $slotOrder[(string)($b['item']['slot'] ?? '')] ?? 999;
+            if ($sa !== $sb) return $sa <=> $sb;
+            return strnatcasecmp((string)$a['name'], (string)$b['name']);
+        });
+    };
+    $sortItems($profileItems, $profileOrder);
+
+    $groups = [];
+    if ($profileItems) {
+        $groups[] = [
+            'key'       => 'profile',
+            'title'     => 'Profil & Extras',
+            'icon'      => 'spark',
+            'cover_key' => '',
+            'game_key'  => '',
+            'items'     => $profileItems,
+        ];
+    }
+
+    foreach ($gameDefs as $gameKey => $def) {
+        if (empty($gameItems[$gameKey])) continue;
+        $items = $gameItems[$gameKey];
+        $sortItems($items, array_flip(array_keys((array)($def['slots'] ?? []))));
+        $groups[] = [
+            'key'       => 'game:' . $gameKey,
+            'title'     => (string)($def['name'] ?? $gameKey),
+            'icon'      => (string)($def['icon'] ?? 'gamepad'),
+            'cover_key' => (string)($def['cover_key'] ?? $gameKey),
+            'game_key'  => (string)$gameKey,
+            'items'     => $items,
+        ];
+        unset($gameItems[$gameKey]);
+    }
+
+    // Looks aus Spielen, die nicht mehr im Katalog stehen, bleiben sichtbar.
+    foreach ($gameItems as $gameKey => $items) {
+        $sortItems($items, []);
+        $groups[] = [
+            'key'       => 'game:' . $gameKey,
+            'title'     => (string)$gameKey,
+            'icon'      => 'gamepad',
+            'cover_key' => (string)$gameKey,
+            'game_key'  => (string)$gameKey,
+            'items'     => $items,
+        ];
+    }
+
+    if ($unknownItems) {
+        usort($unknownItems, static fn(array $a, array $b): int => strnatcasecmp((string)$a['name'], (string)$b['name']));
+        $groups[] = [
+            'key'       => 'unknown',
+            'title'     => 'Weitere Artikel',
+            'icon'      => 'spark',
+            'cover_key' => '',
+            'game_key'  => '',
+            'items'     => $unknownItems,
+        ];
+    }
+
+    $equippedItems = [];
+    foreach ($groups as $group) {
+        foreach ($group['items'] as $entry) {
+            if (!empty($entry['equipped'])) $equippedItems[] = $entry;
+        }
+    }
+
+    return [
+        'count'          => count($owned),
+        'groups'         => $groups,
+        'equipped_items' => $equippedItems,
+    ];
+}
+
+/**
+ * Admin: Kosmetik ins Inventar legen. Der Artikel wird nicht ausgerüstet.
+ *
+ * @throws DomainException bei ungültigen Eingaben
+ */
+function store_inventory_admin_add(array $actor, array $target, string $itemKey): string
+{
+    if (($actor['role'] ?? 'user') !== 'admin') {
+        throw new DomainException('Kein Zugriff.');
+    }
+    $targetId = (int)($target['id'] ?? 0);
+    if ($targetId <= 0) throw new DomainException('Nutzer nicht gefunden.');
+    if ((int)($actor['id'] ?? 0) === $targetId) {
+        throw new DomainException('Dein eigenes Inventar kannst du hier nicht ändern.');
+    }
+    if (!db_table_exists('user_entitlements')) {
+        throw new DomainException('Das Inventar ist noch nicht eingerichtet. Bitte die Datenbank-Migration ausführen.');
+    }
+    if (!admin_log_ready()) {
+        throw new DomainException('Das Admin-Protokoll fehlt. Bitte die Datenbank-Migration ausführen.');
+    }
+
+    $itemKey = trim($itemKey);
+    $item = store_static_item($itemKey);
+    if ($item === null || ($item['kind'] ?? '') !== 'cosmetic') {
+        throw new DomainException('Dieser Artikel ist keine Kosmetik.');
+    }
+
+    $label = (string)($item['name'] ?? $itemKey);
+    $context = store_cosmetic_context_label($item);
+    $details = mb_substr('Kosmetik hinzugefügt: ' . $label . ($context !== '' ? ' (' . $context . ')' : ''), 0, 500);
+
+    admin_audit_action($actor, 'inventory_add', $target, $details, static function () use ($targetId, $itemKey): void {
+        $pdo = db();
+        $stmt = $pdo->prepare('SELECT item_key FROM user_entitlements WHERE user_id = ? AND item_key = ? FOR UPDATE');
+        $stmt->execute([$targetId, $itemKey]);
+        if ($stmt->fetch()) {
+            throw new DomainException('Dieser Artikel ist bereits im Inventar.');
+        }
+        $pdo->prepare(
+            'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at)
+             VALUES (?, ?, "cosmetic", 0, NOW())'
+        )->execute([$targetId, $itemKey]);
+    });
+
+    store_clear_cache();
+    return $label . ' wurde dem Inventar hinzugefügt.';
+}
+
+/**
+ * Admin: Kosmetik aus dem Inventar nehmen. Entfernt auch die Ausrüstung.
+ *
+ * @throws DomainException bei ungültigen Eingaben
+ */
+function store_inventory_admin_remove(array $actor, array $target, string $itemKey): string
+{
+    if (($actor['role'] ?? 'user') !== 'admin') {
+        throw new DomainException('Kein Zugriff.');
+    }
+    $targetId = (int)($target['id'] ?? 0);
+    if ($targetId <= 0) throw new DomainException('Nutzer nicht gefunden.');
+    if ((int)($actor['id'] ?? 0) === $targetId) {
+        throw new DomainException('Dein eigenes Inventar kannst du hier nicht ändern.');
+    }
+    if (!db_table_exists('user_entitlements') || !db_table_exists('user_cosmetic_equipment')) {
+        throw new DomainException('Das Inventar ist noch nicht eingerichtet. Bitte die Datenbank-Migration ausführen.');
+    }
+    if (!admin_log_ready()) {
+        throw new DomainException('Das Admin-Protokoll fehlt. Bitte die Datenbank-Migration ausführen.');
+    }
+
+    $itemKey = trim($itemKey);
+    if ($itemKey === '' || strlen($itemKey) > 64) {
+        throw new DomainException('Unbekannter Artikel.');
+    }
+    $item = store_static_item($itemKey);
+    $label = $item !== null ? (string)($item['name'] ?? $itemKey) : $itemKey;
+    $context = $item !== null ? store_cosmetic_context_label($item) : 'Unbekannter Artikel';
+    $wasEquipped = false;
+
+    $details = static function () use (&$wasEquipped, $label, $context): string {
+        $text = 'Kosmetik entfernt: ' . $label . ($context !== '' ? ' (' . $context . ')' : '');
+        if ($wasEquipped) $text .= ' · war ausgerüstet';
+        return mb_substr($text, 0, 500);
+    };
+
+    admin_audit_action($actor, 'inventory_remove', $target, $details, static function () use ($targetId, $itemKey, &$wasEquipped): void {
+        $pdo = db();
+        $stmt = $pdo->prepare('SELECT kind FROM user_entitlements WHERE user_id = ? AND item_key = ? FOR UPDATE');
+        $stmt->execute([$targetId, $itemKey]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            throw new DomainException('Dieser Artikel ist nicht im Inventar.');
+        }
+        if ((string)($row['kind'] ?? '') !== 'cosmetic') {
+            throw new DomainException('Nur Kosmetik kann aus dem Inventar entfernt werden.');
+        }
+
+        // Ausrüstung direkt über den Artikel ermitteln: Das funktioniert auch
+        // für alte, nicht mehr im Katalog stehende Schlüssel.
+        $eq = $pdo->prepare('SELECT slot FROM user_cosmetic_equipment WHERE user_id = ? AND item_key = ?');
+        $eq->execute([$targetId, $itemKey]);
+        $equippedSlots = $eq->fetchAll(PDO::FETCH_COLUMN);
+        $wasEquipped = $equippedSlots !== [];
+
+        $pdo->prepare('DELETE FROM user_cosmetic_equipment WHERE user_id = ? AND item_key = ?')
+            ->execute([$targetId, $itemKey]);
+        $pdo->prepare('DELETE FROM user_entitlements WHERE user_id = ? AND item_key = ?')
+            ->execute([$targetId, $itemKey]);
+
+        if ($wasEquipped && in_array('avatar_color', $equippedSlots, true)) {
+            $pdo->prepare('UPDATE users SET avatar = "" WHERE id = ?')->execute([$targetId]);
+        }
+    });
+
+    store_clear_cache();
+    return $label . ' wurde aus dem Inventar entfernt' . ($wasEquipped ? ' und abgelegt' : '') . '.';
+}
+
 // ---------------------------------------------------------------- Lieblingsspiel-Pin
 
 /** Vom Nutzer ausdrücklich gewähltes Lieblingsspiel (0 = automatisch). */

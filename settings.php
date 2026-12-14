@@ -13,6 +13,8 @@ $gameNotice = '';
 $usernameDraft = '';
 $newsletterMailFailed = false;
 $gameAutostartReady = array_key_exists('game_autostart', $me) && $me['game_autostart'] !== null;
+$inventoryVisibilityReady = store_inventory_visibility_ready();
+$inventoryVisibility = store_inventory_visibility($me);
 
 // Erfolgsmeldung nach einer Benutzername-Änderung: Der Redirect lädt den
 // Header mit dem neuen Namen neu, statt die alte current_user()-Kopie zu zeigen.
@@ -80,6 +82,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         : 'Spiele warten jetzt auf den Klick auf „Runde starten“.',
                 ];
                 redirect('settings.php#spiele');
+            }
+        }
+    } elseif ($action === 'inventory_visibility') {
+        if (!$inventoryVisibilityReady) {
+            $error = 'Die Datenbank-Migration für die Inventar-Sichtbarkeit fehlt. Bitte den Administrator informieren.';
+        } else {
+            $value = (string)($_POST['inventory_visibility'] ?? '');
+            if (!in_array($value, ['all', 'friends'], true)) {
+                $error = 'Bitte wähle, wer dein Inventar sehen darf.';
+            } else {
+                dbq('UPDATE users SET inventory_visibility = ? WHERE id = ?', [$value, $me['id']]);
+                $me['inventory_visibility'] = $value;
+                $inventoryVisibility = $value;
+                $notice = $value === 'all'
+                    ? 'Dein Inventar ist jetzt für alle Besucher sichtbar.'
+                    : 'Dein Inventar ist jetzt nur für Freunde sichtbar.';
             }
         }
     } elseif ($action === 'email') {
@@ -405,6 +423,38 @@ page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
                     </p>
                 </div>
                 <?php endif; ?>
+
+                <div class="card mb-3" id="inventar-sichtbarkeit">
+                    <div class="card-head"><h2>Inventar-Sichtbarkeit</h2></div>
+                    <p class="text-muted" style="font-size:.85rem; margin-top:0;">
+                        Lege fest, wer die Kosmetik-Liste auf deinem Profil sehen darf. Dein ausgerüsteter
+                        Profil-Look (Theme, Titel, Rahmen) bleibt sichtbar.
+                    </p>
+                    <?php if ($inventoryVisibilityReady): ?>
+                    <form method="post" action="<?= url('settings.php') ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="inventory_visibility">
+                        <div class="settings-choice-list" role="radiogroup" aria-label="Sichtbarkeit des Inventars">
+                            <label class="settings-choice">
+                                <input type="radio" name="inventory_visibility" value="all" <?= $inventoryVisibility === 'all' ? 'checked' : '' ?>>
+                                <span><strong>Alle</strong>
+                                    <small>Auch nicht angemeldete Besucher sehen dein Inventar.</small></span>
+                            </label>
+                            <label class="settings-choice">
+                                <input type="radio" name="inventory_visibility" value="friends" <?= $inventoryVisibility === 'friends' ? 'checked' : '' ?>>
+                                <span><strong>Nur Freunde</strong>
+                                    <small>Nur bestätigte Freunde sehen dein Inventar. Gäste und andere Spieler sehen einen Hinweis.</small></span>
+                            </label>
+                        </div>
+                        <button type="submit" class="btn btn-secondary btn-sm">Sichtbarkeit speichern</button>
+                    </form>
+                    <?php else: ?>
+                    <div class="alert alert-warning" style="margin-bottom:0;">
+                        Die Datenbank-Migration <code>database/migrate-profile-inventory-visibility.sql</code> fehlt.
+                        Bitte den Administrator informieren.
+                    </div>
+                    <?php endif; ?>
+                </div>
 
                 <?php if (consent_schema_ready()): ?>
                 <div class="card mb-3">

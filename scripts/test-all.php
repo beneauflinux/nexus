@@ -199,6 +199,7 @@ $tests = [
     ['Reversi 1v1',         'scripts/reversi-vs-test.php'],
     ['Kontakt',             'scripts/contact-test.php'],
     ['Admin-Login',         'scripts/admin-login-test.php'],
+    ['Inventar & Admin-Inventar', 'scripts/inventory-admin-test.php'],
     ['Ledger-Korrektur',    'scripts/admin-ledger-fix-test.php'],
     ['Passwort-Reset',      'scripts/password-reset-test.php'],
     ['Labyrinth-Serverprüfung', 'scripts/maze-test.php'],

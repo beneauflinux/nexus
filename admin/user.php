@@ -107,6 +107,10 @@ $rounds = dbq(
 
 $capActions = [];
 $blocks = [];
+$inventoryActions = [];
+$inventoryCount = db_table_exists('user_entitlements')
+    ? (int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND kind = "cosmetic"', [$id])
+    : 0;
 if ($logReady) {
     $noteColumn = admin_log_notes_ready() ? 'note' : 'NULL AS note';
     $capActions = dbq(
@@ -120,6 +124,13 @@ if ($logReady) {
         'SELECT actor_username, action, details, ' . $noteColumn . ', created_at
            FROM admin_actions
           WHERE target_id = ? AND action IN ("block", "unblock")
+          ORDER BY id DESC LIMIT 10',
+        [$id]
+    )->fetchAll();
+    $inventoryActions = dbq(
+        'SELECT actor_username, action, details, ' . $noteColumn . ', created_at
+           FROM admin_actions
+          WHERE target_id = ? AND action IN ("inventory_add", "inventory_remove")
           ORDER BY id DESC LIMIT 10',
         [$id]
     )->fetchAll();
@@ -280,6 +291,21 @@ page_header(['title' => 'Nutzerdetails – Admin', 'nav' => 'admin']);
             </div>
         </div>
         <?php $renderHistory($blocks, $logReady ? 'Noch keine Sperren protokolliert.' : 'Protokoll nicht verfügbar.'); ?>
+    </section>
+
+    <section class="card mt-2" id="inventar">
+        <div class="card-head">
+            <div>
+                <h2><?= icon('spark', 16) ?> Inventar-Verlauf</h2>
+                <p class="card-sub"><?= nf($inventoryCount) ?> Artikel im Inventar. Die letzten 10 Änderungen; Hinzufügen und Entfernen im öffentlichen Profil.</p>
+            </div>
+            <?php if ($user['is_active']): ?>
+            <a class="btn btn-ghost btn-sm" href="<?= url('profile.php?u=' . urlencode((string)$user['username']) . '#kosmetik') ?>">
+                <?= icon('external', 12) ?> Inventar verwalten
+            </a>
+            <?php endif; ?>
+        </div>
+        <?php $renderHistory($inventoryActions, $logReady ? 'Noch keine Inventar-Änderungen protokolliert.' : 'Protokoll nicht verfügbar.'); ?>
     </section>
 </div>
 </main>

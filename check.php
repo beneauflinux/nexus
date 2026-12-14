@@ -94,6 +94,7 @@ if ($dbOk) {
             'analytics_consent_at' => 'migrate-consent-analytics.sql',
             'username_changes'    => 'migrate-store_5-username-change.sql',
             'game_autostart'      => 'migrate-game-autostart.sql',
+            'inventory_visibility' => 'migrate-profile-inventory-visibility.sql',
             'is_test'             => 'migrate-test-accounts.sql',
         ],
         'user_stats' => [

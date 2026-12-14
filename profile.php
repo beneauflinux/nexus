@@ -5,13 +5,15 @@ require_once __DIR__ . '/includes/leaderboard_week.php';
 
 $me = current_user();
 $param = trim($_GET['u'] ?? '');
+$inventoryVisibilityReady = store_inventory_visibility_ready();
 
 // ---- Wen zeigen wir? ----
 if ($param !== '') {
+    $visibilitySelect = $inventoryVisibilityReady ? 'u.inventory_visibility' : '"all" AS inventory_visibility';
     $profile = db_row(
         // LEFT JOIN: Konten ohne user_stats-Zeile (z. B. von Hand angelegte) sind
         // trotzdem vorhanden und werden mit Startwerten angezeigt.
-        'SELECT u.id, u.username, u.avatar, u.created_at, u.last_seen,
+        'SELECT u.id, u.username, u.avatar, u.created_at, u.last_seen, ' . $visibilitySelect . ',
                 COALESCE(s.total_points, 0) AS total_points,
                 COALESCE(s.points_spent, 0) AS points_spent,
                 COALESCE(s.total_xp, 0)     AS total_xp,
@@ -41,6 +43,11 @@ if ($param !== '') {
 $isOwn = $me && (int)$me['id'] === (int)$profile['id'];
 $profile['cosmetics'] = store_equipped((int)$profile['id']);
 
+// Admin-Meldungen erscheinen in der Inventar-Karte, nicht oben auf der Seite.
+$inventoryFlash = $_SESSION['inventory_flash'] ?? null;
+if (is_array($inventoryFlash)) unset($_SESSION['inventory_flash']);
+$adminCanManage = $me !== null && !$isOwn && is_admin();
+
 // ---- Eigene Bearbeitung: Kosmetik ----
 $notice = $error = '';
 $editOpen = $isOwn && (($_GET['edit'] ?? '') === '1');
@@ -52,6 +59,32 @@ if (is_array($flash)) {
     unset($_SESSION['profile_flash']);
     if (($flash['type'] ?? '') === 'success') $notice = (string)($flash['message'] ?? '');
     else $error = (string)($flash['message'] ?? '');
+}
+
+// Admin-Inventar: nur auf fremden Profilen und nur mit Admin-Rechten.
+if ($adminCanManage && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_check();
+    $action = (string)($_POST['action'] ?? '');
+    if (in_array($action, ['admin_inventory_add', 'admin_inventory_remove'], true)) {
+        $itemKey = trim((string)($_POST['item'] ?? ''));
+        try {
+            $message = $action === 'admin_inventory_add'
+                ? store_inventory_admin_add($me, $profile, $itemKey)
+                : store_inventory_admin_remove($me, $profile, $itemKey);
+            $_SESSION['inventory_flash'] = ['type' => 'success', 'message' => $message];
+        } catch (DomainException $e) {
+            $_SESSION['inventory_flash'] = ['type' => 'error', 'message' => $e->getMessage()];
+        } catch (Throwable $e) {
+            error_log('[GamingPlatform] Admin-Inventar: ' . $e->getMessage());
+            $_SESSION['inventory_flash'] = [
+                'type' => 'error',
+                'message' => 'Aktion nicht gespeichert. Bitte das Admin-Protokoll und die Datenbank prüfen.',
+            ];
+        }
+        redirect('profile.php?u=' . urlencode((string)$profile['username']) . '#kosmetik');
+    }
+    $_SESSION['inventory_flash'] = ['type' => 'error', 'message' => 'Unbekannte Aktion.'];
+    redirect('profile.php?u=' . urlencode((string)$profile['username']) . '#kosmetik');
 }
 
 if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -296,6 +329,18 @@ if ($me && !$isOwn) {
 // 1v1-Herausforderung: Die Spielwahl teilt sich das Profil mit der
 // Freundesliste (includes/versus_picker.php + assets/js/versus-picker.js).
 $canChallenge = $me && !$isOwn && $relation === 'friends';
+
+// Inventar-Sichtbarkeit: all = alle, friends = nur bestätigte Freunde.
+// Admins sehen das Inventar immer, damit sie es verwalten können.
+$inventoryVisibility = store_inventory_visibility($profile);
+$inventoryVisible = $isOwn
+    || $inventoryVisibility === 'all'
+    || ($me !== null && $relation === 'friends')
+    || $adminCanManage;
+$inventorySnapshot = null;
+if (!$isOwn && $inventoryVisible) {
+    $inventorySnapshot = store_inventory_snapshot((int)$profile['id']);
+}
 
 // Kosmetik einmal bestimmen: Das Profil-Theme gilt für die ganze Seite.
 $themeClass = store_cosmetic_class((string)($profile['cosmetics']['profile_theme'] ?? ''));
@@ -660,6 +705,168 @@ page_header([
                 </div>
             </div>
         </div>
+
+        <?php if (!$isOwn): ?>
+        <?php if ($inventoryVisible && $inventorySnapshot !== null): ?>
+        <section class="card profile-inventory mb-3" id="kosmetik">
+            <div class="card-head">
+                <div>
+                    <h2>Kosmetik &amp; Inventar</h2>
+                    <p class="card-sub">Was <?= e($profile['username']) ?> gerade trägt und was im Inventar liegt.</p>
+                </div>
+                <div class="profile-inventory-meta">
+                    <span class="badge badge-cat"><?= nf((int)$inventorySnapshot['count']) ?> Artikel</span>
+                    <?php if ($adminCanManage): ?>
+                    <span class="badge badge-<?= $inventoryVisibility === 'all' ? 'easy' : 'hard' ?>">
+                        <?= $inventoryVisibility === 'all' ? 'Sichtbar für alle' : 'Nur Freunde' ?>
+                    </span>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+            <?php if (is_array($inventoryFlash)): ?>
+            <div class="alert alert-<?= ($inventoryFlash['type'] ?? '') === 'success' ? 'success' : 'error' ?>">
+                <?= icon(($inventoryFlash['type'] ?? '') === 'success' ? 'check' : 'alert', 15) ?>
+                <?= e((string)($inventoryFlash['message'] ?? '')) ?>
+            </div>
+            <?php endif; ?>
+
+            <?php if ($adminCanManage): ?>
+            <details class="inventory-admin">
+                <summary><?= icon('settings', 14) ?> Admin: Inventar verwalten</summary>
+                <p class="text-muted inventory-admin-note">
+                    Hinzufügen schaltet den Artikel frei, ohne ihn auszurüsten. Entfernen nimmt ihn aus dem Inventar
+                    und legt ihn ab. Jede Änderung steht im
+                    <a href="<?= url('admin/users.php#admin-actions') ?>">Admin-Protokoll</a>.
+                </p>
+                <?php
+                $ownedKeys = [];
+                foreach ($inventorySnapshot['groups'] as $group) {
+                    foreach ($group['items'] as $entry) $ownedKeys[(string)$entry['key']] = true;
+                }
+                $addGroups = [];
+                foreach (store_cosmetic_catalog() as $catalogKey => $catalogItem) {
+                    if (isset($ownedKeys[(string)$catalogKey])) continue;
+                    $gameKey = trim((string)($catalogItem['game_key'] ?? ''));
+                    $groupKey = $gameKey !== '' ? 'game:' . $gameKey : 'profile';
+                    if (!isset($addGroups[$groupKey])) {
+                        $addGroups[$groupKey] = [
+                            'title' => $gameKey !== '' ? (string)(game_cosmetic_games()[$gameKey]['name'] ?? $gameKey) : 'Profil & Extras',
+                            'items' => [],
+                        ];
+                    }
+                    $addGroups[$groupKey]['items'][(string)$catalogKey] = $catalogItem;
+                }
+                $orderedAddGroups = [];
+                if (isset($addGroups['profile'])) $orderedAddGroups['profile'] = $addGroups['profile'];
+                foreach (array_keys(game_cosmetic_games()) as $gameKey) {
+                    $groupKey = 'game:' . $gameKey;
+                    if (isset($addGroups[$groupKey])) $orderedAddGroups[$groupKey] = $addGroups[$groupKey];
+                }
+                foreach ($addGroups as $groupKey => $group) {
+                    if (!isset($orderedAddGroups[$groupKey])) $orderedAddGroups[$groupKey] = $group;
+                }
+                ?>
+                <?php if ($orderedAddGroups): ?>
+                <form method="post" action="<?= url('profile.php?u=' . urlencode((string)$profile['username'])) ?>" class="inventory-admin-form">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="admin_inventory_add">
+                    <label for="inventory-add-item">Artikel hinzufügen</label>
+                    <select class="input" id="inventory-add-item" name="item" required>
+                        <option value="">Bitte wählen …</option>
+                        <?php foreach ($orderedAddGroups as $group): ?>
+                        <optgroup label="<?= e((string)$group['title']) ?>">
+                            <?php foreach ($group['items'] as $catalogKey => $catalogItem): ?>
+                            <option value="<?= e((string)$catalogKey) ?>"><?= e((string)($catalogItem['name'] ?? $catalogKey)) ?> – <?= e(store_cosmetic_context_label($catalogItem)) ?></option>
+                            <?php endforeach; ?>
+                        </optgroup>
+                        <?php endforeach; ?>
+                    </select>
+                    <button type="submit" class="btn btn-primary btn-sm">Hinzufügen</button>
+                </form>
+                <?php else: ?>
+                <p class="text-muted">Alle Kosmetik-Artikel sind bereits im Inventar.</p>
+                <?php endif; ?>
+            </details>
+            <?php endif; ?>
+
+            <h3 class="inventory-subtitle">Aktuell ausgerüstet</h3>
+            <?php if ($inventorySnapshot['equipped_items']): ?>
+            <div class="pe-grid inventory-equipped">
+                <?php foreach ($inventorySnapshot['equipped_items'] as $entry):
+                    $equippedTs = !empty($entry['acquired_at']) ? strtotime((string)$entry['acquired_at']) : false;
+                    $equippedDate = $equippedTs !== false ? date('d.m.Y', $equippedTs) : '';
+                ?>
+                <div class="pe-tile is-active">
+                    <span class="pe-preview"><?= $entry['item'] !== null ? store_cosmetic_preview($entry['item']) : icon('spark', 26) ?></span>
+                    <span class="pe-name"><?= e((string)$entry['name']) ?></span>
+                    <span class="inventory-context"><?= e((string)$entry['context']) ?></span>
+                    <?php if ($equippedDate !== ''): ?><span class="inventory-date">Seit <?= e($equippedDate) ?></span><?php endif; ?>
+                    <span class="pe-state"><?= icon('check', 11) ?> Ausgerüstet</span>
+                    <?php if ($adminCanManage): ?>
+                    <form method="post" action="<?= url('profile.php?u=' . urlencode((string)$profile['username'])) ?>" class="inventory-remove-form">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="admin_inventory_remove">
+                        <input type="hidden" name="item" value="<?= e((string)$entry['key']) ?>">
+                        <button type="submit" class="btn btn-ghost btn-sm" aria-label="<?= e((string)$entry['name']) ?> entfernen">Entfernen</button>
+                    </form>
+                    <?php endif; ?>
+                </div>
+                <?php endforeach; ?>
+            </div>
+            <?php else: ?>
+            <p class="text-muted">Keine Kosmetik ausgerüstet – Standard-Look.</p>
+            <?php endif; ?>
+
+            <h3 class="inventory-subtitle">Inventar <span class="inventory-count"><?= nf((int)$inventorySnapshot['count']) ?></span></h3>
+            <?php if ($inventorySnapshot['groups']): ?>
+            <div class="inventory-groups">
+                <?php foreach ($inventorySnapshot['groups'] as $group): ?>
+                <details class="inventory-group">
+                    <summary>
+                        <span class="inventory-group-icon" aria-hidden="true"><?= $group['game_key'] !== '' ? game_art((string)$group['cover_key']) : icon('spark', 16) ?></span>
+                        <span class="inventory-group-name"><?= e((string)$group['title']) ?></span>
+                        <span class="inventory-group-count"><?= count($group['items']) ?></span>
+                        <span class="inventory-group-caret" aria-hidden="true">▾</span>
+                    </summary>
+                    <div class="pe-grid inventory-grid">
+                        <?php foreach ($group['items'] as $entry):
+                            $acquiredTs = !empty($entry['acquired_at']) ? strtotime((string)$entry['acquired_at']) : false;
+                            $acquiredLabel = $acquiredTs !== false ? date('d.m.Y', $acquiredTs) : '';
+                        ?>
+                        <div class="pe-tile<?= !empty($entry['equipped']) ? ' is-active' : '' ?>" title="<?= e($acquiredLabel !== '' ? 'Im Inventar seit ' . $acquiredLabel : 'Im Inventar') ?>">
+                            <span class="pe-preview"><?= $entry['item'] !== null ? store_cosmetic_preview($entry['item']) : icon('spark', 26) ?></span>
+                            <span class="pe-name"><?= e((string)$entry['name']) ?></span>
+                            <span class="inventory-context"><?= e((string)$entry['context']) ?></span>
+                            <?php if ($acquiredLabel !== ''): ?><span class="inventory-date">Seit <?= e($acquiredLabel) ?></span><?php endif; ?>
+                            <span class="inventory-badges">
+                                <?php if (!empty($entry['equipped'])): ?><span class="pe-state"><?= icon('check', 11) ?> Ausgerüstet</span><?php endif; ?>
+                                <?php if (!empty($entry['earned'])): ?><span class="badge badge-ach">Verdient</span><?php elseif ((int)$entry['price_paid'] > 0): ?><span class="badge badge-cat">Gekauft</span><?php endif; ?>
+                            </span>
+                            <?php if ($adminCanManage): ?>
+                            <form method="post" action="<?= url('profile.php?u=' . urlencode((string)$profile['username'])) ?>" class="inventory-remove-form">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="action" value="admin_inventory_remove">
+                                <input type="hidden" name="item" value="<?= e((string)$entry['key']) ?>">
+                                <button type="submit" class="btn btn-ghost btn-sm" aria-label="<?= e((string)$entry['name']) ?> entfernen">Entfernen</button>
+                            </form>
+                            <?php endif; ?>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </details>
+                <?php endforeach; ?>
+            </div>
+            <?php else: ?>
+            <p class="text-muted">Noch keine Kosmetik im Inventar.</p>
+            <?php endif; ?>
+        </section>
+        <?php elseif (!$inventoryVisible): ?>
+        <section class="card profile-inventory profile-inventory-hidden mb-3" id="kosmetik">
+            <p class="text-muted mb-0"><?= icon('lock', 14) ?> <strong><?= e($profile['username']) ?></strong> zeigt das Kosmetik-Inventar nur Freunden.</p>
+        </section>
+        <?php endif; ?>
+        <?php endif; ?>
 
         <div class="profile-grid">
             <div class="profile-main">

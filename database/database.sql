@@ -43,6 +43,7 @@ CREATE TABLE users (
   is_test       TINYINT(1)   NOT NULL DEFAULT 0,               -- Testkonto: nur diese Konten dürfen einen Freipass erhalten
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_seen     DATETIME     NULL DEFAULT NULL,
+  inventory_visibility ENUM('all','friends') NOT NULL DEFAULT 'all', -- wer die Kosmetik-Liste sieht
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_username (username),
   UNIQUE KEY uq_users_email (email),
