@@ -517,7 +517,7 @@ JS;
     $deadline = microtime(true) + 20;
     while (microtime(true) < $deadline) {
         $scoreRow = db_row(
-            'SELECT gs.score_value, gs.difficulty, gs.detail, gs.points_earned
+            'SELECT gs.score_value, gs.difficulty, gs.detail, gs.points_earned, gs.xp_earned
                FROM game_scores gs JOIN games g ON g.id = gs.game_id
               WHERE gs.user_id = ? AND g.game_key = "stack"
               ORDER BY gs.id DESC LIMIT 1',
@@ -535,8 +535,10 @@ JS;
         && (int)($scoreDetail['revives'] ?? 0) === 1
         && (string)($scoreDetail['verified'] ?? '') === 'server',
         json_encode(['row' => $scoreRow, 'detail' => $scoreDetail], JSON_UNESCAPED_UNICODE));
-    sbb_check('Die gewertete Runde erhält Punkte',
-        $scoreRow !== null && (int)$scoreRow['points_earned'] > 0,
+    sbb_check('Die gewertete Boss-Runde bleibt bei 200 Punkten und 100 XP',
+        $scoreRow !== null
+        && (int)$scoreRow['points_earned'] === 200
+        && (int)$scoreRow['xp_earned'] === 100,
         json_encode($scoreRow));
 
     // Dritter Lauf: Auch an der 60er-Marke löst „Turm zu schmal“ die Chance aus.

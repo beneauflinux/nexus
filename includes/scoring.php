@@ -2341,7 +2341,9 @@ function score_stack(array $session, array $result, int $serverDuration): array
     // Leicht bringt 80 %, Schwer 125 %, Boss 150 % – sonst wäre eine leichtere
     // Stufe für Punkte immer die schlechtere Wahl.
     $points = (int)round(($blocks * 6 + $perfect * 4) * stack_points_factor($difficulty));
-    $points = max(0, min(300, $points));
+    // Boss-Runden laufen endlos und erreichen den Deckel früh. Der eigene
+    // Deckel hält die Belohnung bei 200 Punkten (100 XP) statt 300 (150 XP).
+    $points = max(0, min($isBoss ? 200 : 300, $points));
 
     $grows     = (int)($replay['grows'] ?? 0);
     $maxStreak = (int)($replay['max_streak'] ?? 0);
