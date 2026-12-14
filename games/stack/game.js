@@ -245,6 +245,7 @@
     S.used25 = false;
     S.used60 = false;
     S.revives = [];
+    S.endReason = '';     // neue Runde: alter Grund gehört nicht in den Test-Hook
     S.camValid = false;   // neue Runde beginnt wieder unten verankert
 
     S.rng = createRng(S.seed);
