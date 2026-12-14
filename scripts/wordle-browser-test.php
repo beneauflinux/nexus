@@ -7,6 +7,7 @@ declare(strict_types=1);
  * Prüft mit einem echten Chrome (headless, CDP):
  *   - die Bildschirmtastatur im DOM: drei Reihen in deutschem QWERTZ,
  *     Umlaute an ihrer physischen Position und sichtbare Tasten,
+ *   - Klicks auf ä, ö und ü: die Buchstaben landen in der aktiven Spielfeld-Zeile,
  *   - die Admin-Suche nach dem Hinzufügen und Entfernen eines Wortes:
  *     URL, Suchfeld und gefilterte Liste bleiben erhalten.
  *
@@ -256,6 +257,69 @@ try {
         'Tastatur und alle Tasten sind sichtbar',
         ($keyboard['visible'] ?? false) === true && ($keyboard['keysVisible'] ?? false) === true,
         json_encode($keyboard, JSON_UNESCAPED_UNICODE)
+    );
+
+    echo "\nUmlaut-Tasten\n";
+    $start = $cdp->evaluate(
+        '(function () {'
+        . ' var button = document.getElementById("wd-start");'
+        . ' if (!button) return "Startknopf fehlt";'
+        . ' button.click(); return "ok";'
+        . '})()'
+    );
+    $roundReady = $start === 'ok' && chrome_test_wait(
+        $cdp,
+        '(function () {'
+        . ' var key = document.querySelector(\'#wd-keys .wd-key[data-key="ä"]\');'
+        . ' return !!key && key.disabled === false;'
+        . '})()',
+        20,
+        'Rundenstart'
+    );
+    wbt_check('Freie Runde startet für die Tastenprüfung', $roundReady, (string)$start);
+    if (!$roundReady) throw new RuntimeException('Wörtle-Runde startete nicht.');
+
+    $umlauts = $cdp->evaluate(
+        '(function () {'
+        . ' function board() {'
+        . '   var row = document.querySelector(".wd-row");'
+        . '   var tiles = row ? row.querySelectorAll(".wd-tile") : [];'
+        . '   return Array.prototype.map.call(tiles, function (tile) {'
+        . '     return tile.textContent.trim();'
+        . '   }).join("");'
+        . ' }'
+        . ' var clicks = [];'
+        . ' ["ä", "ö", "ü"].forEach(function (letter) {'
+        . '   var button = document.querySelector(\'#wd-keys .wd-key[data-key="\' + letter + \'\"]\');'
+        . '   var state = { letter: letter, found: !!button, disabled: button ? button.disabled : null, board: board() };'
+        . '   if (button && !button.disabled) {'
+        . '     button.click();'
+        . '     state.board = board();'
+        . '   }'
+        . '   clicks.push(state);'
+        . ' });'
+        . ' return { clicks: clicks, board: board() };'
+        . '})()'
+    );
+    $clicks = is_array($umlauts['clicks'] ?? null) ? $umlauts['clicks'] : [];
+    $expectedStages = ['ä' => 'Ä', 'ö' => 'ÄÖ', 'ü' => 'ÄÖÜ'];
+    foreach ($expectedStages as $letter => $expectedBoard) {
+        $click = [];
+        foreach ($clicks as $entry) {
+            if (($entry['letter'] ?? null) === $letter) { $click = $entry; break; }
+        }
+        wbt_check(
+            'Klick auf „' . $letter . '“ landet im Spielfeld',
+            ($click['found'] ?? false) === true
+            && ($click['disabled'] ?? true) === false
+            && ($click['board'] ?? null) === $expectedBoard,
+            json_encode($click, JSON_UNESCAPED_UNICODE)
+        );
+    }
+    wbt_check(
+        'Aktive Spielfeld-Zeile zeigt ÄÖÜ',
+        ($umlauts['board'] ?? null) === 'ÄÖÜ',
+        json_encode($umlauts, JSON_UNESCAPED_UNICODE)
     );
 
     echo "\nAdmin-Suche\n";
