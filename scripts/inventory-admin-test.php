@@ -352,6 +352,40 @@ try {
     inv_ok($unknownLog !== null && str_contains((string)$unknownLog['details'], 'war ausgerüstet'),
         'Unbekannte Ausrüstung wird protokolliert');
 
+    // Zielkonto muss existieren und aktiv sein.
+    $logBeforeTargetChecks = (int)db_val('SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action IN ("inventory_add", "inventory_remove")', [$targetId]);
+    try {
+        store_inventory_admin_add($adminUser, ['id' => 999999999], 'frame_gold');
+        inv_ok(false, 'Hinzufügen für unbekanntes Konto wird abgelehnt');
+    } catch (DomainException $e) {
+        inv_ok(str_contains($e->getMessage(), 'Nutzer nicht gefunden'), 'Hinzufügen für unbekanntes Konto wird abgelehnt');
+    }
+    try {
+        store_inventory_admin_remove($adminUser, ['id' => 999999999], 'frame_gold');
+        inv_ok(false, 'Entfernen für unbekanntes Konto wird abgelehnt');
+    } catch (DomainException $e) {
+        inv_ok(str_contains($e->getMessage(), 'Nutzer nicht gefunden'), 'Entfernen für unbekanntes Konto wird abgelehnt');
+    }
+
+    dbq('UPDATE users SET is_active = 0 WHERE id = ?', [$targetId]);
+    try {
+        store_inventory_admin_add($adminUser, $targetUser, 'frame_gold');
+        inv_ok(false, 'Gesperrtes Konto kann nichts hinzufügen');
+    } catch (DomainException $e) {
+        inv_ok(str_contains($e->getMessage(), 'gesperrt'), 'Gesperrtes Konto kann nichts hinzufügen');
+    }
+    try {
+        store_inventory_admin_remove($adminUser, $targetUser, 'frame_gold');
+        inv_ok(false, 'Gesperrtes Konto kann nichts entfernen');
+    } catch (DomainException $e) {
+        inv_ok(str_contains($e->getMessage(), 'gesperrt'), 'Gesperrtes Konto kann nichts entfernen');
+    }
+    $blockedProfile = $admin->get('/profile.php?u=' . urlencode($targetName));
+    inv_ok(str_contains($blockedProfile['body'], 'Profil nicht gefunden'), 'Gesperrtes Konto hat kein öffentliches Profil');
+    dbq('UPDATE users SET is_active = 1 WHERE id = ?', [$targetId]);
+    inv_ok((int)db_val('SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action IN ("inventory_add", "inventory_remove")', [$targetId]) === $logBeforeTargetChecks,
+        'Zielprüfungen erzeugen keinen Log-Eintrag');
+
     // ------------------------------------------------------------ Sichtbarkeit
     dbq('UPDATE users SET inventory_visibility = "friends" WHERE id = ?', [$targetId]);
     $guest = new InvClient($base);

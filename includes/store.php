@@ -1189,6 +1189,18 @@ function store_inventory_snapshot(int $userId): array
     ];
 }
 
+/** Zielprüfung für Admin-Inventar: Konto muss existieren und aktiv sein. */
+function store_inventory_admin_target(int $targetId): void
+{
+    $target = db_row('SELECT id, is_active FROM users WHERE id = ?', [$targetId]);
+    if (!$target) {
+        throw new DomainException('Nutzer nicht gefunden.');
+    }
+    if ((int)$target['is_active'] !== 1) {
+        throw new DomainException('Dieses Konto ist gesperrt. Bitte zuerst entsperren.');
+    }
+}
+
 /**
  * Admin: Kosmetik ins Inventar legen. Der Artikel wird nicht ausgerüstet.
  *
@@ -1204,6 +1216,7 @@ function store_inventory_admin_add(array $actor, array $target, string $itemKey)
     if ((int)($actor['id'] ?? 0) === $targetId) {
         throw new DomainException('Dein eigenes Inventar kannst du hier nicht ändern.');
     }
+    store_inventory_admin_target($targetId);
     if (!db_table_exists('user_entitlements')) {
         throw new DomainException('Das Inventar ist noch nicht eingerichtet. Bitte die Datenbank-Migration ausführen.');
     }
@@ -1253,6 +1266,7 @@ function store_inventory_admin_remove(array $actor, array $target, string $itemK
     if ((int)($actor['id'] ?? 0) === $targetId) {
         throw new DomainException('Dein eigenes Inventar kannst du hier nicht ändern.');
     }
+    store_inventory_admin_target($targetId);
     if (!db_table_exists('user_entitlements') || !db_table_exists('user_cosmetic_equipment')) {
         throw new DomainException('Das Inventar ist noch nicht eingerichtet. Bitte die Datenbank-Migration ausführen.');
     }
