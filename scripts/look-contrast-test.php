@@ -51,6 +51,57 @@ function lc_palette_color(array $items, string $key, string $property): ?string
     return is_string($value) && preg_match('/^#[0-9a-f]{6}$/i', $value) === 1 ? $value : null;
 }
 
+/** Himmelsverlauf wie im Canvas: 0 = oben, 0,55 = Mitte, 1 = unten. */
+function lc_flappy_sky_stops(array $items, string $skyKey): array
+{
+    $stops = [];
+    foreach ([[0.0, 'sky_top'], [0.55, 'sky_mid'], [1.0, 'sky_bottom']] as [$position, $property]) {
+        $color = lc_palette_color($items, $skyKey, $property);
+        if ($color === null) return [];
+        $stops[] = ['at' => (float)$position, 'color' => $color];
+    }
+    return $stops;
+}
+
+/** Mischt zwei Hex-Farben wie ein linearer Canvas-Verlauf. */
+function lc_gradient_color(array $stops, float $position): string
+{
+    $position = max(0.0, min(1.0, $position));
+    $previous = $stops[0];
+    $next = $stops[count($stops) - 1];
+    foreach ($stops as $stop) {
+        if ($stop['at'] <= $position) $previous = $stop;
+        if ($stop['at'] >= $position) { $next = $stop; break; }
+    }
+    if ($next['at'] === $previous['at']) return $previous['color'];
+    $mix = ($position - $previous['at']) / ($next['at'] - $previous['at']);
+    $from = ltrim($previous['color'], '#');
+    $to = ltrim($next['color'], '#');
+    $color = '#';
+    for ($channel = 0; $channel < 3; $channel++) {
+        $a = hexdec(substr($from, $channel * 2, 2));
+        $b = hexdec(substr($to, $channel * 2, 2));
+        $color .= str_pad(dechex((int)round($a + ($b - $a) * $mix)), 2, '0', STR_PAD_LEFT);
+    }
+    return $color;
+}
+
+/** Kleinster Kontrast einer Farbe über den ganzen Himmel; liefert [Wert, Stelle]. */
+function lc_flappy_min_ratio(string $color, array $stops): array
+{
+    $minimum = INF;
+    $at = 0.0;
+    for ($step = 0; $step <= 200; $step++) {
+        $position = $step / 200;
+        $ratio = lc_ratio($color, lc_gradient_color($stops, $position));
+        if ($ratio < $minimum) {
+            $minimum = $ratio;
+            $at = $position;
+        }
+    }
+    return [$minimum, $at];
+}
+
 function lc_css_var(string $block, string $name): ?string
 {
     $pattern = '/' . preg_quote($name, '/') . '\s*:\s*(#[0-9a-f]{6})\s*;/i';
@@ -159,21 +210,36 @@ foreach ($pairs as [$label, $foregroundSpec, $backgroundSpec, $minimum]) {
     lc_check($label, $foreground, $background, $minimum);
 }
 
-// Die neuen Flattervogel-Sets müssen als komplette Sets spielbar bleiben:
-// Vogel und Röhren dürfen nicht im Himmel verschwinden.
-echo "\nFlattervogel-Sets (neu)\n";
-$flappyPairs = [
-    ['Rosé: Vogel auf Himmel', ['flappy_bird_rose', 'bird_body'], ['flappy_sky_rose', 'sky_mid'], 3.0],
-    ['Rosé: Röhre auf Himmel', ['flappy_pipes_rose', 'pipe_body'], ['flappy_sky_rose', 'sky_mid'], 3.0],
-    ['Rosé: Vogel auf unterem Himmel', ['flappy_bird_rose', 'bird_body'], ['flappy_sky_rose', 'sky_bottom'], 3.0],
-    ['Rosé: Röhre auf unterem Himmel', ['flappy_pipes_rose', 'pipe_body'], ['flappy_sky_rose', 'sky_bottom'], 3.0],
-    ['Dunkellila: Vogel auf Himmel', ['flappy_bird_violet', 'bird_body'], ['flappy_sky_violet', 'sky_mid'], 3.0],
-    ['Dunkellila: Röhre auf Himmel', ['flappy_pipes_violet', 'pipe_body'], ['flappy_sky_violet', 'sky_mid'], 3.0],
-    ['Dunkellila: Vogel auf unterem Himmel', ['flappy_bird_violet', 'bird_body'], ['flappy_sky_violet', 'sky_bottom'], 3.0],
-    ['Dunkellila: Röhre auf unterem Himmel', ['flappy_pipes_violet', 'pipe_body'], ['flappy_sky_violet', 'sky_bottom'], 3.0],
-];
-foreach ($flappyPairs as [$label, $foregroundSpec, $backgroundSpec, $minimum]) {
-    lc_check($label, lc_palette_color($items, ...$foregroundSpec), lc_palette_color($items, ...$backgroundSpec), $minimum);
+// Jedes komplette Flattervogel-Set muss über den ganzen Himmelsverlauf
+// spielbar sein: Vogel und Röhren brauchen mindestens 3:1. Der Himmel ist ein
+// Verlauf, deshalb zählt die schwächste Stelle, nicht nur der Mittelton.
+echo "\nFlattervogel-Sets: Vogel und Röhren vor dem Himmel\n";
+foreach (game_cosmetic_sets() as $set) {
+    if (($set['game_key'] ?? '') !== 'flappy') continue;
+    $bySlot = [];
+    foreach ((array)($set['items'] ?? []) as $itemKey) {
+        $slot = (string)($items[$itemKey]['slot'] ?? '');
+        if ($slot !== '') $bySlot[$slot] = (string)$itemKey;
+    }
+    lc_assert($set['name'] . ': Set enthält Vogel, Röhren und Himmel', isset($bySlot['bird'], $bySlot['pipes'], $bySlot['sky']));
+    if (!isset($bySlot['bird'], $bySlot['pipes'], $bySlot['sky'])) continue;
+    $stops = lc_flappy_sky_stops($items, $bySlot['sky']);
+    lc_assert($set['name'] . ': Himmel hat drei Verlaufsstufen', count($stops) === 3);
+    if (count($stops) !== 3) continue;
+    foreach (['bird' => ['Vogel', 'bird_body'], 'pipes' => ['Röhre', 'pipe_body']] as $slot => [$label, $property]) {
+        $color = lc_palette_color($items, $bySlot[$slot], $property);
+        if ($color === null) {
+            lc_check($set['name'] . ': ' . $label . ' vor dem Himmel', null, null, 3.0);
+            continue;
+        }
+        [$minimum, $at] = lc_flappy_min_ratio($color, $stops);
+        lc_check(
+            sprintf('%s: %s vor dem Himmel (schwächste Stelle bei %d %%)', $set['name'], $label, (int)round($at * 100)),
+            $color,
+            lc_gradient_color($stops, $at),
+            3.0
+        );
+    }
 }
 
 echo "\nSudoku-Kombinationen\n";

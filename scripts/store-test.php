@@ -845,7 +845,7 @@ try {
     $state = game_cosmetic_state('flappy', (int)$lookUser['id']);
     st_check('Palette enthält nur ausgerüstete Look-Farben',
         ($state['palette']['bird_body'] ?? '') === '#67e8f9'
-        && ($state['palette']['pipe_body'] ?? '') === '#7c3aed'
+        && ($state['palette']['pipe_body'] ?? '') === '#c4b5fd'
         && ($state['palette']['sky_top'] ?? '') === '#020617');
 
     $lookOverview = $lookClient->request('GET', '/shop.php?tab=looks')['body'];

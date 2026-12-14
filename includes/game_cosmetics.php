@@ -125,7 +125,7 @@ function game_cosmetic_items(): array
             'key' => 'flappy_pipes_neon', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'pipes',
             'name' => 'Neon-Röhren', 'description' => 'Violette Röhren mit heller Kante.',
             'price' => 300, 'min_level' => 7, 'icon' => '🟣',
-            'palette' => ['pipe_body' => '#7c3aed', 'pipe_cap' => '#c4b5fd'],
+            'palette' => ['pipe_body' => '#c4b5fd', 'pipe_cap' => '#f5f3ff'],
         ],
         'flappy_sky_night' => [
             'key' => 'flappy_sky_night', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'sky',
@@ -138,18 +138,18 @@ function game_cosmetic_items(): array
         ],
         'flappy_bird_desert' => [
             'key' => 'flappy_bird_desert', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'bird',
-            'name' => 'Wüstenvogel', 'description' => 'Sandgelber Vogel mit orangem Schnabel.',
+            'name' => 'Wüstenvogel', 'description' => 'Rostbrauner Vogel mit goldenem Schnabel.',
             'price' => 300, 'min_level' => 8, 'icon' => '🌵',
             'palette' => [
-                'bird_body' => '#fbbf24', 'bird_belly' => '#d97706',
-                'bird_eye' => '#1c1917', 'bird_beak' => '#f97316',
+                'bird_body' => '#5b2409', 'bird_belly' => '#7c2d12',
+                'bird_eye' => '#fef3c7', 'bird_beak' => '#fbbf24',
             ],
         ],
         'flappy_pipes_sandstone' => [
             'key' => 'flappy_pipes_sandstone', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'pipes',
-            'name' => 'Sandstein-Röhren', 'description' => 'Warme Röhren aus Sandstein.',
+            'name' => 'Sandstein-Röhren', 'description' => 'Dunkle Sandstein-Röhren mit heller Kante.',
             'price' => 300, 'min_level' => 8, 'icon' => '🏜️',
-            'palette' => ['pipe_body' => '#b45309', 'pipe_cap' => '#fde68a'],
+            'palette' => ['pipe_body' => '#3f1d0b', 'pipe_cap' => '#fde68a'],
         ],
         'flappy_sky_desert' => [
             'key' => 'flappy_sky_desert', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'sky',
