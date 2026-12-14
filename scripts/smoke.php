@@ -5134,7 +5134,10 @@ try {
     $sdDash = $clientA->request('GET', '/dashboard.php')['body'];
     $sdDashText = trim((string)preg_replace('/\s+/u', ' ', strip_tags($sdDash)));
     $sdPointsText = number_format($sdPoints, 0, ',', '.');
-    $sdCardPos = mb_strpos($sdDashText, 'Sudoku');
+    // Seit der Spielzeit-Karte steht „Sudoku“ auch außerhalb der Tageskarte.
+    // Deshalb gezielt ab der Überschrift der täglichen Challenges suchen.
+    $sdDailyPos = mb_strpos($sdDashText, 'Tägliche Challenges');
+    $sdCardPos = $sdDailyPos !== false ? mb_strpos($sdDashText, 'Sudoku', $sdDailyPos) : false;
     check('Dashboard zeigt Sudoku als gewertet',
         strpos($sdDash, 'games/sudoku/?daily=1') === false
         && strpos($sdDash, 'daily.php?game=sudoku') !== false

@@ -5,12 +5,13 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 28 Gruppen: zuerst die internen Anker, die Quest-Rotation
+ * Der Lauf umfasst 29 Gruppen: zuerst die internen Anker, die Quest-Rotation
  * und die Replay-Tests der Extra-Chancen, danach die Ablauftests:
  *
  *   - Smoke, Kontakt, Reversi, Admin-Login und Ledger-Korrektur,
  *   - Passwort-Reset, Labyrinth, Shop, Wörtle-Wortliste und Newsletter,
  *   - die Wörtle-Tastatur und die Admin-Suche im echten Browser,
+ *   - Spielzeit aus abgeschlossenen Runden und die Profilkarte,
  *   - Kronendoku, Gleiswerk und ihre Belohnungspfade,
  *   - Snake-Simulation und Snake-E2E,
  *   - eine echte Snake-Runde im Browser mit Hub-/Server-Abgleich,
@@ -198,6 +199,7 @@ $tests = [
     ['Shop & Premium-Gates', 'scripts/store-test.php'],
     ['Wörtle-Wörter (Admin)', 'scripts/wordle-admin-test.php'],
     ['Wörtle (Browser)',    'scripts/wordle-browser-test.php'],
+    ['Spielzeit',           'scripts/playtime-test.php'],
     ['Shop-Fokus (Browser)', 'scripts/store-focus-browser-test.php'],
     ['Look-Kontrast',       'scripts/look-contrast-test.php'],
     ['Newsletter',          'scripts/newsletter-test.php'],

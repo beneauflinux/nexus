@@ -2106,6 +2106,36 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .profile-week-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; margin-top: 3px; }
 .profile-week-rank { color: var(--green); font-family: var(--font-display); font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .profile-week-points { color: var(--text-dim); font-size: 0.82rem; }
+.playtime-card .card-head { margin-bottom: 14px; }
+.playtime-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 20px; }
+.playtime-metric { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 4px 18px; border-left: 1px solid var(--border); }
+.playtime-metric:first-child { padding-left: 0; border-left: 0; }
+.playtime-value { font-family: var(--font-display); font-size: clamp(1.2rem, 2vw, 1.55rem); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; white-space: nowrap; }
+.playtime-label { color: var(--text-dim); font-size: 0.76rem; font-weight: 500; }
+.playtime-games-title { margin: 0 0 4px; color: var(--text-dim); font-size: 0.84rem; font-weight: 600; }
+.playtime-game { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.playtime-game .dash-game-mark { flex: 0 0 auto; }
+.playtime-game-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.playtime-game-sub { display: none; color: var(--text-dim); font-size: 0.7rem; }
+.playtime-table th { padding-top: 0; }
+.playtime-table th:first-child, .playtime-table td:first-child { padding-left: 0; }
+.playtime-table th:last-child, .playtime-table td:last-child { padding-right: 0; }
+.playtime-table .cell-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.playtime-empty { margin: 0; color: var(--text-dim); }
+@media (max-width: 620px) {
+  .playtime-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .playtime-metric { padding: 12px 14px; }
+  .playtime-metric:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .playtime-metric:nth-child(n+3) { border-top: 1px solid var(--border); }
+  .playtime-value { font-size: 1.3rem; }
+  .playtime-table.lb-table th, .playtime-table.lb-table td { padding: 9px 4px; font-size: 0.8rem; }
+  .playtime-table.lb-table td:nth-child(2) { min-width: 0; }
+  .playtime-table th:nth-child(3), .playtime-table td:nth-child(3) { display: none; }
+  .playtime-table th:first-child, .playtime-table td:first-child { padding-left: 0; }
+  .playtime-table th:last-child, .playtime-table td:last-child { padding-right: 0; }
+  .playtime-game { gap: 7px; }
+  .playtime-game-sub { display: block; }
+}
 .profile-grid { display: block; }
 .profile-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; margin-bottom: 20px; min-width: 0; }
 .profile-main .card { margin-bottom: 0 !important; }

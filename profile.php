@@ -274,6 +274,9 @@ $recentGames = dbq(
     [$profile['id']]
 )->fetchAll();
 
+// Spielzeit aus abgeschlossenen Server-Runden (keine neue Datenerhebung).
+$playtime = playtime_stats((int)$profile['id']);
+
 // Freundschaftsstatus (für Profil anderer Spieler)
 $relation = 'none';
 $friendRelId = (int)$profile['id'];
@@ -422,6 +425,76 @@ page_header([
 
         <?php if ($showWelcome): ?>
         <div class="alert alert-success"><?= icon('check', 15) ?> Willkommen bei <?= e(APP_NAME) ?>, <?= e($profile['username']) ?>. Starte dein erstes Spiel und sammle Punkte.</div>
+        <?php endif; ?>
+
+        <?php $playtimeHasData = (int)($playtime['rounds'] ?? 0) > 0; ?>
+        <?php if ($playtimeHasData || $isOwn): ?>
+        <section class="card playtime-card mb-3" aria-labelledby="playtime-title">
+            <div class="card-head">
+                <div>
+                    <h2 id="playtime-title">Spielzeit</h2>
+                    <p class="card-sub">Von Rundenstart bis Wertung; abgebrochene Runden zählen nicht. Pro Runde höchstens vier Stunden.</p>
+                </div>
+            </div>
+
+            <?php if (!$playtimeHasData): ?>
+            <p class="playtime-empty">Noch keine gewertete Runde. Starte ein Spiel – danach erscheint hier deine Spielzeit.</p>
+            <?php else: ?>
+            <div class="playtime-metrics">
+                <div class="playtime-metric">
+                    <span class="playtime-value"><?= e(format_playtime((int)$playtime['seconds'])) ?></span>
+                    <span class="playtime-label">Gesamtzeit</span>
+                </div>
+                <div class="playtime-metric">
+                    <span class="playtime-value"><?= nf((int)$playtime['rounds']) ?></span>
+                    <span class="playtime-label">Gewertete Runden</span>
+                </div>
+                <div class="playtime-metric">
+                    <span class="playtime-value"><?= e(format_time((int)$playtime['avg_seconds'])) ?></span>
+                    <span class="playtime-label" title="Minuten und Sekunden">Ø Runde</span>
+                </div>
+                <div class="playtime-metric">
+                    <span class="playtime-value"><?= e(format_points_per_minute($playtime['points_per_minute'])) ?></span>
+                    <span class="playtime-label">Punkte/Minute</span>
+                </div>
+            </div>
+
+            <?php if (!empty($playtime['games'])): ?>
+            <h3 class="playtime-games-title">Meiste Zeit</h3>
+            <div class="table-scroll">
+                <table class="lb-table playtime-table">
+                    <caption class="sr-only">Meiste Zeit pro Spiel</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Spiel</th>
+                            <th scope="col" class="cell-num">Zeit</th>
+                            <th scope="col" class="cell-num">Runden</th>
+                            <th scope="col" class="cell-num"><abbr title="Punkte pro Minute">Punkte/Min.</abbr></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($playtime['games'] as $played): ?>
+                        <tr>
+                            <td>
+                                <span class="playtime-game">
+                                    <span class="dash-game-mark" aria-hidden="true"><?= game_art((string)$played['cover_key']) ?></span>
+                                    <span class="playtime-game-copy">
+                                        <strong><?= e((string)$played['name']) ?></strong>
+                                        <span class="playtime-game-sub"><?= nf((int)$played['rounds']) ?> <?= (int)$played['rounds'] === 1 ? 'Runde' : 'Runden' ?></span>
+                                    </span>
+                                </span>
+                            </td>
+                            <td class="cell-num"><?= e(format_playtime((int)$played['seconds'])) ?></td>
+                            <td class="cell-num"><?= nf((int)$played['rounds']) ?></td>
+                            <td class="cell-num"><?= e(format_points_per_minute($played['points_per_minute'])) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <?php endif; ?>
+            <?php endif; ?>
+        </section>
         <?php endif; ?>
 
         <?php if ($isOwn && $dailyItems): ?>

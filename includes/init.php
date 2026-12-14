@@ -80,6 +80,7 @@ require_once __DIR__ . '/password-reset.php';
 require_once __DIR__ . '/newsletter.php';
 require_once __DIR__ . '/contact.php';
 require_once __DIR__ . '/analytics.php';
+require_once __DIR__ . '/playtime.php';
 require_once __DIR__ . '/chess_rating.php';
 require_once __DIR__ . '/scoring.php';
 require_once __DIR__ . '/achievements.php';
