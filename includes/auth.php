@@ -61,6 +61,10 @@ function current_user(): ?array
             ? 'u.analytics_consent' : '0 AS analytics_consent',
         db_table_has_column('users', 'game_autostart')
             ? 'u.game_autostart' : 'NULL AS game_autostart',
+        db_table_has_column('users', 'game_quick_start')
+            ? 'u.game_quick_start' : 'NULL AS game_quick_start',
+        db_table_has_column('users', 'game_reduce_motion')
+            ? 'u.game_reduce_motion' : 'NULL AS game_reduce_motion',
         db_table_has_column('users', 'inventory_visibility')
             ? 'u.inventory_visibility' : '"all" AS inventory_visibility',
     ]);

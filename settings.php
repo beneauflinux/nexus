@@ -13,6 +13,8 @@ $gameNotice = '';
 $usernameDraft = '';
 $newsletterMailFailed = false;
 $gameAutostartReady = array_key_exists('game_autostart', $me) && $me['game_autostart'] !== null;
+$gameDefaultsReady = game_settings_global_ready();
+$gameDefaults = $gameDefaultsReady ? game_settings_defaults($me) : ['quick_start' => false, 'reduce_motion' => false];
 $inventoryVisibilityReady = store_inventory_visibility_ready();
 $inventoryVisibility = store_inventory_visibility($me);
 
@@ -83,6 +85,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ];
                 redirect('settings.php#spiele');
             }
+        }
+    } elseif ($action === 'game_defaults') {
+        if (!$gameDefaultsReady) {
+            $error = 'Die Datenbank-Migration für Spiele-Einstellungen fehlt. Bitte den Administrator informieren.';
+        } else {
+            $quick = (isset($_POST['game_quick_start']) && $_POST['game_quick_start'] === '1') ? 1 : 0;
+            $motion = (isset($_POST['game_reduce_motion']) && $_POST['game_reduce_motion'] === '1') ? 1 : 0;
+            dbq(
+                'UPDATE users SET game_quick_start = ?, game_reduce_motion = ? WHERE id = ?',
+                [$quick, $motion, (int)$me['id']]
+            );
+            $_SESSION['settings_flash'] = [
+                'type' => 'success',
+                'target' => 'spiele',
+                'message' => 'Standardeinstellungen gespeichert. Sie gelten für alle Spiele ohne eigene Auswahl.',
+            ];
+            redirect('settings.php#spiele');
         }
     } elseif ($action === 'inventory_visibility') {
         if (!$inventoryVisibilityReady) {
@@ -337,6 +356,37 @@ page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
                     <?php else: ?>
                     <div class="alert alert-warning" style="margin-bottom:0;">
                         Die Datenbank-Migration <code>database/migrate-game-autostart.sql</code> fehlt.
+                        Bitte den Administrator informieren.
+                    </div>
+                    <?php endif; ?>
+
+                    <h3 class="settings-games-subhead">Standard für alle Spiele</h3>
+                    <p class="text-muted" style="font-size:.85rem;">
+                        Diese Werte gelten, solange du im Spiel unter „Einstellungen“ nichts anderes wählst.
+                        Pro Spiel kannst du sie einzeln überschreiben.
+                    </p>
+
+                    <?php if ($gameDefaultsReady): ?>
+                    <form method="post" action="<?= url('settings.php') ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="game_defaults">
+                        <div class="settings-choice-list" role="group" aria-label="Standardeinstellungen für alle Spiele">
+                            <label class="settings-choice">
+                                <input type="checkbox" name="game_quick_start" value="1" <?= $gameDefaults['quick_start'] ? 'checked' : '' ?>>
+                                <span><strong>Schnellstart</strong>
+                                    <small>Ergebnis-Hub überspringen und direkt die nächste Runde starten.</small></span>
+                            </label>
+                            <label class="settings-choice">
+                                <input type="checkbox" name="game_reduce_motion" value="1" <?= $gameDefaults['reduce_motion'] ? 'checked' : '' ?>>
+                                <span><strong>Animationen kürzen</strong>
+                                    <small>Deutlich kürzere Übergänge und weniger Wartezeit.</small></span>
+                            </label>
+                        </div>
+                        <button type="submit" class="btn btn-secondary btn-sm">Spiele-Standard speichern</button>
+                    </form>
+                    <?php else: ?>
+                    <div class="alert alert-warning" style="margin-bottom:0;">
+                        Die Datenbank-Migration <code>database/migrate-game-settings.sql</code> fehlt.
                         Bitte den Administrator informieren.
                     </div>
                     <?php endif; ?>

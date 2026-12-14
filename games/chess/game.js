@@ -320,7 +320,7 @@
     S.thinking = true;
     S.clockRunning = false;
     render();
-    await sleep(260);
+    await sleep(Platform.motionMs ? Platform.motionMs('chess', 260, 60) : 260);
     if (gen !== S.generation) return;
 
     let result;
@@ -378,6 +378,16 @@
 
   // ---------------------------------------------------------------- Partieende
 
+  /** Einheitlicher Elo-Hinweis für Hub und Schnellstart-Toast. */
+  function eloNote(awarded) {
+    if (awarded && awarded.elo) {
+      const d = Number(awarded.elo.delta) || 0;
+      return awarded.elo.category_label + '-Elo: ' + awarded.elo.before + ' → ' + awarded.elo.after
+        + ' (' + (d > 0 ? '+' : '') + d + ')';
+    }
+    return 'Elo nur im 1v1 – Bot-Partien geben Punkte und XP.';
+  }
+
   function showChessResult(outcome, st, awarded, note) {
     const titles = { win: 'Sieg!', loss: 'Niederlage', draw: 'Remis' };
     const reasonText = (C.REASON_TEXT[st.reason] || '') + (st.result ? ' · ' + st.result : '');
@@ -396,6 +406,11 @@
       ],
       rewardHtml: Result.rewardHtml(awarded),
       note: note,
+      // Übungs- und Gastpartien dürfen schnell starten; gewertete Partien nur
+      // mit erfolgreicher Wertung, damit kein Fehlerhinweis übersprungen wird.
+      quickStart: P.isGuest || S.mode === 'practice' || !!awarded,
+      quickStartDelay: 600,
+      quickStartReducedDelay: 120,
       actions: actions,
       autoActions: S.mode !== 'practice',
     });
@@ -434,6 +449,17 @@
 
     const info = tcInfo();
     const generation = S.generation;
+    // Bei aktivem Schnellstart beginnt die nächste Partie sofort; die Wertung
+    // der alten Partie läuft im Hintergrund weiter.
+    const quickTitles = { win: 'Sieg!', loss: 'Niederlage', draw: 'Remis' };
+    const quickStarted = !!(window.GameResult && GameResult.quickNext && GameResult.quickNext({
+      gameKey: 'chess',
+      tone: outcome === 'win' ? 'win' : (outcome === 'draw' ? 'draw' : 'loss'),
+      title: quickTitles[outcome] || 'Partie beendet',
+      quickStartDelay: 600,
+      quickStartReducedDelay: 120,
+      action: newGame,
+    }));
     // Nur die Zugliste geht an den Server – Ausgang, Matt-Art und Sonderzüge
     // leitet er selbst aus dem Nachspielen ab.
     const moveList = S.game.moves.map(function (m) {
@@ -443,24 +469,34 @@
       moves: moveList,
       reason: st.reason || '',
     }).then(function (a) {
+      // Beim Schnellstart läuft bereits eine neue Partie; die Wertung der alten
+      // Partie wird trotzdem abgeschlossen und das Elo als Toast gemeldet.
+      if (quickStarted) {
+        if (!a) {
+          P.toast('Die Wertung konnte nicht gespeichert werden.', 'error');
+          return;
+        }
+        if (a.ratings) UI.updateRatings(a.ratings);
+        // Auch Bot-Partien ohne Elo brauchen einen sichtbaren Hinweis, damit die
+        // Wertung beim Schnellstart nicht stillschweigend endet.
+        P.toast(eloNote(a), 'info');
+        return;
+      }
       if (generation !== S.generation) return;
       if (!a) {
         showChessResult(outcome, st, null, 'Die Wertung konnte nicht gespeichert werden.');
         return;
       }
-      let note = '';
-      if (a.elo) {
-        const d = Number(a.elo.delta) || 0;
-        note = a.elo.category_label + '-Elo: ' + a.elo.before + ' → ' + a.elo.after +
-          ' (' + (d > 0 ? '+' : '') + d + ')';
-      } else {
-        note = 'Elo nur im 1v1 – Bot-Partien geben Punkte und XP.';
-      }
+      const note = eloNote(a);
 
       if (a.ratings) UI.updateRatings(a.ratings);
       highlightRatingCategory(info.category);
       showChessResult(outcome, st, a, note);
     }).catch(function () {
+      if (quickStarted) {
+        P.toast('Die Wertung konnte nicht gespeichert werden.', 'error');
+        return;
+      }
       if (generation !== S.generation) return;
       showChessResult(outcome, st, null, 'Die Wertung konnte nicht gespeichert werden.');
     });

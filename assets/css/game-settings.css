@@ -1,0 +1,172 @@
+/* NEXUS Arcade – Spiel-Einstellungen neben dem Looks-Link */
+
+.game-settings {
+  position: relative;
+}
+
+.game-settings-btn {
+  white-space: nowrap;
+}
+
+.game-settings-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: min(340px, calc(100vw - 28px));
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4);
+}
+
+.game-settings-title {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.game-setting + .game-setting {
+  margin-top: 6px;
+}
+
+.game-setting-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.game-setting-option:hover {
+  background: var(--surface-3);
+}
+
+.game-setting-option:has(input:checked) {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.game-setting-option input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.game-setting-text {
+  display: grid;
+  gap: 2px;
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.game-setting-text strong {
+  color: var(--text);
+}
+
+.game-setting-text small {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+.game-setting-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+  padding: 0 9px;
+  margin-top: 1px;
+}
+
+.game-setting-default {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+
+.game-setting-reset {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--blue);
+  font: inherit;
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+
+.game-setting-reset:hover {
+  text-decoration: underline;
+}
+
+.game-setting-reset:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 1px;
+}
+
+.game-settings-extra {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.game-settings-extra .game-settings-title {
+  margin-top: 2px;
+}
+
+.game-settings-hint {
+  margin: 8px 2px 0;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.game-settings-hint a {
+  color: var(--blue);
+}
+
+.game-settings-status {
+  min-height: 1em;
+  margin: 4px 2px 0;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+
+.game-settings-status.is-error {
+  color: var(--danger);
+}
+
+@media (max-width: 640px) {
+  /* Das Popover hängt am ganzen Looks-Balken, sonst ragt es links heraus. */
+  .game-settings {
+    position: static;
+  }
+
+  .game-settings-panel {
+    left: 0;
+    right: auto;
+    width: min(360px, calc(100vw - 24px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-settings-panel,
+  .game-setting-option {
+    transition: none;
+  }
+}
+
+html.reduce-motion .game-settings-panel,
+html.reduce-motion .game-setting-option {
+  transition: none;
+}

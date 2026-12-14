@@ -64,6 +64,9 @@
 
   let active = null;
   let liveRegion = null;
+  let pendingQuick = null;
+  let flashEl = null;
+  let flashTimer = null;
 
   function iconFor(tone) {
     if (tone === 'loss') return CROSS;
@@ -196,6 +199,92 @@
     }
   }
 
+  function removeFlash() {
+    if (flashTimer) { clearTimeout(flashTimer); flashTimer = null; }
+    if (flashEl) { flashEl.remove(); flashEl = null; }
+  }
+
+  /** Kurzer, nicht blockierender Ergebnis-Hinweis beim Schnellstart. */
+  function showFlash(opts) {
+    removeFlash();
+    if (!document.body) return;
+    const el = document.createElement('div');
+    el.className = 'result-flash';
+    el.dataset.tone = opts.tone || 'neutral';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.innerHTML = '<span class="result-flash-icon" aria-hidden="true">' + iconFor(opts.tone) + '</span>'
+      + '<span class="result-flash-text"></span>';
+    el.querySelector('.result-flash-text').textContent = opts.title || 'Runde beendet';
+    document.body.appendChild(el);
+    flashEl = el;
+    const key = opts.gameKey || P.gameKey;
+    const reduced = key && typeof P.reduceMotion === 'function' && P.reduceMotion(key);
+    flashTimer = setTimeout(function () {
+      if (flashEl === el) removeFlash();
+    }, reduced ? 1500 : 2600);
+  }
+
+  function quickPrimary(opts) {
+    const actions = opts.actions || [];
+    return actions.find(function (action) {
+      return action.variant === 'primary' && !action.href && typeof action.onClick === 'function';
+    }) || null;
+  }
+
+  function quickStartAllowed(opts) {
+    if (!opts.quickStart || opts.daily || opts.dismissible === false) return false;
+    const key = opts.gameKey || P.gameKey;
+    if (!key || typeof P.quickStart !== 'function' || !P.quickStart(key)) return false;
+    return !!quickPrimary(opts);
+  }
+
+  function cancelQuickStart() {
+    if (pendingQuick) {
+      clearTimeout(pendingQuick.timer);
+      pendingQuick = null;
+    }
+  }
+
+  /**
+   * Hauptaktion nach kurzer Pause ausführen, ohne den Result-Hub zu öffnen.
+   * Wird auch von Servern mit Mindest-Rundenzeit genutzt (quickNext).
+   */
+  function scheduleQuickAction(opts, action) {
+    cancelQuickStart();
+    showFlash(opts);
+    const key = opts.gameKey || P.gameKey;
+    let delay = Math.max(0, Number(opts.quickStartDelay || opts.delay) || 0);
+    if (key && typeof P.reduceMotion === 'function' && P.reduceMotion(key)) {
+      const reduced = opts.quickStartReducedDelay !== undefined
+        ? opts.quickStartReducedDelay : opts.reducedDelay;
+      delay = reduced === undefined || reduced === null
+        ? Math.min(delay, 120)
+        : Math.max(0, Number(reduced) || 0);
+    }
+    const timer = setTimeout(function () {
+      if (!pendingQuick || pendingQuick.timer !== timer) return;
+      const currentKey = pendingQuick.gameKey;
+      pendingQuick = null;
+      // Wurde die Einstellung während der kurzen Pause ausgeschaltet, wird die
+      // nächste Runde nicht automatisch gestartet.
+      if (currentKey && typeof P.quickStart === 'function' && !P.quickStart(currentKey)) return;
+      try { action(); } catch (e) { /* Spielaktion darf die Seite nicht blockieren */ }
+    }, delay);
+    pendingQuick = { timer: timer, gameKey: key };
+  }
+
+  /** Für Spiele mit Server-Wartezeit: nächste Runde sofort vormerken. */
+  function quickNext(opts) {
+    opts = opts || {};
+    const key = opts.gameKey || P.gameKey;
+    if (!key || opts.daily || typeof opts.action !== 'function') return false;
+    if (typeof P.quickStart !== 'function' || !P.quickStart(key)) return false;
+    if (active) active.close(false);
+    scheduleQuickAction(opts, opts.action);
+    return true;
+  }
+
   function rankUrl(opts) {
     if (!opts.gameKey) return '';
     let url = P.url('leaderboard.php?board=game&game=' + encodeURIComponent(opts.gameKey));
@@ -271,7 +360,15 @@
 
   function show(opts) {
     opts = opts || {};
+    // Ein neuer Ergebnis-Hub ersetzt jeden noch vorgemerkten Schnellstart.
+    cancelQuickStart();
+    if (quickStartAllowed(opts)) {
+      if (active) active.close(false);
+      scheduleQuickAction(opts, quickPrimary(opts).onClick);
+      return { close: function () {}, quickStarted: true };
+    }
     if (active) active.close(false);
+    removeFlash();
     const closable = opts.dismissible !== false;
 
     const mount = opts.mount && document.contains(opts.mount) ? opts.mount : document.body;
@@ -476,8 +573,13 @@
   const GameResult = {
     show: show,
     hide: function () {
+      // Der kurze Ergebnis-Hinweis bleibt beim Start der nächsten Runde noch
+      // sichtbar und räumt sich selbst auf.
+      cancelQuickStart();
       if (active) active.close(false);
     },
+    quickNext: quickNext,
+    cancelQuickStart: cancelQuickStart,
     isOpen: function () { return !!active; },
     rewardHtml: rewardHtml,
     guestNote: guestNote,
@@ -485,6 +587,14 @@
     dailyUrl: dailyUrl,
     weekUrl: weekUrl,
   };
+
+  if (window.__GAME_RESULT_TEST__) {
+    GameResult.__test = {
+      quickStartAllowed: quickStartAllowed,
+      quickNext: quickNext,
+      cancelQuickStart: cancelQuickStart,
+    };
+  }
 
   window.GameResult = GameResult;
   window.Platform.gameResult = GameResult;

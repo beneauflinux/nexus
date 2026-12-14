@@ -364,7 +364,7 @@
         first = null;
         second = null;
         lock = false;
-      }, REVEAL_MS);
+      }, Platform.motionMs ? Platform.motionMs(GAME_KEY, REVEAL_MS, 320) : REVEAL_MS);
     }
   }
 
@@ -465,6 +465,9 @@
       ],
       rewardHtml: Result.rewardHtml(awarded),
       note: note,
+      quickStart: P.isGuest || !!awarded,
+      quickStartDelay: 400,
+      quickStartReducedDelay: 100,
       actions: [
         { label: 'Nochmal spielen', variant: 'primary', onClick: startRound },
         { label: 'Einstellungen ändern', onClick: abortToSetup },

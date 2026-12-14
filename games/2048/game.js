@@ -203,7 +203,10 @@
                 t.el.className = 'gp-tile ' + tileClass(t.value) + ' merged';
                 t.el.textContent = t.value;
                 if (t.value > maxTile) maxTile = t.value;
-                if (t.value >= 2048 && !S.won) { S.won = true; setTimeout(showWin, 300); }
+                if (t.value >= 2048 && !S.won) {
+                    S.won = true;
+                    setTimeout(showWin, Platform.motionMs ? Platform.motionMs(GAME_KEY, 300, 80) : 300);
+                }
             });
             // Höchste Kachel tracken
             S.tiles.forEach(t => { if (t.value > maxTile) maxTile = t.value; });
@@ -217,9 +220,9 @@
             saveSoon();
 
             if (isGameOver()) {
-                setTimeout(finishRound('gameover'), 250);
+                setTimeout(function () { finishRound('gameover'); }, Platform.motionMs ? Platform.motionMs(GAME_KEY, 250, 70) : 250);
             }
-        }, 110);
+        }, Platform.motionMs ? Platform.motionMs(GAME_KEY, 110, 20) : 110);
 
         updateBest();
     }
@@ -453,6 +456,9 @@
             stats: resultStats(),
             rewardHtml: Result.rewardHtml(awarded),
             note: note,
+            quickStart: P.isGuest || !!awarded,
+            quickStartDelay: 350,
+            quickStartReducedDelay: 90,
             actions: [
                 { label: 'Neues Spiel', variant: 'primary', onClick: () => newGame(true) },
             ],

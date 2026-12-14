@@ -5405,6 +5405,94 @@ try {
         !str_contains($guestSudoku, 'id="platform-user"')
         && str_contains($guestSudoku, 'data-game-start-gate'));
 
+    echo "\nEinstellungen: Spiele-Standard und pro Spiel\n";
+    check('Spiele-Karte zeigt Schnellstart und Animationen',
+        str_contains($settingsPage, 'name="game_quick_start"')
+        && str_contains($settingsPage, 'name="game_reduce_motion"')
+        && str_contains($settingsPage, 'Spiele-Standard speichern'));
+
+    $defaultsSaved = $settingsPost([
+        'action' => 'game_defaults',
+        'game_quick_start' => '1',
+        'game_reduce_motion' => '1',
+    ]);
+    check('Spiele-Standard wird gespeichert',
+        str_contains($defaultsSaved['body'], 'Standardeinstellungen gespeichert')
+        && (int)db_val('SELECT game_quick_start FROM users WHERE id = ?', [$userA]) === 1
+        && (int)db_val('SELECT game_reduce_motion FROM users WHERE id = ?', [$userA]) === 1);
+    $defaultsPage = $clientA->request('GET', '/settings.php')['body'];
+    check('Gespeicherter Spiele-Standard ist ausgewählt',
+        preg_match('~name="game_quick_start" value="1"\s+checked~', $defaultsPage) === 1
+        && preg_match('~name="game_reduce_motion" value="1"\s+checked~', $defaultsPage) === 1);
+
+    $reducedSudoku = $clientA->request('GET', '/games/sudoku/')['body'];
+    check('Spielseite übernimmt reduzierte Animationen serverseitig',
+        str_contains($reducedSudoku, 'data-game-key="sudoku"')
+        && str_contains($reducedSudoku, 'class="reduce-motion"')
+        && str_contains($reducedSudoku, '"gameSettings":{"defaults":{"quick_start":true,"reduce_motion":true}'));
+    check('Spielseite enthält das gemeinsame Einstellungsmenü',
+        str_contains($reducedSudoku, 'data-game-settings')
+        && str_contains($reducedSudoku, 'data-game-setting="quick_start"')
+        && str_contains($reducedSudoku, 'data-game-setting="reduce_motion"'));
+
+    $setOverride = $clientA->api('POST', '/api/game-settings.php', [
+        'game_key' => 'sudoku',
+        'quick_start' => true,
+    ]);
+    check('Spiel-Ausnahme wird per API gespeichert',
+        !empty($setOverride['ok'])
+        && !empty($setOverride['effective']['quick_start'])
+        && (int)db_val('SELECT quick_start FROM user_game_settings WHERE user_id = ? AND game_key = "sudoku"', [$userA]) === 1);
+    $overrideSudoku = $clientA->request('GET', '/games/sudoku/')['body'];
+    check('Spielseite meldet die Ausnahme im Header',
+        str_contains($overrideSudoku, '"overrides":{"sudoku":{"quick_start":true'));
+
+    $resetOverride = $clientA->api('POST', '/api/game-settings.php', [
+        'game_key' => 'sudoku',
+        'quick_start' => null,
+    ]);
+    check('Zurücksetzen erbt wieder den globalen Standard',
+        !empty($resetOverride['ok'])
+        && !empty($resetOverride['effective']['quick_start'])
+        && (int)db_val('SELECT COUNT(*) FROM user_game_settings WHERE user_id = ? AND game_key = "sudoku"', [$userA]) === 0);
+
+    $badGameSetting = $clientA->api('POST', '/api/game-settings.php', [
+        'game_key' => 'gibt-es-nicht',
+        'quick_start' => true,
+    ]);
+    check('Unbekanntes Spiel wird abgelehnt', empty($badGameSetting['ok']));
+
+    $csrfBackup2 = $clientA->csrf;
+    $clientA->csrf = '';
+    $noCsrfSetting = $clientA->api('POST', '/api/game-settings.php', [
+        'game_key' => 'sudoku',
+        'quick_start' => true,
+    ]);
+    $clientA->csrf = $csrfBackup2;
+    check('Spiel-Einstellung ohne CSRF abgelehnt', empty($noCsrfSetting['ok']));
+
+    $guestSetting = (new SmokeClient($baseUrl))->api('POST', '/api/game-settings.php', [
+        'game_key' => 'sudoku',
+        'quick_start' => true,
+    ]);
+    check('Gast kann keine Konto-Einstellung speichern', empty($guestSetting['ok']));
+
+    $missingSettings = [];
+    foreach (glob(APP_ROOT . '/games/*/index.php') ?: [] as $indexFile) {
+        $source = (string)file_get_contents($indexFile);
+        if (!str_contains($source, 'game_tools_bar(')) {
+            $missingSettings[] = basename(dirname($indexFile));
+        }
+    }
+    check('Alle Spielseiten haben das Einstellungsmenü', $missingSettings === [],
+        'Fehlt: ' . implode(', ', $missingSettings));
+
+    $settingsReset = $settingsPost(['action' => 'game_defaults']);
+    check('Spiele-Standard lässt sich wieder ausschalten',
+        !empty($settingsReset['code'])
+        && (int)db_val('SELECT game_quick_start FROM users WHERE id = ?', [$userA]) === 0
+        && (int)db_val('SELECT game_reduce_motion FROM users WHERE id = ?', [$userA]) === 0);
+
     $wrongPassword = $settingsPost([
         'action'               => 'password',
         'current_password'     => 'Falsch123!',

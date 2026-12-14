@@ -19,6 +19,11 @@
 
   const GAME_KEY = 'tic-tac-toe';
   const AI_DELAY = 400; // Denkpause der KI in ms (ca. 400 ms, leicht variierend)
+  const QUICK_START_DELAY = 600; // Letzter Zug bleibt kurz sichtbar
+
+  function aiDelay() {
+    return Platform.motionMs ? Platform.motionMs(GAME_KEY, AI_DELAY, 100) : AI_DELAY;
+  }
 
   const DIFF_LABELS = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer' };
   const RESULT_TITLES = { win: 'Sieg!', draw: 'Unentschieden', loss: 'Niederlage' };
@@ -218,7 +223,7 @@
       const sym = S.board[i];
       if (!sym) continue;
       if (i === aiIdx) {
-        setTimeout(function () { placeMark(i, sym); }, AI_DELAY);
+        setTimeout(function () { placeMark(i, sym); }, aiDelay());
       } else {
         placeMark(i, sym);
       }
@@ -288,29 +293,43 @@
 
     S.stats[outcome]++;
     renderStats();
+    const quickStarted = !!(Result && Result.quickNext && Result.quickNext({
+      gameKey: GAME_KEY,
+      tone: outcome === 'win' ? 'win' : (outcome === 'draw' ? 'draw' : 'loss'),
+      title: RESULT_TITLES[outcome] || 'Runde beendet',
+      quickStartDelay: QUICK_START_DELAY,
+      quickStartReducedDelay: 120,
+      action: beginRound,
+    }));
+
     const token = S.token;
     S.token = null;
-    if (token) submitVerifiedRound(token, myRound, outcome);
-    else showTttResult(outcome, null, Platform.isGuest
+    if (token) submitVerifiedRound(token, myRound, outcome, quickStarted);
+    else if (!quickStarted) showTttResult(outcome, null, Platform.isGuest
       ? Result.guestNote()
       : 'Diese Runde lief ohne Serverprüfung – keine Punkte.');
   }
 
-  async function submitVerifiedRound(token, myRound, outcome) {
+  async function submitVerifiedRound(token, myRound, outcome, quickStarted) {
     // Der Server verlangt mindestens 3 s Rundenzeit (ganze Sekunden). Die
     // Session entsteht erst nach dem Start-Request, deshalb mit Puffer warten,
     // damit ehrliche schnelle Runden nicht an der Rundung scheitern.
     const elapsed = Date.now() - S.roundStartedAt;
     if (elapsed < 3600) {
       await new Promise(function (resolve) { setTimeout(resolve, 3600 - elapsed); });
-      if (myRound !== S.roundSeq) return;
     }
 
+    // Auch wenn der Schnellstart schon eine neue Runde begonnen hat, wird die
+    // alte Runde noch gewertet – die Belohnungen kommen als Toasts an.
     let awarded = null;
     try {
       awarded = await Platform.submitResult(token, {});
     } catch (e) {
       awarded = null;
+    }
+    if (quickStarted) {
+      if (!awarded) Platform.toast('Die Wertung konnte nicht gespeichert werden.', 'error');
+      return;
     }
     if (myRound !== S.roundSeq) return;
     showTttResult(outcome, awarded, awarded ? '' : 'Die Wertung konnte nicht gespeichert werden.');
@@ -511,7 +530,9 @@
     S.turn = 'ai';
     lockBoard(true);
     renderTurn();
-    const delay = AI_DELAY + Math.round(Math.random() * 220);
+    const delay = (Platform.reduceMotion && Platform.reduceMotion(GAME_KEY))
+      ? aiDelay()
+      : AI_DELAY + Math.round(Math.random() * 220);
     S.aiTimer = setTimeout(function () {
       if (myRound !== S.roundSeq || S.roundOver) return;
       const idx = chooseAiMove();
@@ -566,6 +587,9 @@
       ],
       rewardHtml: Result.rewardHtml(awarded),
       note: note,
+      quickStart: Platform.isGuest || !note,
+      quickStartDelay: QUICK_START_DELAY,
+      quickStartReducedDelay: 120,
       actions: [
         { label: 'Nächste Runde', variant: 'primary', onClick: beginRound },
         { label: 'Schwierigkeit wählen', onClick: focusDifficultyPicker },
@@ -575,11 +599,14 @@
 
   /** "Schwierigkeit wählen": zum Picker scrollen + kurzer Highlight-Puls. */
   function focusDifficultyPicker() {
-    els.diffWrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const reduced = !!(Platform.reduceMotion && Platform.reduceMotion(GAME_KEY));
+    els.diffWrap.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
     els.diffGroup.classList.remove('ttt-pulse');
     void els.diffGroup.offsetWidth;
     els.diffGroup.classList.add('ttt-pulse');
-    setTimeout(function () { els.diffGroup.classList.remove('ttt-pulse'); }, 1300);
+    setTimeout(function () {
+      els.diffGroup.classList.remove('ttt-pulse');
+    }, reduced ? 150 : 1300);
   }
 
   // ------------------------------------------------------------ Einstieg

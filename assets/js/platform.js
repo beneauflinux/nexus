@@ -152,6 +152,200 @@
     return api(path, null);
   };
 
+  // ---------------------------------------------------------------- Spiele-Einstellungen
+
+  const SETTINGS_STORAGE_KEY = 'nexus_game_settings_v1';
+  const GAME_SETTING_KEYS = ['quick_start', 'reduce_motion'];
+  const currentGameKey = document.documentElement.getAttribute('data-game-key') || '';
+  const settingsListeners = [];
+  let settingsDefaults = { quick_start: false, reduce_motion: false };
+  let settingsOverrides = {};
+
+  function normalizeSetting(value) {
+    if (value === true || value === 1 || value === '1') return true;
+    if (value === false || value === 0 || value === '0') return false;
+    return null;
+  }
+
+  function readStoredSettings() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}');
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      const out = {};
+      Object.keys(parsed).forEach(function (gameKey) {
+        const row = parsed[gameKey];
+        if (!row || typeof row !== 'object') return;
+        const clean = {};
+        GAME_SETTING_KEYS.forEach(function (key) {
+          const value = normalizeSetting(row[key]);
+          if (value !== null) clean[key] = value;
+        });
+        if (Object.keys(clean).length) out[gameKey] = clean;
+      });
+      return out;
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function applySettingsPayload(payload) {
+    if (payload && payload.defaults && typeof payload.defaults === 'object') {
+      GAME_SETTING_KEYS.forEach(function (key) {
+        settingsDefaults[key] = !!payload.defaults[key];
+      });
+    }
+    if (payload && payload.overrides && typeof payload.overrides === 'object') {
+      const clean = {};
+      Object.keys(payload.overrides).forEach(function (gameKey) {
+        const row = payload.overrides[gameKey];
+        if (!row || typeof row !== 'object') return;
+        const own = {};
+        GAME_SETTING_KEYS.forEach(function (key) {
+          const value = normalizeSetting(row[key]);
+          if (value !== null) own[key] = value;
+        });
+        if (Object.keys(own).length) clean[gameKey] = own;
+      });
+      settingsOverrides = clean;
+    }
+  }
+
+  if (user && user.gameSettings && typeof user.gameSettings === 'object') {
+    applySettingsPayload(user.gameSettings);
+  } else if (!user) {
+    settingsOverrides = readStoredSettings();
+  }
+
+  Platform.gameKey = currentGameKey;
+
+  Platform.gameSettingsDefaults = function () {
+    return Object.assign({}, settingsDefaults);
+  };
+
+  Platform.getGameSettingDefault = function (key) {
+    return !!(settingsDefaults[key] || false);
+  };
+
+  Platform.getGameSettingOverride = function (gameKey, key) {
+    if (!gameKey || !gameKey.length || GAME_SETTING_KEYS.indexOf(key) === -1) return null;
+    const row = settingsOverrides[gameKey];
+    if (!row || !Object.prototype.hasOwnProperty.call(row, key)) return null;
+    return normalizeSetting(row[key]);
+  };
+
+  Platform.getGameSetting = function (gameKey, key) {
+    if (!gameKey || !gameKey.length || GAME_SETTING_KEYS.indexOf(key) === -1) return false;
+    const own = Platform.getGameSettingOverride(gameKey, key);
+    return own === null ? Platform.getGameSettingDefault(key) : own;
+  };
+
+  Platform.quickStart = function (gameKey) {
+    return Platform.getGameSetting(gameKey || Platform.gameKey, 'quick_start');
+  };
+
+  Platform.reduceMotion = function (gameKey) {
+    return Platform.getGameSetting(gameKey || Platform.gameKey, 'reduce_motion');
+  };
+
+  /** Kurze Wartezeit, wenn „Animationen kürzen“ aktiv ist. */
+  Platform.motionMs = function (gameKey, normalMs, reducedMs) {
+    const normal = Math.max(0, Number(normalMs) || 0);
+    if (!Platform.reduceMotion(gameKey)) return normal;
+    const reduced = reducedMs === undefined || reducedMs === null
+      ? Math.min(120, Math.round(normal * 0.25))
+      : Math.max(0, Number(reducedMs) || 0);
+    return Math.min(normal, reduced);
+  };
+
+  function applyMotionClass() {
+    const on = !!Platform.gameKey && Platform.reduceMotion(Platform.gameKey);
+    document.documentElement.classList.toggle('reduce-motion', on);
+  }
+
+  function emitSettingsChange() {
+    const detail = {
+      gameKey: Platform.gameKey,
+      defaults: Platform.gameSettingsDefaults(),
+    };
+    settingsListeners.forEach(function (fn) {
+      try { fn(detail); } catch (e) { /* Listener-Fehler nicht weiterwerfen */ }
+    });
+  }
+
+  Platform.onGameSettingsChange = function (fn) {
+    if (typeof fn === 'function') settingsListeners.push(fn);
+  };
+
+  /**
+   * Eine Einstellung für ein Spiel setzen. `null` entfernt die Ausnahme.
+   * Gäste speichern lokal, angemeldete Konten über die API.
+   */
+  Platform.setGameSetting = async function (gameKey, key, value) {
+    gameKey = String(gameKey || '').trim();
+    if (!/^[a-z0-9-]{1,40}$/.test(gameKey)) {
+      return { ok: false, error: 'Unbekanntes Spiel.' };
+    }
+    if (GAME_SETTING_KEYS.indexOf(key) === -1) {
+      return { ok: false, error: 'Unbekannte Einstellung.' };
+    }
+    const normalized = value === null ? null : normalizeSetting(value);
+    if (value !== null && normalized === null) {
+      return { ok: false, error: 'Ungültiger Wert.' };
+    }
+
+    if (Platform.isGuest) {
+      const all = readStoredSettings();
+      const own = all[gameKey] || {};
+      if (normalized === null) delete own[key];
+      else own[key] = normalized;
+      if (Object.keys(own).length) all[gameKey] = own;
+      else delete all[gameKey];
+      try {
+        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(all));
+      } catch (e) {
+        return { ok: false, error: 'Einstellung konnte nicht gespeichert werden.' };
+      }
+      settingsOverrides = all;
+      applyMotionClass();
+      emitSettingsChange();
+      return {
+        ok: true,
+        defaults: Platform.gameSettingsDefaults(),
+        override: normalized,
+        effective: normalized === null ? Platform.getGameSettingDefault(key) : normalized,
+      };
+    }
+
+    const payload = { game_key: gameKey };
+    payload[key] = normalized;
+    const res = await api('/game-settings.php', payload);
+    if (!res || !res.ok) {
+      return { ok: false, error: (res && res.error) || 'Einstellung konnte nicht gespeichert werden.' };
+    }
+    if (res.defaults) applySettingsPayload({ defaults: res.defaults });
+    if (res.overrides) {
+      const own = {};
+      GAME_SETTING_KEYS.forEach(function (settingKey) {
+        const settingValue = normalizeSetting(res.overrides[settingKey]);
+        if (settingValue !== null) own[settingKey] = settingValue;
+      });
+      if (Object.keys(own).length) settingsOverrides[gameKey] = own;
+      else delete settingsOverrides[gameKey];
+    }
+    applyMotionClass();
+    emitSettingsChange();
+    return res;
+  };
+
+  applyMotionClass();
+
+  window.addEventListener('storage', function (e) {
+    if (e.key !== SETTINGS_STORAGE_KEY || !Platform.isGuest) return;
+    settingsOverrides = readStoredSettings();
+    applyMotionClass();
+    emitSettingsChange();
+  });
+
   /**
    * Spielsession starten. Gibt Token zurück oder null (Gast / Fehler).
    * extra: zusätzliche Server-Angaben (z. B. bot_elo + time_control bei Schach).

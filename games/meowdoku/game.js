@@ -1261,14 +1261,14 @@
     const el = S.cells[cell];
     if (el) {
       el.classList.add('is-wrong');
-      setTimeout(function () { el.classList.remove('is-wrong'); }, 450);
+      setTimeout(function () { el.classList.remove('is-wrong'); }, P.motionMs ? P.motionMs(GAME_KEY, 450, 110) : 450);
     }
     const board = $('mk-board');
     if (board) {
       board.classList.remove('is-shake');
       void board.offsetWidth;
       board.classList.add('is-shake');
-      setTimeout(function () { board.classList.remove('is-shake'); }, 400);
+      setTimeout(function () { board.classList.remove('is-shake'); }, P.motionMs ? P.motionMs(GAME_KEY, 400, 100) : 400);
     }
     if (navigator.vibrate) {
       try { navigator.vibrate(35); } catch (e) { /* optional */ }
@@ -1408,7 +1408,7 @@
     if (lastDaily) {
       setTimeout(function () {
         if (epoch === S.gen && !S.finished) finishRound();
-      }, 450);
+      }, P.motionMs ? P.motionMs(GAME_KEY, 450, 110) : 450);
       return;
     }
     setTimeout(function () {
@@ -1433,7 +1433,7 @@
         ],
         autoActions: false,
       });
-    }, 280);
+    }, P.motionMs ? P.motionMs(GAME_KEY, 280, 70) : 280);
   }
 
   function nextLevel() {
@@ -1556,6 +1556,9 @@
       ],
       rewardHtml: Result.rewardHtml(rewardAward),
       note: note,
+      quickStart: !S.daily && (P.isGuest || !!awarded),
+      quickStartDelay: 400,
+      quickStartReducedDelay: 100,
       actions: actions,
     });
   }

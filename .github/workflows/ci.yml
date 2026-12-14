@@ -110,6 +110,9 @@ jobs:
       - name: Minesweeper Steuerung (Browserlogik)
         run: bun scripts/minesweeper-js-selftest.mjs
 
+      - name: Spiele-Einstellungen (Browserlogik)
+        run: bun scripts/game-settings-js-selftest.mjs
+
       - name: Rekord-Anzeige
         run: bun scripts/record-display-selftest.mjs
 

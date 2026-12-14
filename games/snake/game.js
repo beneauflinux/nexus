@@ -455,6 +455,9 @@
       ],
       rewardHtml: Result.rewardHtml(awarded),
       note: note,
+      quickStart: !S.daily && (P.isGuest || !!awarded),
+      quickStartDelay: 350,
+      quickStartReducedDelay: 90,
       actions: actions,
       // Nach dem X zurück ins Startmenü: Stufe/Version wählen und neu starten.
       onClose: function () { S.daily = false; toIdle(); },

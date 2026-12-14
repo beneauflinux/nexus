@@ -469,3 +469,8 @@
   .gp-meowdoku .mk-cell.is-crown .mk-glyph,
   .gp-meowdoku .mk-cell.is-crown::after { animation: none !important; transition: none !important; }
 }
+
+html.reduce-motion .gp-meowdoku .mk-cell,
+html.reduce-motion .gp-meowdoku .mk-board,
+html.reduce-motion .gp-meowdoku .mk-cell.is-crown .mk-glyph,
+html.reduce-motion .gp-meowdoku .mk-cell.is-crown::after { animation: none !important; transition: none !important; }

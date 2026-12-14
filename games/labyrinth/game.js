@@ -693,6 +693,9 @@
       ],
       rewardHtml: Result.rewardHtml(awarded),
       note: note,
+      quickStart: P.isGuest || !!awarded,
+      quickStartDelay: 400,
+      quickStartReducedDelay: 100,
       actions: [{ label: 'Neue Runde', variant: 'primary', onClick: () => startRun(S.difficulty) }],
     });
   }

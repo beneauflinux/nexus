@@ -521,7 +521,7 @@
         S.board = realBoard;
         renderBoard();
         finishVisuals();
-      }, 330);
+      }, P.motionMs ? P.motionMs(GAME_KEY, 330, 80) : 330);
       return;
     }
 
@@ -664,7 +664,9 @@
     updateHint();
 
     const gen = S.gen;
-    const delay = lineCount > 0 ? 320 : 160;
+    const delay = lineCount > 0
+      ? (P.motionMs ? P.motionMs(GAME_KEY, 320, 80) : 320)
+      : (P.motionMs ? P.motionMs(GAME_KEY, 160, 50) : 160);
     setTimeout(() => {
       if (gen !== S.gen) return;
       renderBoard();
@@ -690,7 +692,7 @@
     el.className = 'blast-float';
     el.textContent = text;
     layer.appendChild(el);
-    setTimeout(() => el.remove(), 950);
+    setTimeout(() => el.remove(), P.motionMs ? P.motionMs(GAME_KEY, 950, 220) : 950);
   }
 
   // ------------------------------------------------------------------ Tray
@@ -813,6 +815,9 @@
       ],
       rewardHtml: Result.rewardHtml(awarded),
       note: note,
+      quickStart: P.isGuest || !!awarded,
+      quickStartDelay: 350,
+      quickStartReducedDelay: 90,
       actions: [{ label: 'Neues Spiel', variant: 'primary', onClick: () => startGame() }],
     });
   }

@@ -94,8 +94,6 @@
   const newBtn = $('ms-new');
   const flagBtn = $('ms-flag-mode');
   const diffEl = $('ms-diff');
-  const settingsBtn = $('ms-settings-btn');
-  const settingsPanel = $('ms-settings-panel');
   const controlInputs = root.querySelectorAll('input[name="ms-control"]');
 
   function cfg() { return CONFIGS[S.diff] || CONFIGS.medium; }
@@ -165,20 +163,6 @@
     root.querySelectorAll('[data-ms-help]').forEach(function (el) {
       el.hidden = el.getAttribute('data-ms-help') !== S.controlMode;
     });
-  }
-
-  function openSettings() {
-    if (!settingsPanel) return;
-    settingsPanel.hidden = false;
-    if (settingsBtn) settingsBtn.setAttribute('aria-expanded', 'true');
-    const active = settingsPanel.querySelector('input[name="ms-control"]:checked');
-    if (active) active.focus();
-  }
-
-  function closeSettings() {
-    if (!settingsPanel || settingsPanel.hidden) return;
-    settingsPanel.hidden = true;
-    if (settingsBtn) settingsBtn.setAttribute('aria-expanded', 'false');
   }
 
   function setStatus(text) {
@@ -555,6 +539,7 @@
       location.href = P.url('shop.php?tab=boss');
       return;
     }
+    if (Result && Result.cancelQuickStart) Result.cancelQuickStart();
     if (!CONFIGS[diff]) diff = 'medium';
     const seq = ++S.runSeq;
     S.diff = diff;
@@ -682,6 +667,9 @@
         ],
         rewardHtml: Result.rewardHtml ? Result.rewardHtml(awarded) : '',
         note: note,
+        quickStart: P.isGuest || !!awarded,
+        quickStartDelay: 350,
+        quickStartReducedDelay: 90,
         actions: [
           { label: 'Neues Feld', variant: 'primary', onClick: function () { startGame(S.diff); } },
           { label: 'Schwierigkeit wählen', onClick: function () {
@@ -772,14 +760,8 @@
       syncFlagButton();
     });
   }
-  if (settingsBtn) {
-    settingsBtn.addEventListener('click', function () {
-      if (settingsPanel && settingsPanel.hidden) openSettings();
-      else closeSettings();
-    });
-  }
-  if (settingsPanel) {
-    settingsPanel.addEventListener('change', function (e) {
+  if (controlInputs.length) {
+    root.addEventListener('change', function (e) {
       const input = e.target;
       if (!input || input.name !== 'ms-control') return;
       S.controlMode = input.value === 'tap-flag' ? 'tap-flag' : 'flag-mode';
@@ -787,17 +769,6 @@
       applyControls();
     });
   }
-  document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape' || !settingsPanel || settingsPanel.hidden) return;
-    closeSettings();
-    if (settingsBtn) settingsBtn.focus();
-  });
-  document.addEventListener('click', function (e) {
-    if (!settingsPanel || settingsPanel.hidden) return;
-    if (settingsPanel.contains(e.target)) return;
-    if (settingsBtn && settingsBtn.contains(e.target)) return;
-    closeSettings();
-  });
   if (diffEl) {
     diffEl.addEventListener('click', function (e) {
       const btn = e.target.closest('[data-diff]');

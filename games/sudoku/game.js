@@ -645,6 +645,9 @@
             ],
             rewardHtml: Result.rewardHtml(awarded),
             note: note,
+            quickStart: !DAILY && (P.isGuest || !!awarded),
+            quickStartDelay: 350,
+            quickStartReducedDelay: 90,
             actions: actions,
         });
         render();

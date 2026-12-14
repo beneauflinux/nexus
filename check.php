@@ -77,7 +77,7 @@ $requiredTables = ['users', 'user_stats', 'games', 'game_scores', 'game_saves', 
                    'chess_ratings', 'chess_rating_history', 'analytics_pageviews', 'analytics_daily',
                    'daily_challenges', 'daily_attempts', 'user_daily_streaks', 'user_quest_claims',
                    'user_entitlements', 'user_cosmetic_equipment', 'user_showcase', 'user_consumables',
-                   'store_catalog_overrides', 'wordle_words', 'wordle_daily_words', 'admin_actions'];
+                   'store_catalog_overrides', 'wordle_words', 'wordle_daily_words', 'admin_actions', 'user_game_settings'];
 if ($dbOk) {
     $existing = db()->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
     foreach ($requiredTables as $t) {
@@ -94,6 +94,8 @@ if ($dbOk) {
             'analytics_consent_at' => 'migrate-consent-analytics.sql',
             'username_changes'    => 'migrate-store_5-username-change.sql',
             'game_autostart'      => 'migrate-game-autostart.sql',
+            'game_quick_start'    => 'migrate-game-settings.sql',
+            'game_reduce_motion'  => 'migrate-game-settings.sql',
             'inventory_visibility' => 'migrate-profile-inventory-visibility.sql',
             'is_test'             => 'migrate-test-accounts.sql',
         ],
@@ -119,6 +121,11 @@ if ($dbOk) {
         ],
         'admin_actions' => [
             'note' => 'migrate-admin-action-notes.sql',
+        ],
+        'user_game_settings' => [
+            'quick_start'   => 'migrate-game-settings.sql',
+            'reduce_motion' => 'migrate-game-settings.sql',
+            'updated_at'    => 'migrate-game-settings.sql',
         ],
     ];
     foreach ($requiredColumns as $table => $columns) {

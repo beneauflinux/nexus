@@ -329,7 +329,7 @@ try {
     $gamePage = (string)file_get_contents(APP_ROOT . '/games/minesweeper/index.php');
     $gameJs = (string)file_get_contents(APP_ROOT . '/games/minesweeper/game.js');
     ms_check('Steuerung ist neben den Looks umstellbar und gilt sofort',
-        str_contains($gamePage, 'ms-settings-btn')
+        str_contains($gamePage, 'game_tools_bar($gameKey, $msSettingsHtml)')
         && str_contains($gamePage, 'value="flag-mode"')
         && str_contains($gamePage, 'value="tap-flag"')
         && str_contains($gamePage, 'Gilt sofort')

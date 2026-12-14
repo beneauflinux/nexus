@@ -14,7 +14,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS multiplayer_matches, game_participants, game_invitations,
   newsletter_campaign_recipients, newsletter_campaigns, newsletter_subscribers, game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts, contact_requests, password_resets,
   remember_tokens, friendships, xp_transactions, point_transactions, game_sessions,
-  user_showcase, user_consumables, user_cosmetic_equipment, user_entitlements, store_catalog_overrides,
+  user_showcase, user_consumables, user_cosmetic_equipment, user_entitlements, user_game_settings, store_catalog_overrides,
   wordle_daily_words, wordle_words,
   chess_rating_history, chess_ratings, game_saves, game_scores, games, user_stats, users,
   analytics_pageviews, analytics_daily, user_quest_claims, schema_migrations;
@@ -36,6 +36,8 @@ CREATE TABLE users (
   analytics_consent TINYINT(1) NOT NULL DEFAULT 0,            -- freiwillige, widerrufbare Statistik-Einwilligung
   analytics_consent_at DATETIME NULL DEFAULT NULL,
   game_autostart TINYINT(1) NOT NULL DEFAULT 1,               -- 1 = Solo-Runden automatisch starten, 0 = Start-Gate
+  game_quick_start TINYINT(1) NOT NULL DEFAULT 0,             -- 1 = Ergebnis-Hub überspringen, direkt nächste Runde
+  game_reduce_motion TINYINT(1) NOT NULL DEFAULT 0,           -- 1 = Animationen und Wartezeiten kürzen
   is_active     TINYINT(1)   NOT NULL DEFAULT 1,
   blocked_reason VARCHAR(300) NULL DEFAULT NULL,              -- Grund der Sperre (nur nach Login prüfen)
   blocked_until DATETIME     NULL DEFAULT NULL,                -- optionales Sperrende; NULL = unbefristet
@@ -48,6 +50,19 @@ CREATE TABLE users (
   UNIQUE KEY uq_users_username (username),
   UNIQUE KEY uq_users_email (email),
   KEY idx_users_last_seen (last_seen)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Spiel-Einstellungen pro Benutzer und Spiel (NULL = globaler Standard)
+-- --------------------------------------------------------------------------
+CREATE TABLE user_game_settings (
+  user_id       INT UNSIGNED NOT NULL,
+  game_key      VARCHAR(40)  NOT NULL,
+  quick_start   TINYINT(1)   NULL DEFAULT NULL,
+  reduce_motion TINYINT(1)   NULL DEFAULT NULL,
+  updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, game_key),
+  CONSTRAINT fk_user_game_settings_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------------------------

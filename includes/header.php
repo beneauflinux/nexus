@@ -20,8 +20,11 @@ function page_header(array $opts = []): void
     // bestehenden Spiel-Namespaces begrenzt.
     if (str_contains((string)($_SERVER['REQUEST_URI'] ?? ''), '/games/')) {
         $css[] = 'assets/css/game-looks.css';
+        $css[] = 'assets/css/game-settings.css';
     }
     $GLOBALS['page_js'] = $opts['js'] ?? [];
+    $gameKey = game_settings_game_key_from_uri();
+    $gameSettings = $gameKey !== '' ? game_settings_header_data($gameKey, $user) : null;
 
     [$lvl] = $user ? level_from_xp((int)$user['total_xp']) : [1];
     $questNav = $user ? quest_nav_summary((int)$user['id']) : ['done' => 0, 'total' => 0];
@@ -31,7 +34,7 @@ function page_header(array $opts = []): void
     $accountNav = static fn(string $key): string => $nav === $key ? ' aria-current="page"' : '';
 ?>
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de"<?= $gameKey !== '' ? ' data-game-key="' . e($gameKey) . '"' : '' ?><?= $gameSettings && $gameSettings['effective']['reduce_motion'] ? ' class="reduce-motion"' : '' ?>>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -66,6 +69,7 @@ function page_header(array $opts = []): void
         'level' => (int)$user['level'],
         'autostart' => array_key_exists('game_autostart', $user) && $user['game_autostart'] !== null
             ? (bool)$user['game_autostart'] : null,
+        'gameSettings' => $gameSettings,
     ], JSON_UNESCAPED_UNICODE) ?></script>
     <?php endif; ?>
 
@@ -258,6 +262,7 @@ foreach ($js as $src) {
 }
 ?>
 <?php if ($needsResultHub): ?>
+<script src="<?= asset_url('assets/js/game-settings.js') ?>"></script>
 <script src="<?= asset_url('assets/js/game-result.js') ?>"></script>
 <?php endif; ?>
 <?php foreach ($js as $src): ?>

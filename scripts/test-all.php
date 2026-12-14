@@ -5,10 +5,11 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 32 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
- * die Quest-Rotation, Minesweeper und die Replay-Tests der Extra-Chancen, danach die Ablauftests:
+ * Der Lauf umfasst 35 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
+ * die Quest-Rotation, Minesweeper, die Spiele-Einstellungen und die Replay-Tests
+ * der Extra-Chancen, danach die Ablauftests:
  *
- *   - Smoke, Kontakt, Reversi, Admin-Login und Ledger-Korrektur,
+ *   - Smoke, Schnellstart im Browser, Kontakt, Reversi, Admin-Login und Ledger-Korrektur,
  *   - Passwort-Reset, Labyrinth, Shop, Wörtle-Wortliste und Newsletter,
  *   - die Wörtle-Tastatur und die Admin-Suche im echten Browser,
  *   - Spielzeit aus abgeschlossenen Runden und die Profilkarte,
@@ -84,6 +85,17 @@ function child_php_args(string $php): string
     return $loaded ? '' : '-d extension=pdo_mysql ';
 }
 $phpArgs = child_php_args($php);
+
+// JS-Selbsttests laufen mit Bun. Fehlt Bun lokal, werden sie übersprungen;
+// CI installiert Bun und führt sie zusätzlich als eigenen Schritt aus.
+$bunBin = '';
+foreach (array_filter([(string)(getenv('FREEBUFF_BUN') ?: ''), 'bun']) as $candidate) {
+    $version = trim((string)@shell_exec(escapeshellarg($candidate) . ' --version 2>&1'));
+    if (preg_match('/^\d+\.\d+/', $version) === 1) {
+        $bunBin = $candidate;
+        break;
+    }
+}
 
 /** Server zuverlässig beenden (proc_close wartet sonst auf Windows ewig). */
 function stop_server($proc): void
@@ -191,8 +203,10 @@ $tests = [
     ['Block-Blast-Formen',  'scripts/blockblast-shapes-test.php'],
     ['Quest-Rotation',      'scripts/quests-test.php'],
     ['Minesweeper',         'scripts/minesweeper-test.php'],
+    ['Spiele-Einstellungen (JS)', 'scripts/game-settings-js-selftest.mjs'],
     ['Extra-Chancen-Replay', 'scripts/revive-replay-selftest.php'],
     ['Smoke (Kernabläufe)', 'scripts/smoke.php'],
+    ['Schnellstart (Browser)', 'scripts/quick-start-browser-test.php'],
     ['Snake (E2E)',         'scripts/snake-e2e-test.php'],
     ['Snake (Browser)',     'scripts/snake-browser-test.php'],
     ['Stack-Boss + Deckel (Browser)', 'scripts/stack-boss-browser-test.php'],
@@ -225,8 +239,17 @@ $tests = [
 $results = [];
 foreach ($tests as [$label, $script]) {
     echo "\n===== {$label} =====\n";
-    $cmd = escapeshellarg($php) . ' ' . $phpArgs
-        . escapeshellarg(APP_ROOT . '/' . $script) . ' ' . escapeshellarg($url);
+    if (str_ends_with($script, '.mjs')) {
+        if ($bunBin === '') {
+            echo "Bun nicht gefunden – JS-Test übersprungen.\n";
+            $results[] = [$label, 0];
+            continue;
+        }
+        $cmd = escapeshellarg($bunBin) . ' ' . escapeshellarg(APP_ROOT . '/' . $script);
+    } else {
+        $cmd = escapeshellarg($php) . ' ' . $phpArgs
+            . escapeshellarg(APP_ROOT . '/' . $script) . ' ' . escapeshellarg($url);
+    }
     passthru($cmd, $code);
     $results[] = [$label, (int)$code];
 }

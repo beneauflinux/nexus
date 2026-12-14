@@ -705,7 +705,7 @@
         const epoch = S.gen;
         setTimeout(function () {
           if (epoch === S.gen) loadServerLevel(next);
-        }, 650);
+        }, P.motionMs ? P.motionMs(GAME_KEY, 650, 150) : 650);
       }
     }
   }
@@ -784,9 +784,9 @@
       announce('Rätsel gelöst.');
       const epoch = S.gen;
       if (S.solved >= MAX_LEVELS) {
-        setTimeout(function () { if (epoch === S.gen) finishRound(); }, 500);
+        setTimeout(function () { if (epoch === S.gen) finishRound(); }, P.motionMs ? P.motionMs(GAME_KEY, 500, 120) : 500);
       } else {
-        setTimeout(function () { if (epoch === S.gen) loadLocalLevel(S.level + 1); }, 650);
+        setTimeout(function () { if (epoch === S.gen) loadLocalLevel(S.level + 1); }, P.motionMs ? P.motionMs(GAME_KEY, 650, 150) : 650);
       }
     } else {
       saveSoon();
@@ -1179,6 +1179,9 @@
       stats: stats,
       rewardHtml: reward,
       note: note,
+      quickStart: !isDaily && (P.isGuest || !!awarded),
+      quickStartDelay: 400,
+      quickStartReducedDelay: 100,
       actions: actions,
     });
   }

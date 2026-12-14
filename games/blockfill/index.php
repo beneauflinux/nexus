@@ -18,7 +18,7 @@ page_header([
 <main>
   <div class="container game-shell gp-blockfill" id="blockfill-root"
        data-game-key="<?= e($gameKey) ?>" <?= game_cosmetic_attrs($gameKey) ?>>
-    <?= game_cosmetic_link($gameKey) ?>
+    <?= game_tools_bar($gameKey) ?>
 
     <?php if (!current_user()): ?>
     <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong> Punkte und Spielstände werden nicht gespeichert. <a href="<?= url('register.php') ?>">Jetzt kostenlos registrieren</a> und Fortschritte sammeln!</div>

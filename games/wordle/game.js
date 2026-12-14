@@ -325,6 +325,9 @@
       ],
       rewardHtml: Result.rewardHtml(awarded),
       note: (!P.isGuest && !awarded) ? 'Die Wertung konnte nicht gespeichert werden.' : '',
+      quickStart: !S.daily && (P.isGuest || !!awarded),
+      quickStartDelay: 350,
+      quickStartReducedDelay: 90,
       actions: actions,
     });
   }

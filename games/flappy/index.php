@@ -28,7 +28,7 @@ page_header([
        data-boss-target="<?= $flappyBossTarget ?>"
        data-boss-elite="<?= $flappyBossElite ?>"
        <?= game_cosmetic_attrs($gameKey) ?>>
-    <?= game_cosmetic_link($gameKey) ?>
+    <?= game_tools_bar($gameKey) ?>
 
     <?php if (is_logged_in() && ($_GET['daily'] ?? '') === '1'): ?>
     <div class="alert alert-info">

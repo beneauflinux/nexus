@@ -1761,6 +1761,44 @@ select.input { cursor: pointer; }
 .result-hub-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
 .result-hub-actions .btn { flex: 0 1 auto; }
 
+/* Schnellstart: kurzer Hinweis statt des Dialogs, ohne die Seite zu sperren. */
+.result-flash {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  z-index: 1900;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  padding: 9px 15px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: result-flash-in 0.18s ease-out;
+}
+.result-flash-icon { display: inline-flex; width: 18px; height: 18px; flex: none; color: var(--green); }
+.result-flash-icon svg { width: 18px; height: 18px; }
+.result-flash[data-tone="loss"] .result-flash-icon { color: var(--danger); }
+.result-flash[data-tone="draw"] .result-flash-icon,
+.result-flash[data-tone="neutral"] .result-flash-icon { color: var(--amber); }
+.result-flash-text {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@keyframes result-flash-in {
+  from { opacity: 0; transform: translate(-50%, -6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
 @media (max-width: 560px) {
   .result-hub-backdrop { padding: 12px; }
   .result-hub { padding: 22px 18px; }
@@ -1830,7 +1868,8 @@ select.input { cursor: pointer; }
   cursor: pointer;
 }
 .settings-choice:hover, .settings-choice:focus-within { border-color: var(--blue); }
-.settings-choice input[type="radio"] {
+.settings-choice input[type="radio"],
+.settings-choice input[type="checkbox"] {
   flex: none;
   width: 16px;
   height: 16px;
@@ -1841,6 +1880,12 @@ select.input { cursor: pointer; }
 .settings-choice strong { display: block; color: var(--text); font-size: 0.86rem; }
 .settings-choice small { display: block; margin-top: 2px; color: var(--muted); font-size: 0.78rem; line-height: 1.45; }
 .settings-games-note { margin: 12px 0 0; color: var(--muted); font-size: 0.78rem; line-height: 1.5; }
+.settings-games-subhead {
+  margin: 22px 0 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 0.95rem;
+}
 
 .game-topbar {
   display: flex;
@@ -4094,4 +4139,15 @@ body.consent-open { overflow: hidden; }
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Eigene Einstellung „Animationen kürzen“ – gleiche Wirkung wie die
+   Systemeinstellung, aber pro Spiel bzw. global wählbar. */
+html.reduce-motion { scroll-behavior: auto; }
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
 }

@@ -270,23 +270,37 @@
     markWinLine(Array.isArray(res.line) ? res.line : null, outcome);
     S.stats[outcome]++;
     renderStats();
+    const quickStarted = !!(Result && Result.quickNext && Result.quickNext({
+      gameKey: GAME_KEY,
+      daily: S.daily,
+      tone: outcome === 'win' ? 'win' : (outcome === 'draw' ? 'draw' : 'loss'),
+      title: RESULT_TITLES[outcome] || 'Runde beendet',
+      quickStartDelay: 600,
+      quickStartReducedDelay: 120,
+      action: beginRound,
+    }));
+
     const token = S.token;
     S.token = null;
-    if (token) submitVerifiedRound(token, myRound, outcome);
-    else showConnectResult(outcome, null, Platform.isGuest
+    if (token) submitVerifiedRound(token, myRound, outcome, quickStarted);
+    else if (!quickStarted) showConnectResult(outcome, null, Platform.isGuest
       ? Result.guestNote()
       : 'Diese Runde lief ohne Serverprüfung – keine Punkte.');
   }
 
-  async function submitVerifiedRound(token, myRound, outcome) {
+  async function submitVerifiedRound(token, myRound, outcome, quickStarted) {
     const elapsed = Date.now() - S.roundStartedAt;
     if (elapsed < MIN_ROUND_MS) {
       await new Promise(function (resolve) { setTimeout(resolve, MIN_ROUND_MS - elapsed); });
-      if (myRound !== S.roundSeq) return;
     }
 
+    // Die Wertung läuft auch nach dem Schnellstart weiter; nur der Hub entfällt.
     let awarded = null;
     try { awarded = await Platform.submitResult(token, {}); } catch (e) { awarded = null; }
+    if (quickStarted) {
+      if (!awarded) Platform.toast('Die Wertung konnte nicht gespeichert werden.', 'error');
+      return;
+    }
     if (myRound !== S.roundSeq) return;
 
     showConnectResult(outcome, awarded, awarded ? '' : 'Die Wertung konnte nicht gespeichert werden.');
@@ -509,6 +523,9 @@
       ],
       rewardHtml: Result.rewardHtml(awarded),
       note: note,
+      quickStart: !S.daily && (Platform.isGuest || !!awarded),
+      quickStartDelay: 600,
+      quickStartReducedDelay: 120,
       actions: actions,
     });
   }
@@ -533,7 +550,8 @@
   }
 
   function focusDifficultyPicker() {
-    els.diffGroup.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const reduced = !!(Platform.reduceMotion && Platform.reduceMotion(GAME_KEY));
+    els.diffGroup.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
     const active = els.diffGroup.querySelector('.diff-btn.active') || els.diffGroup.querySelector('.diff-btn');
     if (active) active.focus({ preventScroll: true });
   }
@@ -635,7 +653,7 @@
       S.turn = 'player';
       lockBoard(false);
       renderTurn();
-    }, AI_DELAY);
+    }, Platform.motionMs ? Platform.motionMs(GAME_KEY, AI_DELAY, 80) : AI_DELAY);
   }
 
   function finishLocal(win) {

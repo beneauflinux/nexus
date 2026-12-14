@@ -16,19 +16,16 @@ if (!in_array($msInitial, ['easy', 'medium', 'hard'], true)) $msInitial = 'mediu
 $msBossRequested = (($_GET['boss'] ?? '') === '1') || (($_GET['difficulty'] ?? '') === 'boss');
 if ($msBossRequested && $msBossOwned) $msInitial = 'boss';
 
-// Steuerungswahl neben dem Looks-Link. Die Wahl selbst liegt im Browser und
-// wird von game.js sofort angewendet – ohne Neuladen und mitten in der Runde.
-$msSettingsHtml = '<div class="ms-settings">'
-    . '<button type="button" class="btn btn-ghost btn-sm" id="ms-settings-btn" aria-expanded="false" aria-controls="ms-settings-panel">'
-    . icon('settings', 12) . ' Einstellungen</button>'
-    . '<div class="ms-settings-panel" id="ms-settings-panel" role="group" aria-label="Steuerung" hidden>'
-    . '<p class="ms-settings-title">Steuerung</p>'
-    . '<label class="ms-setting-option"><input type="radio" name="ms-control" value="flag-mode" checked>'
-    . '<span class="ms-setting-text"><strong>Fahnenmodus</strong><small>Tippen deckt auf. Lange drücken oder Rechtsklick setzt eine Fahne.</small></span></label>'
-    . '<label class="ms-setting-option"><input type="radio" name="ms-control" value="tap-flag">'
-    . '<span class="ms-setting-text"><strong>Tippen = Fahne</strong><small>Einmal tippen setzt eine Fahne, doppelt tippen deckt auf.</small></span></label>'
-    . '<p class="ms-settings-hint">Gilt sofort – auch mitten in einer Runde.</p>'
-    . '</div></div>';
+// Steuerungswahl im gemeinsamen Einstellungs-Popover. Die Wahl selbst liegt
+// im Browser und wird von game.js sofort angewendet – ohne Neuladen.
+$msSettingsHtml = '<p class="game-settings-title">Steuerung</p>'
+    . '<div role="radiogroup" aria-label="Steuerung">'
+    . '<label class="game-setting-option"><input type="radio" name="ms-control" value="flag-mode" checked>'
+    . '<span class="game-setting-text"><strong>Fahnenmodus</strong><small>Tippen deckt auf. Lange drücken oder Rechtsklick setzt eine Fahne.</small></span></label>'
+    . '<label class="game-setting-option"><input type="radio" name="ms-control" value="tap-flag">'
+    . '<span class="game-setting-text"><strong>Tippen = Fahne</strong><small>Einmal tippen setzt eine Fahne, doppelt tippen deckt auf.</small></span></label>'
+    . '</div>'
+    . '<p class="game-settings-hint">Gilt sofort – auch mitten in einer Runde.</p>';
 
 page_header([
     'title' => 'Minesweeper – Nexus Arcade',
@@ -46,7 +43,7 @@ page_header([
        data-boss-owned="<?= $msBossOwned ? '1' : '0' ?>"
        data-boss-requested="<?= $msBossRequested ? '1' : '0' ?>"
        <?= game_cosmetic_attrs($gameKey) ?>>
-    <?= game_cosmetic_link($gameKey, $msSettingsHtml) ?>
+    <?= game_tools_bar($gameKey, $msSettingsHtml) ?>
 
     <?php if (!current_user()): ?>
     <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong>
