@@ -209,13 +209,41 @@ function stack_position(int $side, int $speed, int $t, int $R): int
 }
 
 /**
+ * Extra-Chance für einen Fehlwurf oder einen zu schmalen Turm verbrauchen.
+ * Die erste Chance gilt ab 25, die zweite ab 60 Blöcken.
+ *
+ * @param array<int,bool> $reviveSet
+ */
+function stack_consume_revive(
+    int $frame,
+    array $reviveSet,
+    int $blocks,
+    bool &$used25,
+    bool &$used60
+): bool {
+    if (!isset($reviveSet[$frame])) return false;
+    // Ab 60 gilt zuerst die 60er-Marke, auch wenn die 25er-Chance noch
+    // offen ist. So passt die verbrauchte Chance zur Anzeige im Client.
+    // Der Client spiegelt diese Reihenfolge in showReviveOffer().
+    if ($blocks >= 60 && !$used60) {
+        $used60 = true;
+        return true;
+    }
+    if ($blocks >= 25 && !$used25) {
+        $used25 = true;
+        return true;
+    }
+    return false;
+}
+
+/**
  * Runde nachspielen.
  *
  * @param int   $seed       Seed der Session
  * @param int[] $drops      Frames der Tipps (aufsteigend)
  * @param string $difficulty Schwierigkeitsgrad der Session
  * @param int[] $revives    Frames, an denen eine Extra-Chance genutzt wurde
- * @return array{ok:bool,error?:string,blocks?:int,perfect?:int,frames?:int,died?:bool,narrow?:bool,width?:int}
+ * @return array{ok:bool,error?:string,blocks?:int,perfect?:int,frames?:int,died?:bool,narrow?:bool,width?:int,used25?:bool,used60?:bool}
  */
 function stack_replay(int $seed, array $drops, string $difficulty = 'medium', array $revives = []): array
 {
@@ -243,7 +271,7 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium', ar
         $prev = $f;
     }
 
-    // Extra-Chancen als Set; höchstens zwei und nur an Fehlwurf-Frames.
+    // Extra-Chancen als Set; höchstens zwei, nur an Fehlwurf- oder Schmal-Frames.
     if (count($revives) > 2) {
         return ['ok' => false, 'error' => 'Zu viele Extra-Chancen'];
     }
@@ -305,17 +333,7 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium', ar
                 // Extra-Chance: einmal ab 25 und einmal ab 60 Blöcken. Der
                 // Fehlwurf bleibt in der Aufzeichnung, damit Client und
                 // Replay dieselbe Stelle fortsetzen.
-                $revive = false;
-                if (isset($reviveSet[$frame])) {
-                    if ($blocks >= 25 && !$used25) {
-                        $used25 = true;
-                        $revive = true;
-                    } elseif ($blocks >= 60 && !$used60) {
-                        $used60 = true;
-                        $revive = true;
-                    }
-                }
-                if ($revive) {
+                if (stack_consume_revive($frame, $reviveSet, $blocks, $used25, $used60)) {
                     // Neuer, voller Block auf derselben Stufe: Die Plattform
                     // beginnt wieder in der Startgröße, die Serie bei null.
                     $streak = 0;
@@ -353,6 +371,21 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium', ar
             $wNow = (int)$fp[$axis . '1'] - (int)$fp[$axis . '0'];
             if ($wNow < $widthMin) $widthMin = $wNow;
             if ($wNow < $minWidth) {
+                // Auch ein zu schmaler Turm ist ein Rundenende. Die
+                // Extra-Chance setzt am nächsten Block mit voller
+                // Startplattform fort; der schmale Block bleibt gezählt.
+                if (stack_consume_revive($frame, $reviveSet, $blocks, $used25, $used60)) {
+                    $streak = 0;
+                    $fp = stack_base_footprint($cfg);
+                    $level++;
+                    $side = -$side;
+                    $s = stack_block_setup($level, $fp, $cfg, $side);
+                    // Der Continue überspringt das sonst übliche $t++ am
+                    // Ende des Drop-Frames. Mit 0 startet der nächste Block
+                    // bereits im nächsten Frame – wie im Client.
+                    $t = 0;
+                    continue;
+                }
                 $narrow = true;
                 break;
             }
@@ -381,5 +414,7 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium', ar
         'width'     => $widthMin,
         'grows'     => $grows,
         'max_streak'=> $maxStreak,
+        'used25'    => $used25,
+        'used60'    => $used60,
     ];
 }

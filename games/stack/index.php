@@ -24,6 +24,7 @@ page_header([
 <main>
   <div class="container game-shell gp-stack" id="stack-root"
        data-game-key="<?= e($gameKey) ?>"
+       data-e2e="<?= getenv('NEXUS_E2E') === '1' ? '1' : '0' ?>"
        data-bests="<?= e(json_encode($stackBests, JSON_UNESCAPED_UNICODE)) ?>"
        data-boss-target="<?= $stackBossTarget ?>"
        data-boss-elite="<?= $stackBossElite ?>"

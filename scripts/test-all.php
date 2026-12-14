@@ -5,7 +5,7 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 29 Gruppen: zuerst die internen Anker, die Quest-Rotation
+ * Der Lauf umfasst 30 Gruppen: zuerst die internen Anker, die Quest-Rotation
  * und die Replay-Tests der Extra-Chancen, danach die Ablauftests:
  *
  *   - Smoke, Kontakt, Reversi, Admin-Login und Ledger-Korrektur,
@@ -15,6 +15,7 @@
  *   - Kronendoku, Gleiswerk und ihre Belohnungspfade,
  *   - Snake-Simulation und Snake-E2E,
  *   - eine echte Snake-Runde im Browser mit Hub-/Server-Abgleich,
+ *   - der Stack-Tower-Boss mit beiden Extra-Chancen und vollem Neustart,
  *   - der Fokus auf der Set-Karte nach Anlegen/Entfernen im Browser,
  *   - Rekord-Multiplier, Rekordvertrag (inkl. Daily/Boss), Boss-Modi, Rekordsperre
  *     und zwei parallele Set-Käufe.
@@ -22,8 +23,8 @@
  * Danach wird der Server wieder beendet. Exit-Code 0 nur, wenn alle Tests
  * bestanden sind. Der Lauf setzt NEXUS_MAIL_DRY_RUN=1, damit der HTTP-Server
  * keine echten Mails auslöst; die CLI-Tests ersetzen den Transport weiterhin
- * durch ihren Sammler. NEXUS_E2E=1 aktiviert den Snake-Test-Hook für den
- * Browser-Test – der Live-Server läuft ohne diese Variable.
+ * durch ihren Sammler. NEXUS_E2E=1 aktiviert die Test-Hooks für die
+ * Browser-Tests – der Live-Server läuft ohne diese Variable.
  *
  * Aufruf:
  *   php -d extension=pdo_mysql scripts/test-all.php [URL]
@@ -58,7 +59,7 @@ test_guard('scripts/test-all.php');
 // Bestätigungs- oder Willkommensmails über die lokale SMTP-Konfiguration
 // tatsächlich rausgehen.
 putenv('NEXUS_MAIL_DRY_RUN=1');
-// Der Browser-Test braucht den Snake-E2E-Hook. Auf dem Live-Server bleibt er aus.
+// Die Browser-Tests brauchen die E2E-Hooks. Auf dem Live-Server bleiben sie aus.
 putenv('NEXUS_E2E=1');
 
 $externalUrl = rtrim((string)($argv[1] ?? ''), '/');
@@ -190,6 +191,7 @@ $tests = [
     ['Smoke (Kernabläufe)', 'scripts/smoke.php'],
     ['Snake (E2E)',         'scripts/snake-e2e-test.php'],
     ['Snake (Browser)',     'scripts/snake-browser-test.php'],
+    ['Stack-Boss (Browser)', 'scripts/stack-boss-browser-test.php'],
     ['Reversi 1v1',         'scripts/reversi-vs-test.php'],
     ['Kontakt',             'scripts/contact-test.php'],
     ['Admin-Login',         'scripts/admin-login-test.php'],

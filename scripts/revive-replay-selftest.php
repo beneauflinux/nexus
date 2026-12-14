@@ -129,6 +129,11 @@ $below = stack_replay($stackSeed, [0], 'medium', [0]);
 revive_check('Stack: unter 25 keine Chance', $below['died'] === true && (int)$below['frames'] === 1, json_encode($below));
 $tooMany = stack_replay($stackSeed, $dropsMiss, 'medium', [1, 2, 3]);
 revive_check('Stack: drei Chancen abgelehnt', $tooMany['ok'] === false, json_encode($tooMany));
+$priority25 = false;
+$priority60 = false;
+stack_consume_revive(10, [10 => true], 60, $priority25, $priority60);
+revive_check('Stack: ab 60 wird zuerst die 60er-Chance verbraucht',
+    $priority60 === true && $priority25 === false);
 
 /**
  * Treffer bauen, die den Turm schneiden: je Block der beste Frame, der knapp
@@ -186,8 +191,155 @@ function revive_cut_drops(int $seed, int $target, array $cfg): array
     return ['drops' => $drops, 'level' => $level, 'side' => $side, 'fp' => $fp];
 }
 
-// Nach der Chance muss die Plattform wieder so groß wie am Anfang sein.
+/**
+ * Perfekte Blöcke bis vor $target und ein Treffer auf $target, der den Turm
+ * unter die Mindestbreite schneidet. So entsteht das Rundenende
+ * „Turm zu schmal“.
+ *
+ * @return array{drops:int[],side:int}
+ */
+function revive_narrow_drops(int $seed, array $cfg, int $target = 25): array
+{
+    $fp = stack_base_footprint($cfg);
+    $rng = $seed & 0xFFFFFFFF;
+    $side = rng2048_next($rng) < 0.5 ? 1 : -1;
+    $level = 1;
+    $frame = 0;
+    $streak = 0;
+    $drops = [];
+
+    for (; $level < $target; $level++) {
+        $s = stack_block_setup($level, $fp, $cfg, $side);
+        $axis = $s['axis'];
+        $lo = (int)$fp[$axis . '0'];
+        $hi = (int)$fp[$axis . '1'];
+        $w = $hi - $lo;
+        $drop = -1;
+        for ($t = 0; $t < 20000; $t++) {
+            $p = stack_position((int)$s['side'], (int)$s['speed'], $t, (int)$s['R']);
+            $bLo = $p - intdiv($w, 2);
+            $ov = min($hi, $bLo + $w) - max($lo, $bLo);
+            if ($ov >= $w - (int)$s['tol']) { $drop = $frame + $t; break; }
+        }
+        if ($drop < 0) throw new RuntimeException('Kein perfekter Frame im schmalen Aufbau');
+        $drops[] = $drop;
+        $streak++;
+        if ($streak % max(1, (int)$cfg['grow_streak']) === 0) $fp = stack_grow_footprint($fp, $cfg);
+        $side = -$side;
+        $frame = $drop + 1;
+    }
+
+    $s = stack_block_setup($target, $fp, $cfg, $side);
+    $axis = $s['axis'];
+    $lo = (int)$fp[$axis . '0'];
+    $hi = (int)$fp[$axis . '1'];
+    $w = $hi - $lo;
+    $narrowT = -1;
+    for ($t = 0; $t < 20000; $t++) {
+        $p = stack_position((int)$s['side'], (int)$s['speed'], $t, (int)$s['R']);
+        $bLo = $p - intdiv($w, 2);
+        $ov = min($hi, $bLo + $w) - max($lo, $bLo);
+        if ($ov > 0 && $ov < (int)$cfg['min_width']) { $narrowT = $t; break; }
+    }
+    if ($narrowT < 0) throw new RuntimeException('Kein schmaler Treffer bei Block ' . $target);
+
+    $drops[] = $frame + $narrowT;
+    return ['drops' => $drops, 'side' => $side];
+}
+
+/**
+ * Erster Frame, in dem Block $level auf der vollen Startplattform perfekt
+ * landet. -1 = kein Treffer.
+ */
+function revive_perfect_frame(array $cfg, int $level, int $side): int
+{
+    $fp = stack_base_footprint($cfg);
+    $s = stack_block_setup($level, $fp, $cfg, $side);
+    $axis = (string)$s['axis'];
+    $half = intdiv((int)$s['width'], 2);
+    for ($t = 0; $t < 20000; $t++) {
+        $p = stack_position((int)$s['side'], (int)$s['speed'], $t, (int)$s['R']);
+        $bLo = $p - $half;
+        $ov = min((int)$fp[$axis . '1'], $bLo + (int)$s['width']) - max((int)$fp[$axis . '0'], $bLo);
+        if ($ov >= (int)$s['width'] - (int)$s['tol']) return $t;
+    }
+    return -1;
+}
+
 $cfgStack = stack_config('medium');
+$narrow = null;
+try {
+    $narrow = revive_narrow_drops($stackSeed, $cfgStack);
+} catch (RuntimeException $e) {
+    $narrow = null;
+}
+revive_check('Stack: 25. Treffer macht den Turm zu schmal', $narrow !== null,
+    $narrow === null ? 'Aufbau fehlgeschlagen' : 'drops=25');
+
+if ($narrow !== null) {
+    $narrowFrame = (int)end($narrow['drops']);
+    $narrowBase = stack_replay($stackSeed, $narrow['drops'], 'medium');
+    revive_check('Stack: zu schmal beendet die Runde',
+        $narrowBase['blocks'] === 25 && $narrowBase['narrow'] === true && $narrowBase['died'] === false,
+        json_encode($narrowBase));
+    $narrowRevive = stack_replay($stackSeed, $narrow['drops'], 'medium', [$narrowFrame]);
+    revive_check('Stack: Extra-Chance nach zu schmalem Turm greift',
+        $narrowRevive['blocks'] === 25 && $narrowRevive['narrow'] === false && $narrowRevive['died'] === false,
+        json_encode($narrowRevive));
+
+    // Der nächste Block startet nach dem Seitenwechsel mit voller Startbreite.
+    $perfectT = revive_perfect_frame($cfgStack, 26, -$narrow['side']);
+    revive_check('Stack: perfekter Block nach schmalem Ende gefunden', $perfectT >= 0);
+    if ($perfectT >= 0) {
+        $afterFrame = $narrowFrame + 1 + $perfectT;
+        $narrowAfter = stack_replay($stackSeed, array_merge($narrow['drops'], [$afterFrame]), 'medium', [$narrowFrame]);
+        revive_check('Stack: nach schmalem Ende geht es mit 26 perfekt weiter',
+            $narrowAfter['ok'] && $narrowAfter['blocks'] === 26
+                && (int)$narrowAfter['perfect'] === 25 && $narrowAfter['narrow'] === false,
+            json_encode($narrowAfter));
+    }
+}
+
+// Auch im Boss-Modus gilt „Turm zu schmal“ ab 60: Der Schmal-Treffer
+// verbraucht die 60er-Chance (nicht die 25er), und Block 61 startet wieder
+// auf der vollen Startplattform.
+$cfgBossStack = stack_config('boss');
+$narrow60 = null;
+try {
+    $narrow60 = revive_narrow_drops($stackSeed, $cfgBossStack, 60);
+} catch (RuntimeException $e) {
+    $narrow60 = null;
+}
+revive_check('Stack: 60. Treffer im Boss macht den Turm zu schmal', $narrow60 !== null,
+    $narrow60 === null ? 'Aufbau fehlgeschlagen' : 'drops=60');
+
+if ($narrow60 !== null) {
+    $narrow60Frame = (int)end($narrow60['drops']);
+    $narrow60Base = stack_replay($stackSeed, $narrow60['drops'], 'boss');
+    revive_check('Stack: zu schmal bei 60 beendet die Boss-Runde',
+        $narrow60Base['blocks'] === 60 && $narrow60Base['narrow'] === true && $narrow60Base['died'] === false,
+        json_encode($narrow60Base));
+    $narrow60Revive = stack_replay($stackSeed, $narrow60['drops'], 'boss', [$narrow60Frame]);
+    revive_check('Stack: Narrow-Chance bei 60 greift und verbraucht die 60er-Marke',
+        $narrow60Revive['blocks'] === 60 && $narrow60Revive['narrow'] === false
+            && $narrow60Revive['died'] === false
+            && ($narrow60Revive['used60'] ?? false) === true
+            && ($narrow60Revive['used25'] ?? true) === false,
+        json_encode($narrow60Revive));
+
+    $perfect60T = revive_perfect_frame($cfgBossStack, 61, -$narrow60['side']);
+    revive_check('Stack: perfekter Block 61 nach schmalem Ende bei 60 gefunden', $perfect60T >= 0);
+    if ($perfect60T >= 0) {
+        $after60Frame = $narrow60Frame + 1 + $perfect60T;
+        $narrow60After = stack_replay($stackSeed, array_merge($narrow60['drops'], [$after60Frame]), 'boss', [$narrow60Frame]);
+        revive_check('Stack: nach schmalem Ende bei 60 geht es mit perfektem Block 61 weiter',
+            $narrow60After['ok'] && $narrow60After['blocks'] === 61
+                && (int)$narrow60After['perfect'] === 60 && $narrow60After['narrow'] === false,
+            json_encode($narrow60After));
+    }
+}
+
+// Nach der Chance muss die Plattform wieder so groß wie am Anfang sein.
 $cut = null;
 try {
     $cut = revive_cut_drops($stackSeed, 25, $cfgStack);

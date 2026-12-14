@@ -96,6 +96,7 @@
     best: 0,
     used25: false,       // Extra-Chance ab 25 Blöcken
     used60: false,       // Extra-Chance ab 60 Blöcken
+    endReason: '',       // letzter Rundenende-Grund (nur Anzeige/Test)
     revives: [],         // Frames der genutzten Extra-Chancen
     bossTarget: BOSS_TARGET,
     bossElite: BOSS_ELITE,
@@ -105,6 +106,21 @@
     centerX: VW / 2,
     camBaseY: 0, camValid: false,   // Kamerahöhe der laufenden Runde
   };
+
+  // Nur auf dem Testserver: schreibgeschützter Zustand für den Browser-Test.
+  if (root.getAttribute('data-e2e') === '1') {
+    window.__stackE2E = {
+      state: function () {
+        return {
+          seed: S.seed, phase: S.phase, frame: S.frame, t: S.t, level: S.level, side: S.side,
+          width: S.width, fp: { x0: S.fp.x0, x1: S.fp.x1, z0: S.fp.z0, z1: S.fp.z1 },
+          pendingDrop: S.pendingDrop, difficulty: S.difficulty, perfect: S.perfect,
+          score: Math.max(0, S.level - 1), revives: S.revives.slice(),
+          used25: S.used25, used60: S.used60, endReason: S.endReason,
+        };
+      },
+    };
+  }
 
   function bestKey() {
     return LS_BEST_PREFIX + S.difficulty;
@@ -341,6 +357,7 @@
   function endRun(reason) {
     if (S.phase !== 'running') return;
     S.phase = 'over';
+    S.endReason = reason;
 
     const score = Math.max(0, S.level - 1);
     // Gäste führen ihren Bestwert lokal. Bei eingeloggten Nutzern kommt er
@@ -352,7 +369,7 @@
     }
     updateHud();
     draw();
-    if (reason === 'miss' && showReviveOffer()) return;
+    if ((reason === 'miss' || reason === 'narrow') && showReviveOffer(reason)) return;
     finishRun(reason);
   }
 
@@ -386,7 +403,7 @@
    * Extra-Chance anbieten: einmal ab 25 und einmal ab 60 Blöcken.
    * Gibt true zurück, wenn das Angebot angezeigt wurde.
    */
-  function showReviveOffer() {
+  function showReviveOffer(reason) {
     // Extra-Chance gibt es nur im Boss-Modus.
     if (S.difficulty !== 'boss') return false;
     if (S.daily) return false;
@@ -394,9 +411,11 @@
     if (S.cfg.max_frames > 0 && S.frame + 1 >= S.cfg.max_frames) return false;
 
     const score = Math.max(0, S.level - 1);
+    // Gleiche Reihenfolge wie stack_consume_revive() in includes/stack.php:
+    // Ab 60 gilt zuerst die 60er-Marke, auch wenn die 25er-Chance offen ist.
     let mark = 0;
-    if (score >= 25 && !S.used25) mark = 25;
-    else if (score >= 60 && !S.used60) mark = 60;
+    if (score >= 60 && !S.used60) mark = 60;
+    else if (score >= 25 && !S.used25) mark = 25;
     if (!mark) return false;
 
     Result.show({
@@ -417,15 +436,15 @@
         { label: 'Bestwert', value: S.best },
       ],
       actions: [
-        { label: 'Weiter bei ' + score, variant: 'primary', onClick: function () { reviveRun(mark); } },
-        { label: 'Aufgeben', onClick: function () { finishRun('miss'); } },
+        { label: 'Weiter bei ' + score, variant: 'primary', onClick: function () { reviveRun(mark, reason); } },
+        { label: 'Aufgeben', onClick: function () { finishRun(reason); } },
       ],
     });
     return true;
   }
 
-  /** Nach der Extra-Chance weiterspielen: voller Block auf derselben Stufe. */
-  function reviveRun(mark) {
+  /** Nach der Extra-Chance weiterspielen: voller Block auf der nächsten Stufe. */
+  function reviveRun(mark, reason) {
     if (S.phase !== 'over' || S.revives.length >= 2) return;
     if (S.difficulty !== 'boss') return;
     if (mark === 25) S.used25 = true;
@@ -434,6 +453,9 @@
 
     S.revives.push(S.frame);
     S.streak = 0;
+    // Beim zu schmalen Turm wurde der Block bereits gezählt, aber die Seite
+    // noch nicht gewechselt. Die Fortsetzung startet mit dem nächsten Block.
+    if (reason === 'narrow') S.side = -S.side;
     // Die Plattform beginnt wieder in der Startgröße: Der neue Block ist so
     // breit wie der Grundblock, nicht so schmal wie der geschnittene Turm.
     resetFootprint();
@@ -441,7 +463,7 @@
     S.t = 0;
     S.p = position(S.side, S.speed, 0, S.R);
     S.pendingDrop = false;
-    S.frame++;   // Der Fehlwurf-Frame wird nicht noch einmal simuliert.
+    S.frame++;   // Der Fehlwurf- oder Schmal-Frame wird nicht noch einmal simuliert.
     S.acc = 0;
     S.last = 0;
     S.phase = 'running';

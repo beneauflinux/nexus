@@ -7,7 +7,8 @@ name: CI
 #      einmal ausführt (Guards müssen greifen) und beim zweiten Lauf
 #      "Nichts zu tun" meldet,
 #   3. der Gesamtlauf (scripts/test-all.php) Anker-, Smoke-, Reversi-, Admin-Login-,
-#      Kronendoku- und Gleiswerk-Tests gegen einen echten Server besteht.
+#      Kronendoku-, Gleiswerk- und Stack-Boss-Browser-Tests gegen einen echten
+#      Server besteht.
 
 on:
   push:
