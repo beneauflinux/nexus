@@ -182,10 +182,10 @@ try {
     echo "\nMetriken\n";
     $metricUser = qt_user();
     $gameIds = [];
-    foreach (dbq('SELECT id, game_key FROM games WHERE game_key IN ("sudoku", "memory", "wordle", "g2048")') as $row) {
+    foreach (dbq('SELECT id, game_key FROM games WHERE game_key IN ("sudoku", "memory", "wordle", "g2048", "minesweeper")') as $row) {
         $gameIds[$row['game_key']] = (int)$row['id'];
     }
-    qt_check('Testspiele vorhanden', count($gameIds) === 4, implode(',', array_keys($gameIds)));
+    qt_check('Testspiele vorhanden', count($gameIds) === 5, implode(',', array_keys($gameIds)));
 
     $addScore = static function (string $gameKey, int $points, int $won = 0, int $aux = 0, string $when = 'NOW()')
         use ($metricUser, $gameIds): void {
@@ -236,6 +236,39 @@ try {
         (string)quest_progress_value($metricUser, $metricDefs['d_tile256']));
     qt_check('Punkte aus Spielen werden gezählt', quest_progress_value($metricUser, $metricDefs['w_points']) === 160,
         (string)quest_progress_value($metricUser, $metricDefs['w_points']));
+
+    echo "\nMinesweeper-Metriken\n";
+    $msUser = qt_user();
+    $addMsScore = static function (string $difficulty, int $won) use ($msUser, $gameIds): void {
+        dbq(
+            'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, aux_value, won, points_earned, xp_earned, created_at)
+             VALUES (?, ?, ?, 60, 0, ?, 60, 30, NOW())',
+            [$msUser, $gameIds['minesweeper'], $difficulty, $won]
+        );
+    };
+    $addMsScore('easy', 1);
+    $addMsScore('hard', 1);
+    $addMsScore('boss', 1);
+    $addMsScore('medium', 0);
+    $msDefs = [];
+    foreach (['d_minesweeper_win', 'd_minesweeper_rounds', 'w_minesweeper_wins', 'w_minesweeper_hard'] as $key) {
+        $msDefs[$key] = quest_definition($key);
+    }
+    qt_check('Minesweeper-Quests sind definiert',
+        $msDefs['d_minesweeper_win'] !== null && $msDefs['d_minesweeper_rounds'] !== null
+        && $msDefs['w_minesweeper_wins'] !== null && $msDefs['w_minesweeper_hard'] !== null);
+    qt_check('Minesweeper-Runden werden gezählt',
+        quest_progress_value($msUser, $msDefs['d_minesweeper_rounds']) === 4,
+        (string)quest_progress_value($msUser, $msDefs['d_minesweeper_rounds']));
+    qt_check('Minesweeper-Siege werden gezählt',
+        quest_progress_value($msUser, $msDefs['d_minesweeper_win']) === 3,
+        (string)quest_progress_value($msUser, $msDefs['d_minesweeper_win']));
+    qt_check('Minesweeper-Wochensiege werden gezählt',
+        quest_progress_value($msUser, $msDefs['w_minesweeper_wins']) === 3,
+        (string)quest_progress_value($msUser, $msDefs['w_minesweeper_wins']));
+    qt_check('Schwer- und Boss-Siege zählen für die Wochenquest',
+        quest_progress_value($msUser, $msDefs['w_minesweeper_hard']) === 2,
+        (string)quest_progress_value($msUser, $msDefs['w_minesweeper_hard']));
 
     $overview = quest_overview($metricUser);
     qt_check('Übersicht liefert 4 Tages- und 4 Wochenziele',

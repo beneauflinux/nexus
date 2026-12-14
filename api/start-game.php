@@ -61,6 +61,21 @@ if ($gameKey === 'connect-tracks') {
     ];
 }
 
+// Minesweeper: Das Feld entsteht serverseitig und bleibt in der Session. Der
+// Client bekommt die Ansicht zum Zeichnen; die Wertung prüft Aufdeckungen und
+// Fahnen später gegen genau dieses Feld.
+$minesweeperResponse = null;
+if ($gameKey === 'minesweeper') {
+    if (!valid_difficulty($difficulty, true)) json_error('Ungültiger Schwierigkeitsgrad.');
+    $seed = random_int(1, 2147483647);
+    $board = minesweeper_generate($difficulty, $seed);
+    $meta = [
+        'seed'  => $seed,
+        'board' => $board,
+    ];
+    $minesweeperResponse = minesweeper_public_view($board);
+}
+
 // Labyrinth malen: Die komplette Runde wird serverseitig aus dem Seed
 // erzeugt und in der Session gespeichert. Der Client bekommt nur die Level
 // zum Spielen; die Wertung prüft später seine Zugfolge gegen genau diese Level.
@@ -86,4 +101,5 @@ if ($gameKey === 'maze') {
 $token = start_game_session($gameKey, $difficulty, $meta);
 $response = ['ok' => true, 'token' => $token];
 if ($mazeResponse !== null) $response['maze'] = $mazeResponse;
+if ($minesweeperResponse !== null) $response['minesweeper'] = $minesweeperResponse;
 json_out($response);

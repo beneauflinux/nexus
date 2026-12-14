@@ -639,9 +639,9 @@ try {
     // -------------------------------------------------------------- 1c. Spiel-Looks
     $gameCosmetics = game_cosmetic_items();
     $gameKeysWithLooks = array_values(array_unique(array_column($gameCosmetics, 'game_key')));
-    st_check('Alle 16 aktiven Spiele haben Looks',
-        count(game_cosmetic_games()) === 16
-        && count($gameKeysWithLooks) === 16
+    st_check('Alle 17 aktiven Spiele haben Looks',
+        count(game_cosmetic_games()) === 17
+        && count($gameKeysWithLooks) === 17
         && !array_diff(array_keys(game_cosmetic_games()), $gameKeysWithLooks));
     st_check('Flattervogel hat genau Vogel, Röhren und Himmel',
         array_keys(game_cosmetic_games()['flappy']['slots']) === ['bird', 'pipes', 'sky']
@@ -770,6 +770,7 @@ try {
     }
     $runMigrationFile('migrate-store_999999-game-cosmetics.sql');
     $runMigrationFile('migrate-store_9999999-meister-cosmetics.sql');
+    $runMigrationFile('migrate-store_100-minesweeper.sql');
     $missingBackfill = [];
     foreach ($allEarnedByAchievement as $achKey => $earnedKeys) {
         foreach ($earnedKeys as $earnedKey) {
@@ -908,7 +909,7 @@ try {
 
     $lookOverview = $lookClient->request('GET', '/shop.php?tab=looks')['body'];
     st_check('Looks-Tab zeigt zuerst eine Übersicht aller Spiele',
-        substr_count($lookOverview, 'class="looks-overview-card"') === 16
+        substr_count($lookOverview, 'class="looks-overview-card"') === 17
         && str_contains($lookOverview, 'Spiel wählen')
         && !str_contains($lookOverview, 'class="looks-game"')
         && !str_contains($lookOverview, 'id="look-flappy"'));
@@ -920,7 +921,7 @@ try {
         && !str_contains($lookFiltered, 'class="looks-overview-card"'));
     $lookInvalid = $lookClient->request('GET', '/shop.php?tab=looks&game=unbekannt')['body'];
     st_check('Unbekanntes Spiel fällt auf die Übersicht zurück',
-        substr_count($lookInvalid, 'class="looks-overview-card"') === 16
+        substr_count($lookInvalid, 'class="looks-overview-card"') === 17
         && !str_contains($lookInvalid, 'class="looks-game"'));
 
     $rewardsByGame = $lookClient->request('GET', '/shop.php?tab=style&reward_game=flappy')['body'];

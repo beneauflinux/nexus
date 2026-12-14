@@ -3,9 +3,11 @@
  * NEXUS Arcade – Boss-Modi und Boss-Erfolge
  * ============================================================================
  * Prüft die neuen Boss-Modi ohne Testzugänge im Produktionscode:
- *   - Konfiguration, Ziel und Punktefaktor für Flattervogel, Stack Tower und Snake,
+ *   - Konfiguration, Ziel und Punktefaktor für Flattervogel, Stack Tower, Snake
+ *     und Minesweeper,
  *   - echte Boss-Runden über start_game_session() + evaluate_and_award(),
- *   - die Erfolge boss:<game> für Sudoku, Flattervogel, Stack Tower und Snake,
+ *   - die Erfolge boss:<game> für Sudoku, Flattervogel, Stack Tower, Snake und
+ *     Minesweeper,
  *   - dass Boss-Runden weiterhin keinen record-Multiplier auslösen.
  *
  * Die Testkonten und Folgedaten werden am Ende gelöscht.
@@ -223,20 +225,26 @@ function boss_score_row(int $userId, int $gameId): array
 
 try {
     $games = [];
-    foreach (['sudoku', 'flappy', 'stack', 'g2048', 'snake'] as $key) {
+    foreach (['sudoku', 'flappy', 'stack', 'g2048', 'snake', 'minesweeper'] as $key) {
         $games[$key] = db_row('SELECT * FROM games WHERE game_key = ?', [$key]);
     }
     boss_check('Alle Boss-Spiele vorhanden',
-        $games['sudoku'] && $games['flappy'] && $games['stack'] && $games['snake']);
-    boss_check('Flattervogel, Stack und Snake unterstützen den Boss-Modus',
+        $games['sudoku'] && $games['flappy'] && $games['stack'] && $games['snake'] && $games['minesweeper']);
+    boss_check('Flattervogel, Stack, Snake und Minesweeper unterstützen den Boss-Modus',
         store_game_supports_boss($games['flappy'])
         && store_game_supports_boss($games['stack'])
-        && store_game_supports_boss($games['snake']));
+        && store_game_supports_boss($games['snake'])
+        && store_game_supports_boss($games['minesweeper']));
     boss_check('2048 bleibt ohne Boss-Modus', !store_game_supports_boss($games['g2048']));
 
     $flappyCfg = flappy_config('boss');
     $stackCfg = stack_config('boss');
     $snakeCfg = snake_config('boss');
+    $minesweeperCfg = minesweeper_config('boss');
+    boss_check('Minesweeper-Boss: 30×16 Feld mit 99 Minen',
+        (int)($minesweeperCfg['cols'] ?? 0) === 30
+        && (int)($minesweeperCfg['rows'] ?? 0) === 16
+        && (int)($minesweeperCfg['mines'] ?? 0) === 99);
     boss_check('Flattervogel-Boss: Sieg ab 20, Meister ab 100',
         (int)($flappyCfg['boss_target'] ?? 0) === 20 && (int)($flappyCfg['boss_elite'] ?? 0) === 100);
     boss_check('Stack-Boss: Sieg ab 20, Meister ab 100',
@@ -268,6 +276,7 @@ try {
     boss_check('Boss-Shop-Item für Flattervogel vorhanden', store_item('boss:' . (int)$games['flappy']['id']) !== null);
     boss_check('Boss-Shop-Item für Stack vorhanden', store_item('boss:' . (int)$games['stack']['id']) !== null);
     boss_check('Boss-Shop-Item für Snake vorhanden', store_item('boss:' . (int)$games['snake']['id']) !== null);
+    boss_check('Boss-Shop-Item für Minesweeper vorhanden', store_item('boss:' . (int)$games['minesweeper']['id']) !== null);
     boss_check('Boss-Ziele sind in den Spielseiten hinterlegt',
         str_contains((string)file_get_contents(APP_ROOT . '/games/flappy/index.php'), 'data-boss-target="<?= $flappyBossTarget ?>"')
         && str_contains((string)file_get_contents(APP_ROOT . '/games/stack/index.php'), 'data-boss-target="<?= $stackBossTarget ?>"')
@@ -277,7 +286,10 @@ try {
         && str_contains((string)file_get_contents(APP_ROOT . '/games/snake/index.php'), 'data-diff="boss"')
         && str_contains((string)file_get_contents(APP_ROOT . '/games/flappy/index.php'), 'data-boss-elite="<?= $flappyBossElite ?>"')
         && str_contains((string)file_get_contents(APP_ROOT . '/games/stack/index.php'), 'data-boss-elite="<?= $stackBossElite ?>"')
-        && str_contains((string)file_get_contents(APP_ROOT . '/games/snake/index.php'), 'data-boss-elite="<?= $snakeBossElite ?>"'));
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/snake/index.php'), 'data-boss-elite="<?= $snakeBossElite ?>"')
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/minesweeper/index.php'), 'data-diff="boss"')
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/minesweeper/index.php'), 'data-boss-owned')
+        && str_contains((string)file_get_contents(APP_ROOT . '/games/minesweeper/index.php'), 'ms-boss-goal'));
     boss_check('Boss-Runden enden im Client nicht an der Siegmarke',
         !str_contains((string)file_get_contents(APP_ROOT . '/games/flappy/game.js'), 'finishBoss')
         && !str_contains((string)file_get_contents(APP_ROOT . '/games/stack/game.js'), "endRun('boss')")
@@ -354,9 +366,19 @@ try {
         && str_contains($snakeMigration, 'boss_snake')
         && str_contains($snakeMigration, 'boss100_snake')
         && str_contains($snakeMigration, 'boss_all'));
+    $minesweeperMigration = (string)file_get_contents(APP_ROOT . '/database/migrate-store_100-minesweeper.sql');
+    boss_check('Minesweeper-Migration ergänzt Spiel, Boss, Erfolge und Belohnungen',
+        str_contains($minesweeperMigration, "'minesweeper'")
+        && str_contains($minesweeperMigration, 'boss_minesweeper')
+        && str_contains($minesweeperMigration, 'boss_minesweeper_elite')
+        && str_contains($minesweeperMigration, 'title_minesweeper_boss')
+        && str_contains($minesweeperMigration, 'minesweeper_tiles_boss'));
+    $minesweeperRewardMap = achievement_reward_items();
+    boss_check('Minesweeper-Boss hat eine eigene Kosmetik',
+        ($minesweeperRewardMap['boss_minesweeper_elite'] ?? '') === 'title_minesweeper_boss');
 
     $userId = boss_user();
-    foreach (['sudoku', 'flappy', 'stack', 'snake'] as $key) {
+    foreach (['sudoku', 'flappy', 'stack', 'snake', 'minesweeper'] as $key) {
         dbq(
             'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid)
              VALUES (?, ?, "boss", 0)',
@@ -501,6 +523,45 @@ try {
     boss_check('Snake-Boss: Erfolg boss_snake wird freigeschaltet',
         in_array('boss_snake', $snakeAchievements, true));
 
+    // Minesweeper: echte Boss-Session. Alle sicheren Felder werden aufgedeckt,
+    // alle Minen markiert; die Zeit kommt aus der Session und liegt unter der
+    // 10-Minuten-Meistermarke.
+    $msSeed = 424242;
+    $msBoard = minesweeper_generate('boss', $msSeed);
+    $msSafe = [];
+    $msMines = [];
+    foreach ($msBoard['mine_map'] as $index => $isMine) {
+        if ((int)$isMine === 1) $msMines[] = (int)$index;
+        else $msSafe[] = (int)$index;
+    }
+    $msToken = start_game_session('minesweeper', 'boss', ['seed' => $msSeed, 'board' => $msBoard]);
+    dbq('UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL 120 SECOND) WHERE token = ?', [$msToken]);
+    $msResponse = evaluate_and_award($msToken, ['revealed' => $msSafe, 'flags' => $msMines]);
+    $msRow = boss_score_row($userId, (int)$games['minesweeper']['id']);
+    boss_check('Minesweeper-Boss: echte Runde ist siegreich', (int)($msRow['won'] ?? 0) === 1);
+    boss_check('Minesweeper-Boss: Serverzeit ist die Bestzeit',
+        (int)($msRow['score_value'] ?? 0) >= 120 && (int)($msRow['score_value'] ?? 0) <= 122,
+        (string)($msRow['score_value'] ?? ''));
+    boss_check('Minesweeper-Boss: API bestätigt den Sieg', ($msResponse['won'] ?? false) === true);
+    boss_check('Minesweeper-Boss: Wertung behält difficulty=boss', (string)($msRow['difficulty'] ?? '') === 'boss');
+    boss_check('Minesweeper-Boss: detail nennt Feld, Minen und Serverprüfung',
+        (int)($msRow['detail_decoded']['rows'] ?? 0) === 16
+        && (int)($msRow['detail_decoded']['cols'] ?? 0) === 30
+        && (int)($msRow['detail_decoded']['mines'] ?? 0) === 99
+        && (string)($msRow['detail_decoded']['verified'] ?? '') === 'server');
+    boss_check('Minesweeper-Boss: kein record-Multiplier', !isset($msResponse['record']));
+    boss_check('Minesweeper-Boss: Bestzeit wird zurückgegeben',
+        (int)($msResponse['bests']['boss'] ?? 0) >= 120
+        && (int)($msResponse['bests']['boss'] ?? 0) <= 122,
+        (string)($msResponse['bests']['boss'] ?? ''));
+    $msAchievements = array_column((array)($msResponse['achievements'] ?? []), 'key');
+    boss_check('Minesweeper-Boss: Erfolg boss_minesweeper wird freigeschaltet',
+        in_array('boss_minesweeper', $msAchievements, true));
+    boss_check('Minesweeper-Boss: Meister-Erfolg wird freigeschaltet',
+        in_array('boss_minesweeper_elite', $msAchievements, true));
+    boss_check('Minesweeper-Boss: Alle-Minen-Erfolg wird freigeschaltet',
+        in_array('minesweeper_flags', $msAchievements, true));
+
     boss_check('Boss-Titel wartet auf den Sudoku-Boss', !user_owns($userId, 'title_boss'));
 
     // Sudoku-Boss: der Erfolg hängt an der gewonnenen Boss-Zeile. Eine
@@ -528,6 +589,10 @@ try {
         in_array('boss_all', $newKeys, true));
     $titleItem = store_static_item('title_boss');
     boss_check('Boss-Bezwinger-Erfolg schaltet den Boss-Titel frei', user_owns($userId, 'title_boss'));
+    boss_check('Minesweeper-Boss: Titel „Minen-Boss“ freigeschaltet',
+        user_owns($userId, 'title_minesweeper_boss'));
+    boss_check('Minesweeper-Boss: Boss-Kacheln freigeschaltet',
+        user_owns($userId, 'minesweeper_tiles_boss'));
     foreach ([
         'title_sudoku_boss' => 'Sudoku-Titel',
         'frame_flappy_boss' => 'Flattervogel-Rahmen',
@@ -574,6 +639,7 @@ try {
         && achievement_game_key('boss:stack') === 'stack'
         && achievement_game_key('boss:sudoku') === 'sudoku'
         && achievement_game_key('boss:snake') === 'snake'
+        && achievement_game_key('boss:minesweeper') === 'minesweeper'
         && achievement_game_key('bossmax:flappy') === 'flappy'
         && achievement_game_key('bossmax:stack') === 'stack');
 } catch (Throwable $e) {

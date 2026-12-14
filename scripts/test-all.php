@@ -5,8 +5,8 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 31 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
- * die Quest-Rotation und die Replay-Tests der Extra-Chancen, danach die Ablauftests:
+ * Der Lauf umfasst 32 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
+ * die Quest-Rotation, Minesweeper und die Replay-Tests der Extra-Chancen, danach die Ablauftests:
  *
  *   - Smoke, Kontakt, Reversi, Admin-Login und Ledger-Korrektur,
  *   - Passwort-Reset, Labyrinth, Shop, Wörtle-Wortliste und Newsletter,
@@ -16,8 +16,8 @@
  *   - Block Blast: Formen, Drehungen und Gleichstand mit dem Client,
  *   - Snake-Simulation und Snake-E2E,
  *   - eine echte Snake-Runde im Browser mit Hub-/Server-Abgleich,
- *   - der Stack-Tower-Boss mit beiden Extra-Chancen, vollem Neustart und
- *     gewerteter Fortsetzung,
+ *   - der Stack-Tower-Boss mit beiden Extra-Chancen, vollem Neustart,
+ *     gewerteter Fortsetzung und einem normalen Rekordlauf mit Deckel-Anzeige,
  *   - der Fokus auf der Set-Karte nach Anlegen/Entfernen im Browser,
  *   - Rekord-Multiplier, Rekordvertrag (inkl. Daily/Boss), Boss-Modi, Rekordsperre
  *     und zwei parallele Set-Käufe.
@@ -190,11 +190,12 @@ $tests = [
     ['Interne Anker',       'scripts/anchor-check.php'],
     ['Block-Blast-Formen',  'scripts/blockblast-shapes-test.php'],
     ['Quest-Rotation',      'scripts/quests-test.php'],
+    ['Minesweeper',         'scripts/minesweeper-test.php'],
     ['Extra-Chancen-Replay', 'scripts/revive-replay-selftest.php'],
     ['Smoke (Kernabläufe)', 'scripts/smoke.php'],
     ['Snake (E2E)',         'scripts/snake-e2e-test.php'],
     ['Snake (Browser)',     'scripts/snake-browser-test.php'],
-    ['Stack-Boss (Browser)', 'scripts/stack-boss-browser-test.php'],
+    ['Stack-Boss + Deckel (Browser)', 'scripts/stack-boss-browser-test.php'],
     ['Reversi 1v1',         'scripts/reversi-vs-test.php'],
     ['Kontakt',             'scripts/contact-test.php'],
     ['Admin-Login',         'scripts/admin-login-test.php'],

@@ -7,8 +7,11 @@
    ========================================================================== */
 
 .game-looks-bar {
+  position: relative;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 6px;
   margin: -4px 0 10px;
 }
 
@@ -207,6 +210,27 @@
   color: transparent;
 }
 .gp-tictactoe .ttt-mark-o { color: var(--look-mark-o, var(--accent-2)); }
+
+/* ------------------------------------------------------------- Minesweeper */
+.gp-minesweeper .ms-board {
+  background: var(--look-board-bg, var(--surface-2));
+  border-color: var(--look-board-line, var(--border-strong));
+}
+.gp-minesweeper .ms-cell {
+  background: var(--look-tile-bg, var(--surface-3));
+  border-color: var(--look-tile-line, var(--border));
+}
+.gp-minesweeper .ms-cell.open {
+  background: var(--look-tile-open, var(--surface));
+  color: var(--look-number, var(--text));
+}
+.gp-minesweeper .ms-cell.flag::after {
+  background: var(--look-flag, #f87171);
+  border-color: var(--look-flag-pole, #7f1d1d);
+}
+.gp-minesweeper .ms-cell.mine::after {
+  background: var(--look-mine, #f87171);
+}
 
 /* ----------------------------------------------------------------- Wörtle */
 .gp-wordle {

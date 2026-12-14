@@ -107,6 +107,9 @@ jobs:
       - name: Gleiswerk Browserlogik
         run: bun scripts/connect-tracks-js-selftest.mjs
 
+      - name: Minesweeper Steuerung (Browserlogik)
+        run: bun scripts/minesweeper-js-selftest.mjs
+
       - name: Rekord-Anzeige
         run: bun scripts/record-display-selftest.mjs
 

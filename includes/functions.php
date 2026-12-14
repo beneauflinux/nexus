@@ -401,6 +401,7 @@ function game_icon(string $coverKey): string
         'wordle'      => '🅰️',
         'connect-four' => '🔴',
         'reversi'     => '⚫',
+        'minesweeper' => '💣',
         'default'     => '🎮',
     ];
     return $map[$coverKey] ?? $map['default'];

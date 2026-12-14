@@ -618,15 +618,17 @@ INSERT INTO games (game_key, name, description, category, cover_key, score_label
 ('reversi', 'Reversi', 'Umdrehe gegnerische Steine, indem du sie zwischen deinen einschließt. Am Ende gewinnt, wer die meisten Steine auf dem Brett hat – drei KI-Stufen, jede Runde wird serverseitig nachgespielt.', 'Strategie', 'reversi', 'Punkte', 'sum', 'desc', 13),
 ('meowdoku', 'Kronendoku', 'Setze genau eine Krone in jede Reihe, jede Spalte und jede Farbregion – ohne dass sich zwei Kronen berühren, auch nicht diagonal. Drei Herzen pro Rätsel, frische Rätsel und eine tägliche Challenge.', 'Logik & Denken', 'meowdoku', 'Gelöste Rätsel', 'best', 'desc', 14),
 ('connect-tracks', 'Gleiswerk', 'Verbinde A und B mit einem einzigen Gleisweg – ohne Abzweigung, Kreuzung oder loses Ende. Die Zahlen am Rand zeigen, wie viele Gleisfelder jede Reihe und Spalte enthält. Drei Herzen pro Rätsel, sechs Gleisformen und eine tägliche Challenge.', 'Logik & Denken', 'connect-tracks', 'Gelöste Rätsel', 'best', 'desc', 15),
-('snake', 'Schlange', 'Steuere die Schlange zu einem Futter nach dem anderen. Jeder Bissen macht sie länger – Wand, eigener Körper oder Hindernis beenden die Runde. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'snake', 'Futter', 'best', 'desc', 16);
+('snake', 'Schlange', 'Steuere die Schlange zu einem Futter nach dem anderen. Jeder Bissen macht sie länger – Wand, eigener Körper oder Hindernis beenden die Runde. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'snake', 'Futter', 'best', 'desc', 16),
+('minesweeper', 'Minesweeper', 'Räume das Minenfeld, ohne eine Mine aufzudecken. Leicht, Mittel, Schwer und der Boss-Modus mit 30×16-Feld und 99 Minen. Jede Runde wird serverseitig geprüft.', 'Logik & Denken', 'minesweeper', 'Bestzeit', 'best', 'asc', 17);
 
 -- Flattervogel ist das erste Premium-Spiel: ab Level 5 für 1.000 Punkte.
 UPDATE games SET is_premium = 1, unlock_price = 1000, unlock_min_level = 5 WHERE game_key = 'flappy';
 
--- Boss-Modi: Sudoku, Flattervogel, Stack Tower und Snake sind vollständig spielbar.
--- Der Preis ist eine Einmal-Freischaltung; die Admin-Seite kann ihn ändern.
+-- Boss-Modi: Sudoku, Flattervogel, Stack Tower, Snake und Minesweeper sind
+-- vollständig spielbar. Der Preis ist eine Einmal-Freischaltung; die Admin-Seite
+-- kann ihn ändern.
 UPDATE games SET boss_enabled = 1, boss_price = 500, boss_min_level = 5
- WHERE game_key IN ('sudoku', 'flappy', 'stack', 'snake');
+ WHERE game_key IN ('sudoku', 'flappy', 'stack', 'snake', 'minesweeper');
 
 -- Achievements
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
@@ -738,7 +740,18 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('snake_rainbow',    'Regenbogen',          'Sammle in der Extra-Version eine Regenbogen-Frucht.',   '🌈', 'flagcount:snake:64',  1, 100, 100, 94),
 ('snake_purist',     'Purist',              'Sammle 25 Futter in der Original-Version.',             '🍃', 'variantmax:snake:original', 25, 150, 150, 95),
 ('snake_extra25',    'Extra-Läufer',        'Sammle 25 Futter in der Extra-Version.',                '✨', 'variantmax:snake:extra', 25, 150, 150, 96),
-('snake_food500',    'Futtersammler',       'Sammle insgesamt 500 Futter in Schlange.',                 '📦', 'sumscore:snake',    500, 250, 250, 97)
+('snake_food500',    'Futtersammler',       'Sammle insgesamt 500 Futter in Schlange.',                 '📦', 'sumscore:snake',    500, 250, 250, 97),
+('minesweeper_first', 'Minen-Einstieg', 'Spiele deine erste Runde Minesweeper.', '💣', 'gameplays:minesweeper', 1, 30, 30, 98),
+('minesweeper_win', 'Erstes Feld geräumt', 'Gewinne deine erste Runde Minesweeper.', '🚩', 'gamecount:minesweeper', 1, 40, 40, 99),
+('minesweeper_10', 'Minenräumer', 'Gewinne 10 Runden Minesweeper.', '🧹', 'gamecount:minesweeper', 10, 120, 120, 100),
+('minesweeper_50', 'Feldveteran', 'Gewinne 50 Runden Minesweeper.', '🏅', 'gamecount:minesweeper', 50, 250, 250, 101),
+('minesweeper_hard', 'Schwere Kost', 'Gewinne eine Runde Minesweeper auf Schwer.', '🧠', 'gamecount_hard:minesweeper', 1, 150, 150, 102),
+('minesweeper_nofail', 'Ohne Fahnen', 'Räume ein Feld, ohne eine Fahne zu setzen.', '🚫', 'flagcount:minesweeper:1', 1, 100, 100, 103),
+('minesweeper_flags', 'Alle Minen markiert', 'Markiere alle Minen eines Feldes und räume es.', '🚩', 'flagcount:minesweeper:2', 1, 80, 80, 104),
+('minesweeper_speed', 'Blitzräumer', 'Räume ein leichtes Feld in unter 30 Sekunden.', '⚡', 'flagcount:minesweeper:4', 1, 100, 100, 105),
+('minesweeper_all', 'Alle Stufen', 'Gewinne auf Leicht, Mittel und Schwer.', '🏆', 'difficultyall:minesweeper', 3, 200, 200, 106),
+('boss_minesweeper', 'Boss: Minesweeper', 'Bezwinge den Boss-Modus von Minesweeper.', '👹', 'boss:minesweeper', 1, 150, 150, 107),
+('boss_minesweeper_elite', 'Boss-Meister: Minesweeper', 'Räume das Boss-Feld in unter 10 Minuten.', '👑', 'flagcount:minesweeper:8', 1, 300, 300, 108)
 ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description),
   icon = VALUES(icon), condition_type = VALUES(condition_type), condition_value = VALUES(condition_value),
   points_reward = VALUES(points_reward), xp_reward = VALUES(xp_reward), sort_order = VALUES(sort_order);

@@ -130,6 +130,28 @@ function quest_definitions(): array
             'points' => 25,
             'xp'     => 35,
         ],
+        [
+            'key'    => 'd_minesweeper_win',
+            'scope'  => 'daily',
+            'icon'   => '💣',
+            'title'  => 'Minenräumer',
+            'desc'   => 'Gewinne heute 1 Runde Minesweeper.',
+            'metric' => 'minesweeper_wins',
+            'target' => 1,
+            'points' => 30,
+            'xp'     => 40,
+        ],
+        [
+            'key'    => 'd_minesweeper_rounds',
+            'scope'  => 'daily',
+            'icon'   => '🧹',
+            'title'  => 'Feldarbeit',
+            'desc'   => 'Spiele heute 2 Runden Minesweeper.',
+            'metric' => 'minesweeper_rounds',
+            'target' => 2,
+            'points' => 25,
+            'xp'     => 35,
+        ],
         // --------------------------------------------------- Wochenpool
         [
             'key'    => 'w_rounds',
@@ -240,6 +262,28 @@ function quest_definitions(): array
             'target' => 512,
             'points' => 110,
             'xp'     => 150,
+        ],
+        [
+            'key'    => 'w_minesweeper_wins',
+            'scope'  => 'weekly',
+            'icon'   => '💣',
+            'title'  => 'Minen-Serie',
+            'desc'   => 'Gewinne diese Woche 3 Runden Minesweeper.',
+            'metric' => 'minesweeper_wins',
+            'target' => 3,
+            'points' => 80,
+            'xp'     => 110,
+        ],
+        [
+            'key'    => 'w_minesweeper_hard',
+            'scope'  => 'weekly',
+            'icon'   => '👹',
+            'title'  => 'Boss-Minen',
+            'desc'   => 'Gewinne diese Woche 1 Runde Minesweeper auf Schwer oder Boss.',
+            'metric' => 'minesweeper_hard_wins',
+            'target' => 1,
+            'points' => 100,
+            'xp'     => 140,
         ],
     ];
 }
@@ -408,6 +452,28 @@ function quest_progress_value(int $userId, array $def, ?string $reference = null
                    FROM game_scores gs JOIN games g ON g.id = gs.game_id
                   WHERE gs.user_id = ? AND g.game_key = ? AND gs.created_at >= ?',
                 [$userId, 'g2048', $sinceAt]
+            );
+
+        case 'minesweeper_rounds':
+            return (int)db_val(
+                'SELECT COUNT(*) FROM game_scores gs JOIN games g ON g.id = gs.game_id
+                  WHERE gs.user_id = ? AND g.game_key = "minesweeper" AND gs.created_at >= ?',
+                [$userId, $sinceAt]
+            );
+
+        case 'minesweeper_wins':
+            return (int)db_val(
+                'SELECT COUNT(*) FROM game_scores gs JOIN games g ON g.id = gs.game_id
+                  WHERE gs.user_id = ? AND g.game_key = "minesweeper" AND gs.won = 1 AND gs.created_at >= ?',
+                [$userId, $sinceAt]
+            );
+
+        case 'minesweeper_hard_wins':
+            return (int)db_val(
+                'SELECT COUNT(*) FROM game_scores gs JOIN games g ON g.id = gs.game_id
+                  WHERE gs.user_id = ? AND g.game_key = "minesweeper" AND gs.won = 1
+                    AND gs.difficulty IN ("hard", "boss") AND gs.created_at >= ?',
+                [$userId, $sinceAt]
             );
 
         case 'daily_done':

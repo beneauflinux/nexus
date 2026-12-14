@@ -214,6 +214,7 @@ if ($showcaseEquipped) {
 $bests = [];
 foreach ($games as $g) {
     $assistFilter = $g['game_key'] === 'sudoku' ? ' AND assisted = 0' : '';
+    $winFilter = $g['game_key'] === 'minesweeper' ? ' AND won = 1' : '';
     // Snake führt Original und Extra getrennt. Beide Versionen bekommen eine
     // eigene Zeile, damit Extra-Runden nicht aus dem Profil verschwinden.
     if ($g['game_key'] === 'snake') {
@@ -245,14 +246,14 @@ foreach ($games as $g) {
         $val = db_val('SELECT COALESCE(SUM(points_earned), 0) FROM game_scores WHERE user_id = ? AND game_id = ?' . $assistFilter, [$profile['id'], $g['id']]);
         if ((int)$val <= 0) continue;
     } elseif ($g['score_direction'] === 'asc') {
-        $val = db_val('SELECT MIN(score_value) FROM game_scores WHERE user_id = ? AND game_id = ?' . $assistFilter, [$profile['id'], $g['id']]);
+        $val = db_val('SELECT MIN(score_value) FROM game_scores WHERE user_id = ? AND game_id = ?' . $assistFilter . $winFilter, [$profile['id'], $g['id']]);
     } else {
         $val = db_val('SELECT MAX(score_value) FROM game_scores WHERE user_id = ? AND game_id = ?' . $assistFilter, [$profile['id'], $g['id']]);
     }
     if ($val !== null) {
         $bests[$g['id']] = [
             'game' => $g,
-            'value' => $g['game_key'] === 'sudoku' ? format_time((int)$val) : nf($val),
+            'value' => in_array($g['game_key'], ['sudoku', 'minesweeper'], true) ? format_time((int)$val) : nf($val),
             'rounds' => (int)db_val('SELECT COUNT(*) FROM game_scores WHERE user_id = ? AND game_id = ?', [$profile['id'], $g['id']]),
         ];
     }
@@ -705,7 +706,7 @@ page_header([
                                     <span class="text-muted cell-label"><?= time_ago($g['created_at']) ?></span>
                                 </td>
                                 <td class="cell-num">
-                                    <strong><?= $g['game_key'] === 'sudoku' ? format_time((int)$g['score_value']) : nf($g['score_value']) ?></strong><br>
+                                    <strong><?= in_array($g['game_key'], ['sudoku', 'minesweeper'], true) ? format_time((int)$g['score_value']) : nf($g['score_value']) ?></strong><br>
                                     <span class="text-success cell-label"><?= $g['won'] ? 'gewonnen' : '' ?></span>
                                 </td>
                             </tr>

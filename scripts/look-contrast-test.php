@@ -139,6 +139,14 @@ $pairs = [
     ['Reversi Glut: Rand auf Standardbrett', ['reversi_discs_ember', 'rv-ring'], '#2f7355', 3.0],
     ['Memory Weltraum: Kartenrand', ['memory_cards_space', 'card-edge'], ['memory_cards_space', 'card-back'], 3.0],
     ['Memory Elefant: Kartenrand', ['memory_cards_elephant', 'card-edge'], ['memory_cards_elephant', 'card-back'], 3.0],
+    ['Minesweeper Sand: Zahl', ['minesweeper_tiles_sand', 'number'], ['minesweeper_tiles_sand', 'tile-open'], 4.5],
+    ['Minesweeper Neon: Zahl', ['minesweeper_tiles_neon', 'number'], ['minesweeper_tiles_neon', 'tile-open'], 4.5],
+    ['Minesweeper Gold: Zahl', ['minesweeper_tiles_gold', 'number'], ['minesweeper_tiles_gold', 'tile-open'], 4.5],
+    ['Minesweeper Boss: Zahl', ['minesweeper_tiles_boss', 'number'], ['minesweeper_tiles_boss', 'tile-open'], 4.5],
+    ['Minesweeper Korallen-Fahne', ['minesweeper_flags_coral', 'flag'], ['minesweeper_tiles_sand', 'tile-bg'], 3.0],
+    ['Minesweeper Eis-Fahne', ['minesweeper_flags_ice', 'flag'], ['minesweeper_tiles_neon', 'tile-bg'], 3.0],
+    ['Minesweeper Papier-Linie', ['minesweeper_board_paper', 'tile-line'], ['minesweeper_board_paper', 'board-surface'], 3.0],
+    ['Minesweeper Nacht-Linie', ['minesweeper_board_night', 'tile-line'], ['minesweeper_board_night', 'board-surface'], 3.0],
 ];
 
 echo "Farbkontrast\n";

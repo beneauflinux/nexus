@@ -4024,6 +4024,14 @@ body.consent-open { overflow: hidden; }
   transform: rotate(-45deg);
 }
 
+.look-preview-flags .look-preview-art {
+  inset: 24% 30% 24% 34%;
+  border-radius: 0;
+  background: var(--p1, #be123c);
+  clip-path: polygon(0 0, 100% 18%, 0 42%);
+  box-shadow: -6px 0 0 0 var(--p2, #7f1d1d);
+}
+
 .look-preview-keyboard .look-preview-art {
   inset: 40% 8%;
   height: 30%;

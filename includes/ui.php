@@ -257,6 +257,19 @@ function game_art(string $coverKey): string
                 . '<path d="M94 75v-7l4 3 5-5 5 5 4-3v7z" class="ga-amber"/>';
             break;
 
+        case 'minesweeper':
+            $art = '<rect x="34" y="10" width="92" height="80" rx="4" class="ga-fill"/>'
+                . $grid(34, 10, 92, 80, 8, 7, 'ga-line-soft')
+                . '<rect x="35" y="11" width="11" height="11" class="ga-fill-strong"/>'
+                . '<rect x="57" y="11" width="11" height="11" class="ga-fill-strong"/>'
+                . '<rect x="80" y="11" width="11" height="11" class="ga-fill-strong"/>'
+                . '<rect x="103" y="11" width="11" height="11" class="ga-fill-strong"/>'
+                . '<circle cx="74" cy="48" r="8" class="ga-primary"/>'
+                . '<path d="M74 36v-5M74 65v-5M62 48h-5M91 48h-5M66 40l-4-4M86 60l-4-4M82 40l4-4M62 60l4-4" class="ga-primary-line"/>'
+                . '<path d="M112 34v24" class="ga-secondary-line"/>'
+                . '<path d="M112 34h15l-4 6 4 6h-15z" class="ga-secondary"/>';
+            break;
+
         case 'snake':
             $art = '<rect x="38" y="10" width="84" height="80" rx="5" class="ga-fill"/>'
                 . $grid(38, 10, 84, 80, 6, 6, 'ga-line-soft')
@@ -290,7 +303,7 @@ function auth_aside(): string
             <span class="brand-name">NEXUS <em>ARCADE</em></span>
         </a>
         <div>
-            <h2>Sechzehn Spiele. Ein Konto.</h2>
+            <h2>Siebzehn Spiele. Ein Konto.</h2>
             <p>Bestwerte, Spielstände und Ranglisten bleiben bei dir – auf jedem Gerät.</p>
         </div>
         <ul class="auth-points">

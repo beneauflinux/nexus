@@ -15,6 +15,7 @@
 
 require_once __DIR__ . '/game2048.php';
 require_once __DIR__ . '/sudoku.php';
+require_once __DIR__ . '/minesweeper.php';
 require_once __DIR__ . '/memory.php';
 require_once __DIR__ . '/chess.php';
 require_once __DIR__ . '/connect_four.php';
@@ -293,6 +294,7 @@ function evaluate_and_award(string $token, array $result): array
 
         switch ($session['game_key']) {
             case 'sudoku':      $eval = score_sudoku($session, $result, $serverDuration);      break;
+            case 'minesweeper': $eval = score_minesweeper($session, $result, $serverDuration); break;
             case 'tic-tac-toe': $eval = score_tictactoe($session, $result, $serverDuration);   break;
             case 'connect-four': $eval = score_connect_four($session, $result, $serverDuration); break;
             case 'reversi':     $eval = score_reversi($session, $result, $serverDuration); break;
@@ -492,6 +494,8 @@ function evaluate_and_award(string $token, array $result): array
             $response['bests'] = stack_personal_bests((int)$user['id']);
         } elseif ($session['game_key'] === 'snake') {
             $response['bests'] = snake_personal_bests_all((int)$user['id']);
+        } elseif ($session['game_key'] === 'minesweeper') {
+            $response['bests'] = minesweeper_personal_bests((int)$user['id']);
         } elseif ($session['game_key'] === 'g2048' || $session['game_key'] === 'blockblast') {
             $response['best'] = game_personal_best((int)$user['id'], (string)$session['game_key']);
         }
@@ -1256,6 +1260,77 @@ function score_sudoku(array $session, array $result, int $serverDuration): array
             'verified' => 'server',
         ],
         'outcome'     => 'win',
+    ];
+}
+
+/**
+ * Minesweeper: Aufdeckungen und Fahnen werden gegen das Serverboard geprüft.
+ * Die Zeit stammt aus der Session; der Client kann keine Punkte vorgeben.
+ */
+function score_minesweeper(array $session, array $result, int $serverDuration): array
+{
+    $board = minesweeper_state_from_session(isset($session['state_json']) ? (string)$session['state_json'] : null);
+    if ($board === null) {
+        json_error('Diese Runde wurde nicht serverseitig gespielt. Bitte starte ein neues Feld.', 409);
+    }
+
+    $revealed = $result['revealed'] ?? null;
+    $flags = $result['flags'] ?? [];
+    if (!is_array($revealed)) json_error('Aufdeckungen fehlen.', 422);
+    if (!is_array($flags)) json_error('Fahnen sind ungültig.', 422);
+
+    $validation = minesweeper_replay_validate($board, $revealed, $flags);
+    if (empty($validation['ok'])) {
+        json_error((string)($validation['error'] ?? 'Ergebnis nicht nachvollziehbar.'), 422);
+    }
+
+    $safeTotal = (int)($validation['safe_total'] ?? 0);
+    $minDuration = max(3, min(30, intdiv(max(1, $safeTotal), 20)));
+    if ($serverDuration < $minDuration) json_error('Ergebnis zu schnell eingereicht.', 422);
+
+    $diff = (string)$session['difficulty'];
+    $cfg = minesweeper_config($diff);
+    if ($cfg === null) json_error('Ungültiger Schwierigkeitsgrad.');
+
+    $won = !empty($validation['won']);
+    $base = (int)$cfg['base_points'];
+    $target = max(1, (int)$cfg['target_time']);
+    $points = $won ? $base : 5;
+    if ($won) {
+        if ($serverDuration <= $target) $points += 20;
+        if ($serverDuration <= intdiv($target, 2)) $points += 20;
+    }
+
+    $aux = 0;
+    if ($won && !empty($validation['no_flags'])) $aux |= 1;
+    if ($won && !empty($validation['all_flags_correct'])) $aux |= 2;
+    if ($won && $diff === 'easy' && $serverDuration <= 30) $aux |= 4;
+    if ($won && $diff === 'boss' && $serverDuration <= 600) $aux |= 8;
+
+    return [
+        'points'      => $points,
+        'xp'          => (int)ceil($points / 2),
+        'score_value' => $serverDuration,
+        'aux_value'   => $aux,
+        'won'         => $won,
+        'assisted'    => 0,
+        'reason'      => 'Minesweeper: ' . ($won ? 'Feld geräumt' : 'Mine getroffen')
+                          . ' (' . difficulty_label($diff) . ')',
+        'detail'      => [
+            'difficulty'    => $diff,
+            'rows'          => (int)$board['rows'],
+            'cols'          => (int)$board['cols'],
+            'mines'         => (int)$board['mines'],
+            'time'          => $serverDuration,
+            'revealed'      => (int)$validation['revealed'],
+            'safe_total'    => $safeTotal,
+            'flags'         => (int)$validation['flags'],
+            'correct_flags' => (int)$validation['correct_flags'],
+            'mine_hit'      => !empty($validation['mine_hit']),
+            'boss'          => $diff === 'boss',
+            'verified'      => 'server',
+        ],
+        'outcome'     => $won ? 'win' : 'loss',
     ];
 }
 

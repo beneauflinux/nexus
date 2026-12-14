@@ -40,6 +40,11 @@ function game_cosmetic_games(): array
             'description' => 'Gitter und Zahlen für ruhige Runden.',
             'slots' => ['grid' => 'Gitter', 'numbers' => 'Zahlen'],
         ],
+        'minesweeper' => [
+            'name' => 'Minesweeper', 'cover_key' => 'minesweeper', 'icon' => '💣',
+            'description' => 'Kacheln, Fahnen und Feld für die Minensuche.',
+            'slots' => ['tiles' => 'Kacheln', 'flags' => 'Fahnen', 'board' => 'Feld'],
+        ],
         'g2048' => [
             'name' => '2048', 'cover_key' => 'g2048', 'icon' => '🔢',
             'description' => 'Kacheln und Spielfeld für die Zahlenjagd.',
@@ -710,6 +715,68 @@ function game_cosmetic_items(): array
             'unlock_achievement' => 'ttt_hard_win', 'reward_hint' => 'Erfolg „KI-Besieger“: Tic-Tac-Toe auf Schwer gewinnen',
         ],
 
+        // --------------------------------------------------------------- Minesweeper
+        'minesweeper_tiles_sand' => [
+            'key' => 'minesweeper_tiles_sand', 'kind' => 'cosmetic', 'game_key' => 'minesweeper', 'slot' => 'tiles',
+            'name' => 'Sandstein-Kacheln', 'description' => 'Warme Kacheln mit dunkler Zahl.',
+            'price' => 250, 'min_level' => 5, 'icon' => '🏜️',
+            'css' => ['tile-bg' => '#d6c3a1', 'tile-open' => '#f7efdf', 'tile-line' => '#8a6f4a', 'number' => '#3f2f1c'],
+        ],
+        'minesweeper_tiles_neon' => [
+            'key' => 'minesweeper_tiles_neon', 'kind' => 'cosmetic', 'game_key' => 'minesweeper', 'slot' => 'tiles',
+            'name' => 'Neon-Kacheln', 'description' => 'Dunkle Kacheln mit türkiser Kante.',
+            'price' => 300, 'min_level' => 8, 'icon' => '🌃',
+            'css' => ['tile-bg' => '#1e293b', 'tile-open' => '#0f172a', 'tile-line' => '#38bdf8', 'number' => '#bae6fd'],
+        ],
+        'minesweeper_flags_coral' => [
+            'key' => 'minesweeper_flags_coral', 'kind' => 'cosmetic', 'game_key' => 'minesweeper', 'slot' => 'flags',
+            'name' => 'Korallen-Fahnen', 'description' => 'Kräftige rote Fahnen für helle Felder.',
+            'price' => 200, 'min_level' => 4, 'icon' => '🚩',
+            'css' => ['flag' => '#be123c', 'flag-pole' => '#7f1d1d'],
+        ],
+        'minesweeper_flags_ice' => [
+            'key' => 'minesweeper_flags_ice', 'kind' => 'cosmetic', 'game_key' => 'minesweeper', 'slot' => 'flags',
+            'name' => 'Eis-Fahnen', 'description' => 'Helle Fahnen für dunkle Felder.',
+            'price' => 250, 'min_level' => 7, 'icon' => '❄️',
+            'css' => ['flag' => '#7dd3fc', 'flag-pole' => '#e0f2fe'],
+        ],
+        'minesweeper_board_night' => [
+            'key' => 'minesweeper_board_night', 'kind' => 'cosmetic', 'game_key' => 'minesweeper', 'slot' => 'board',
+            'name' => 'Nacht-Feld', 'description' => 'Tiefes Blau für späte Runden.',
+            'price' => 200, 'min_level' => 4, 'icon' => '🌙',
+            'css' => ['board-bg' => '#0b1026', 'board-surface' => '#151a33', 'tile-line' => '#64748b'],
+        ],
+        'minesweeper_board_paper' => [
+            'key' => 'minesweeper_board_paper', 'kind' => 'cosmetic', 'game_key' => 'minesweeper', 'slot' => 'board',
+            'name' => 'Papier-Feld', 'description' => 'Helles Papier mit brauner Linie.',
+            'price' => 250, 'min_level' => 6, 'icon' => '📜',
+            'css' => ['board-bg' => '#e7e0cf', 'board-surface' => '#f7f2e7', 'tile-line' => '#8a6f4a'],
+        ],
+        'minesweeper_tiles_gold' => [
+            'key' => 'minesweeper_tiles_gold', 'kind' => 'cosmetic', 'game_key' => 'minesweeper', 'slot' => 'tiles',
+            'name' => 'Gold-Kacheln', 'description' => 'Goldener Glanz für 50 geräumte Felder.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🟨',
+            'css' => ['tile-bg' => '#fde68a', 'tile-open' => '#fffbeb', 'tile-line' => '#b45309', 'number' => '#78350f'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'minesweeper_50', 'reward_hint' => 'Erfolg „Feldveteran“: 50 Siege',
+        ],
+        'minesweeper_board_master' => [
+            'key' => 'minesweeper_board_master', 'kind' => 'cosmetic', 'game_key' => 'minesweeper', 'slot' => 'board',
+            'name' => 'Meister-Feld', 'description' => 'Dunkles Feld mit goldener Linie für alle drei Stufen.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🏆',
+            'css' => ['board-bg' => '#1c1917', 'board-surface' => '#292524', 'tile-line' => '#f59e0b'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'minesweeper_all', 'reward_hint' => 'Erfolg „Alle Stufen“: Leicht, Mittel und Schwer gewinnen',
+        ],
+        'minesweeper_tiles_boss' => [
+            'key' => 'minesweeper_tiles_boss', 'kind' => 'cosmetic', 'game_key' => 'minesweeper', 'slot' => 'tiles',
+            'name' => 'Boss-Kacheln', 'description' => 'Rote Kacheln für den Boss-Sieg.',
+            'price' => 1200, 'min_level' => 1, 'icon' => '👹',
+            'css' => ['tile-bg' => '#3b0a0a', 'tile-open' => '#1c0a0a', 'tile-line' => '#ef4444', 'number' => '#fca5a5'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss_minesweeper', 'reward_hint' => 'Boss: Minesweeper besiegen',
+        ],
+
         // -------------------------------------------------------------------- Wörtle
         'wordle_tiles_night' => [
             'key' => 'wordle_tiles_night', 'kind' => 'cosmetic', 'game_key' => 'wordle', 'slot' => 'tiles',
@@ -925,6 +992,18 @@ function game_cosmetic_sets(): array
             'discount' => 80, 'icon' => '🌌',
             'items' => ['sudoku_grid_midnight', 'sudoku_numbers_ice'],
         ],
+        'set_minesweeper_night' => [
+            'key' => 'set_minesweeper_night', 'kind' => 'set', 'game_key' => 'minesweeper',
+            'name' => 'Nacht-Set', 'description' => 'Neon-Kacheln, Eis-Fahnen und Nacht-Feld.',
+            'discount' => 120, 'icon' => '🌙',
+            'items' => ['minesweeper_tiles_neon', 'minesweeper_flags_ice', 'minesweeper_board_night'],
+        ],
+        'set_minesweeper_paper' => [
+            'key' => 'set_minesweeper_paper', 'kind' => 'set', 'game_key' => 'minesweeper',
+            'name' => 'Papier-Set', 'description' => 'Sandstein-Kacheln, Korallen-Fahnen und Papier-Feld.',
+            'discount' => 110, 'icon' => '📜',
+            'items' => ['minesweeper_tiles_sand', 'minesweeper_flags_coral', 'minesweeper_board_paper'],
+        ],
         'set_g2048_candy' => [
             'key' => 'set_g2048_candy', 'kind' => 'set', 'game_key' => 'g2048',
             'name' => 'Bonbon-Set', 'description' => 'Bonbon-Kacheln und Abendbrett.',
@@ -1115,13 +1194,17 @@ function game_cosmetic_attrs(string $gameKey, ?int $userId = null): string
     return $attrs;
 }
 
-/** Kleiner Link zur Looks-Seite auf jeder Spielseite. */
-function game_cosmetic_link(string $gameKey): string
+/**
+ * Kleiner Link zur Looks-Seite auf jeder Spielseite.
+ * $extra steht links neben dem Link, z. B. für Spiel-Einstellungen.
+ */
+function game_cosmetic_link(string $gameKey, string $extra = ''): string
 {
     if (!isset(game_cosmetic_games()[$gameKey])) return '';
     if (!game_cosmetic_items_for_game($gameKey)) return '';
     $href = url('shop.php?tab=looks&game=' . rawurlencode($gameKey));
-    return '<div class="game-looks-bar"><a class="btn btn-ghost btn-sm" href="' . e($href) . '">'
+    return '<div class="game-looks-bar">' . $extra
+        . '<a class="btn btn-ghost btn-sm" href="' . e($href) . '">'
         . icon('spark', 12) . ' Looks</a></div>';
 }
 
@@ -1136,7 +1219,7 @@ function game_cosmetic_preview_type(array $item): string
         'numbers' => 'numbers', 'walls' => 'walls', 'path' => 'path',
         'crowns' => 'crowns', 'tracks' => 'tracks', 'pieces' => 'pieces',
         'tokens' => 'tokens', 'discs' => 'discs', 'cards' => 'cards',
-        'marks' => 'marks', 'keyboard' => 'keyboard',
+        'marks' => 'marks', 'keyboard' => 'keyboard', 'flags' => 'flags',
         default => 'board',
     };
 }

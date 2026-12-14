@@ -265,6 +265,13 @@ function store_global_cosmetic_catalog(): array
             'is_active' => false, 'earned_only' => true,
             'reward_hint' => 'Sudoku-Boss besiegen',
         ],
+        'title_minesweeper_boss' => [
+            'key' => 'title_minesweeper_boss', 'kind' => 'cosmetic', 'slot' => 'title',
+            'name' => 'Minen-Boss', 'description' => 'Belohnung für das Boss-Feld in unter 10 Minuten.',
+            'price' => 1500, 'min_level' => 1, 'title_text' => 'Minen-Boss', 'icon' => '💣',
+            'is_active' => false, 'earned_only' => true,
+            'reward_hint' => 'Boss-Meister: Minesweeper',
+        ],
         'frame_flappy_boss' => [
             'key' => 'frame_flappy_boss', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
             'name' => 'Röhren-Pilot', 'description' => 'Belohnung für den Sieg im Flattervogel-Boss.',
@@ -846,7 +853,7 @@ function store_game_item_key(array $game, bool $boss = false): string
  */
 function store_game_supports_boss(array $game): bool
 {
-    return in_array((string)($game['game_key'] ?? ''), ['sudoku', 'flappy', 'stack', 'snake'], true);
+    return in_array((string)($game['game_key'] ?? ''), ['sudoku', 'flappy', 'stack', 'snake', 'minesweeper'], true);
 }
 
 /** Shop-Item aus einem games-Datensatz bauen. */

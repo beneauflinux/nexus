@@ -27,6 +27,7 @@ if ($user) {
            FROM game_scores gs JOIN games g ON g.id = gs.game_id
           WHERE gs.user_id = ? AND (g.game_key <> "sudoku" OR gs.assisted = 0)
             AND (g.game_key <> "snake" OR gs.variant = "original")
+            AND (g.game_key <> "minesweeper" OR gs.won = 1)
           GROUP BY g.id',
         [$user['id']]
     )->fetchAll();
@@ -202,7 +203,7 @@ page_header([
             <?php foreach ($games as $g):
                 $best = $myBests[$g['id']] ?? null;
                 $bestText = $best ? (is_string($best['value']) ? $best['value'] : nf($best['value'])) : null;
-                if ($best && $g['game_key'] === 'sudoku') $bestText = format_time((int)$best['value']);
+                if ($best && in_array($g['game_key'], ['sudoku', 'minesweeper'], true)) $bestText = format_time((int)$best['value']);
                 $haystack = mb_strtolower($g['name'] . ' ' . $g['description'] . ' ' . $g['category']);
             ?>
             <div class="game-slot" data-cat="<?= e($g['category']) ?>" data-search="<?= e($haystack) ?>"

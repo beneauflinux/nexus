@@ -212,6 +212,8 @@ if ($board === 'week') {
     // Snake hält Original und Extra getrennt, damit die Extra-Superfoods
     // die klassische Bestenliste nicht verändern.
     $variantFilter = $game['game_key'] === 'snake' ? ' AND gs.variant = ?' : '';
+    // Minesweeper sortiert nach Zeit: Niederlagen dürfen keine Bestzeit stellen.
+    $winFilter = $game['game_key'] === 'minesweeper' ? ' AND gs.won = 1' : '';
 
     $params = [$game['id']];
     if ($diffFilter !== '') $params[] = $difficulty;
@@ -224,7 +226,7 @@ if ($board === 'week') {
            FROM game_scores gs
            JOIN users u ON u.id = gs.user_id
       LEFT JOIN user_stats s ON s.user_id = u.id
-          WHERE gs.game_id = ? $diffFilter $variantFilter $assistFilter
+          WHERE gs.game_id = ? $diffFilter $variantFilter $assistFilter $winFilter
           GROUP BY u.id, u.username, u.avatar, s.level
           ORDER BY best " . ($game['score_direction'] === 'asc' ? 'ASC' : 'DESC') . ", u.username
           LIMIT 100",
@@ -236,7 +238,7 @@ if ($board === 'week') {
         $myParams = array_merge([$user['id'], $game['id']], $diffFilter !== '' ? [$difficulty] : []);
         if ($variantFilter !== '') $myParams[] = $variant;
         $myVal = db_val(
-            "SELECT $agg FROM game_scores gs WHERE gs.user_id = ? AND gs.game_id = ? $diffFilter $variantFilter $assistFilter",
+            "SELECT $agg FROM game_scores gs WHERE gs.user_id = ? AND gs.game_id = ? $diffFilter $variantFilter $assistFilter $winFilter",
             $myParams
         );
         if ($myVal !== null) {
@@ -245,7 +247,7 @@ if ($board === 'week') {
             if ($variantFilter !== '') $betterParams[] = $variant;
             $countBetter = (int)db_val(
                 "SELECT COUNT(DISTINCT gs.user_id) FROM game_scores gs
-                  WHERE gs.game_id = ? AND gs.score_value $cmp ? AND gs.user_id != ? $diffFilter $variantFilter $assistFilter",
+                  WHERE gs.game_id = ? AND gs.score_value $cmp ? AND gs.user_id != ? $diffFilter $variantFilter $assistFilter $winFilter",
                 $betterParams
             );
             $ownRank = $countBetter + 1;
@@ -342,7 +344,7 @@ if ($board === 'global' || $board === 'friends') {
 }
 
 $fmtValue = function ($val) use ($board, $game) {
-    if ($board === 'game' && $game && $game['game_key'] === 'sudoku') return format_time((int)$val);
+    if ($board === 'game' && $game && in_array($game['game_key'], ['sudoku', 'minesweeper'], true)) return format_time((int)$val);
     return nf($val);
 };
 

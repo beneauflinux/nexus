@@ -1,0 +1,389 @@
+/* NEXUS Arcade – Minesweeper */
+
+.gp-minesweeper .ms-sub {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+/* Einstellungen neben dem Looks-Link: Popover, kein Seitenwechsel. */
+.gp-minesweeper .ms-settings {
+  position: relative;
+}
+
+.gp-minesweeper .ms-settings-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: min(320px, calc(100vw - 28px));
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4);
+}
+
+.gp-minesweeper .ms-settings-title {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.gp-minesweeper .ms-setting-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.gp-minesweeper .ms-setting-option + .ms-setting-option {
+  margin-top: 4px;
+}
+
+.gp-minesweeper .ms-setting-option:hover {
+  background: var(--surface-3);
+}
+
+.gp-minesweeper .ms-setting-option:has(input:checked) {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.gp-minesweeper .ms-setting-option input {
+  flex: 0 0 auto;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+
+.gp-minesweeper .ms-setting-text {
+  display: grid;
+  gap: 2px;
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.gp-minesweeper .ms-setting-text strong {
+  color: var(--text);
+}
+
+.gp-minesweeper .ms-setting-text small {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+.gp-minesweeper .ms-settings-hint {
+  margin: 8px 2px 0;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+/* hidden muss auch gegen .btn und die Flex-Liste gewinnen. */
+.gp-minesweeper .ms-toolbar [hidden],
+.gp-minesweeper .ms-help-list li[hidden] {
+  display: none;
+}
+
+.gp-minesweeper .ms-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.gp-minesweeper .ms-toolbar .btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.gp-minesweeper .ms-boss-goal {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.gp-minesweeper .ms-boss-goal strong {
+  color: var(--text);
+}
+
+.gp-minesweeper .ms-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 18px;
+  align-items: start;
+}
+
+.gp-minesweeper .ms-panel {
+  min-width: 0;
+}
+
+.gp-minesweeper .ms-board-wrap {
+  overflow: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+.gp-minesweeper .ms-board {
+  display: grid;
+  grid-template-columns: repeat(var(--ms-cols, 9), minmax(22px, 1fr));
+  gap: 2px;
+  width: 100%;
+  max-width: calc(var(--ms-cols, 9) * 46px);
+  margin: 0 auto;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+  touch-action: manipulation;
+}
+
+.gp-minesweeper .ms-board.ms-boss {
+  grid-template-columns: repeat(var(--ms-cols, 30), minmax(24px, 1fr));
+}
+
+.gp-minesweeper .ms-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  min-height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface-3);
+  color: var(--text);
+  font: inherit;
+  font-size: clamp(11px, 2.2vw, 18px);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: background 0.08s ease, border-color 0.08s ease, transform 0.08s ease;
+}
+
+.gp-minesweeper .ms-cell:hover {
+  border-color: var(--border-strong);
+  filter: brightness(1.08);
+}
+
+.gp-minesweeper .ms-cell:active {
+  transform: scale(0.96);
+}
+
+.gp-minesweeper .ms-cell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  z-index: 1;
+}
+
+.gp-minesweeper .ms-cell.open {
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--border) 55%, transparent);
+  cursor: default;
+  transform: none;
+}
+
+.gp-minesweeper .ms-cell.open:hover {
+  filter: none;
+}
+
+.gp-minesweeper .ms-cell.n1 { --n-color: #60a5fa; }
+.gp-minesweeper .ms-cell.n2 { --n-color: #34d399; }
+.gp-minesweeper .ms-cell.n3 { --n-color: #f87171; }
+.gp-minesweeper .ms-cell.n4 { --n-color: #a78bfa; }
+.gp-minesweeper .ms-cell.n5 { --n-color: #fbbf24; }
+.gp-minesweeper .ms-cell.n6 { --n-color: #22d3ee; }
+.gp-minesweeper .ms-cell.n7 { --n-color: #f472b6; }
+.gp-minesweeper .ms-cell.n8 { --n-color: #e5e7eb; }
+
+.gp-minesweeper .ms-cell.n1,
+.gp-minesweeper .ms-cell.n2,
+.gp-minesweeper .ms-cell.n3,
+.gp-minesweeper .ms-cell.n4,
+.gp-minesweeper .ms-cell.n5,
+.gp-minesweeper .ms-cell.n6,
+.gp-minesweeper .ms-cell.n7,
+.gp-minesweeper .ms-cell.n8 {
+  color: var(--look-number, var(--n-color, var(--text)));
+}
+
+.gp-minesweeper .ms-cell.flag::before {
+  content: "";
+  position: absolute;
+  left: calc(50% - 5px);
+  top: 22%;
+  width: 2px;
+  height: 56%;
+  border-radius: 1px;
+  background: var(--look-flag-pole, #7f1d1d);
+}
+
+.gp-minesweeper .ms-cell.flag::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 4px);
+  top: 22%;
+  width: 13px;
+  height: 9px;
+  background: var(--look-flag, #f87171);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.gp-minesweeper .ms-cell.mine::before {
+  content: "";
+  position: absolute;
+  width: 58%;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--look-mine, #f87171);
+  transform: rotate(45deg);
+  box-shadow: 0 0 0 0 transparent;
+}
+
+.gp-minesweeper .ms-cell.mine::after {
+  content: "";
+  position: absolute;
+  width: 52%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255, 255, 255, 0.55) 0 12%, transparent 13%),
+    var(--look-mine, #f87171);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--look-mine, #f87171) 55%, #000);
+}
+
+.gp-minesweeper .ms-cell.mine-hit {
+  background: color-mix(in srgb, #ef4444 30%, var(--surface));
+  border-color: #ef4444;
+  animation: ms-hit 0.35s ease;
+}
+
+.gp-minesweeper .ms-cell.wrong-flag {
+  outline: 2px solid #ef4444;
+  outline-offset: -2px;
+  color: #fecaca;
+}
+
+.gp-minesweeper .ms-cell.wrong-flag::before,
+.gp-minesweeper .ms-cell.wrong-flag::after {
+  opacity: 0.35;
+}
+
+@keyframes ms-hit {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+.gp-minesweeper .ms-status {
+  min-height: 1.4em;
+  margin: 10px 0 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.gp-minesweeper .ms-help {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.gp-minesweeper .ms-help-title {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+
+.gp-minesweeper .ms-help-list {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.gp-minesweeper .ms-help-list li {
+  display: flex;
+  gap: 8px;
+}
+
+.gp-minesweeper .ms-help-list li::before {
+  content: "▸";
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+
+.gp-minesweeper .ms-help-list strong {
+  color: var(--text);
+}
+
+.gp-minesweeper .ms-tip {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+@media (max-width: 900px) {
+  .gp-minesweeper .ms-layout {
+    grid-template-columns: 1fr;
+  }
+  .gp-minesweeper .ms-help {
+    order: 2;
+  }
+}
+
+@media (max-width: 640px) {
+  .gp-minesweeper .ms-toolbar {
+    gap: 6px;
+  }
+  /* Das Popover hängt am ganzen Looks-Balken, sonst ragt es links heraus. */
+  .gp-minesweeper .ms-settings {
+    position: static;
+  }
+  .gp-minesweeper .ms-board {
+    gap: 1px;
+    padding: 4px;
+    border-radius: 8px;
+    grid-template-columns: repeat(var(--ms-cols, 9), minmax(20px, 1fr));
+  }
+  .gp-minesweeper .ms-board.ms-boss {
+    grid-template-columns: repeat(var(--ms-cols, 30), minmax(24px, 1fr));
+  }
+  .gp-minesweeper .ms-cell {
+    min-height: 20px;
+    border-radius: 2px;
+    font-size: clamp(10px, 3vw, 14px);
+  }
+  .gp-minesweeper .ms-cell.flag::after {
+    width: 10px;
+    height: 7px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gp-minesweeper .ms-cell,
+  .gp-minesweeper .ms-cell.mine-hit {
+    transition: none;
+    animation: none;
+  }
+}

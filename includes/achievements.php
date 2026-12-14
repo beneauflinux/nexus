@@ -166,6 +166,18 @@ function eval_achievement_condition(PDO $pdo, int $userId, string $type, int $va
                           [$userId, $key, $bit]);
         return $n >= $value;
     }
+    // Siege auf allen drei normalen Stufen; Boss zählt bewusst nicht mit.
+    if (str_starts_with($type, 'difficultyall:')) {
+        $key = substr($type, strlen('difficultyall:'));
+        if ($key === '') return false;
+        $n = (int)db_val(
+            'SELECT COUNT(DISTINCT gs.difficulty) FROM game_scores gs JOIN games g ON g.id = gs.game_id
+              WHERE gs.user_id = ? AND g.game_key = ? AND gs.won = 1
+                AND gs.difficulty IN ("easy", "medium", "hard")',
+            [$userId, $key]
+        );
+        return $n >= $value;
+    }
     if (str_starts_with($type, 'gamecount_hard:')) {
         $key = substr($type, strlen('gamecount_hard:'));
         $n = (int)db_val('SELECT COUNT(*) FROM game_scores gs JOIN games g ON g.id = gs.game_id
@@ -229,6 +241,7 @@ function achievement_reward_items(): array
         'boss_flappy' => 'frame_flappy_boss',
         'boss_stack'  => 'frame_stack_boss',
         'boss_snake'  => 'effect_snake_boss',
+        'boss_minesweeper_elite' => 'title_minesweeper_boss',
         'boss_all'    => 'title_boss',
     ];
 }
@@ -327,7 +340,7 @@ function achievement_game_key(string $conditionType): ?string
         $parts = explode(':', substr($conditionType, strlen('variantmax:')), 2);
         return $parts[0] !== '' ? $parts[0] : null;
     }
-    foreach (['gameplays:', 'gamecount_hard:', 'gamecount:', 'gamemaxscore:', 'sumscore:', 'auxmax:', 'boss:', 'bossmax:'] as $prefix) {
+    foreach (['gameplays:', 'gamecount_hard:', 'gamecount:', 'difficultyall:', 'gamemaxscore:', 'sumscore:', 'auxmax:', 'boss:', 'bossmax:'] as $prefix) {
         if (str_starts_with($conditionType, $prefix)) {
             $key = substr($conditionType, strlen($prefix));
             return $key !== '' ? $key : null;
