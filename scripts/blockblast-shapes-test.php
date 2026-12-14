@@ -81,7 +81,7 @@ function bbtest_connected(array $cells): bool
     }
     $first = $cells[0];
     $queue = [$first];
-    $seen[$first[0] . ':' . $first[1]] = true;
+    $seen = [$first[0] . ':' . $first[1] => true];
     while ($queue) {
         [$r, $c] = array_shift($queue);
         foreach ([[1, 0], [-1, 0], [0, 1], [0, -1]] as [$dr, $dc]) {
@@ -137,6 +137,15 @@ foreach ($families as $label => $base) {
     $hits = array_values(array_filter($rotations, static fn(string $key): bool => in_array($key, $keys, true)));
     bbtest_check($label, count($rotations) === 4 && count($hits) === 4, count($hits) . ' von ' . count($rotations));
 }
+
+$smallWeight = 0;
+foreach (range(9, 12) as $i) $smallWeight += $shapes[$i]['w'];
+$totalWeight = array_sum(array_column($shapes, 'w'));
+bbtest_check(
+    'Kleines L mindestens so oft wie vor den neuen Formen',
+    $smallWeight * 70 >= 12 * $totalWeight,
+    sprintf('%d/%d = %.2f %%, alt 12/70 = %.2f %%', $smallWeight, $totalWeight, 100 * $smallWeight / $totalWeight, 100 * 12 / 70)
+);
 
 $rng = 20261214;
 $seen = [];
