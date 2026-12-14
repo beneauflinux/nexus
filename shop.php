@@ -820,7 +820,7 @@ page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
     <?php endif; ?>
 
     <?php if ($tab === 'style' && $allEarnedCosmetics): ?>
-    <section class="shop-rewards" aria-labelledby="shop-rewards-title">
+    <section class="shop-rewards" id="shop-rewards" aria-labelledby="shop-rewards-title">
       <div class="shop-reward-heading">
         <div>
           <h2 id="shop-rewards-title">Verdiente Belohnungen <span>Nicht im Verkauf</span></h2>
