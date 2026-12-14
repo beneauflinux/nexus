@@ -17,6 +17,10 @@
  * z0..z1); geschnitten wird immer nur auf der Achse, auf der der Block läuft.
  */
 
+/** Obergrenze der Stack-Rundenbelohnung (Punkte/XP). */
+const STACK_MAX_POINTS = 200;
+const STACK_MAX_XP = 100;
+
 require_once __DIR__ . '/game2048.php'; // rng2048_next (mulberry32)
 
 /**

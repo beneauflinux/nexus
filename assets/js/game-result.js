@@ -99,12 +99,16 @@
         maximumFractionDigits: 2,
       });
     };
+    const stackCap = awarded.stack_cap && typeof awarded.stack_cap === 'object' ? awarded.stack_cap : null;
+    const stackPointsCapped = !!stackCap && Number(stackCap.full_points) > Number(stackCap.credited_points);
+    const stackXpCapped = !!stackCap && Number(stackCap.full_xp) > Number(stackCap.credited_xp);
 
     if (structuredPersonal) {
       html += '<br>Rekord' + difficulty + ': ' + number(record.score) + ' ' + unit(record.score)
         + ' statt ' + number(record.previous_best)
         + ' · ×' + multiplier(record.multiplier)
-        + ' (' + number(record.record_points) + ' statt ' + number(record.base_points) + ' Punkte)';
+        + ' (' + number(record.record_points) + ' statt ' + number(record.base_points) + ' Punkte'
+        + (stackPointsCapped ? ', nominal' : '') + ')';
     } else if (awarded.personal_best) {
       html += '<br>Neuer persönlicher Rekord!';
     }
@@ -112,6 +116,17 @@
       html += '<br>Allzeit-Rekord' + difficulty + ': +' + number(record.world_bonus)
         + ' Punkte (bisher ' + number(record.world_previous_best) + ' '
         + unit(record.world_previous_best) + ')';
+    }
+    if (stackCap && (stackPointsCapped || stackXpCapped)) {
+      let stackText = '<br>Stack-Deckel: ';
+      if (stackPointsCapped) {
+        stackText += number(stackCap.full_points) + ' → ' + number(stackCap.credited_points) + ' Punkte.';
+      }
+      if (stackXpCapped) {
+        stackText += (stackPointsCapped ? ' ' : '') + 'XP ' + number(stackCap.full_xp)
+          + ' → ' + number(stackCap.credited_xp) + '.';
+      }
+      html += stackText;
     }
     const cap = awarded.daily_cap;
     if (cap && cap.free_pass) {

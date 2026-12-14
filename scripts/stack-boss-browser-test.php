@@ -9,7 +9,8 @@ declare(strict_types=1);
  *   - die volle Startbreite der neuen Plattform,
  *   - die zweite Extra-Chance nach 60 Blöcken,
  *   - dieselbe Chance nach dem Rundenende „Turm zu schmal“,
- *   - die serverseitige Wertung einer fortgesetzten Runde (Blöcke, Chance).
+ *   - die serverseitige Wertung einer fortgesetzten Runde (Blöcke, Chance),
+ *   - einen normalen Hard-Rekordlauf mit sichtbarem Stack-Deckel im Hub.
  *
  * Der Test braucht den Testserver mit NEXUS_E2E=1 für den schreibgeschützten
  * Zustands-Hook. Die Tipps laufen über echte pointerdown-Ereignisse; die
@@ -62,9 +63,10 @@ function sbb_perfect_drops(
     int $toLevel,
     array $fp,
     int $side,
-    int $startFrame
+    int $startFrame,
+    string $difficulty = 'boss'
 ): array {
-    $cfg = stack_config('boss');
+    $cfg = stack_config($difficulty);
     $drops = [];
     $frame = $startFrame;
     $streak = 0;
@@ -631,6 +633,128 @@ JS;
         && !str_contains((string)$reuseEnd['hub'], 'Weiter bei')
         && !in_array('Weiter bei 25', (array)($reuseEnd['actions'] ?? []), true),
         json_encode($reuseEnd, JSON_UNESCAPED_UNICODE));
+
+    // Normaler Hard-Lauf mit einem alten Bestwert: Der Rekordbonus ist
+    // nominal 400, die Endabrechnung bleibt bei 200/100. Der Ergebnis-Hub
+    // muss den Stack-Deckel sichtbar machen.
+    dbq(
+        'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, assisted, created_at)
+         VALUES (?, ?, "hard", 1, 0, NOW())',
+        [$userId, (int)$game['id']]
+    );
+    $cdp->navigate($baseUrl . '/games/stack/', '/games/stack/');
+    $normalReady = chrome_test_wait(
+        $cdp,
+        '(function(){return !!window.__stackE2E && !!document.getElementById("stack-start")'
+        . ' && !!document.querySelector("#stack-diff .diff-btn[data-diff=hard]");})()',
+        15,
+        'Normale Stack-Seite'
+    );
+    sbb_check('Normale Stack-Seite ist bereit', $normalReady);
+    $cdp->evaluate('(function(){var b=document.querySelector("#stack-diff .diff-btn[data-diff=hard]"); if(b) b.click(); return true;})()');
+    $hardSelected = chrome_test_wait(
+        $cdp,
+        '(function(){return !!window.__stackE2E && window.__stackE2E.state().difficulty === "hard";})()',
+        5,
+        'Normale Schwere'
+    );
+    sbb_check('Normale Schwere ist ausgewählt', $hardSelected);
+
+    $beforeNormalId = (int)db_val('SELECT COALESCE(MAX(id), 0) FROM game_sessions WHERE user_id = ?', [$userId]);
+    $cdp->evaluate('document.getElementById("stack-start").click(); "ok"');
+    $normalSession = null;
+    $normalDeadline = microtime(true) + 15;
+    while (microtime(true) < $normalDeadline) {
+        $normalSession = db_row(
+            'SELECT id, difficulty, state_json, started_at FROM game_sessions
+              WHERE user_id = ? AND id > ? ORDER BY id DESC LIMIT 1',
+            [$userId, $beforeNormalId]
+        );
+        if ($normalSession && ($normalSession['difficulty'] ?? '') === 'hard') break;
+        usleep(200000);
+    }
+    sbb_check('Normale Hard-Session startet',
+        $normalSession !== null && (string)($normalSession['difficulty'] ?? '') === 'hard');
+    if (!$normalSession) throw new RuntimeException('Normale Hard-Session fehlt.');
+    $normalRunning = chrome_test_wait(
+        $cdp,
+        '(function(){return !!window.__stackE2E && window.__stackE2E.state().phase === "running";})()',
+        15,
+        'Normaler Lauf'
+    );
+    if (!$normalRunning) throw new RuntimeException('Normaler Lauf startet nicht.');
+
+    $normalState = json_decode((string)$normalSession['state_json'], true) ?: [];
+    $normalSeed = (int)($normalState['seed'] ?? 0);
+    $rafReady = $cdp->evaluate(
+        '(function(){return {raf: Array.isArray(window.__stackRaf)?window.__stackRaf.length:null,'
+        . ' pump: window.__stackPumpCount, req: String(window.requestAnimationFrame).slice(0,80)};})()'
+    );
+    sbb_check('Normale Seite nutzt den Frame-Treiber',
+        is_array($rafReady)
+        && is_int($rafReady['raf'] ?? null) && (int)$rafReady['raf'] > 0
+        && str_contains((string)($rafReady['req'] ?? ''), '__stackRaf'),
+        json_encode($rafReady));
+    $hardBase = stack_config('hard');
+    $fpHard = stack_base_footprint($hardBase);
+    $rngHard = $normalSeed & 0xFFFFFFFF;
+    $hardSide = rng2048_next($rngHard) < 0.5 ? 1 : -1;
+    $normalDrops = sbb_perfect_drops(1, 26, $fpHard, $hardSide, 0, 'hard');
+    $normalPerfect = $cdp->evaluate('window.__stackPlay(' . json_encode($normalDrops['drops']) . ')');
+    sbb_check('Normale Runde erreicht 26 perfekte Blöcke',
+        is_array($normalPerfect) && (int)($normalPerfect['state']['score'] ?? 0) === 26,
+        json_encode($normalPerfect));
+
+    $normalLast = (int)end($normalDrops['drops']);
+    $normalMiss = $normalLast + 4;
+    $normalFrames = $normalMiss + 1;
+    $normalMinSeconds = max(3, (int)ceil($normalFrames / max(1, (int)$hardBase['fps'])) - 5 + 1);
+    $normalStartedTs = strtotime((string)($normalSession['started_at'] ?? ''));
+    $normalWait = $normalStartedTs > 0 ? $normalStartedTs + $normalMinSeconds - time() : 0;
+    if ($normalWait > 0) sleep($normalWait);
+    $normalEnd = $cdp->evaluate('window.__stackDropAt(' . $normalMiss . ')');
+    sbb_check('Normale Runde endet mit einem Fehlwurf bei 26 Blöcken',
+        is_array($normalEnd)
+        && (int)($normalEnd['state']['score'] ?? 0) === 26
+        && ($normalEnd['state']['endReason'] ?? '') === 'miss',
+        json_encode($normalEnd));
+
+    $normalHub = chrome_test_wait(
+        $cdp,
+        '(function(){var r=document.querySelector(".result-hub-reward");'
+        . ' return !!r && r.innerText.indexOf("Stack-Deckel") !== -1;})()',
+        20,
+        'Deckel-Anzeige'
+    );
+    sbb_check('Gedeckelter Rekordlauf zeigt den Stack-Deckel', $normalHub);
+    $normalScore = db_row(
+        'SELECT difficulty, points_earned, xp_earned, detail
+           FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+        [$userId, (int)$game['id']]
+    );
+    $normalDetail = json_decode((string)($normalScore['detail'] ?? ''), true);
+    $normalFull = (int)($normalDetail['stack_cap']['full_points'] ?? 0);
+    $normalReward = $cdp->evaluate(
+        '(function(){var r=document.querySelector(".result-hub-reward");'
+        . ' return r?r.innerText.replace(/\\s+/g," ").trim():null;})()'
+    );
+    sbb_check('Deckel-Anzeige nennt ' . $normalFull . ' → 200 Punkte',
+        is_string($normalReward) && $normalFull > 200
+        && str_contains($normalReward, 'Stack-Deckel: ' . $normalFull . ' → 200 Punkte'),
+        (string)$normalReward);
+    sbb_check('Rekordzeile ist als nominal markiert',
+        is_string($normalReward) && str_contains($normalReward, '(400 statt 200 Punkte, nominal)'),
+        (string)$normalReward);
+    sbb_check('Gedeckelter Rekordlauf speichert 200/100',
+        $normalScore !== null
+        && (string)($normalScore['difficulty'] ?? '') === 'hard'
+        && (int)($normalScore['points_earned'] ?? 0) === 200
+        && (int)($normalScore['xp_earned'] ?? 0) === 100,
+        json_encode($normalScore));
+    sbb_check('Gedeckelter Rekordlauf speichert 400 als Nominalwert',
+        $normalFull > 200
+        && (int)($normalDetail['stack_cap']['credited_points'] ?? 0) === 200,
+        json_encode($normalDetail['stack_cap'] ?? null));
 } catch (Throwable $e) {
     sbb_check('Stack-Boss-Browser-Test ohne Ausnahme', false, $e->getMessage());
 } finally {
