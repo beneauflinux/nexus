@@ -21,4 +21,4 @@ INSERT IGNORE INTO achievements
 VALUES
   ('boss_sudoku', 'Boss: Sudoku',       'Bezwinge den Boss-Modus von Sudoku.',       '👹', 'boss:sudoku', 1, 150, 150, 81),
   ('boss_flappy', 'Boss: Flattervogel', 'Meistere den Boss-Modus von Flattervogel.', '👹', 'boss:flappy', 1, 150, 150, 82),
-  ('boss_stack',  'Boss: Stack Tower',  'Bezwinge den Boss-Modus von Stack Tower.',  '👹', 'boss:stack',  1, 150, 150, 83);
+  ('boss_stack',  'Boss: Stack Tower',  'Bezwinge den Boss-Modus von Stack Tower.',  '👹', 'boss:stack',  1,  10,  10, 83);

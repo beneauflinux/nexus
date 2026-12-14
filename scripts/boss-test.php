@@ -368,6 +368,39 @@ try {
     $_SESSION['csrf_token'] = $csrf = bin2hex(random_bytes(32));
     $_SERVER['HTTP_X_CSRF_TOKEN'] = $csrf;
 
+    // Frisches Konto: Der erste 26-Block-Sieg ist der erste Boss-Sieg
+    // überhaupt. Die Summe aus Runde und Erfolgen muss unter 1.000 bleiben.
+    dbq('UPDATE user_stats SET level = 5, total_xp = ? WHERE user_id = ?', [xp_for_level(5), $userId]);
+    $firstWinSeed = 7;
+    $firstWinDrops = boss_stack_drops($firstWinSeed, 26, 'boss');
+    $firstWinToken = start_game_session('stack', 'boss', ['seed' => $firstWinSeed]);
+    dbq('UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL 120 SECOND) WHERE token = ?', [$firstWinToken]);
+    $firstWinResponse = evaluate_and_award($firstWinToken, ['drops' => $firstWinDrops]);
+    $firstWinKeys = dbq(
+        'SELECT a.ach_key FROM user_achievements ua
+           JOIN achievements a ON a.id = ua.achievement_id
+          WHERE ua.user_id = ?',
+        [$userId]
+    )->fetchAll(PDO::FETCH_COLUMN);
+    $firstWinPoints = (int)($firstWinResponse['points'] ?? 0);
+    $firstWinXp = (int)($firstWinResponse['xp'] ?? 0);
+    foreach ($firstWinKeys as $firstWinKey) {
+        $firstWinReward = db_row('SELECT points_reward, xp_reward FROM achievements WHERE ach_key = ?', [$firstWinKey]);
+        $firstWinPoints += (int)($firstWinReward['points_reward'] ?? 0);
+        $firstWinXp += (int)($firstWinReward['xp_reward'] ?? 0);
+    }
+    boss_check('Erster 26-Block-Boss-Sieg zählt first_game und first_win mit',
+        in_array('first_game', $firstWinKeys, true) && in_array('first_win', $firstWinKeys, true),
+        implode(', ', $firstWinKeys));
+    boss_check('Erster 26-Block-Boss-Sieg bleibt unter 1.000 Punkten (' . $firstWinPoints . ' gesamt)',
+        $firstWinPoints < 1000,
+        'Summe ' . $firstWinPoints . ' aus ' . implode(', ', $firstWinKeys));
+    boss_check('Erster 26-Block-Boss-Sieg bleibt unter 1.000 XP (' . $firstWinXp . ' gesamt)',
+        $firstWinXp < 1000,
+        'XP ' . $firstWinXp);
+    boss_check('Stack-Boss: Erfolg boss_stack ist freigeschaltet',
+        in_array('boss_stack', $firstWinKeys, true));
+
     // Stack: echte Session, echte Freischaltung und eine Endlosrunde bis zur
     // 100er-Meistermarke – zugleich der Nachweis, dass die Runde nicht bei 20 endet.
     $stackSeed = 1;
@@ -387,10 +420,27 @@ try {
         && (int)($stackRow['detail_decoded']['boss_elite'] ?? 0) === 100);
     boss_check('Stack-Boss: kein record-Multiplier', !isset($stackResponse['record']));
     $stackAchievements = array_column((array)($stackResponse['achievements'] ?? []), 'key');
-    boss_check('Stack-Boss: Erfolg boss_stack wird freigeschaltet',
-        in_array('boss_stack', $stackAchievements, true));
     boss_check('Stack-Boss: 100er-Erfolg wird in derselben Runde freigeschaltet',
         in_array('boss100_stack', $stackAchievements, true));
+
+    $bossStackReward = db_row('SELECT points_reward, xp_reward FROM achievements WHERE ach_key = "boss_stack"');
+    boss_check('Stack-Boss: Erfolg boss_stack gibt 10 Punkte und 10 XP',
+        (int)($bossStackReward['points_reward'] ?? 0) === 10
+        && (int)($bossStackReward['xp_reward'] ?? 0) === 10,
+        json_encode($bossStackReward));
+
+    // Der einheitliche Deckel gilt auch für normale Stufen. 26 perfekte
+    // Schwer-Blöcke ergeben vor dem Deckel 325 Punkte.
+    $hardSeed = 1;
+    $hardDrops = boss_stack_drops($hardSeed, 26, 'hard');
+    $hardToken = start_game_session('stack', 'hard', ['seed' => $hardSeed]);
+    $hardSession = db_row('SELECT * FROM game_sessions WHERE token = ?', [$hardToken]);
+    $hardScore = score_stack($hardSession, ['drops' => $hardDrops], 120);
+    boss_check('Stack-Schwer: 26 perfekte Blöcke geben 200 Punkte und 100 XP',
+        (int)($hardScore['points'] ?? 0) === 200
+        && (int)($hardScore['xp'] ?? 0) === 100,
+        'points=' . ($hardScore['points'] ?? '?') . ' xp=' . ($hardScore['xp'] ?? '?'));
+    dbq('DELETE FROM game_sessions WHERE token = ?', [$hardToken]);
 
     // Derselbe 100-Block-Lauf, aber mit ganzen Bewegungszyklen Pause pro
     // Block: Er liegt über dem alten 16.200-Frame-Limit und muss trotzdem

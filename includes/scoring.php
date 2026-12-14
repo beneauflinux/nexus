@@ -313,6 +313,9 @@ function evaluate_and_award(string $token, array $result): array
                 json_error('Unbekanntes Spiel.');
         }
 
+        // Die Stack-Obergrenze von 200 gilt nur für die Basis aus
+        // score_stack(). Rekord- und Daily-Boni sind separate Belohnungen
+        // für normale Runden; der Boss erhält sie nicht.
         // Der Helper ist der einzige Eigentümer der Scope-Liste. Boss bleibt
         // vollständig außerhalb; andere Spiele werden unverändert zurückgegeben.
         if ($session['difficulty'] !== 'boss') {
@@ -2341,9 +2344,11 @@ function score_stack(array $session, array $result, int $serverDuration): array
     // Leicht bringt 80 %, Schwer 125 %, Boss 150 % – sonst wäre eine leichtere
     // Stufe für Punkte immer die schlechtere Wahl.
     $points = (int)round(($blocks * 6 + $perfect * 4) * stack_points_factor($difficulty));
-    // Boss-Runden laufen endlos und erreichen den Deckel früh. Der eigene
-    // Deckel hält die Belohnung bei 200 Punkten (100 XP) statt 300 (150 XP).
-    $points = max(0, min($isBoss ? 200 : 300, $points));
+    // Alle Stack-Stufen deckeln die Basis bei 200 Punkten (100 XP). So kann
+    // keine leichtere Stufe den Boss bei der Rundenwertung überholen; der
+    // Boss erreicht den Deckel durch den höheren Faktor am schnellsten.
+    // Rekord- und Daily-Boni kommen bei normalen Runden weiterhin obendrauf.
+    $points = max(0, min(200, $points));
 
     $grows     = (int)($replay['grows'] ?? 0);
     $maxStreak = (int)($replay['max_streak'] ?? 0);
