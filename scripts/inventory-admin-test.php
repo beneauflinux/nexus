@@ -4,8 +4,9 @@
  * ============================================================================
  * Prüft:
  *   - all: Gäste sehen das Inventar.
- *   - friends: Gäste und Nicht-Freunde sehen nur den Hinweis, Freunde das
- *     Inventar; Admins sehen es immer.
+ *   - friends: Gäste, Nicht-Freunde und offene Freundschaftsanfragen in beide
+ *     Richtungen sehen nur den Hinweis, Freunde das Inventar; Admins sehen es
+ *     immer.
  *   - Einstellung in settings.php speichern (Alle und Nur Freunde) inkl.
  *     CSRF-Schutz ohne und mit falschem Token.
  *   - Admin hinzufügen/entfernen (auch verdienter Artikel), Rückfrage vor dem
@@ -180,8 +181,10 @@ $adminName = 'inva_' . $suffix;
 $targetName = 'invt_' . $suffix;
 $friendName = 'invf_' . $suffix;
 $strangerName = 'invs_' . $suffix;
+$incomingName = 'invi_' . $suffix;
+$outgoingName = 'invo_' . $suffix;
 $createdIds = [];
-$createdNames = [$adminName, $targetName, $friendName, $strangerName];
+$createdNames = [$adminName, $targetName, $friendName, $strangerName, $incomingName, $outgoingName];
 
 register_shutdown_function(static function () use (&$createdIds, &$createdNames): void {
     try {
@@ -200,6 +203,10 @@ try {
     $createdIds[] = $friendId;
     $strangerId = inv_make_user($strangerName);
     $createdIds[] = $strangerId;
+    $incomingId = inv_make_user($incomingName);
+    $createdIds[] = $incomingId;
+    $outgoingId = inv_make_user($outgoingName);
+    $createdIds[] = $outgoingId;
 
     $adminUser = db_row('SELECT * FROM users WHERE id = ?', [$adminId]);
     $targetUser = db_row('SELECT * FROM users WHERE id = ?', [$targetId]);
@@ -216,6 +223,9 @@ try {
     dbq('INSERT INTO user_cosmetic_equipment (user_id, slot, item_key) VALUES (?, "avatar_frame", "frame_copper")', [$targetId]);
     dbq('UPDATE users SET avatar = "c7" WHERE id = ?', [$targetId]);
     dbq('INSERT INTO friendships (user_id_a, user_id_b, status, created_at, responded_at) VALUES (?, ?, "accepted", NOW(), NOW())', [$targetId, $friendId]);
+    // Offene Anfragen in beide Richtungen: Sender und Empfänger sind keine Freunde.
+    dbq('INSERT INTO friendships (user_id_a, user_id_b, status, created_at) VALUES (?, ?, "pending", NOW())', [$incomingId, $targetId]);
+    dbq('INSERT INTO friendships (user_id_a, user_id_b, status, created_at) VALUES (?, ?, "pending", NOW())', [$targetId, $outgoingId]);
 
     store_clear_cache();
     $snapshot = store_inventory_snapshot($targetId);
@@ -538,6 +548,23 @@ try {
     $strangerPage = $stranger->get('/profile.php?u=' . urlencode($targetName));
     inv_ok(str_contains($strangerPage['body'], 'zeigt das Kosmetik-Inventar nur Freunden'), 'Nicht-Freund sieht den Freunde-Hinweis');
     inv_ok(!str_contains($strangerPage['body'], 'Silber-Rahmen'), 'Nicht-Freund sieht keine Inventar-Artikel');
+
+    // Offene Freundschaftsanfragen in beide Richtungen zählen nicht als Freunde.
+    $incoming = new InvClient($base);
+    inv_ok($incoming->login($incomingName, INV_PASSWORD), 'Absender einer offenen Anfrage kann sich anmelden');
+    $incomingPage = $incoming->get('/profile.php?u=' . urlencode($targetName));
+    inv_ok(str_contains($incomingPage['body'], 'zeigt das Kosmetik-Inventar nur Freunden'),
+        'Offene eingehende Anfrage sieht den Freunde-Hinweis');
+    inv_ok(!str_contains($incomingPage['body'], 'Silber-Rahmen'),
+        'Offene eingehende Anfrage sieht keine Inventar-Artikel');
+
+    $outgoing = new InvClient($base);
+    inv_ok($outgoing->login($outgoingName, INV_PASSWORD), 'Empfänger einer offenen Anfrage kann sich anmelden');
+    $outgoingPage = $outgoing->get('/profile.php?u=' . urlencode($targetName));
+    inv_ok(str_contains($outgoingPage['body'], 'zeigt das Kosmetik-Inventar nur Freunden'),
+        'Offene ausgehende Anfrage sieht den Freunde-Hinweis');
+    inv_ok(!str_contains($outgoingPage['body'], 'Silber-Rahmen'),
+        'Offene ausgehende Anfrage sieht keine Inventar-Artikel');
 
     $adminPage = $admin->get('/profile.php?u=' . urlencode($targetName));
     inv_ok(str_contains($adminPage['body'], 'Admin: Inventar verwalten'), 'Admin sieht das Inventar trotz Freunde-Einstellung');
