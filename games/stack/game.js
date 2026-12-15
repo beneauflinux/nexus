@@ -107,7 +107,8 @@
     camBaseY: 0, camValid: false,   // Kamerahöhe der laufenden Runde
   };
 
-  // Nur auf dem Testserver: schreibgeschützter Zustand für den Browser-Test.
+  // Nur auf dem Testserver: Zustand und Zeichen-Schalter für den Browser-Test.
+  let drawEnabled = true;
   if (root.getAttribute('data-e2e') === '1') {
     window.__stackE2E = {
       state: function () {
@@ -118,6 +119,9 @@
           score: Math.max(0, S.level - 1), revives: S.revives.slice(),
           used25: S.used25, used60: S.used60, endReason: S.endReason,
         };
+      },
+      setDrawEnabled: function (on) {
+        drawEnabled = !!on;
       },
     };
   }
@@ -1135,7 +1139,7 @@
 
     if (S.flash > 0) S.flash--;
     if (S.growMsg > 0) S.growMsg--;
-    draw();
+    if (drawEnabled) draw();
   }
 
   // ---------------------------------------------------------------- Eingabe

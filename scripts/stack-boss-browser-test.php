@@ -10,10 +10,12 @@ declare(strict_types=1);
  *   - die zweite Extra-Chance nach 60 Blöcken,
  *   - dieselbe Chance nach dem Rundenende „Turm zu schmal“,
  *   - die serverseitige Wertung einer fortgesetzten Runde (Blöcke, Chance),
- *   - einen normalen Hard-Rekordlauf mit ungedeckelter Belohnung im Hub.
+ *   - einen normalen Hard-Rekordlauf mit ungedeckelter Belohnung im Hub,
+ *   - einen 1000-Block-Lauf, der im Client am Blocklimit endet und vom
+ *     Server vollständig verifiziert wird.
  *
- * Der Test braucht den Testserver mit NEXUS_E2E=1 für den schreibgeschützten
- * Zustands-Hook. Die Tipps laufen über echte pointerdown-Ereignisse; die
+ * Der Test braucht den Testserver mit NEXUS_E2E=1 für den Zustands- und
+ * Zeichen-Hook. Die Tipps laufen über echte pointerdown-Ereignisse; die
  * Animation wird über requestAnimationFrame schrittweise gesteuert.
  *
  * Aufruf:
@@ -342,6 +344,7 @@ JS;
         $state = json_decode((string)$session['state_json'], true) ?: [];
         $clientSeed = $cdp->evaluate('window.__stackE2E.state().seed');
         return [
+            'token' => (string)($session['token'] ?? ''),
             'seed' => (int)($state['seed'] ?? 0),
             'client_seed' => (int)$clientSeed,
             'started_at' => (string)($session['started_at'] ?? ''),
@@ -763,6 +766,138 @@ JS;
         json_encode($normalScore) . ' erwartet=' . $normalExpected . '/' . $normalExpectedXp);
     sbb_check('Rekordlauf speichert keinen Stack-Deckel',
         !isset($normalDetail['stack_cap']), json_encode($normalDetail['stack_cap'] ?? null));
+
+    // Sechster Lauf: Der Client spielt 1000 perfekte Boss-Blöcke und muss die
+    // Runde in genau dem Frame beenden, in dem das Blocklimit erreicht ist.
+    // Die Tipps gehen anschließend als echte Wertung an den Server.
+    $limitRun = $newBossRun('Sechster Lauf für das Blocklimit ist bereit');
+    $limitReadyAt = microtime(true);
+    sbb_check('Sechster Lauf nutzt den neuen Seed',
+        (int)$limitRun['client_seed'] === (int)$limitRun['seed']
+        && (int)$limitRun['seed'] !== (int)$run5['seed']);
+    $limitRng = (int)$limitRun['seed'] & 0xFFFFFFFF;
+    $limitSide = rng2048_next($limitRng) < 0.5 ? 1 : -1;
+    $limitPerfect = sbb_perfect_drops(1, 1000, $fpBase, $limitSide, 0, 'boss');
+    $limitTargets = array_values($limitPerfect['drops']);
+    sbb_check('Der 1000-Block-Lauf hat 1000 perfekte Tipps',
+        count($limitTargets) === 1000 && (int)end($limitTargets) < (int)$base['max_frames'],
+        'tipps=' . count($limitTargets) . ' letzter=' . (int)end($limitTargets));
+
+    // In kleinen Stücken pumpen, damit ein einzelner CDP-Aufruf nicht in den
+    // Socket-Timeout läuft. Jedes Stück prüft, dass die Runde weiterläuft.
+    $cdp->evaluate('window.__stackE2E.setDrawEnabled(false); "ok"');
+    $limitChunkState = null;
+    $limitChunksOk = true;
+    $limitExpected = 0;
+    foreach (array_chunk(array_slice($limitTargets, 0, 999), 10) as $chunk) {
+        $limitExpected += count($chunk);
+        $limitChunkState = $cdp->evaluate(
+            'window.__stackPlay(' . json_encode(array_values($chunk)) . ')'
+        );
+        if (!is_array($limitChunkState)
+            || (int)($limitChunkState['state']['score'] ?? -1) !== $limitExpected
+            || ($limitChunkState['state']['phase'] ?? '') !== 'running'
+            || !empty($limitChunkState['hub'])) {
+            $limitChunksOk = false;
+            break;
+        }
+    }
+    sbb_check('Client erreicht 999 Blöcke ohne vorzeitiges Rundenende',
+        $limitChunksOk && is_array($limitChunkState)
+        && (int)($limitChunkState['state']['score'] ?? 0) === 999
+        && ($limitChunkState['state']['phase'] ?? '') === 'running'
+        && (int)($limitChunkState['state']['perfect'] ?? 0) === 999
+        && empty($limitChunkState['state']['used25'])
+        && empty($limitChunkState['state']['used60']),
+        json_encode($limitChunkState, JSON_UNESCAPED_UNICODE));
+    if (!$limitChunksOk) {
+        throw new RuntimeException('1000-Block-Lauf endete vorzeitig: '
+            . json_encode($limitChunkState, JSON_UNESCAPED_UNICODE));
+    }
+
+    // Der Client wertet Runden erst ab 3 Sekunden; der Server vergleicht die
+    // Replay-Länge mit started_at. Die Wartezeit des Clients und die
+    // Serverdauer werden aus dem letzten Tipp abgeleitet.
+    $limitElapsed = microtime(true) - $limitReadyAt;
+    if ($limitElapsed < 3.5) {
+        usleep((int)ceil((3.5 - $limitElapsed) * 1000000));
+    }
+    $limitFrames = (int)end($limitTargets) + 1;
+    $limitMinSeconds = max(10, (int)ceil($limitFrames / max(1, (int)$base['fps'])) + 10);
+    dbq(
+        'UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL '
+        . $limitMinSeconds . ' SECOND) WHERE token = ?',
+        [$limitRun['token']]
+    );
+
+    $limitLast = (int)end($limitTargets);
+    $limitEnd = $cdp->evaluate('window.__stackDropAt(' . $limitLast . ')');
+    $cdp->evaluate('window.__stackE2E.setDrawEnabled(true); "ok"');
+    sbb_check('Client beendet die Runde im 1000. Block mit dem Blocklimit',
+        is_array($limitEnd)
+        && (int)($limitEnd['state']['score'] ?? 0) === 1000
+        && (int)($limitEnd['state']['level'] ?? 0) === 1001
+        && ($limitEnd['state']['phase'] ?? '') === 'over'
+        && ($limitEnd['state']['endReason'] ?? '') === 'tall'
+        && empty($limitEnd['state']['pendingDrop']),
+        json_encode($limitEnd));
+
+    $limitHubReady = chrome_test_wait(
+        $cdp,
+        '(function(){var h=document.querySelector(".result-hub");'
+        . ' var r=document.querySelector(".result-hub-reward");'
+        . ' return !!h && !!r && !r.hidden && r.innerText.indexOf("Punkte") !== -1;})()',
+        30,
+        'Ergebnis des 1000-Block-Laufs'
+    );
+    $limitResult = $cdp->evaluate(
+        '(function(){var h=document.querySelector(".result-hub");'
+        . ' var r=document.querySelector(".result-hub-reward");'
+        . ' return {hub:h?h.innerText.replace(/\\s+/g," ").trim():null,'
+        . ' reward:(r&&!r.hidden)?r.innerText.replace(/\\s+/g," ").trim():null};})()'
+    );
+    sbb_check('Ergebnis-Hub des 1000-Block-Laufs zeigt die gewertete Runde',
+        $limitHubReady && is_array($limitResult)
+        && is_string($limitResult['hub'] ?? null)
+        && is_string($limitResult['reward'] ?? null)
+        && str_contains((string)$limitResult['hub'], '1000')
+        && str_contains((string)$limitResult['reward'], 'Punkte')
+        && !str_contains((string)$limitResult['hub'], 'nicht gespeichert')
+        && !str_contains((string)$limitResult['hub'], 'nicht gewertet')
+        && !str_contains((string)$limitResult['hub'], 'keine Punkte'),
+        json_encode($limitResult, JSON_UNESCAPED_UNICODE));
+
+    $limitScore = null;
+    $limitDeadline = microtime(true) + 20;
+    while (microtime(true) < $limitDeadline) {
+        $limitScore = db_row(
+            'SELECT score_value, difficulty, points_earned, xp_earned, detail
+               FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+            [$userId, (int)$game['id']]
+        );
+        if ($limitScore && (int)($limitScore['score_value'] ?? 0) === 1000) break;
+        usleep(200000);
+    }
+    $limitDetail = $limitScore ? (json_decode((string)$limitScore['detail'], true) ?: []) : [];
+    $limitSession = db_row('SELECT status FROM game_sessions WHERE token = ?', [$limitRun['token']]);
+    sbb_check('Server speichert den 1000-Block-Lauf verifiziert als gewertet',
+        $limitScore !== null
+        && (int)($limitScore['score_value'] ?? 0) === 1000
+        && (string)($limitScore['difficulty'] ?? '') === 'boss'
+        && (int)($limitDetail['blocks'] ?? 0) === 1000
+        && (int)($limitDetail['perfect'] ?? 0) === 1000
+        && (int)($limitDetail['frames'] ?? 0) > 0
+        && (int)($limitDetail['frames'] ?? 0) <= (int)$base['max_frames']
+        && (int)($limitDetail['revives'] ?? 0) === 0
+        && (string)($limitDetail['verified'] ?? '') === 'server'
+        && (int)($limitScore['points_earned'] ?? 0) > 0
+        && (int)($limitScore['xp_earned'] ?? 0) > 0
+        && (string)($limitSession['status'] ?? '') === 'finished',
+        json_encode([
+            'score' => $limitScore,
+            'detail' => $limitDetail,
+            'session' => $limitSession,
+        ], JSON_UNESCAPED_UNICODE));
 } catch (Throwable $e) {
     sbb_check('Stack-Boss-Browser-Test ohne Ausnahme', false, $e->getMessage());
 } finally {
