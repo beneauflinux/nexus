@@ -279,8 +279,8 @@
 
       const grid = document.createElement('div');
       grid.className = 'blast-piece';
-      grid.style.gridTemplateColumns = 'repeat(' + (maxC + 1) + ', 18px)';
-      grid.style.gridTemplateRows = 'repeat(' + (maxR + 1) + ', 18px)';
+      grid.style.gridTemplateColumns = 'repeat(' + (maxC + 1) + ', var(--blast-mini, 18px))';
+      grid.style.gridTemplateRows = 'repeat(' + (maxR + 1) + ', var(--blast-mini, 18px))';
 
       const filled = new Set(cells.map(([r, c]) => r * 100 + c));
       for (let r = 0; r <= maxR; r++) {
@@ -822,6 +822,24 @@
     });
   }
 
+  /** Mobil: Brett beim Rundenstart direkt unter der Navigation zeigen. */
+  function revealBoardOnMobile() {
+    if (!window.matchMedia || !window.matchMedia('(max-width: 760px)').matches) return;
+    const wrap = document.querySelector('.blast-board-wrap');
+    if (!wrap) return;
+    const nav = document.querySelector('.navbar');
+    const navH = nav ? nav.getBoundingClientRect().height : 0;
+    const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const top = wrap.getBoundingClientRect().top + window.scrollY - navH - 12;
+    // Sofort statt über scroll-behavior:smooth, damit das Brett beim Start
+    // nicht sichtbar nachrutscht (und Drag-Koordinaten stabil bleiben).
+    const html = document.documentElement;
+    const prevBehavior = html.style.scrollBehavior;
+    html.style.scrollBehavior = 'auto';
+    window.scrollTo(0, Math.min(max, Math.max(0, top)));
+    html.style.scrollBehavior = prevBehavior;
+  }
+
   async function startGame() {
     if (P.hideStartGate) P.hideStartGate();
     if (S.saveTimerId) { clearTimeout(S.saveTimerId); S.saveTimerId = null; }
@@ -858,6 +876,7 @@
       updateButtons();
       startTimer();
       saveSoon();
+      revealBoardOnMobile();
       return;
     }
 
@@ -883,6 +902,7 @@
     applyServerState(res);
     startTimer();
     saveSoon();
+    revealBoardOnMobile();
   }
 
   /** Gespeicherte Server-Runde fortsetzen (Token aus dem Spielstand). */
@@ -914,6 +934,7 @@
     applyServerState(res);
     startTimer();
     saveSoon();
+    revealBoardOnMobile();
     return true;
   }
 
@@ -1207,6 +1228,7 @@
     updateHint();
     startTimer();
     saveSoon();
+    revealBoardOnMobile();
 
     // Beim Wiederaufnehmen kann kein Block mehr passen (z. B. Tab direkt
     // nach dem Setzen geschlossen). Dann sofort die Runde beenden.

@@ -1100,7 +1100,9 @@ function smoke_cdp_free_port(): int
  * Anders als smoke_blockblast_drag() werden hier echte Touch-Ereignisse
  * (Input.dispatchTouchEvent) gesendet. Dadurch laufen Pointer-Capture und
  * touch-action durch den nativen Browser-Input-Pfad. Geprüft werden
- * Capture, Scroll-Stabilität sowie Anker, Geist und Abwurf.
+ * Capture, Scroll-Stabilität sowie Anker, Geist und Abwurf. Der 390×640-
+ * Viewport prüft zusätzlich, dass Brett und feste Blockleiste gleichzeitig
+ * sichtbar sind.
  *
  * @return array{ok?:bool,expected?:array,actual?:array,error?:string}|null
  *         null = kein Browser gefunden
@@ -1145,7 +1147,7 @@ function smoke_blockblast_touch(string $baseUrl): ?array
         $cdp->call('Runtime.enable');
         $cdp->call('Emulation.setDeviceMetricsOverride', [
             'width' => 390,
-            'height' => 844,
+            'height' => 640,
             'deviceScaleFactor' => 1,
             'mobile' => true,
         ]);
@@ -1194,20 +1196,40 @@ JS
             return ['error' => 'Test-Spielstand wurde nicht geladen.'];
         }
 
+        // Direkt nach dem Fortsetzen, also vor jedem Test-Scrollen: Das Brett
+        // muss über der festen Blockleiste bereits vollständig sichtbar sein.
+        $entryInfo = $cdp->evaluate(<<<'JS'
+(() => {
+  const w = window, d = document;
+  const board = d.getElementById('blast-board');
+  const side = d.querySelector('.blast-side');
+  if (!board || !side) return null;
+  const br = board.getBoundingClientRect();
+  const sr = side.getBoundingClientRect();
+  const nav = d.querySelector('.navbar');
+  const navH = nav ? nav.getBoundingClientRect().height : 0;
+  const trayFixed = getComputedStyle(side).position === 'fixed';
+  return {
+    scrollY: w.scrollY,
+    trayFixed: trayFixed,
+    boardTop: br.top,
+    boardBottom: br.bottom,
+    sideTop: sr.top,
+    sideBottom: sr.bottom,
+    bothVisible: trayFixed && br.top >= navH - 1 && br.bottom <= sr.top + 1 && sr.bottom <= w.innerHeight + 1
+  };
+})()
+JS
+        );
+
         $scrollInfo = $cdp->evaluate(<<<'JS'
 (() => {
   const w = window, d = document;
   d.documentElement.style.scrollBehavior = 'auto';
-  const slot = d.querySelector('#blast-tray .blast-slot[data-slot="0"]');
-  const mini = slot.querySelectorAll('.blast-mini')[3];
-  const target = d.querySelector('#blast-board .blast-cell[data-idx="9"]');
-  const targetTop = target.getBoundingClientRect().top + w.scrollY;
-  const miniBottom = mini.getBoundingClientRect().bottom + w.scrollY;
+  const board = d.getElementById('blast-board');
+  const boardTop = board.getBoundingClientRect().top + w.scrollY;
   const maxScroll = Math.max(0, d.documentElement.scrollHeight - w.innerHeight);
-  let scroll = Math.max(0, Math.min(maxScroll, targetTop - 120));
-  if (miniBottom - scroll > w.innerHeight - 16) {
-    scroll = Math.max(0, Math.min(maxScroll, miniBottom - w.innerHeight + 16));
-  }
+  const scroll = Math.max(0, Math.min(maxScroll, boardTop - 80));
   w.scrollTo(0, scroll);
   return { scroll, maxScroll };
 })()
@@ -1221,13 +1243,27 @@ JS
   const slot = d.querySelector('#blast-tray .blast-slot[data-slot="0"]');
   const mini = slot.querySelectorAll('.blast-mini')[3];
   const target = d.querySelector('#blast-board .blast-cell[data-idx="9"]');
+  const board = d.getElementById('blast-board');
+  const side = d.querySelector('.blast-side');
   const mr = mini.getBoundingClientRect();
   const tr = target.getBoundingClientRect();
+  const br = board.getBoundingClientRect();
+  const sr = side.getBoundingClientRect();
+  const nav = d.querySelector('.navbar');
+  const navH = nav ? nav.getBoundingClientRect().height : 0;
+  const trayFixed = getComputedStyle(side).position === 'fixed';
+  const boardVisible = br.top >= navH - 1 && br.bottom <= w.innerHeight;
+  const trayVisible = sr.top >= 0 && sr.bottom <= w.innerHeight + 1;
+  const bothVisible = trayFixed && boardVisible && trayVisible && br.bottom <= sr.top + 1;
   const sx = mr.left + mr.width / 2, sy = mr.top + mr.height / 2;
   const startEl = document.elementFromPoint(sx, sy);
   return {
     scrollY: w.scrollY,
     inner: [w.innerWidth, w.innerHeight],
+    trayFixed: trayFixed,
+    bothVisible: bothVisible,
+    board: { top: br.top, bottom: br.bottom, height: br.height },
+    side: { top: sr.top, bottom: sr.bottom, height: sr.height },
     mini: { x: sx, y: sy, top: mr.top, bottom: mr.bottom, width: mr.width, height: mr.height },
     target: { x: tr.left + tr.width / 2, y: tr.top + tr.height / 2, top: tr.top, bottom: tr.bottom, width: tr.width, height: tr.height },
     startAt: startEl ? {
@@ -1256,6 +1292,9 @@ JS
             || empty($layout['mini'])
             || empty($layout['target'])) {
             return ['error' => 'Tray oder Zielzelle ist im mobilen Viewport nicht sichtbar: ' . json_encode($layout)];
+        }
+        if (empty($layout['bothVisible'])) {
+            return ['error' => 'Brett und Blockleiste sind auf dem kurzen Handy nicht gleichzeitig sichtbar: ' . json_encode($layout)];
         }
 
         $cdp->evaluate(<<<'JS'
@@ -1418,7 +1457,7 @@ JS
         $viewport = is_array($layout['inner'] ?? null) ? $layout['inner'] : [];
         $viewportOk = count($viewport) === 2
             && (int)$viewport[0] === 390
-            && (int)$viewport[1] === 844;
+            && (int)$viewport[1] === 640;
         $fingerVisible = count($viewport) === 2
             && $fx2 >= 0 && $fx2 <= (int)$viewport[0]
             && $fy2 >= 0 && $fy2 <= (int)$viewport[1];
@@ -1433,7 +1472,7 @@ JS
             && $requestedScroll > 0
             && $requestedScroll <= $maxScroll
             && $scrollBefore > 0
-            && $scrollBefore < $maxScroll
+            && $scrollBefore <= $maxScroll
             && abs($scrollBefore - $requestedScroll) <= 1;
         // Scrollpositionen werden vom Browser auf ganze CSS-Pixel gerundet;
         // ein Pixel Nachlauf nach dem Loslassen ist kein Scrollen des Inhalts.
@@ -1443,6 +1482,7 @@ JS
             && abs($scrollAfter - $scrollBefore) <= 1;
         $touchAction = ($layout['slotTouchAction'] ?? '') === 'none'
             && ($layout['miniTouchAction'] ?? '') === 'none';
+        $entryOk = is_array($entryInfo) && !empty($entryInfo['bothVisible']);
 
         $startAt = is_array($layout['startAt'] ?? null) ? $layout['startAt'] : [];
         $down = is_array($afterStart['down'] ?? null) ? $afterStart['down'] : [];
@@ -1476,6 +1516,7 @@ JS
             && $touchAction && $scrollSetupOk && $scrollStable
             && $viewportOk && $anchorOk && $aligned
             && $ghostOk && $placedOk && $fingerAbove && $fingerVisible
+            && $entryOk && !empty($layout['bothVisible']) && !empty($layout['trayFixed'])
             && empty($after['floatingAfter']) && (int)($after['ghostAfter'] ?? 1) === 0;
 
         return [
@@ -1496,6 +1537,12 @@ JS
                 'scrollStable' => $scrollStable,
                 'viewport' => $viewport,
                 'viewportOk' => $viewportOk,
+                'trayFixed' => !empty($layout['trayFixed']),
+                'bothVisible' => !empty($layout['bothVisible']),
+                'entryOk' => $entryOk,
+                'entry' => $entryInfo,
+                'boardRect' => $layout['board'] ?? null,
+                'sideRect' => $layout['side'] ?? null,
                 'pointerId' => $pointerId,
                 'anchor' => $anchor,
                 'target' => $target,
@@ -5006,15 +5053,18 @@ try {
             check('Block Blast: echter Touch hält den Zeiger gefangen', false, $bbMissing);
             check('Block Blast: touch-action:none verhindert Scrollen beim Touch-Drag', false, $bbMissing);
             check('Block Blast: echter Touch setzt den Block am Anker ab', false, $bbMissing);
+            check('Block Blast: Brett und Blockleiste sind auf dem kurzen Handy gleichzeitig sichtbar', false, $bbMissing);
         } else {
             skip('Block Blast: echter Touch hält den Zeiger gefangen', $bbMissing);
             skip('Block Blast: touch-action:none verhindert Scrollen beim Touch-Drag', $bbMissing);
             skip('Block Blast: echter Touch setzt den Block am Anker ab', $bbMissing);
+            skip('Block Blast: Brett und Blockleiste sind auf dem kurzen Handy gleichzeitig sichtbar', $bbMissing);
         }
     } elseif (isset($bbTouch['error'])) {
         check('Block Blast: echter Touch hält den Zeiger gefangen', false, (string)$bbTouch['error']);
         check('Block Blast: touch-action:none verhindert Scrollen beim Touch-Drag', false, (string)$bbTouch['error']);
         check('Block Blast: echter Touch setzt den Block am Anker ab', false, (string)$bbTouch['error']);
+        check('Block Blast: Brett und Blockleiste sind auf dem kurzen Handy gleichzeitig sichtbar', false, (string)$bbTouch['error']);
     } else {
         $bbTouchActual = $bbTouch['actual'] ?? [];
         check('Block Blast: echter Touch hält den Zeiger gefangen',
@@ -5039,6 +5089,12 @@ try {
             && ($bbTouchActual['fingerVisible'] ?? false) === true
             && ($bbTouchActual['floatingAfter'] ?? true) === false
             && ($bbTouchActual['ghostAfter'] ?? 1) === 0,
+            json_encode($bbTouch));
+        check('Block Blast: Brett und Blockleiste sind auf dem kurzen Handy gleichzeitig sichtbar',
+            ($bbTouchActual['trayFixed'] ?? false) === true
+            && ($bbTouchActual['bothVisible'] ?? false) === true
+            && ($bbTouchActual['entryOk'] ?? false) === true
+            && ($bbTouchActual['viewportOk'] ?? false) === true,
             json_encode($bbTouch));
     }
 
