@@ -221,6 +221,40 @@ lc_check(
     GAME_FLAPPY_MIN_CONTRAST
 );
 
+// Punktestand: Das Spiel schreibt auf helle Himmel dunkel (Bodenfarbe des
+// Looks) und sonst weiß. Schwelle und Farbwahl kommen aus game.js, damit der
+// Test nicht einer eigenen Kopie der Regel folgt. Die Zahl steht bei 56 von
+// 640 px Höhe.
+echo "\nFlattervogel: Punktestand\n";
+preg_match('/const lightSky = hexLuminance\(LOOKS\.sky_top\) > ([0-9.]+);/', $gameJs, $scoreRule);
+$scoreThreshold = isset($scoreRule[1]) ? (float)$scoreRule[1] : null;
+lc_assert('Spiel wählt die Punktestand-Farbe nach der Himmelshelligkeit', $scoreThreshold !== null);
+lc_assert('Spiel schreibt auf hellen Himmel die dunkle Bodenfarbe mit heller Kontur',
+    preg_match('/ctx\.strokeText\(String\(S\.score\), cx, 56\);\s+ctx\.fillStyle = LOOKS\.ground;\s+ctx\.fillText\(String\(S\.score\), cx, 56\);/', $gameJs) === 1);
+lc_assert('Spiel lässt dunkle Himmel beim weißen Punktestand',
+    preg_match('/ctx\.fillStyle = \'rgba\(255, 255, 255, \.92\)\';\s+ctx\.fillText\(String\(S\.score\), cx, 56\);/', $gameJs) === 1);
+$scorePosition = 56 / 640;
+$skyPalettes = ['Standard' => game_cosmetic_default_palette('flappy')];
+foreach (game_cosmetic_items() as $item) {
+    if (($item['game_key'] ?? '') !== 'flappy' || ($item['slot'] ?? '') !== 'sky') continue;
+    $skyPalettes[(string)$item['name']] = array_merge(game_cosmetic_default_palette('flappy'), (array)($item['palette'] ?? []));
+}
+lc_assert('Jeder Flattervogel-Himmel hat eine Punktestand-Farbe', count($skyPalettes) >= 5);
+$missingStops = [];
+foreach ($skyPalettes as $name => $palette) {
+    $stops = game_flappy_sky_stops($palette);
+    if (count($stops) !== 3) { $missingStops[] = (string)$name; continue; }
+    if ($scoreThreshold === null) continue;
+    $ink = game_palette_luminance((string)$palette['sky_top']) > $scoreThreshold ? (string)$palette['ground'] : '#ffffff';
+    lc_check(
+        sprintf('Punktestand auf %s (bei %d px Höhe)', $name, 56),
+        $ink,
+        game_flappy_gradient_color($stops, $scorePosition),
+        3.0
+    );
+}
+lc_assert('Alle Flattervogel-Himmel haben drei Verlaufsstufen', $missingStops === [], implode(', ', $missingStops));
+
 // Frühere Mischungen können nach einer Palettenänderung unter 3:1 liegen.
 // Dann bleibt die größte lesbare Teilmenge erhalten (hier Röhren und Himmel).
 $repairedParts = game_flappy_readable_parts([

@@ -982,7 +982,7 @@ try {
         (store_static_item('flappy_bird_violet')['palette']['bird_body'] ?? '') === '#6d28d9'
         && (store_static_item('flappy_pipes_violet')['palette']['pipe_body'] ?? '') === '#581c87'
         && (store_static_item('flappy_pipes_violet')['palette']['pipe_cap'] ?? '') === '#7c3aed'
-        && (store_static_item('flappy_sky_violet')['palette']['sky_top'] ?? '') === '#f5f3ff');
+        && (store_static_item('flappy_sky_violet')['palette']['sky_top'] ?? '') === '#c7d2fe');
     st_check('Vier Flattervogel-Sets nutzen die Set-Leiste',
         str_contains($lookShop, 'class="set-shelf"')
         && substr_count($lookShop, 'shop-set-card') >= 4

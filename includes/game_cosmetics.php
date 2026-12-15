@@ -206,10 +206,10 @@ function game_cosmetic_items(): array
         ],
         'flappy_sky_violet' => [
             'key' => 'flappy_sky_violet', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'sky',
-            'name' => 'Lavendellicht', 'description' => 'Heller Lavendelhimmel mit weichem Verlauf.',
+            'name' => 'Lavendellicht', 'description' => 'Lavendelblauer Himmel mit rosigem Horizont.',
             'price' => 450, 'min_level' => 16, 'icon' => '🌌',
             'palette' => [
-                'sky_top' => '#f5f3ff', 'sky_mid' => '#e9d5ff', 'sky_bottom' => '#c4b5fd',
+                'sky_top' => '#c7d2fe', 'sky_mid' => '#d8b4fe', 'sky_bottom' => '#fbcfe8',
                 'ground' => '#2e1065', 'ground_edge' => '#a78bfa',
             ],
         ],

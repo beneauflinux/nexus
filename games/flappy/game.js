@@ -570,6 +570,40 @@
     draw();
   }
 
+  /** Relative Helligkeit einer Hex-Farbe (WCAG), für lesbare Schrift auf dem Himmel. */
+  function hexLuminance(hex) {
+    const match = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
+    if (!match) return 0;
+    const channels = [0, 2, 4].map(function (offset) {
+      const c = parseInt(match[1].slice(offset, offset + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  }
+
+  /**
+   * Punktestand: Auf dunklen Himmeln bleibt die Zahl weiß wie bisher. Auf
+   * hellem Himmel wäre Weiß kaum zu sehen, deshalb bekommt die Zahl dort die
+   * dunkle Bodenfarbe des Looks. Die helle Kontur hält sie auch vor Röhren
+   * lesbar, die hinter ihr durchziehen.
+   */
+  function drawScore(cx) {
+    const lightSky = hexLuminance(LOOKS.sky_top) > 0.4;
+    ctx.font = '800 30px Manrope, Inter, sans-serif';
+    ctx.textAlign = 'center';
+    if (!lightSky) {
+      ctx.fillStyle = 'rgba(255, 255, 255, .92)';
+      ctx.fillText(String(S.score), cx, 56);
+      return;
+    }
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(255, 255, 255, .9)';
+    ctx.strokeText(String(S.score), cx, 56);
+    ctx.fillStyle = LOOKS.ground;
+    ctx.fillText(String(S.score), cx, 56);
+  }
+
   function drawPipe(x, gap) {
     const c = S.cfg;
     const floorY = c.world_h - c.ground_h;
@@ -655,10 +689,7 @@
     ctx.restore();
 
     // Punktestand
-    ctx.fillStyle = 'rgba(255, 255, 255, .92)';
-    ctx.font = '800 30px Manrope, Inter, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(String(S.score), cx, 56);
+    drawScore(cx);
 
     if (S.phase === 'idle' || S.phase === 'ready') {
       // Unterhalb des Vogels, damit er beim Start sichtbar bleibt.
