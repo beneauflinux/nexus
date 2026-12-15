@@ -113,6 +113,9 @@ jobs:
       - name: Spiele-Einstellungen (Browserlogik)
         run: bun scripts/game-settings-js-selftest.mjs
 
+      - name: Inventar-Admin Suche (Browserlogik)
+        run: bun scripts/inventory-admin-js-selftest.mjs
+
       - name: Rekord-Anzeige
         run: bun scripts/record-display-selftest.mjs
 

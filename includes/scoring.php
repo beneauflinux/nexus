@@ -2605,7 +2605,8 @@ function score_snake(array $session, array $result, int $serverDuration): array
  * (game_sessions.state_json, geführt von api/wordle-guess.php). Der Client
  * schickt nur "fertig", Lösung und Muster werden hier nachgerechnet.
  *
- * Punkte: gelöst in 1–6 Versuchen 60/50/42/34/26/20, nicht gelöst 5.
+ * Punkte: gelöst in 1–6 Versuchen 120/100/84/68/52/40, nicht gelöst 10.
+ * XP: die Hälfte der Punkte (aufgerundet), also 60/50/42/34/26/20 bzw. 5.
  * score_value = Versuche (aufsteigend sortiert, nicht gelöst = 7).
  */
 function score_wordle(array $session, array $result, int $serverDuration): array
@@ -2634,8 +2635,8 @@ function score_wordle(array $session, array $result, int $serverDuration): array
 
     $solved   = wordle_status($state) === 'won';
     $attempts = count($guesses);
-    $table    = [60, 50, 42, 34, 26, 20];
-    $points   = $solved ? ($table[min($attempts, WORDLE_MAX_GUESSES) - 1] ?? 20) : 5;
+    $table    = [120, 100, 84, 68, 52, 40];
+    $points   = $solved ? ($table[min($attempts, WORDLE_MAX_GUESSES) - 1] ?? 40) : 10;
 
     // Bitmaske für Erfolge: 1 = gelöst, 2 = in höchstens drei Versuchen,
     // 4 = mit dem ersten Versuch.

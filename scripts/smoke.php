@@ -5,7 +5,7 @@
  * Prüft in einem Lauf die Kernpfade gegen einen laufenden Dev-/Live-Server:
  *
  *   1. Login zweier Wegwerf-Konten (HTTP, echte Session + CSRF)
- *   2. Wertung: Wörtle-Runde starten, lösen, einreichen → Punkte > 0
+ *   2. Wertung: Wörtle-Runde starten, lösen, einreichen → 120 Punkte und 60 XP
  *   3. Tages-Challenge: Daily-Runde lösen → Versuch abgeschlossen, Bonus
  *   4. 1v1: Einladung → Annahme → Partie bis zum Sieg → 30/3 Punkte
  *   5. Abbruch-Regel: angefangene Partie veraltet → "abgebrochen"
@@ -3747,18 +3747,42 @@ try {
     $pointsBefore = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userA]);
     $round = smoke_wordle_round($clientA);
     check('Runde eingereicht', ($round['ok'] ?? false) === true, (string)($round['error'] ?? ''));
-    check('Punkte vergeben', (int)($round['points'] ?? 0) > 0, 'points=' . ($round['points'] ?? 'fehlt'));
+    check('Punkte vergeben', (int)($round['points'] ?? 0) === 120, 'points=' . ($round['points'] ?? 'fehlt'));
+    check('XP vergeben', (int)($round['xp'] ?? 0) === 60, 'xp=' . ($round['xp'] ?? 'fehlt'));
     check('Normale Runde meldet kein Tageslimit',
         ($round['daily_cap']['reached'] ?? null) === false,
         'daily_cap=' . json_encode($round['daily_cap'] ?? null));
     $pointsAfter = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userA]);
     check('Gesamtpunkte erhöht', $pointsAfter > $pointsBefore, "{$pointsBefore} → {$pointsAfter}");
 
+    // Alle Belohnungsstufen direkt gegen die Serverwertung prüfen.
+    echo "\nWörtle-Belohnungsstufen\n";
+    foreach ([[1, 120, 60], [2, 100, 50], [3, 84, 42], [4, 68, 34], [5, 52, 26], [6, 40, 20], [7, 10, 5]] as [$rewardAttempts, $expectPoints, $expectXp]) {
+        $rewardGuesses = [];
+        for ($i = 1; $i <= $rewardAttempts; $i++) {
+            $rewardGuesses[] = $rewardAttempts <= WORDLE_MAX_GUESSES && $i === $rewardAttempts ? 'apfel' : 'abend';
+        }
+        $rewardEval = score_wordle(
+            ['state_json' => json_encode(['seed' => 1, 'answer' => 'apfel', 'guesses' => $rewardGuesses])],
+            [],
+            5
+        );
+        $rewardLabel = $rewardAttempts <= WORDLE_MAX_GUESSES
+            ? 'gelöst in ' . $rewardAttempts . ' ' . ($rewardAttempts === 1 ? 'Versuch' : 'Versuchen')
+            : 'nicht gelöst';
+        check("Wörtle {$rewardLabel}: {$expectPoints} Punkte, {$expectXp} XP",
+            (int)$rewardEval['points'] === $expectPoints
+                && (int)$rewardEval['xp'] === $expectXp
+                && (int)$rewardEval['score_value'] === min($rewardAttempts, WORDLE_MAX_GUESSES + 1),
+            'points=' . $rewardEval['points'] . ', xp=' . $rewardEval['xp'] . ', score_value=' . $rewardEval['score_value']);
+    }
+
     echo "\nTages-Challenge (Wörtle)\n";
     $daily = smoke_wordle_round($clientB, true);
     check('Daily eingereicht', ($daily['ok'] ?? false) === true, (string)($daily['error'] ?? ''));
     check('Daily gewertet', is_array($daily['daily_result'] ?? null), (string)($daily['error'] ?? ''));
-    check('Daily-Bonus enthalten', (int)($daily['points'] ?? 0) > 60, 'points=' . ($daily['points'] ?? 'fehlt'));
+    check('Daily-Bonus: 144 Punkte', (int)($daily['points'] ?? 0) === 144, 'points=' . ($daily['points'] ?? 'fehlt'));
+    check('Daily-XP-Bonus: 72 XP', (int)($daily['xp'] ?? 0) === 72, 'xp=' . ($daily['xp'] ?? 'fehlt'));
     check('Fortsetzen lädt bisherige Versuche', count($daily['wordle_state']['guesses'] ?? []) === 1);
     $finished = db_val('SELECT finished_at FROM daily_attempts WHERE user_id = ? AND game_key = "wordle" AND challenge_date = CURDATE()', [$userB]);
     check('Versuch abgeschlossen', $finished !== null && $finished !== false && $finished !== '', (string)$finished);
