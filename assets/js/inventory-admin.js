@@ -39,6 +39,10 @@
     var select = document.getElementById('inventory-add-item');
     if (!search || !select) return;
     var empty = document.getElementById('inventory-admin-empty');
+    var scope = document.getElementById('kosmetik') || document;
+    var queryInputs = scope.querySelectorAll
+      ? scope.querySelectorAll('input[name="inventory_q"]')
+      : [];
     var form = select.form || (select.closest ? select.closest('form') : null);
     var submit = form ? form.querySelector('button[type="submit"]') : null;
 
@@ -46,6 +50,7 @@
       var visible = filterInventorySelect(select, search.value);
       if (empty) empty.textContent = visible === 0 ? EMPTY_TEXT : '';
       if (submit) submit.disabled = visible === 0;
+      for (var i = 0; i < queryInputs.length; i++) queryInputs[i].value = search.value;
     }
 
     search.addEventListener('input', apply);

@@ -65,6 +65,13 @@ if (is_array($flash)) {
 if ($adminCanManage && $_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $action = (string)($_POST['action'] ?? '');
+    // Die aktive Suche bleibt über den Redirect erhalten und wird im Feld
+    // wieder eingesetzt; das Skript filtert die Auswahl beim Laden erneut.
+    $inventorySearchReturn = trim((string)($_POST['inventory_q'] ?? ''));
+    if ($inventorySearchReturn !== '') $inventorySearchReturn = mb_substr($inventorySearchReturn, 0, 100);
+    $inventoryRedirect = 'profile.php?u=' . urlencode((string)$profile['username']);
+    if ($inventorySearchReturn !== '') $inventoryRedirect .= '&inventory_q=' . urlencode($inventorySearchReturn);
+    $inventoryRedirect .= '#kosmetik';
     if (in_array($action, ['admin_inventory_add', 'admin_inventory_remove', 'admin_inventory_restore'], true)) {
         $itemKey = trim((string)($_POST['item'] ?? ''));
         $undoLogId = 0;
@@ -87,10 +94,10 @@ if ($adminCanManage && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 'message' => 'Aktion nicht gespeichert. Bitte das Admin-Protokoll und die Datenbank prüfen.',
             ];
         }
-        redirect('profile.php?u=' . urlencode((string)$profile['username']) . '#kosmetik');
+        redirect($inventoryRedirect);
     }
     $_SESSION['inventory_flash'] = ['type' => 'error', 'message' => 'Unbekannte Aktion.'];
-    redirect('profile.php?u=' . urlencode((string)$profile['username']) . '#kosmetik');
+    redirect($inventoryRedirect);
 }
 
 if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -346,6 +353,12 @@ $inventoryVisible = $isOwn
 $inventorySnapshot = null;
 if ($inventoryVisible) {
     $inventorySnapshot = store_inventory_snapshot((int)$profile['id']);
+}
+
+$inventoryAdminSearch = '';
+if ($adminCanManage) {
+    $inventoryAdminSearch = trim((string)($_GET['inventory_q'] ?? ''));
+    if ($inventoryAdminSearch !== '') $inventoryAdminSearch = mb_substr($inventoryAdminSearch, 0, 100);
 }
 
 $inventoryAdminGroups = [];
@@ -798,6 +811,7 @@ page_header([
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="admin_inventory_restore">
                     <input type="hidden" name="log" value="<?= (int)$inventoryFlash['undo_log'] ?>">
+                    <input type="hidden" name="inventory_q" value="<?= e($inventoryAdminSearch) ?>">
                     <button type="submit" class="btn btn-ghost btn-sm"><?= icon('refresh', 12) ?> Rückgängig</button>
                 </form>
                 <?php endif; ?>
@@ -805,7 +819,7 @@ page_header([
             <?php endif; ?>
 
             <?php if ($adminCanManage): ?>
-            <details class="inventory-admin">
+            <details class="inventory-admin"<?= is_array($inventoryFlash) ? ' open' : '' ?>>
                 <summary><?= icon('settings', 14) ?> Admin: Inventar verwalten</summary>
                 <p class="text-muted inventory-admin-note">
                     Hinzufügen schaltet den Artikel frei, ohne ihn auszurüsten. Entfernen nimmt ihn aus dem Inventar
@@ -816,9 +830,10 @@ page_header([
                 <form method="post" action="<?= url('profile.php?u=' . urlencode((string)$profile['username'])) ?>" class="inventory-admin-form">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="admin_inventory_add">
+                    <input type="hidden" name="inventory_q" id="inventory-add-query" value="<?= e($inventoryAdminSearch) ?>">
                     <div class="inventory-admin-field">
                         <label for="inventory-add-search">Artikel suchen</label>
-                        <input class="input" type="search" id="inventory-add-search" placeholder="Name oder Bereich …"
+                        <input class="input" type="search" id="inventory-add-search" value="<?= e($inventoryAdminSearch) ?>" placeholder="Name oder Bereich …"
                                autocomplete="off" aria-controls="inventory-add-item">
                     </div>
                     <div class="inventory-admin-field">
@@ -861,6 +876,7 @@ page_header([
                         <?= csrf_field() ?>
                         <input type="hidden" name="action" value="admin_inventory_remove">
                         <input type="hidden" name="item" value="<?= e((string)$entry['key']) ?>">
+                        <input type="hidden" name="inventory_q" value="<?= e($inventoryAdminSearch) ?>">
                         <button type="submit" class="btn btn-ghost btn-sm" aria-label="<?= e((string)$entry['name']) ?> entfernen (Aktuell ausgerüstet)">Entfernen</button>
                     </form>
                     <?php endif; ?>
@@ -901,6 +917,7 @@ page_header([
                                 <?= csrf_field() ?>
                                 <input type="hidden" name="action" value="admin_inventory_remove">
                                 <input type="hidden" name="item" value="<?= e((string)$entry['key']) ?>">
+                                <input type="hidden" name="inventory_q" value="<?= e($inventoryAdminSearch) ?>">
                                 <button type="submit" class="btn btn-ghost btn-sm" aria-label="<?= e((string)$entry['name']) ?> entfernen (Inventarliste)">Entfernen</button>
                             </form>
                             <?php endif; ?>

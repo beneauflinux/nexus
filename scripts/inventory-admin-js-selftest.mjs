@@ -61,6 +61,13 @@ const form = {
   querySelector(selector) { return selector === 'button[type="submit"]' ? submit : null; },
 };
 const empty = { textContent: '' };
+const queryInput = { value: '' };
+const removeQueryInput = { value: '' }; // Hidden-Feld in einem Entfernen-Formular.
+const section = {
+  querySelectorAll(selector) {
+    return selector === 'input[name="inventory_q"]' ? [queryInput, removeQueryInput] : [];
+  },
+};
 const select = {
   options,
   selectedIndex: 0,
@@ -76,6 +83,7 @@ globalThis.document = {
     if (id === 'inventory-add-search') return search;
     if (id === 'inventory-add-item') return select;
     if (id === 'inventory-admin-empty') return empty;
+    if (id === 'kosmetik') return section;
     return null;
   },
   addEventListener() {},
@@ -88,6 +96,8 @@ check(!profileEarned.hidden && !profileGold.hidden && !sudokuTitle.hidden,
   'Leere Suche zeigt alle Optionen');
 check(!groups[0].hidden && !groups[1].hidden, 'Leere Suche zeigt alle Gruppen');
 check(empty.textContent === '', 'Leerhinweis ist anfangs leer');
+check(queryInput.value === '' && removeQueryInput.value === '',
+  'Versteckte Suchfelder sind anfangs leer');
 check(submit.disabled === false, 'Hinzufügen-Knopf ist anfangs aktiv');
 
 // Suche nach „gold“: nur das nicht im Verkauf befindliche Gold-Option bleibt.
@@ -105,6 +115,8 @@ handlers.input();
 check(!profileEarned.hidden && !sudokuTitle.hidden && profileGold.hidden,
   'Suche nach „verdient“ findet beide verdienten Artikel');
 check(!groups[0].hidden && !groups[1].hidden, 'Gruppen mit Treffern bleiben sichtbar');
+check(queryInput.value === 'verdient', 'Verstecktes Suchfeld übernimmt den Suchbegriff');
+check(removeQueryInput.value === 'verdient', 'Entfernen-Formular übernimmt den live getippten Suchbegriff');
 
 // Suche ohne Treffer: Hinweis sichtbar, Knopf gesperrt, alte Auswahl wird geleert.
 search.value = 'xyz-nichts';
@@ -124,6 +136,8 @@ check(!profileEarned.hidden && !profileGold.hidden && !sudokuTitle.hidden,
 check(!groups[0].hidden && !groups[1].hidden && !groups[0].disabled && !groups[1].disabled,
   'Leere Suche stellt alle Gruppen wieder her');
 check(empty.textContent === '' && submit.disabled === false, 'Leere Suche aktiviert den Knopf wieder');
+check(queryInput.value === '' && removeQueryInput.value === '',
+  'Versteckte Suchfelder werden beim Zurücksetzen geleert');
 
 console.log(failures === 0
   ? `\nAlle ${checks} Inventar-Admin-JS-Prüfungen bestanden.\n`

@@ -260,6 +260,8 @@ try {
     }
     inv_ok(str_contains($adminProfile['body'], 'Kosmetik &amp; Inventar'), 'Admin sieht die Inventar-Karte');
     inv_ok(str_contains($adminProfile['body'], 'Admin: Inventar verwalten'), 'Admin sieht den Verwaltungsbereich');
+    inv_ok(preg_match('~<details class="inventory-admin">~', $adminProfile['body']) === 1,
+        'Admin-Bereich startet ohne Meldung eingeklappt');
     inv_ok(str_contains($adminProfile['body'], 'inventory-date'), 'Kacheln zeigen das Inventar-Datum');
     inv_ok(str_contains($adminProfile['body'], 'aria-label="Kupfer-Avatar entfernen (Aktuell ausgerüstet)"'),
         'Entfernen-Knopf oben nennt den Bereich für Screenreader');
@@ -287,11 +289,19 @@ try {
     inv_ok($csrf !== '', 'CSRF-Token auf dem Profil gefunden');
 
     $add = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
-        'csrf_token' => $csrf,
-        'action'     => 'admin_inventory_add',
-        'item'       => 'frame_silver',
+        'csrf_token'  => $csrf,
+        'action'      => 'admin_inventory_add',
+        'item'        => 'frame_silver',
+        'inventory_q' => 'silber',
     ]);
     inv_ok(str_contains($add['body'], 'wurde dem Inventar hinzugefügt'), 'Admin kann einen Artikel hinzufügen');
+    inv_ok(preg_match('~<details class="inventory-admin" open>~', $add['body']) === 1,
+        'Admin-Bereich bleibt nach dem Hinzufügen geöffnet');
+    inv_ok(str_contains($add['url'], 'inventory_q=silber'), 'Aktive Suche steht in der Redirect-URL');
+    inv_ok(preg_match('~<input[^>]*type="search"[^>]*id="inventory-add-search"[^>]*value="silber"[^>]*>~', $add['body']) === 1,
+        'Suchfeld ist nach dem Hinzufügen wieder mit dem Suchbegriff gefüllt');
+    inv_ok(preg_match('~<input[^>]*type="hidden"[^>]*name="inventory_q"[^>]*value="silber"[^>]*>~', $add['body']) === 1,
+        'Verstecktes Suchfeld bewahrt den Suchbegriff für weitere Aktionen');
     inv_ok((int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key = "frame_silver"', [$targetId]) === 1,
         'Hinzugefügter Artikel ist freigeschaltet');
     inv_ok((int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND item_key = "frame_silver"', [$targetId]) === 0,
@@ -328,11 +338,20 @@ try {
         'Verdienter Artikel wird mit Artikelname protokolliert');
 
     $remove = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
-        'csrf_token' => $csrf,
-        'action'     => 'admin_inventory_remove',
-        'item'       => 'avatar_copper',
+        'csrf_token'  => $csrf,
+        'action'      => 'admin_inventory_remove',
+        'item'        => 'avatar_copper',
+        'inventory_q' => 'silber',
     ]);
     inv_ok(str_contains($remove['body'], 'wurde aus dem Inventar entfernt'), 'Admin kann einen Artikel entfernen');
+    inv_ok(preg_match('~<details class="inventory-admin" open>~', $remove['body']) === 1,
+        'Admin-Bereich bleibt nach dem Entfernen geöffnet');
+    inv_ok(str_contains($remove['url'], 'inventory_q=silber'), 'Aktive Suche steht nach dem Entfernen in der Redirect-URL');
+    inv_ok(preg_match('~<input[^>]*type="search"[^>]*id="inventory-add-search"[^>]*value="silber"[^>]*>~', $remove['body']) === 1,
+        'Suchfeld ist nach dem Entfernen wieder mit dem Suchbegriff gefüllt');
+    $removeQueryFields = preg_match_all('~<input[^>]*type="hidden"[^>]*name="inventory_q"[^>]*value="silber"[^>]*>~', $remove['body'], $removeQueryMatches);
+    inv_ok($removeQueryFields >= 3,
+        'Suchbegriff steht in Hinzufügen-, Entfernen- und Undo-Formular', 'Anzahl=' . (int)$removeQueryFields);
     inv_ok((int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key = "avatar_copper"', [$targetId]) === 0,
         'Entfernter Artikel ist nicht mehr freigeschaltet');
     inv_ok((int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND item_key = "avatar_copper"', [$targetId]) === 0,
@@ -369,12 +388,17 @@ try {
     // Zwischen Entfernen und Undo wählt der Nutzer eine freie Avatarfarbe.
     dbq('UPDATE users SET avatar = "a1" WHERE id = ?', [$targetId]);
     $undo = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
-        'csrf_token' => $csrf,
-        'action'     => 'admin_inventory_restore',
-        'log'        => $removeLogId,
+        'csrf_token'  => $csrf,
+        'action'      => 'admin_inventory_restore',
+        'log'         => $removeLogId,
+        'inventory_q' => 'gold',
     ]);
     inv_ok(str_contains($undo['body'], 'mit den alten Werten wiederhergestellt'),
         'Admin kann das Entfernen rückgängig machen');
+    inv_ok(str_contains($undo['url'], 'inventory_q=gold'),
+        'Aktive Suche steht nach dem Rückgängigmachen in der Redirect-URL');
+    inv_ok(preg_match('~<input[^>]*type="search"[^>]*id="inventory-add-search"[^>]*value="gold"[^>]*>~', $undo['body']) === 1,
+        'Suchfeld ist nach dem Rückgängigmachen wieder mit dem Suchbegriff gefüllt');
     $restored = db_row(
         'SELECT kind, price_paid, acquired_at FROM user_entitlements WHERE user_id = ? AND item_key = "avatar_copper"',
         [$targetId]
