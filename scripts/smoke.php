@@ -4807,35 +4807,62 @@ try {
          VALUES (?, ?, "easy", 2, 2, 0, 0, 0, 0, "{}", NOW())',
         [$userB, $g2GameId]
     );
+    // Der Server spielt Seed + Zugfolge nach. Erwartungswerte kommen deshalb
+    // aus derselben Replay-Logik wie beim Server; Seed 42 vermeidet den
+    // Grenzwert 0 als Testeingabe.
+    $g2Seed = 42;
+    $g2Moves = [0, 1];
+    [$g2RecordScore, $g2RecordMaxTile] = replay2048($g2Seed, $g2Moves);
+    check('2048-Testreplay liefert einen neuen Rekordwert',
+        $g2RecordScore > 2 && $g2RecordMaxTile >= 4,
+        'score=' . $g2RecordScore . ' max=' . $g2RecordMaxTile);
     $g2Start = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'g2048', 'difficulty' => 'easy']);
     $g2Token = (string)($g2Start['token'] ?? '');
     dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 10 SECOND WHERE token = ?', [$g2Token]);
     $g2Submit = $clientB->api('POST', '/api/submit-score.php', [
         'token'  => $g2Token,
-        'result' => ['score' => 4, 'max_tile' => 4, 'duration_seconds' => 5, 'seed' => 0, 'moves' => [0, 1]],
+        'result' => [
+            'score'            => $g2RecordScore,
+            'max_tile'         => $g2RecordMaxTile,
+            'duration_seconds' => 5,
+            'seed'             => $g2Seed,
+            'moves'            => $g2Moves,
+        ],
     ]);
     check('Neuer 2048-Rekord erhöht best und meldet personal_best',
         ($g2Submit['ok'] ?? false) === true
         && ($g2Submit['personal_best'] ?? false) === true
-        && (int)($g2Submit['best'] ?? 0) === 4,
-        (string)($g2Submit['error'] ?? ''));
+        && (int)($g2Submit['best'] ?? 0) === $g2RecordScore,
+        (string)($g2Submit['error'] ?? json_encode($g2Submit)));
 
+    $g2LowerSeed = 2;
+    $g2LowerMoves = [0];
+    [$g2LowerScore, $g2LowerMaxTile] = replay2048($g2LowerSeed, $g2LowerMoves);
+    check('2048-Testreplay für den kleineren Wert bleibt unter dem Rekord',
+        $g2LowerScore < $g2RecordScore,
+        'score=' . $g2LowerScore . ' rekord=' . $g2RecordScore);
     $g2LowerStart = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'g2048', 'difficulty' => 'easy']);
     $g2LowerToken = (string)($g2LowerStart['token'] ?? '');
     dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 10 SECOND WHERE token = ?', [$g2LowerToken]);
     $g2LowerSubmit = $clientB->api('POST', '/api/submit-score.php', [
         'token'  => $g2LowerToken,
-        'result' => ['score' => 0, 'max_tile' => 2, 'duration_seconds' => 5, 'seed' => 0, 'moves' => [0]],
+        'result' => [
+            'score'            => $g2LowerScore,
+            'max_tile'         => $g2LowerMaxTile,
+            'duration_seconds' => 5,
+            'seed'             => $g2LowerSeed,
+            'moves'            => $g2LowerMoves,
+        ],
     ]);
     check('2048-Wertung behält den serverseitigen Bestwert',
         ($g2LowerSubmit['ok'] ?? false) === true
-        && (int)($g2LowerSubmit['best'] ?? 0) === 4
+        && (int)($g2LowerSubmit['best'] ?? 0) === $g2RecordScore
         && empty($g2LowerSubmit['personal_best']),
-        (string)($g2LowerSubmit['error'] ?? ''));
+        (string)($g2LowerSubmit['error'] ?? json_encode($g2LowerSubmit)));
     $g2PageAfter = $clientB->request('GET', '/games/2048/')['body'];
     $g2BestAfter = preg_match('/data-best="([^"]*)"/', $g2PageAfter, $g2BestAfterMatch) === 1
         ? (int)$g2BestAfterMatch[1] : -1;
-    check('2048-Seite zeigt den Server-Bestwert nach dem Rekord', $g2BestAfter === 4, 'best=' . $g2BestAfter);
+    check('2048-Seite zeigt den Server-Bestwert nach dem Rekord', $g2BestAfter === $g2RecordScore, 'best=' . $g2BestAfter);
 
     // Block Blast: Score und Bestwert stammen aus dem Serverzustand.
     $bbPageBefore = $clientB->request('GET', '/games/block-blast/')['body'];
@@ -4897,8 +4924,9 @@ try {
         ? (int)$bbBestAfterMatch[1] : -1;
     check('Block-Blast-Seite zeigt den Server-Bestwert nach dem Rekord', $bbBestAfter === 100, 'best=' . $bbBestAfter);
 
-    // Die vorherigen Prüfungen setzen die Server-Bestwerte 4 und 100.
-    $bestBrowser = smoke_best_localstorage($baseUrl, APP_ROOT, $userB, 4, 100);
+    // Die vorherigen Prüfungen setzen den Server-Bestwert für 2048 und 100
+    // für Block Blast.
+    $bestBrowser = smoke_best_localstorage($baseUrl, APP_ROOT, $userB, $g2RecordScore, 100);
     if ($bestBrowser === null) {
         skip('2048 zeigt im Browser den Server-Bestwert', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
         skip('Block Blast zeigt im Browser den Server-Bestwert', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
@@ -4909,7 +4937,7 @@ try {
         $bestActual = $bestBrowser['actual'] ?? [];
         $bestLocal = $bestBrowser['local'] ?? [];
         check('2048 zeigt im Browser den Server-Bestwert',
-            ($bestActual['g2048'] ?? null) === '4'
+            ($bestActual['g2048'] ?? null) === (string)$g2RecordScore
             && ($bestLocal['g2048'] ?? null) === '999999',
             json_encode($bestBrowser));
         check('Block Blast zeigt im Browser den Server-Bestwert',
