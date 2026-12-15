@@ -1252,11 +1252,40 @@ function store_inventory_admin_add(array $actor, array $target, string $itemKey)
 }
 
 /**
+ * Alte Werte für ein Inventar-Undo kodieren. Der Marker steht am Ende der
+ * Protokolldetails und wird in der Anzeige über admin_log_details_text()
+ * ausgeblendet.
+ *
+ * @param array<string,mixed> $data
+ */
+function store_inventory_restore_encode(array $data): string
+{
+    $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    return '[inv:' . base64_encode((string)$json) . ']';
+}
+
+/**
+ * Alte Werte aus den Protokolldetails lesen.
+ *
+ * @return array<string,mixed>|null
+ */
+function store_inventory_restore_decode(string $details): ?array
+{
+    if (!preg_match('/\[inv:([A-Za-z0-9+\/=]+)\]\s*$/', $details, $m)) return null;
+    $raw = base64_decode($m[1], true);
+    if ($raw === false) return null;
+    $data = json_decode($raw, true);
+    return is_array($data) ? $data : null;
+}
+
+/**
  * Admin: Kosmetik aus dem Inventar nehmen. Entfernt auch die Ausrüstung.
+ * Preis und Kaufdatum stehen danach im Protokoll; $undoLogId nennt den
+ * Eintrag für store_inventory_admin_restore().
  *
  * @throws DomainException bei ungültigen Eingaben
  */
-function store_inventory_admin_remove(array $actor, array $target, string $itemKey): string
+function store_inventory_admin_remove(array $actor, array $target, string $itemKey, ?int &$undoLogId = null): string
 {
     if (($actor['role'] ?? 'user') !== 'admin') {
         throw new DomainException('Kein Zugriff.');
@@ -1282,16 +1311,31 @@ function store_inventory_admin_remove(array $actor, array $target, string $itemK
     $label = $item !== null ? (string)($item['name'] ?? $itemKey) : $itemKey;
     $context = $item !== null ? store_cosmetic_context_label($item) : 'Unbekannter Artikel';
     $wasEquipped = false;
+    $oldValues = [];
 
-    $details = static function () use (&$wasEquipped, $label, $context): string {
+    $details = static function () use (&$wasEquipped, &$oldValues, $label, $context, $itemKey): string {
         $text = 'Kosmetik entfernt: ' . $label . ($context !== '' ? ' (' . $context . ')' : '');
         if ($wasEquipped) $text .= ' · war ausgerüstet';
-        return mb_substr($text, 0, 500);
+        $pricePaid = max(0, (int)($oldValues['price_paid'] ?? 0));
+        $acquiredRaw = (string)($oldValues['acquired_at'] ?? '');
+        $acquiredTs = $acquiredRaw !== '' ? strtotime($acquiredRaw) : false;
+        $acquiredLabel = $acquiredTs !== false ? date('d.m.Y H:i', $acquiredTs) : 'unbekannt';
+        $text .= ' · Preis: ' . nf($pricePaid) . ' Punkte · Kaufdatum: ' . $acquiredLabel;
+
+        $marker = ' ' . store_inventory_restore_encode([
+            'k'  => $itemKey,
+            'p'  => $pricePaid,
+            'a'  => $acquiredRaw,
+            's'  => array_values((array)($oldValues['slots'] ?? [])),
+            'av' => (string)($oldValues['avatar'] ?? ''),
+        ]);
+        $maxText = 500 - strlen($marker);
+        return mb_substr($text, 0, max(1, $maxText)) . $marker;
     };
 
-    admin_audit_action($actor, 'inventory_remove', $target, $details, static function () use ($targetId, $itemKey, &$wasEquipped): void {
+    $undoLogId = admin_audit_action($actor, 'inventory_remove', $target, $details, static function () use ($targetId, $itemKey, &$wasEquipped, &$oldValues): void {
         $pdo = db();
-        $stmt = $pdo->prepare('SELECT kind FROM user_entitlements WHERE user_id = ? AND item_key = ? FOR UPDATE');
+        $stmt = $pdo->prepare('SELECT kind, price_paid, acquired_at FROM user_entitlements WHERE user_id = ? AND item_key = ? FOR UPDATE');
         $stmt->execute([$targetId, $itemKey]);
         $row = $stmt->fetch();
         if (!$row) {
@@ -1300,6 +1344,12 @@ function store_inventory_admin_remove(array $actor, array $target, string $itemK
         if ((string)($row['kind'] ?? '') !== 'cosmetic') {
             throw new DomainException('Nur Kosmetik kann aus dem Inventar entfernt werden.');
         }
+        $oldValues = [
+            'price_paid'  => (int)($row['price_paid'] ?? 0),
+            'acquired_at' => (string)($row['acquired_at'] ?? ''),
+            'slots'       => [],
+            'avatar'      => '',
+        ];
 
         // Ausrüstung direkt über den Artikel ermitteln: Das funktioniert auch
         // für alte, nicht mehr im Katalog stehende Schlüssel.
@@ -1307,6 +1357,7 @@ function store_inventory_admin_remove(array $actor, array $target, string $itemK
         $eq->execute([$targetId, $itemKey]);
         $equippedSlots = $eq->fetchAll(PDO::FETCH_COLUMN);
         $wasEquipped = $equippedSlots !== [];
+        $oldValues['slots'] = $equippedSlots;
 
         $pdo->prepare('DELETE FROM user_cosmetic_equipment WHERE user_id = ? AND item_key = ?')
             ->execute([$targetId, $itemKey]);
@@ -1314,12 +1365,123 @@ function store_inventory_admin_remove(array $actor, array $target, string $itemK
             ->execute([$targetId, $itemKey]);
 
         if ($wasEquipped && in_array('avatar_color', $equippedSlots, true)) {
+            $avatarStmt = $pdo->prepare('SELECT avatar FROM users WHERE id = ? FOR UPDATE');
+            $avatarStmt->execute([$targetId]);
+            $oldValues['avatar'] = (string)($avatarStmt->fetchColumn() ?: '');
             $pdo->prepare('UPDATE users SET avatar = "" WHERE id = ?')->execute([$targetId]);
         }
     });
 
     store_clear_cache();
     return $label . ' wurde aus dem Inventar entfernt' . ($wasEquipped ? ' und abgelegt' : '') . '.';
+}
+
+/**
+ * Admin: Entfernen rückgängig machen. Stellt Artikel, Preis, Kaufdatum und
+ * die alte Ausrüstung aus dem Protokolleintrag wieder her.
+ *
+ * @throws DomainException bei ungültigen Eingaben
+ */
+function store_inventory_admin_restore(array $actor, array $target, int $logId): string
+{
+    if (($actor['role'] ?? 'user') !== 'admin') {
+        throw new DomainException('Kein Zugriff.');
+    }
+    $targetId = (int)($target['id'] ?? 0);
+    if ($targetId <= 0) throw new DomainException('Nutzer nicht gefunden.');
+    if ((int)($actor['id'] ?? 0) === $targetId) {
+        throw new DomainException('Dein eigenes Inventar kannst du hier nicht ändern.');
+    }
+    store_inventory_admin_target($targetId);
+    if (!db_table_exists('user_entitlements') || !db_table_exists('user_cosmetic_equipment')) {
+        throw new DomainException('Das Inventar ist noch nicht eingerichtet. Bitte die Datenbank-Migration ausführen.');
+    }
+    if (!admin_log_ready()) {
+        throw new DomainException('Das Admin-Protokoll fehlt. Bitte die Datenbank-Migration ausführen.');
+    }
+    if ($logId <= 0) {
+        throw new DomainException('Diese Entfernung lässt sich nicht wiederherstellen.');
+    }
+
+    $log = db_row(
+        'SELECT id, action, target_id, details FROM admin_actions WHERE id = ?',
+        [$logId]
+    );
+    if (!$log || (string)$log['action'] !== 'inventory_remove' || (int)$log['target_id'] !== $targetId) {
+        throw new DomainException('Diese Entfernung lässt sich nicht wiederherstellen.');
+    }
+    $payload = store_inventory_restore_decode((string)($log['details'] ?? ''));
+    if ($payload === null) {
+        throw new DomainException('Für diese Entfernung fehlen die alten Werte.');
+    }
+
+    $itemKey = trim((string)($payload['k'] ?? ''));
+    if ($itemKey === '' || strlen($itemKey) > 64) {
+        throw new DomainException('Unbekannter Artikel.');
+    }
+    $pricePaid = max(0, (int)($payload['p'] ?? 0));
+    $acquiredRaw = (string)($payload['a'] ?? '');
+    if (!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $acquiredRaw)) {
+        $acquiredRaw = date('Y-m-d H:i:s');
+    }
+    $slots = [];
+    foreach ((array)($payload['s'] ?? []) as $slot) {
+        $slot = trim((string)$slot);
+        if ($slot !== '' && strlen($slot) <= 48 && !in_array($slot, $slots, true)) {
+            $slots[] = $slot;
+        }
+    }
+    $oldAvatar = trim((string)($payload['av'] ?? ''));
+    if (strlen($oldAvatar) > 4) $oldAvatar = '';
+
+    $item = store_static_item($itemKey);
+    $label = $item !== null ? (string)($item['name'] ?? $itemKey) : $itemKey;
+    $context = $item !== null ? store_cosmetic_context_label($item) : 'Unbekannter Artikel';
+    $acquiredTs = strtotime($acquiredRaw);
+    $acquiredLabel = $acquiredTs !== false ? date('d.m.Y H:i', $acquiredTs) : 'unbekannt';
+    $restoredSlots = [];
+    $details = static function () use (&$restoredSlots, $label, $context, $pricePaid, $acquiredLabel): string {
+        $text = 'Kosmetik wiederhergestellt: ' . $label . ($context !== '' ? ' (' . $context . ')' : '')
+            . ' · Preis: ' . nf($pricePaid) . ' Punkte · Kaufdatum: ' . $acquiredLabel;
+        if ($restoredSlots !== []) $text .= ' · wieder ausgerüstet';
+        return mb_substr($text, 0, 500);
+    };
+
+    admin_audit_action($actor, 'inventory_restore', $target, $details, static function () use ($targetId, $itemKey, $pricePaid, $acquiredRaw, $slots, $oldAvatar, &$restoredSlots): void {
+        $pdo = db();
+        $stmt = $pdo->prepare('SELECT item_key FROM user_entitlements WHERE user_id = ? AND item_key = ? FOR UPDATE');
+        $stmt->execute([$targetId, $itemKey]);
+        if ($stmt->fetch()) {
+            throw new DomainException('Dieser Artikel ist bereits im Inventar.');
+        }
+        $pdo->prepare(
+            'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at)
+             VALUES (?, ?, "cosmetic", ?, ?)'
+        )->execute([$targetId, $itemKey, $pricePaid, $acquiredRaw]);
+
+        $avatarRestored = false;
+        $equip = $pdo->prepare(
+            'INSERT IGNORE INTO user_cosmetic_equipment (user_id, slot, item_key) VALUES (?, ?, ?)'
+        );
+        foreach ($slots as $slot) {
+            $equip->execute([$targetId, $slot, $itemKey]);
+            if ($equip->rowCount() > 0) {
+                $restoredSlots[] = $slot;
+                if ($slot === 'avatar_color') {
+                    $avatarRestored = true;
+                }
+            }
+        }
+        if ($avatarRestored && $oldAvatar !== '') {
+            // Die wiederhergestellte Avatarfarbe gilt mit dem ausgerüsteten
+            // Artikel zusammen, auch wenn inzwischen eine freie Farbe gewählt war.
+            $pdo->prepare('UPDATE users SET avatar = ? WHERE id = ?')
+                ->execute([$oldAvatar, $targetId]);
+        }
+    });
+
+    store_clear_cache();
+    return $label . ' wurde mit den alten Werten wiederhergestellt.';
 }
 
 // ---------------------------------------------------------------- Lieblingsspiel-Pin

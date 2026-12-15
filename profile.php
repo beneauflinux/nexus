@@ -65,13 +65,19 @@ if (is_array($flash)) {
 if ($adminCanManage && $_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $action = (string)($_POST['action'] ?? '');
-    if (in_array($action, ['admin_inventory_add', 'admin_inventory_remove'], true)) {
+    if (in_array($action, ['admin_inventory_add', 'admin_inventory_remove', 'admin_inventory_restore'], true)) {
         $itemKey = trim((string)($_POST['item'] ?? ''));
+        $undoLogId = 0;
         try {
-            $message = $action === 'admin_inventory_add'
-                ? store_inventory_admin_add($me, $profile, $itemKey)
-                : store_inventory_admin_remove($me, $profile, $itemKey);
+            if ($action === 'admin_inventory_add') {
+                $message = store_inventory_admin_add($me, $profile, $itemKey);
+            } elseif ($action === 'admin_inventory_remove') {
+                $message = store_inventory_admin_remove($me, $profile, $itemKey, $undoLogId);
+            } else {
+                $message = store_inventory_admin_restore($me, $profile, (int)($_POST['log'] ?? 0));
+            }
             $_SESSION['inventory_flash'] = ['type' => 'success', 'message' => $message];
+            if ($undoLogId > 0) $_SESSION['inventory_flash']['undo_log'] = $undoLogId;
         } catch (DomainException $e) {
             $_SESSION['inventory_flash'] = ['type' => 'error', 'message' => $e->getMessage()];
         } catch (Throwable $e) {
@@ -728,6 +734,14 @@ page_header([
             <div class="alert alert-<?= ($inventoryFlash['type'] ?? '') === 'success' ? 'success' : 'error' ?>">
                 <?= icon(($inventoryFlash['type'] ?? '') === 'success' ? 'check' : 'alert', 15) ?>
                 <?= e((string)($inventoryFlash['message'] ?? '')) ?>
+                <?php if (($inventoryFlash['type'] ?? '') === 'success' && !empty($inventoryFlash['undo_log'])): ?>
+                <form method="post" action="<?= url('profile.php?u=' . urlencode((string)$profile['username'])) ?>" style="display:inline-flex; margin-left:8px;">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="admin_inventory_restore">
+                    <input type="hidden" name="log" value="<?= (int)$inventoryFlash['undo_log'] ?>">
+                    <button type="submit" class="btn btn-ghost btn-sm"><?= icon('refresh', 12) ?> Rückgängig</button>
+                </form>
+                <?php endif; ?>
             </div>
             <?php endif; ?>
 
@@ -804,7 +818,7 @@ page_header([
                     <?php if ($equippedDate !== ''): ?><span class="inventory-date">Seit <?= e($equippedDate) ?></span><?php endif; ?>
                     <span class="pe-state"><?= icon('check', 11) ?> Ausgerüstet</span>
                     <?php if ($adminCanManage): ?>
-                    <form method="post" action="<?= url('profile.php?u=' . urlencode((string)$profile['username'])) ?>" class="inventory-remove-form">
+                    <form method="post" action="<?= url('profile.php?u=' . urlencode((string)$profile['username'])) ?>" class="inventory-remove-form" data-confirm="<?= e('Artikel „' . (string)$entry['name'] . '“ wirklich aus dem Inventar entfernen?') ?>" onsubmit="return confirm(this.dataset.confirm);">
                         <?= csrf_field() ?>
                         <input type="hidden" name="action" value="admin_inventory_remove">
                         <input type="hidden" name="item" value="<?= e((string)$entry['key']) ?>">
@@ -844,7 +858,7 @@ page_header([
                                 <?php if (!empty($entry['earned'])): ?><span class="badge badge-ach">Verdient</span><?php elseif ((int)$entry['price_paid'] > 0): ?><span class="badge badge-cat">Gekauft</span><?php endif; ?>
                             </span>
                             <?php if ($adminCanManage): ?>
-                            <form method="post" action="<?= url('profile.php?u=' . urlencode((string)$profile['username'])) ?>" class="inventory-remove-form">
+                            <form method="post" action="<?= url('profile.php?u=' . urlencode((string)$profile['username'])) ?>" class="inventory-remove-form" data-confirm="<?= e('Artikel „' . (string)$entry['name'] . '“ wirklich aus dem Inventar entfernen?') ?>" onsubmit="return confirm(this.dataset.confirm);">
                                 <?= csrf_field() ?>
                                 <input type="hidden" name="action" value="admin_inventory_remove">
                                 <input type="hidden" name="item" value="<?= e((string)$entry['key']) ?>">

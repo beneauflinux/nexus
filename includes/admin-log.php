@@ -36,7 +36,7 @@ function admin_log_notes_ready(): bool
  * nur im Admin-Bereich angezeigt. Ohne die Notiz-Migration wird er verworfen,
  * damit die Aktion trotzdem gespeichert wird.
  */
-function admin_log_action(array $actor, string $action, array $target, string $details = '', string $note = ''): void
+function admin_log_action(array $actor, string $action, array $target, string $details = '', string $note = ''): int
 {
     if (!admin_log_ready()) {
         throw new RuntimeException('Tabelle admin_actions fehlt – bitte die Migration ausführen.');
@@ -63,6 +63,7 @@ function admin_log_action(array $actor, string $action, array $target, string $d
          VALUES (?, ?, ?, ?, ?, ?' . ($notesReady ? ', ?' : '') . ', NOW())',
         $params
     );
+    return (int)db()->lastInsertId();
 }
 
 /**
@@ -110,18 +111,29 @@ function admin_audit_action(
     string|Closure $details,
     callable $change,
     string $note = ''
-): void {
+): int {
     $pdo = db();
     $pdo->beginTransaction();
     try {
         $change();
         $detailText = $details instanceof Closure ? (string)$details() : $details;
-        admin_log_action($actor, $action, $target, $detailText, $note);
+        $logId = admin_log_action($actor, $action, $target, $detailText, $note);
         $pdo->commit();
+        return $logId;
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         throw $e;
     }
+}
+
+/**
+ * Protokolldetails für die Anzeige aufbereiten. Interne Marker (z. B. die
+ * alten Werte für ein Inventar-Undo) stehen nur in der Datenbank und werden
+ * hier entfernt.
+ */
+function admin_log_details_text(string $details): string
+{
+    return (string)preg_replace('/\s*\[inv:[A-Za-z0-9+\/=]+\]$/', '', $details);
 }
 
 /**
@@ -184,6 +196,7 @@ function admin_log_label(string $action): string
         'free_pass'     => 'Freipass für heute (Testkonto)',
         'inventory_add'      => 'Inventar-Item hinzugefügt',
         'inventory_remove'   => 'Inventar-Item entfernt',
+        'inventory_restore'  => 'Inventar-Item wiederhergestellt',
         'wordle_word_add'    => 'Wörtle-Wort hinzugefügt',
         'wordle_word_remove' => 'Wörtle-Wort entfernt',
         default     => $action,

@@ -84,7 +84,7 @@ $renderHistory = static function (array $rows, string $empty) use ($notesReady):
                         <td class="admin-action-time"><?= e(date('d.m.Y H:i', strtotime((string)$entry['created_at']))) ?></td>
                         <td>@<?= e((string)$entry['actor_username']) ?></td>
                         <td><span class="badge badge-cat"><?= e(admin_log_label((string)$entry['action'])) ?></span></td>
-                        <td class="admin-action-details"><?= e((string)($entry['details'] ?? '')) ?></td>
+                        <td class="admin-action-details"><?= e(admin_log_details_text((string)($entry['details'] ?? ''))) ?></td>
                         <?php if ($notesReady): ?><td class="admin-action-note"><?= e((string)($entry['note'] ?? '')) ?></td><?php endif; ?>
                     </tr>
                     <?php endforeach; ?>
@@ -130,7 +130,7 @@ if ($logReady) {
     $inventoryActions = dbq(
         'SELECT actor_username, action, details, ' . $noteColumn . ', created_at
            FROM admin_actions
-          WHERE target_id = ? AND action IN ("inventory_add", "inventory_remove")
+          WHERE target_id = ? AND action IN ("inventory_add", "inventory_remove", "inventory_restore")
           ORDER BY id DESC LIMIT 10',
         [$id]
     )->fetchAll();
@@ -297,7 +297,7 @@ page_header(['title' => 'Nutzerdetails – Admin', 'nav' => 'admin']);
         <div class="card-head">
             <div>
                 <h2><?= icon('spark', 16) ?> Inventar-Verlauf</h2>
-                <p class="card-sub"><?= nf($inventoryCount) ?> Artikel im Inventar. Die letzten 10 Änderungen; Hinzufügen und Entfernen im öffentlichen Profil.</p>
+                <p class="card-sub"><?= nf($inventoryCount) ?> Artikel im Inventar. Die letzten 10 Änderungen; Hinzufügen, Entfernen und Wiederherstellen im öffentlichen Profil.</p>
             </div>
             <?php if ($user['is_active']): ?>
             <a class="btn btn-ghost btn-sm" href="<?= url('profile.php?u=' . urlencode((string)$user['username']) . '#kosmetik') ?>">

@@ -8,8 +8,10 @@
  *     Inventar; Admins sehen es immer.
  *   - Einstellung in settings.php speichern (Alle und Nur Freunde) inkl.
  *     CSRF-Schutz ohne und mit falschem Token.
- *   - Admin hinzufügen/entfernen (auch verdienter Artikel), Avatar-Reset und
- *     Admin-Protokoll.
+ *   - Admin hinzufügen/entfernen (auch verdienter Artikel), Rückfrage vor dem
+ *     Entfernen, Avatar-Reset und Admin-Protokoll mit Preis und Kaufdatum.
+ *   - Undo nach dem Entfernen stellt Artikel, Preis, Kaufdatum und Ausrüstung
+ *     wieder her; ein zweites Undo und fremde Protokolleinträge werden abgelehnt.
  *   - Duplikat, nicht besessener Artikel und Nicht-Admin werden abgelehnt.
  *   - Nicht-Kosmetik bleibt unangetastet; alte unbekannte Artikel lassen sich
  *     entfernen, auch wenn ihre Avatarfarbe ausgerüstet ist.
@@ -206,8 +208,9 @@ try {
         throw new RuntimeException('Testkonten konnten nicht geladen werden.');
     }
 
-    // Zwei Artikel, beide ausgerüstet. Die Avatarfarbe setzt users.avatar.
-    dbq('INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "avatar_copper", "cosmetic", 0, NOW())', [$targetId]);
+    // Zwei Artikel, beide ausgerüstet. Die Avatarfarbe setzt users.avatar und
+    // hat einen Kaufpreis mit festem Kaufdatum, damit das Undo prüfbar ist.
+    dbq('INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "avatar_copper", "cosmetic", 120, "2025-02-03 10:15:00")', [$targetId]);
     dbq('INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "frame_copper", "cosmetic", 0, NOW())', [$targetId]);
     dbq('INSERT INTO user_cosmetic_equipment (user_id, slot, item_key) VALUES (?, "avatar_color", "avatar_copper")', [$targetId]);
     dbq('INSERT INTO user_cosmetic_equipment (user_id, slot, item_key) VALUES (?, "avatar_frame", "frame_copper")', [$targetId]);
@@ -231,6 +234,9 @@ try {
     inv_ok(str_contains($adminProfile['body'], 'inventory-date'), 'Kacheln zeigen das Inventar-Datum');
     inv_ok(substr_count($adminProfile['body'], 'aria-label="Kupfer-Avatar entfernen"') >= 2,
         'Entfernen-Knopf sitzt auch an ausgerüsteten Kacheln');
+    inv_ok(str_contains($adminProfile['body'], 'data-confirm="Artikel „Kupfer-Avatar“ wirklich aus dem Inventar entfernen?"')
+        && str_contains($adminProfile['body'], 'onsubmit="return confirm(this.dataset.confirm);"'),
+        'Entfernen-Knöpfe fragen vor dem Löschen nach');
     $csrf = $admin->csrfFrom($adminProfile['body']);
     inv_ok($csrf !== '', 'CSRF-Token auf dem Profil gefunden');
 
@@ -293,6 +299,109 @@ try {
     );
     inv_ok($removeLog !== null && str_contains((string)$removeLog['details'], 'war ausgerüstet'),
         'Entfernen protokolliert den ausgerüsteten Zustand');
+    inv_ok($removeLog !== null && str_contains((string)$removeLog['details'], 'Preis: 120 Punkte')
+        && str_contains((string)$removeLog['details'], 'Kaufdatum: 03.02.2025 10:15'),
+        'Entfernen protokolliert Preis und Kaufdatum');
+    inv_ok($removeLog !== null
+        && str_contains(admin_log_details_text((string)$removeLog['details']), 'Kaufdatum: 03.02.2025')
+        && !str_contains(admin_log_details_text((string)$removeLog['details']), '[inv:'),
+        'Anzeige blendet den internen Undo-Marker aus');
+    inv_ok(admin_log_label('inventory_restore') === 'Inventar-Item wiederhergestellt',
+        'Deutsches Label für inventory_restore');
+    $removeLogId = (int)($removeLog['id'] ?? 0);
+    inv_ok(str_contains($remove['body'], 'Rückgängig')
+        && str_contains($remove['body'], 'value="admin_inventory_restore"')
+        && str_contains($remove['body'], 'name="log" value="' . $removeLogId . '"'),
+        'Nach dem Entfernen erscheint ein Undo-Knopf für den Protokolleintrag');
+
+    $undoNoCsrf = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
+        'action' => 'admin_inventory_restore',
+        'log'    => $removeLogId,
+    ]);
+    inv_ok((int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key = "avatar_copper"', [$targetId]) === 0,
+        'CSRF-Schutz verhindert Wiederherstellen ohne Token');
+    // Zwischen Entfernen und Undo wählt der Nutzer eine freie Avatarfarbe.
+    dbq('UPDATE users SET avatar = "a1" WHERE id = ?', [$targetId]);
+    $undo = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
+        'csrf_token' => $csrf,
+        'action'     => 'admin_inventory_restore',
+        'log'        => $removeLogId,
+    ]);
+    inv_ok(str_contains($undo['body'], 'mit den alten Werten wiederhergestellt'),
+        'Admin kann das Entfernen rückgängig machen');
+    $restored = db_row(
+        'SELECT kind, price_paid, acquired_at FROM user_entitlements WHERE user_id = ? AND item_key = "avatar_copper"',
+        [$targetId]
+    );
+    inv_ok($restored !== null && (string)$restored['kind'] === 'cosmetic'
+        && (int)$restored['price_paid'] === 120
+        && (string)$restored['acquired_at'] === '2025-02-03 10:15:00',
+        'Wiederhergestellter Artikel behält Preis und Kaufdatum');
+    inv_ok((int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_color" AND item_key = "avatar_copper"', [$targetId]) === 1,
+        'Wiederhergestellter Artikel ist wieder ausgerüstet');
+    inv_ok((string)db_val('SELECT avatar FROM users WHERE id = ?', [$targetId]) === 'c7',
+        'Wiederhergestellte Avatarfarbe wird auch nach neu gewählter Farbe wieder gesetzt');
+    $restoreLog = db_row(
+        'SELECT * FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "inventory_restore" ORDER BY id DESC LIMIT 1',
+        [$adminId, $targetId]
+    );
+    inv_ok($restoreLog !== null && str_contains((string)$restoreLog['details'], 'Kupfer-Avatar')
+        && str_contains((string)$restoreLog['details'], 'Preis: 120 Punkte')
+        && str_contains((string)$restoreLog['details'], 'Kaufdatum: 03.02.2025 10:15'),
+        'Wiederherstellen wird mit den alten Werten protokolliert');
+
+    $restoreCount = (int)db_val('SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action = "inventory_restore"', [$targetId]);
+    $undoAgain = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
+        'csrf_token' => $csrf,
+        'action'     => 'admin_inventory_restore',
+        'log'        => $removeLogId,
+    ]);
+    inv_ok(str_contains($undoAgain['body'], 'bereits im Inventar'), 'Ein zweites Undo wird abgelehnt');
+    inv_ok((int)db_val('SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action = "inventory_restore"', [$targetId]) === $restoreCount,
+        'Abgelehntes Undo erzeugt keinen Log-Eintrag');
+    $undoWrongLog = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
+        'csrf_token' => $csrf,
+        'action'     => 'admin_inventory_restore',
+        'log'        => (int)($addLog['id'] ?? 0),
+    ]);
+    inv_ok(str_contains($undoWrongLog['body'], 'lässt sich nicht wiederherstellen'),
+        'Hinzufügen-Eintrag lässt sich nicht als Undo nutzen');
+    inv_ok((int)db_val('SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action = "inventory_restore"', [$targetId]) === $restoreCount,
+        'Ungültiges Undo erzeugt keinen Log-Eintrag');
+
+    // Belegter Slot: Undo stellt den Artikel wieder her, überschreibt aber
+    // keinen anderen ausgerüsteten Artikel und behauptet das auch nicht.
+    $removeFrame = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
+        'csrf_token' => $csrf,
+        'action'     => 'admin_inventory_remove',
+        'item'       => 'frame_copper',
+    ]);
+    inv_ok(str_contains($removeFrame['body'], 'wurde aus dem Inventar entfernt'),
+        'Admin kann einen weiteren ausgerüsteten Artikel entfernen');
+    $frameRemoveLogId = (int)db_val(
+        'SELECT id FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "inventory_remove" ORDER BY id DESC LIMIT 1',
+        [$adminId, $targetId]
+    );
+    dbq('INSERT INTO user_cosmetic_equipment (user_id, slot, item_key) VALUES (?, "avatar_frame", "frame_silver")', [$targetId]);
+    $undoFrame = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
+        'csrf_token' => $csrf,
+        'action'     => 'admin_inventory_restore',
+        'log'        => $frameRemoveLogId,
+    ]);
+    inv_ok(str_contains($undoFrame['body'], 'mit den alten Werten wiederhergestellt'),
+        'Undo stellt den Artikel trotz belegtem Slot wieder her');
+    inv_ok((int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key = "frame_copper"', [$targetId]) === 1,
+        'Artikel ist trotz belegtem Slot wieder freigeschaltet');
+    inv_ok((string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_frame"', [$targetId]) === 'frame_silver',
+        'Belegter Slot wird durch Undo nicht überschrieben');
+    $frameRestoreLog = db_row(
+        'SELECT details FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "inventory_restore" ORDER BY id DESC LIMIT 1',
+        [$adminId, $targetId]
+    );
+    inv_ok($frameRestoreLog !== null && !str_contains((string)$frameRestoreLog['details'], 'wieder ausgerüstet'),
+        'Protokoll behauptet bei belegtem Slot keine Wiederherstellung der Ausrüstung');
+    inv_ok($frameRestoreLog !== null && str_contains((string)$frameRestoreLog['details'], 'Kaufdatum:'),
+        'Undo protokolliert auch ohne Ausrüstung die alten Werte');
 
     $logCount = (int)db_val('SELECT COUNT(*) FROM admin_actions WHERE target_id = ? AND action IN ("inventory_add", "inventory_remove")', [$targetId]);
     $noCsrf = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
@@ -359,6 +468,7 @@ try {
 
     // Alte unbekannte Artikel bleiben entfernbar; ihre Ausrüstung wird erkannt.
     dbq('INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "legacy_unknown", "cosmetic", 0, NOW())', [$targetId]);
+    dbq('DELETE FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_color"', [$targetId]);
     dbq('INSERT INTO user_cosmetic_equipment (user_id, slot, item_key) VALUES (?, "avatar_color", "legacy_unknown")', [$targetId]);
     dbq('UPDATE users SET avatar = "c7" WHERE id = ?', [$targetId]);
     try {
@@ -490,9 +600,14 @@ try {
     $adminUserPage = $admin->get('/admin/user.php?id=' . $targetId);
     inv_ok(str_contains($adminUserPage['body'], 'Inventar-Verlauf'), 'Nutzerdetails zeigen die Inventar-Karte');
     inv_ok(str_contains($adminUserPage['body'], 'Inventar-Item hinzugefügt'), 'Nutzerdetails zeigen den Inventar-Verlauf');
+    inv_ok(str_contains($adminUserPage['body'], 'Inventar-Item entfernt') && str_contains($adminUserPage['body'], 'Inventar-Item wiederhergestellt'),
+        'Nutzerdetails zeigen Entfernen und Wiederherstellen');
+    inv_ok(str_contains($adminUserPage['body'], 'Kaufdatum: 03.02.2025'), 'Nutzerdetails zeigen das Kaufdatum im Protokoll');
+    inv_ok(!str_contains($adminUserPage['body'], '[inv:'), 'Nutzerdetails zeigen keinen internen Undo-Marker');
 
     $adminUsersPage = $admin->get('/admin/users.php?q=' . urlencode($targetName));
     inv_ok(str_contains($adminUsersPage['body'], 'Inventar-Item hinzugefügt'), 'Admin-Übersicht zeigt Inventar-Änderungen');
+    inv_ok(!str_contains($adminUsersPage['body'], '[inv:'), 'Admin-Übersicht zeigt keinen internen Undo-Marker');
 } catch (Throwable $e) {
     inv_ok(false, 'Unerwarteter Fehler', $e->getMessage());
 } finally {

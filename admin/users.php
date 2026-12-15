@@ -659,7 +659,7 @@ page_header([
                         <td>@<?= e((string)$entry['actor_username']) ?></td>
                         <td><span class="badge badge-cat"><?= e(admin_log_label((string)$entry['action'])) ?></span></td>
                         <td>@<?= e((string)$entry['target_username']) ?></td>
-                        <td class="admin-action-details"><?= e((string)($entry['details'] ?? '')) ?></td>
+                        <td class="admin-action-details"><?= e(admin_log_details_text((string)($entry['details'] ?? ''))) ?></td>
                         <?php if ($notesReady): ?><td class="admin-action-note"><?= e((string)($entry['note'] ?? '')) ?></td><?php endif; ?>
                     </tr>
                     <?php endforeach; ?>
