@@ -5,7 +5,7 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 35 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
+ * Der Lauf umfasst 36 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
  * die Quest-Rotation, Minesweeper, die Spiele-Einstellungen und die Replay-Tests
  * der Extra-Chancen, danach die Ablauftests:
  *
@@ -214,6 +214,7 @@ $tests = [
     ['Reversi 1v1',         'scripts/reversi-vs-test.php'],
     ['Kontakt',             'scripts/contact-test.php'],
     ['Admin-Login',         'scripts/admin-login-test.php'],
+    ['Inventar-Admin (JS)', 'scripts/inventory-admin-js-selftest.mjs'],
     ['Inventar & Admin-Inventar', 'scripts/inventory-admin-test.php'],
     ['Ledger-Korrektur',    'scripts/admin-ledger-fix-test.php'],
     ['Passwort-Reset',      'scripts/password-reset-test.php'],

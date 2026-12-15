@@ -344,8 +344,17 @@ $inventoryVisible = $isOwn
     || ($me !== null && $relation === 'friends')
     || $adminCanManage;
 $inventorySnapshot = null;
-if (!$isOwn && $inventoryVisible) {
+if ($inventoryVisible) {
     $inventorySnapshot = store_inventory_snapshot((int)$profile['id']);
+}
+
+$inventoryAdminGroups = [];
+if ($adminCanManage && $inventorySnapshot !== null) {
+    $ownedKeys = [];
+    foreach ($inventorySnapshot['groups'] as $group) {
+        foreach ($group['items'] as $entry) $ownedKeys[(string)$entry['key']] = true;
+    }
+    $inventoryAdminGroups = store_inventory_admin_add_groups($ownedKeys);
 }
 
 // Kosmetik einmal bestimmen: Das Profil-Theme gilt für die ganze Seite.
@@ -363,7 +372,11 @@ if ($error) $alerts .= '<div class="alert alert-error">' . icon('alert', 15) . '
 page_header([
     'title' => e($profile['username']) . ' – Profil | ' . APP_NAME,
     'nav'   => 'profile',
-    'js'    => ['assets/js/versus-picker.js', 'assets/js/daily.js'],
+    'js'    => array_values(array_filter([
+        'assets/js/versus-picker.js',
+        'assets/js/daily.js',
+        ($adminCanManage && $inventoryAdminGroups) ? 'assets/js/inventory-admin.js' : null,
+    ])),
 ]);
 ?>
 
@@ -473,6 +486,52 @@ page_header([
             <a class="text-muted" style="font-size:.78rem;" href="<?= url('points.php') ?>">Punkteverlauf ansehen →</a>
         </p>
         <?= points_cap_card((int)$profile['id']) ?>
+        <?php endif; ?>
+
+        <?php if ($isOwn && $inventorySnapshot !== null): ?>
+        <section class="card profile-inventory profile-inventory-own mb-3" id="mein-inventar" aria-labelledby="mein-inventar-title">
+            <div class="card-head">
+                <div>
+                    <h2 id="mein-inventar-title">Mein Inventar</h2>
+                    <p class="card-sub">Deine gesammelten Artikel im Überblick. Ausrüsten kannst du sie im Profil-Editor.</p>
+                </div>
+                <div class="profile-inventory-meta">
+                    <span class="badge badge-cat"><?= nf((int)$inventorySnapshot['count']) ?> Artikel</span>
+                </div>
+            </div>
+            <div class="inventory-visibility-row">
+                <span class="badge badge-<?= $inventoryVisibility === 'all' ? 'easy' : 'hard' ?>">
+                    <?= icon($inventoryVisibility === 'all' ? 'users' : 'lock', 12) ?>
+                    Sichtbar für: <?= $inventoryVisibility === 'all' ? 'Alle' : 'Nur Freunde' ?>
+                </span>
+                <a class="card-link" href="<?= url('settings.php#inventar-sichtbarkeit') ?>">Sichtbarkeit ändern <?= icon('arrow-right', 13) ?></a>
+            </div>
+            <?php if ($inventorySnapshot['groups']): ?>
+            <div class="inventory-own-groups">
+                <?php foreach ($inventorySnapshot['groups'] as $group): ?>
+                <div class="inventory-own-group">
+                    <h3 class="inventory-own-title">
+                        <span class="inventory-group-icon" aria-hidden="true"><?= $group['game_key'] !== '' ? game_art((string)$group['cover_key']) : icon('spark', 15) ?></span>
+                        <span><?= e((string)$group['title']) ?></span>
+                        <span class="inventory-count"><?= count($group['items']) ?></span>
+                    </h3>
+                    <ul class="inventory-own-list">
+                        <?php foreach ($group['items'] as $entry): ?>
+                        <li class="inventory-own-item">
+                            <span class="inventory-own-name"><?= e((string)$entry['name']) ?></span>
+                            <span class="inventory-context"><?= e((string)$entry['context']) ?></span>
+                            <?php if (!empty($entry['equipped'])): ?><span class="pe-state"><?= icon('check', 11) ?> Ausgerüstet</span><?php endif; ?>
+                            <?php if (!empty($entry['earned'])): ?><span class="badge badge-ach">Verdient</span><?php endif; ?>
+                        </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+                <?php endforeach; ?>
+            </div>
+            <?php else: ?>
+            <p class="text-muted mb-0">Noch keine Kosmetik im Inventar. Im Shop und über Erfolge kommen neue Artikel dazu.</p>
+            <?php endif; ?>
+        </section>
         <?php endif; ?>
 
         <?php if ($showWelcome): ?>
@@ -753,51 +812,31 @@ page_header([
                     und legt ihn ab. Jede Änderung steht im
                     <a href="<?= url('admin/users.php#admin-actions') ?>">Admin-Protokoll</a>.
                 </p>
-                <?php
-                $ownedKeys = [];
-                foreach ($inventorySnapshot['groups'] as $group) {
-                    foreach ($group['items'] as $entry) $ownedKeys[(string)$entry['key']] = true;
-                }
-                $addGroups = [];
-                foreach (store_cosmetic_catalog() as $catalogKey => $catalogItem) {
-                    if (isset($ownedKeys[(string)$catalogKey])) continue;
-                    $gameKey = trim((string)($catalogItem['game_key'] ?? ''));
-                    $groupKey = $gameKey !== '' ? 'game:' . $gameKey : 'profile';
-                    if (!isset($addGroups[$groupKey])) {
-                        $addGroups[$groupKey] = [
-                            'title' => $gameKey !== '' ? (string)(game_cosmetic_games()[$gameKey]['name'] ?? $gameKey) : 'Profil & Extras',
-                            'items' => [],
-                        ];
-                    }
-                    $addGroups[$groupKey]['items'][(string)$catalogKey] = $catalogItem;
-                }
-                $orderedAddGroups = [];
-                if (isset($addGroups['profile'])) $orderedAddGroups['profile'] = $addGroups['profile'];
-                foreach (array_keys(game_cosmetic_games()) as $gameKey) {
-                    $groupKey = 'game:' . $gameKey;
-                    if (isset($addGroups[$groupKey])) $orderedAddGroups[$groupKey] = $addGroups[$groupKey];
-                }
-                foreach ($addGroups as $groupKey => $group) {
-                    if (!isset($orderedAddGroups[$groupKey])) $orderedAddGroups[$groupKey] = $group;
-                }
-                ?>
-                <?php if ($orderedAddGroups): ?>
+                <?php if ($inventoryAdminGroups): ?>
                 <form method="post" action="<?= url('profile.php?u=' . urlencode((string)$profile['username'])) ?>" class="inventory-admin-form">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="admin_inventory_add">
-                    <label for="inventory-add-item">Artikel hinzufügen</label>
-                    <select class="input" id="inventory-add-item" name="item" required>
-                        <option value="">Bitte wählen …</option>
-                        <?php foreach ($orderedAddGroups as $group): ?>
-                        <optgroup label="<?= e((string)$group['title']) ?>">
-                            <?php foreach ($group['items'] as $catalogKey => $catalogItem): ?>
-                            <option value="<?= e((string)$catalogKey) ?>"><?= e((string)($catalogItem['name'] ?? $catalogKey)) ?> – <?= e(store_cosmetic_context_label($catalogItem)) ?></option>
+                    <div class="inventory-admin-field">
+                        <label for="inventory-add-search">Artikel suchen</label>
+                        <input class="input" type="search" id="inventory-add-search" placeholder="Name oder Bereich …"
+                               autocomplete="off" aria-controls="inventory-add-item">
+                    </div>
+                    <div class="inventory-admin-field">
+                        <label for="inventory-add-item">Artikel hinzufügen</label>
+                        <select class="input" id="inventory-add-item" name="item" required>
+                            <option value="">Bitte wählen …</option>
+                            <?php foreach ($inventoryAdminGroups as $group): ?>
+                            <optgroup label="<?= e((string)$group['title']) ?>">
+                                <?php foreach ($group['items'] as $catalogKey => $optionLabel): ?>
+                                <option value="<?= e((string)$catalogKey) ?>"><?= e((string)$optionLabel) ?></option>
+                                <?php endforeach; ?>
+                            </optgroup>
                             <?php endforeach; ?>
-                        </optgroup>
-                        <?php endforeach; ?>
-                    </select>
+                        </select>
+                    </div>
                     <button type="submit" class="btn btn-primary btn-sm">Hinzufügen</button>
                 </form>
+                <p class="text-muted inventory-admin-empty" id="inventory-admin-empty" role="status" aria-live="polite"></p>
                 <?php else: ?>
                 <p class="text-muted">Alle Kosmetik-Artikel sind bereits im Inventar.</p>
                 <?php endif; ?>
@@ -822,7 +861,7 @@ page_header([
                         <?= csrf_field() ?>
                         <input type="hidden" name="action" value="admin_inventory_remove">
                         <input type="hidden" name="item" value="<?= e((string)$entry['key']) ?>">
-                        <button type="submit" class="btn btn-ghost btn-sm" aria-label="<?= e((string)$entry['name']) ?> entfernen">Entfernen</button>
+                        <button type="submit" class="btn btn-ghost btn-sm" aria-label="<?= e((string)$entry['name']) ?> entfernen (Aktuell ausgerüstet)">Entfernen</button>
                     </form>
                     <?php endif; ?>
                 </div>
@@ -862,7 +901,7 @@ page_header([
                                 <?= csrf_field() ?>
                                 <input type="hidden" name="action" value="admin_inventory_remove">
                                 <input type="hidden" name="item" value="<?= e((string)$entry['key']) ?>">
-                                <button type="submit" class="btn btn-ghost btn-sm" aria-label="<?= e((string)$entry['name']) ?> entfernen">Entfernen</button>
+                                <button type="submit" class="btn btn-ghost btn-sm" aria-label="<?= e((string)$entry['name']) ?> entfernen (Inventarliste)">Entfernen</button>
                             </form>
                             <?php endif; ?>
                         </div>

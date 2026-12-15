@@ -1060,6 +1060,53 @@ function store_cosmetic_context_label(array $item): string
 }
 
 /**
+ * Kandidaten für das Admin-Auswahlfeld im Inventar, gruppiert wie im Profil.
+ *
+ * Verdiente, nur im Set enthaltene und nicht mehr verkaufte Artikel tragen
+ * einen Zusatz, damit Admins die Folge der Auswahl erkennen.
+ *
+ * @param array<string,bool> $ownedKeys Bereits besessene Artikel-Schlüssel.
+ * @return array<string,array{title:string,items:array<string,string>}>
+ */
+function store_inventory_admin_add_groups(array $ownedKeys): array
+{
+    $addGroups = [];
+    foreach (store_cosmetic_catalog() as $catalogKey => $catalogItem) {
+        $catalogKey = (string)$catalogKey;
+        if (isset($ownedKeys[$catalogKey])) continue;
+        $effectiveItem = store_static_item($catalogKey) ?? $catalogItem;
+        $optionLabel = (string)($catalogItem['name'] ?? $catalogKey)
+            . ' – ' . store_cosmetic_context_label($catalogItem);
+        if (!empty($catalogItem['earned_only'])) {
+            $optionLabel .= ' (verdient)';
+        } elseif (!empty($catalogItem['set_only'])) {
+            $optionLabel .= ' (nur im Set)';
+        } elseif (empty($effectiveItem['is_active'])) {
+            $optionLabel .= ' (nicht im Verkauf)';
+        }
+        $gameKey = trim((string)($catalogItem['game_key'] ?? ''));
+        $groupKey = $gameKey !== '' ? 'game:' . $gameKey : 'profile';
+        if (!isset($addGroups[$groupKey])) {
+            $addGroups[$groupKey] = [
+                'title' => $gameKey !== '' ? (string)(game_cosmetic_games()[$gameKey]['name'] ?? $gameKey) : 'Profil & Extras',
+                'items' => [],
+            ];
+        }
+        $addGroups[$groupKey]['items'][$catalogKey] = $optionLabel;
+    }
+    $ordered = [];
+    if (isset($addGroups['profile'])) $ordered['profile'] = $addGroups['profile'];
+    foreach (array_keys(game_cosmetic_games()) as $gameKey) {
+        $groupKey = 'game:' . $gameKey;
+        if (isset($addGroups[$groupKey])) $ordered[$groupKey] = $addGroups[$groupKey];
+    }
+    foreach ($addGroups as $groupKey => $group) {
+        if (!isset($ordered[$groupKey])) $ordered[$groupKey] = $group;
+    }
+    return $ordered;
+}
+
+/**
  * Inventar eines Nutzers: besessene Kosmetik, gruppiert für das Profil.
  *
  * Unbekannte alte Schlüssel bleiben enthalten, damit Admins sie entfernen

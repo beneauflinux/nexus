@@ -2174,8 +2174,20 @@ select.input { cursor: pointer; }
 .inventory-admin > summary { cursor: pointer; font-size: 0.86rem; font-weight: 600; }
 .inventory-admin-note { margin: 8px 0 12px; font-size: 0.78rem; }
 .inventory-admin-form { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
-.inventory-admin-form label { display: block; width: 100%; color: var(--text-dim); font-size: 0.72rem; font-weight: 600; }
-.inventory-admin-form select { flex: 1; min-width: 220px; max-width: 100%; }
+.inventory-admin-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 220px; min-width: 0; }
+.inventory-admin-form label { display: block; color: var(--text-dim); font-size: 0.72rem; font-weight: 600; }
+.inventory-admin-form input[type="search"],
+.inventory-admin-form select { width: 100%; min-width: 0; max-width: 100%; }
+.inventory-admin-empty { margin: 0; font-size: 0.78rem; }
+.inventory-admin-empty:not(:empty) { margin-top: 6px; }
+.inventory-visibility-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-soft); }
+.inventory-own-groups { display: grid; gap: 10px; }
+.inventory-own-group { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-soft); }
+.inventory-own-title { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 0.86rem; }
+.inventory-own-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.inventory-own-item { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; padding: 4px 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: 0.74rem; }
+.inventory-own-name { font-weight: 500; }
+.inventory-own-item .inventory-context { font-size: 0.64rem; }
 .profile-inventory-hidden { padding: 14px 16px; }
 
 .profile-edit-backdrop .modal-box { width: min(760px, 100%); max-height: 88vh; overflow-y: auto; }

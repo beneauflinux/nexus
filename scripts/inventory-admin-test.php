@@ -11,6 +11,11 @@
  *     CSRF-Schutz ohne und mit falschem Token.
  *   - Admin hinzufügen/entfernen (auch verdienter Artikel), Rückfrage vor dem
  *     Entfernen, Avatar-Reset und Admin-Protokoll mit Preis und Kaufdatum.
+ *   - Admin-Auswahl kennzeichnet verdiente und nicht im Verkauf befindliche
+ *     Artikel und bietet ein Suchfeld; Entfernen-Knöpfe haben eindeutige
+ *     Screenreader-Beschriftungen je Bereich.
+ *   - Eigenes Profil zeigt die schreibgeschützte Karte „Mein Inventar“ mit
+ *     Sichtbarkeit (Alle/Nur Freunde), Einstellungs-Link und gruppierter Liste.
  *   - Undo nach dem Entfernen stellt Artikel, Preis, Kaufdatum und Ausrüstung
  *     wieder her; ein zweites Undo und fremde Protokolleinträge werden abgelehnt.
  *   - Duplikat, nicht besessener Artikel und Nicht-Admin werden abgelehnt.
@@ -43,8 +48,8 @@ if (!store_inventory_visibility_ready()) {
     fwrite(STDERR, "Spalte users.inventory_visibility fehlt. Bitte database/migrate-profile-inventory-visibility.sql einspielen.\n");
     exit(2);
 }
-if (!admin_log_ready() || !db_table_exists('user_entitlements') || !db_table_exists('user_cosmetic_equipment')) {
-    fwrite(STDERR, "admin_actions, user_entitlements oder user_cosmetic_equipment fehlt.\n");
+if (!admin_log_ready() || !db_table_exists('user_entitlements') || !db_table_exists('user_cosmetic_equipment') || !db_table_exists('store_catalog_overrides')) {
+    fwrite(STDERR, "admin_actions, user_entitlements, user_cosmetic_equipment oder store_catalog_overrides fehlt.\n");
     exit(2);
 }
 
@@ -238,12 +243,43 @@ try {
     // ---------------------------------------------------------------- Admin
     $admin = new InvClient($base);
     inv_ok($admin->login($adminName, INV_PASSWORD), 'Admin kann sich anmelden');
-    $adminProfile = $admin->get('/profile.php?u=' . urlencode($targetName));
+
+    // Einen regulären Artikel vorübergehend aus dem Verkauf nehmen, damit die
+    // Kennzeichnung im Auswahlfeld ohne dauerhafte Katalogänderung geprüft wird.
+    $goldOverrideBackup = db_row('SELECT * FROM store_catalog_overrides WHERE item_key = "frame_gold"');
+    dbq('INSERT INTO store_catalog_overrides (item_key, price, min_level, is_active, updated_by, updated_at) VALUES ("frame_gold", NULL, NULL, 0, ?, NOW()) ON DUPLICATE KEY UPDATE is_active = 0', [$adminId]);
+    try {
+        $adminProfile = $admin->get('/profile.php?u=' . urlencode($targetName));
+    } finally {
+        if ($goldOverrideBackup !== null) {
+            dbq('UPDATE store_catalog_overrides SET price = ?, min_level = ?, is_active = ?, updated_by = ?, updated_at = ? WHERE item_key = "frame_gold"',
+                [$goldOverrideBackup['price'], $goldOverrideBackup['min_level'], $goldOverrideBackup['is_active'], $goldOverrideBackup['updated_by'], $goldOverrideBackup['updated_at']]);
+        } else {
+            dbq('DELETE FROM store_catalog_overrides WHERE item_key = "frame_gold"');
+        }
+    }
     inv_ok(str_contains($adminProfile['body'], 'Kosmetik &amp; Inventar'), 'Admin sieht die Inventar-Karte');
     inv_ok(str_contains($adminProfile['body'], 'Admin: Inventar verwalten'), 'Admin sieht den Verwaltungsbereich');
     inv_ok(str_contains($adminProfile['body'], 'inventory-date'), 'Kacheln zeigen das Inventar-Datum');
-    inv_ok(substr_count($adminProfile['body'], 'aria-label="Kupfer-Avatar entfernen"') >= 2,
-        'Entfernen-Knopf sitzt auch an ausgerüsteten Kacheln');
+    inv_ok(str_contains($adminProfile['body'], 'aria-label="Kupfer-Avatar entfernen (Aktuell ausgerüstet)"'),
+        'Entfernen-Knopf oben nennt den Bereich für Screenreader');
+    inv_ok(str_contains($adminProfile['body'], 'aria-label="Kupfer-Avatar entfernen (Inventarliste)"'),
+        'Entfernen-Knopf in der Liste hat eine eigene Beschriftung');
+    inv_ok(!str_contains($adminProfile['body'], 'aria-label="Kupfer-Avatar entfernen"'),
+        'Keine doppelte Beschriftung für die beiden Entfernen-Knöpfe');
+    inv_ok(preg_match('~<option value="title_sudoku_boss"[^>]*>[^<]*\(verdient\)</option>~u', $adminProfile['body']) === 1,
+        'Auswahlfeld kennzeichnet verdiente Artikel');
+    inv_ok(preg_match('~<option value="frame_gold"[^>]*>[^<]*\(nicht im Verkauf\)</option>~u', $adminProfile['body']) === 1,
+        'Auswahlfeld kennzeichnet nicht im Verkauf befindliche Artikel');
+    inv_ok(preg_match('~<option value="avatar_rose"[^>]*>[^<]*\(nur im Set\)</option>~u', $adminProfile['body']) === 1,
+        'Auswahlfeld kennzeichnet nur im Set enthaltene Artikel');
+    inv_ok(str_contains($adminProfile['body'], 'id="inventory-add-search"')
+        && str_contains($adminProfile['body'], 'aria-controls="inventory-add-item"'),
+        'Admin-Auswahl hat ein Suchfeld');
+    inv_ok(str_contains($adminProfile['body'], 'id="inventory-admin-empty" role="status" aria-live="polite"'),
+        'Leerhinweis der Suche ist als Statusregion für Screenreader ausgezeichnet');
+    inv_ok(str_contains($adminProfile['body'], 'assets/js/inventory-admin.js'),
+        'Suchfilter-Skript ist auf der Admin-Inventarseite geladen');
     inv_ok(str_contains($adminProfile['body'], 'data-confirm="Artikel „Kupfer-Avatar“ wirklich aus dem Inventar entfernen?"')
         && str_contains($adminProfile['body'], 'onsubmit="return confirm(this.dataset.confirm);"'),
         'Entfernen-Knöpfe fragen vor dem Löschen nach');
@@ -572,11 +608,37 @@ try {
 
     $adminOwn = $admin->get('/profile.php');
     inv_ok(!str_contains($adminOwn['body'], 'Admin: Inventar verwalten'), 'Admin sieht den Verwaltungsbereich nicht am eigenen Profil');
+    inv_ok(str_contains($adminOwn['body'], 'Mein Inventar'), 'Admin sieht die eigene Inventar-Karte');
+    inv_ok(str_contains($adminOwn['body'], 'Sichtbar für: Alle'), 'Leere eigene Karte zeigt die Sichtbarkeit Alle');
+    inv_ok(str_contains($adminOwn['body'], 'Noch keine Kosmetik im Inventar'),
+        'Leere eigene Karte zeigt die Leermeldung');
+    inv_ok(preg_match('~href="[^"]*settings\.php#inventar-sichtbarkeit"~', $adminOwn['body']) === 1,
+        'Leere eigene Karte verlinkt auf die Einstellungen');
+    inv_ok(!str_contains($adminOwn['body'], 'inventory-own-groups'),
+        'Leere eigene Karte zeigt keine Artikelliste');
 
     $targetClient = new InvClient($base);
     inv_ok($targetClient->login($targetName, INV_PASSWORD), 'Zielnutzer kann sich anmelden');
     $ownProfile = $targetClient->get('/profile.php');
-    inv_ok(!str_contains($ownProfile['body'], 'Kosmetik &amp; Inventar'), 'Eigenes Profil zeigt keine zusätzliche Inventar-Karte');
+    inv_ok(!str_contains($ownProfile['body'], 'Kosmetik &amp; Inventar'), 'Eigenes Profil zeigt die eigene statt der öffentlichen Inventar-Karte');
+    inv_ok(str_contains($ownProfile['body'], 'id="mein-inventar"') && str_contains($ownProfile['body'], '<h2 id="mein-inventar-title">Mein Inventar</h2>'),
+        'Eigenes Profil zeigt die Karte „Mein Inventar“');
+    inv_ok(str_contains($ownProfile['body'], 'Sichtbar für: Nur Freunde'), 'Eigene Karte zeigt die Sichtbarkeit Nur Freunde');
+    inv_ok(!str_contains($ownProfile['body'], 'Sichtbar für: Alle'), 'Eigene Karte zeigt nicht gleichzeitig Alle');
+    inv_ok(preg_match('~href="[^"]*settings\.php#inventar-sichtbarkeit"~', $ownProfile['body']) === 1
+        && str_contains($ownProfile['body'], 'Sichtbarkeit ändern'),
+        'Eigene Karte verlinkt auf die Inventar-Sichtbarkeit in den Einstellungen');
+    inv_ok(str_contains($ownProfile['body'], 'inventory-own-groups') && str_contains($ownProfile['body'], 'Profil &amp; Extras'),
+        'Eigene Karte gruppiert die Artikel');
+    inv_ok(str_contains($ownProfile['body'], 'Silber-Rahmen') && str_contains($ownProfile['body'], 'Kupfer-Avatar'),
+        'Eigene Karte listet die gesammelten Artikel');
+    inv_ok(!str_contains($ownProfile['body'], 'admin_inventory_') && !str_contains($ownProfile['body'], 'inventory-admin-form')
+        && !str_contains($ownProfile['body'], 'inventory-remove-form'),
+        'Eigene Karte ist schreibgeschützt und enthält keine Verwaltungsformulare');
+    $ownCardPos = strpos($ownProfile['body'], 'id="mein-inventar"');
+    $playtimePos = strpos($ownProfile['body'], 'id="playtime-title"');
+    inv_ok($ownCardPos !== false && $playtimePos !== false && $ownCardPos < $playtimePos,
+        'Eigene Karte steht schon vor Spielzeit und Tageskarten');
 
     $settings = $targetClient->get('/settings.php');
     inv_ok(str_contains($settings['body'], 'Inventar-Sichtbarkeit'), 'Einstellungen zeigen die Inventar-Sichtbarkeit');
@@ -606,6 +668,12 @@ try {
     inv_ok((string)db_val('SELECT inventory_visibility FROM users WHERE id = ?', [$targetId]) === 'all',
         'Sichtbarkeit steht als all in der Datenbank');
 
+    $ownAll = $targetClient->get('/profile.php');
+    inv_ok(str_contains($ownAll['body'], 'Sichtbar für: Alle'), 'Eigene Karte zeigt nach dem Speichern die Sichtbarkeit Alle');
+    inv_ok(!str_contains($ownAll['body'], 'Sichtbar für: Nur Freunde'), 'Eigene Karte zeigt nach dem Speichern nicht mehr Nur Freunde');
+    inv_ok(str_contains($ownAll['body'], 'id="mein-inventar"') && str_contains($ownAll['body'], 'Silber-Rahmen'),
+        'Eigene Karte bleibt bei Sichtbarkeit Alle mit Artikeln sichtbar');
+
     $guestAll = $guest->get('/profile.php?u=' . urlencode($targetName));
     inv_ok(str_contains($guestAll['body'], 'Kosmetik &amp; Inventar'), 'Gast sieht das Inventar bei all');
     inv_ok(str_contains($guestAll['body'], 'Silber-Rahmen'), 'Gast sieht die Artikel bei all');
@@ -619,6 +687,8 @@ try {
     inv_ok((string)db_val('SELECT inventory_visibility FROM users WHERE id = ?', [$targetId]) === 'friends',
         'Sichtbarkeit steht als friends in der Datenbank');
     inv_ok(str_contains($saveFriends['body'], 'value="friends" checked'), 'Gespeicherte Freunde-Einstellung ist nach dem Speichern ausgewählt');
+    $ownFriends = $targetClient->get('/profile.php');
+    inv_ok(str_contains($ownFriends['body'], 'Sichtbar für: Nur Freunde'), 'Eigene Karte zeigt nach dem Zurückschalten wieder Nur Freunde');
     $guestFriends = $guest->get('/profile.php?u=' . urlencode($targetName));
     inv_ok(str_contains($guestFriends['body'], 'zeigt das Kosmetik-Inventar nur Freunden'), 'Gast sieht nach dem Speichern von Nur Freunde den Hinweis');
     inv_ok(!str_contains($guestFriends['body'], 'Silber-Rahmen'), 'Gast sieht nach dem Speichern von Nur Freunde keine Artikel');
