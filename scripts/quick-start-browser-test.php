@@ -10,7 +10,8 @@ declare(strict_types=1);
  *   - Schach: Der Ergebnis-Hub wird übersprungen, die nächste Partie startet
  *     sofort, die alte Partie wird gewertet und der Elo-Hinweis erscheint.
  *   - Gegenfall je Spiel: Bei ausgeschaltetem Schnellstart erscheint der
- *     Ergebnis-Hub und die nächste Runde startet nicht automatisch.
+ *     Ergebnis-Hub und die nächste Runde startet nicht automatisch. Ein Klick
+ *     auf die Hauptaktion im Hub startet die nächste Runde manuell.
  *
  * Der Test legt ein Wegwerf-Konto mit Schnellstart für beide Spiele an und
  * schaltet ihn für den Gegenfall wieder aus. Der finally-Block entfernt das
@@ -164,6 +165,21 @@ function qsb_wait_db(callable $check, float $seconds): bool
     return false;
 }
 
+/** Wartet auf eine neue aktive Serversitzung nach der bisherigen höchsten ID. */
+function qsb_wait_new_active_session(
+    int $userId,
+    string $gameKey,
+    int $previousMax,
+    float $seconds,
+    ?int &$newSession
+): bool {
+    $newSession = 0;
+    return qsb_wait_db(function () use ($userId, $gameKey, $previousMax, &$newSession) {
+        $newSession = qsb_active_session($userId, $gameKey);
+        return $newSession > $previousMax;
+    }, $seconds);
+}
+
 /** Wartet auf einen JavaScript-Ausdruck, ohne bei jedem Fehlversuch zu melden. */
 function qsb_wait_js(ChromeCdp $cdp, string $expression, float $seconds): bool
 {
@@ -177,6 +193,55 @@ function qsb_wait_js(ChromeCdp $cdp, string $expression, float $seconds): bool
         usleep(150000);
     }
     return false;
+}
+
+/**
+ * Sucht die sichtbare Hauptaktion im Ergebnis-Hub und liefert ihren Trefferpunkt.
+ * Unsichtbare oder verdeckte Knöpfe ergeben null.
+ *
+ * @return array{x:float,y:float,label:string}|null
+ */
+function qsb_hub_primary_point(ChromeCdp $cdp): ?array
+{
+    $point = $cdp->evaluate(
+        '(function () {'
+        . ' var btn = document.querySelector(".result-hub-backdrop .result-hub-actions .btn-primary");'
+        . ' if (!btn || btn.disabled || btn.closest("[inert]")) return null;'
+        . ' var style = window.getComputedStyle(btn);'
+        . ' if (style.display === "none" || style.visibility === "hidden") return null;'
+        . ' var rect = btn.getBoundingClientRect();'
+        . ' if (rect.width <= 0 || rect.height <= 0) return null;'
+        . ' var x = rect.left + rect.width / 2;'
+        . ' var y = rect.top + rect.height / 2;'
+        . ' if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return null;'
+        . ' var hit = document.elementFromPoint(x, y);'
+        . ' if (!hit || (hit !== btn && !btn.contains(hit))) return null;'
+        . ' return { x: x, y: y, label: btn.textContent.trim() };'
+        . '})()'
+    );
+    if (!is_array($point) || !isset($point['x'], $point['y'])) return null;
+    return [
+        'x' => (float)$point['x'],
+        'y' => (float)$point['y'],
+        'label' => (string)($point['label'] ?? ''),
+    ];
+}
+
+/** Klickt die sichtbare Hauptaktion im Ergebnis-Hub mit einer echten Maus. */
+function qsb_click_hub_primary(ChromeCdp $cdp, string $expectedLabel = ''): bool
+{
+    $point = qsb_hub_primary_point($cdp);
+    if ($point === null) return false;
+    if ($expectedLabel !== '' && $point['label'] !== $expectedLabel) return false;
+    $cdp->call('Input.dispatchMouseEvent', [
+        'type' => 'mousePressed', 'x' => $point['x'], 'y' => $point['y'],
+        'button' => 'left', 'buttons' => 1, 'clickCount' => 1,
+    ]);
+    $cdp->call('Input.dispatchMouseEvent', [
+        'type' => 'mouseReleased', 'x' => $point['x'], 'y' => $point['y'],
+        'button' => 'left', 'buttons' => 0, 'clickCount' => 1,
+    ]);
+    return true;
 }
 
 /** @return array<string,mixed> */
@@ -424,6 +489,32 @@ try {
             'session_erwartet' => $tttOffSession,
         ], JSON_UNESCAPED_UNICODE));
 
+    $tttOffPrimaryClicked = qsb_click_hub_primary($cdp, 'Nächste Runde');
+    $tttOffManualStarted = $tttOffPrimaryClicked && chrome_test_wait(
+        $cdp,
+        '(function () {'
+        . ' var hub = document.querySelector(".result-hub-backdrop");'
+        . ' var round = document.getElementById("ttt-hud-round");'
+        . ' return !hub && !!round && (parseInt(round.textContent, 10) || 0) > ' . $tttOffInitial . ';'
+        . '})()',
+        6,
+        'Tic-Tac-Toe nächste Runde nach Hub-Aktion'
+    );
+    qsb_check('Tic-Tac-Toe: Hauptaktion im Ergebnis-Hub startet die nächste Runde',
+        $tttOffManualStarted,
+        json_encode([
+            'geklickt' => $tttOffPrimaryClicked,
+            'zustand' => qsb_ttt_state($cdp),
+            'erwartet' => $tttOffInitial + 1,
+        ], JSON_UNESCAPED_UNICODE));
+
+    $tttOffNextSession = 0;
+    $tttOffWorkReady = $tttOffManualStarted && qsb_wait_new_active_session(
+        $userId, 'tic-tac-toe', $tttOffMaxAfter, 6, $tttOffNextSession
+    );
+    qsb_check('Tic-Tac-Toe: neue Serverrunde läuft nach der Hauptaktion', $tttOffWorkReady,
+        json_encode(['alt' => $tttOffMaxAfter, 'neu' => $tttOffNextSession]));
+
     // ----------------------------------------------------------------- Schach
     echo "\nSchach: Schnellstart und Elo-Hinweis\n";
     $cdp->navigate($baseUrl . '/games/chess/', '/games/chess/');
@@ -599,6 +690,31 @@ try {
             'session_max' => $chessOffMaxAfter,
             'session_erwartet' => $chessOffSession,
         ], JSON_UNESCAPED_UNICODE));
+
+    $chessOffPrimaryClicked = qsb_click_hub_primary($cdp, 'Neue Partie');
+    $chessOffManualStarted = $chessOffPrimaryClicked && chrome_test_wait(
+        $cdp,
+        '(function () {'
+        . ' var hub = document.querySelector(".result-hub-backdrop");'
+        . ' var s = document.getElementById("chess-status");'
+        . ' return !hub && !!s && s.textContent.indexOf("Du bist am Zug") !== -1;'
+        . '})()',
+        6,
+        'Schach nächste Partie nach Hub-Aktion'
+    );
+    qsb_check('Schach: Hauptaktion im Ergebnis-Hub startet die nächste Partie',
+        $chessOffManualStarted,
+        json_encode([
+            'geklickt' => $chessOffPrimaryClicked,
+            'zustand' => qsb_chess_state($cdp),
+        ], JSON_UNESCAPED_UNICODE));
+
+    $chessOffNextSession = 0;
+    $chessOffWorkReady = $chessOffManualStarted && qsb_wait_new_active_session(
+        $userId, 'chess', $chessOffMaxAfter, 6, $chessOffNextSession
+    );
+    qsb_check('Schach: neue Serverpartie läuft nach der Hauptaktion', $chessOffWorkReady,
+        json_encode(['alt' => $chessOffMaxAfter, 'neu' => $chessOffNextSession]));
 } catch (Throwable $e) {
     qsb_check('Schnellstart-Browser-Test ohne Ausnahme', false, $e->getMessage());
 } finally {
