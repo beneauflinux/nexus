@@ -53,6 +53,9 @@ page_header([
       <button type="button" class="btn btn-primary btn-sm" id="wd-start"><?= icon("play", 12) ?> Runde starten</button>
       <button type="button" class="btn btn-ghost btn-sm" id="wd-daily"><?= icon('calendar', 14) ?> Tagesrätsel</button>
       <button type="button" class="btn btn-ghost btn-sm" id="wd-restart" hidden><?= icon("refresh", 13) ?> Neue Runde</button>
+      <?php if (current_user()): ?>
+      <a class="btn btn-ghost btn-sm wd-history-jump" href="#wd-history">Letzte Runden</a>
+      <?php endif; ?>
       <span class="wd-hint">Buchstaben tippen, <kbd>Enter</kbd> prüft das Wort.</span>
     </div>
 
@@ -68,6 +71,13 @@ page_header([
     </div>
 
     <aside class="wd-side">
+      <?php if (current_user()): ?>
+      <section class="wd-history" id="wd-history" aria-labelledby="wd-history-title">
+        <h2 class="wd-side-title" id="wd-history-title">Letzte Runden</h2>
+        <ol class="wd-history-list" id="wd-history-list" hidden></ol>
+        <p class="wd-history-empty" id="wd-history-empty">Noch keine beendeten Runden. Deine letzten Lösungen bleiben hier nachschaubar.</p>
+      </section>
+      <?php endif; ?>
       <h2 class="wd-side-title">So funktioniert's</h2>
       <ul class="wd-rules">
         <li><span><strong>Grün</strong>: Buchstabe an der richtigen Stelle.</span></li>

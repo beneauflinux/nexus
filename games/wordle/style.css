@@ -163,6 +163,62 @@
 
 .wd-side-title { margin: 0 0 10px; font-size: 1rem; }
 
+/* Kurzer Verlauf: Lösungen der letzten beendeten Runden bleiben sichtbar. */
+.wd-history {
+  scroll-margin-top: 84px;
+  margin: 0 0 16px;
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wd-history .wd-side-title { margin-bottom: 8px; }
+.wd-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wd-history-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: .82rem;
+}
+.wd-history-badge {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: .68rem;
+  font-weight: 700;
+}
+.wd-history-badge.win { background: var(--success-soft); color: var(--success); }
+.wd-history-badge.loss { background: var(--danger-soft); color: var(--danger); }
+.wd-history-word {
+  color: var(--text);
+  font-weight: 800;
+  letter-spacing: .06em;
+}
+.wd-history-meta {
+  margin-left: auto;
+  color: var(--text-dim);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.wd-history-empty {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: .8rem;
+  line-height: 1.45;
+}
+
 .wd-rules {
   margin: 0;
   padding-left: 18px;

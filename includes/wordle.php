@@ -253,6 +253,28 @@ function wordle_status(array $state): string
 }
 
 /**
+ * Kurzer Verlaufseintrag einer abgeschlossenen Runde – oder null, wenn die
+ * Runde noch läuft oder der Zustand unbrauchbar ist. Quelle für den Verlauf
+ * in api/wordle-history.php; eine Runde gilt als beendet, sobald der
+ * Spielzustand nicht mehr „active“ ist, auch ohne gespeicherte Wertung.
+ */
+function wordle_history_round(array $state): ?array
+{
+    if (!isset($state['seed']) && wordle_clean_word((string)($state['answer'] ?? '')) === null) return null;
+
+    $guesses = wordle_guesses($state);
+    $status = wordle_status($state);
+    if (!$guesses || $status === 'active') return null;
+
+    return [
+        'word'     => wordle_state_answer($state),
+        'solved'   => $status === 'won',
+        'attempts' => count($guesses),
+        'daily'    => !empty($state['daily']),
+    ];
+}
+
+/**
  * Zustand für den Client: alle Versuche mit Muster, Restversuche und – erst
  * wenn die Runde vorbei ist – die Lösung.
  */

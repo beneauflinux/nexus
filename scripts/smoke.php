@@ -4093,6 +4093,24 @@ try {
     $pointsAfter = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userA]);
     check('Gesamtpunkte erhöht', $pointsAfter > $pointsBefore, "{$pointsBefore} → {$pointsAfter}");
 
+    echo "\nWörtle-Verlauf (API)\n";
+    $historyA = $clientA->api('GET', '/api/wordle-history.php');
+    $historyRowsA = is_array($historyA['rounds'] ?? null) ? $historyA['rounds'] : [];
+    $roundAnswerA = (string)($round['wordle_state']['answer'] ?? '');
+    check('Wörtle-Verlauf listet die beendete Runde mit Lösung',
+        ($historyA['ok'] ?? false) === true
+            && count($historyRowsA) === 1
+            && $roundAnswerA !== ''
+            && ($historyRowsA[0]['word'] ?? '') === $roundAnswerA
+            && ($historyRowsA[0]['solved'] ?? null) === true
+            && (int)($historyRowsA[0]['attempts'] ?? 0) === 1
+            && ($historyRowsA[0]['daily'] ?? null) === false,
+        json_encode($historyA, JSON_UNESCAPED_UNICODE));
+    $historyGuest = (new SmokeClient($baseUrl))->api('GET', '/api/wordle-history.php');
+    check('Wörtle-Verlauf verlangt Anmeldung',
+        ($historyGuest['ok'] ?? null) === false,
+        json_encode($historyGuest, JSON_UNESCAPED_UNICODE));
+
     // Alle Belohnungsstufen direkt gegen die Serverwertung prüfen.
     echo "\nWörtle-Belohnungsstufen\n";
     foreach ([[1, 120, 60], [2, 100, 50], [3, 84, 42], [4, 68, 34], [5, 52, 26], [6, 40, 20], [7, 10, 5]] as [$rewardAttempts, $expectPoints, $expectXp]) {
@@ -4124,6 +4142,17 @@ try {
     check('Fortsetzen lädt bisherige Versuche', count($daily['wordle_state']['guesses'] ?? []) === 1);
     $finished = db_val('SELECT finished_at FROM daily_attempts WHERE user_id = ? AND game_key = "wordle" AND challenge_date = CURDATE()', [$userB]);
     check('Versuch abgeschlossen', $finished !== null && $finished !== false && $finished !== '', (string)$finished);
+
+    $historyAIsolated = $clientA->api('GET', '/api/wordle-history.php');
+    $historyBIsolated = $clientB->api('GET', '/api/wordle-history.php');
+    $rowsAIsolated = is_array($historyAIsolated['rounds'] ?? null) ? $historyAIsolated['rounds'] : [];
+    $rowsBIsolated = is_array($historyBIsolated['rounds'] ?? null) ? $historyBIsolated['rounds'] : [];
+    check('Wörtle-Verlauf trennt Konten und zeigt den Tagesversuch',
+        count($rowsAIsolated) === 1
+            && count($rowsBIsolated) === 1
+            && ($rowsAIsolated[0]['daily'] ?? null) === false
+            && ($rowsBIsolated[0]['daily'] ?? null) === true,
+        json_encode(['a' => $historyAIsolated, 'b' => $historyBIsolated], JSON_UNESCAPED_UNICODE));
 
     echo "\n1v1 (Tic-Tac-Toe)\n";
     $invite = $clientA->api('POST', '/api/invites.php', [

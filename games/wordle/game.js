@@ -162,6 +162,79 @@
     if (restart) restart.hidden = S.status === 'idle' || running;
   }
 
+  // ---------------------------------------------------------------- Verlauf
+
+  const historyList = $('wd-history-list');
+  const historyEmpty = $('wd-history-empty');
+  let historyRequest = 0;
+
+  function formatHistoryDate(value) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ''));
+    return m ? m[3] + '.' + m[2] + '.' : '';
+  }
+
+  function renderHistory(rounds) {
+    if (!historyList || !historyEmpty) return;
+    historyList.innerHTML = '';
+    const items = [];
+
+    (Array.isArray(rounds) ? rounds : []).forEach(function (round) {
+      const word = String((round && round.word) || '').toUpperCase();
+      if (!word) return;
+      const attempts = Math.max(0, parseInt(round.attempts, 10) || 0);
+      const metaParts = [attempts + '/' + MAX, round.daily ? 'Tagesrätsel' : 'Frei'];
+      const date = formatHistoryDate(round.finished_at);
+      if (date) metaParts.push(date);
+
+      const item = document.createElement('li');
+      item.className = 'wd-history-item';
+
+      const badge = document.createElement('span');
+      badge.className = 'wd-history-badge ' + (round.solved ? 'win' : 'loss');
+      badge.textContent = round.solved ? 'Gelöst' : 'Verloren';
+
+      const wordEl = document.createElement('strong');
+      wordEl.className = 'wd-history-word';
+      wordEl.textContent = word;
+
+      const meta = document.createElement('span');
+      meta.className = 'wd-history-meta';
+      meta.textContent = metaParts.join(' · ');
+
+      item.appendChild(badge);
+      item.appendChild(wordEl);
+      item.appendChild(meta);
+      historyList.appendChild(item);
+      items.push(item);
+    });
+
+    if (items.length === 0) {
+      historyEmpty.textContent = 'Noch keine beendeten Runden. Deine letzten Lösungen bleiben hier nachschaubar.';
+    }
+    historyList.hidden = items.length === 0;
+    historyEmpty.hidden = items.length > 0;
+  }
+
+  function showHistoryError() {
+    if (!historyList || !historyEmpty) return;
+    historyList.hidden = true;
+    historyEmpty.hidden = false;
+    historyEmpty.textContent = 'Verlauf konnte nicht geladen werden. Bitte lade die Seite neu.';
+  }
+
+  async function loadHistory() {
+    if (P.isGuest) return;
+    const seq = ++historyRequest;
+    try {
+      const res = await P.get('/wordle-history.php');
+      if (seq !== historyRequest) return;
+      if (res && res.ok) renderHistory(res.rounds || []);
+      else showHistoryError();
+    } catch (e) {
+      if (seq === historyRequest) showHistoryError();
+    }
+  }
+
   // ---------------------------------------------------------------- Tagesrätsel
 
   function applyDailyBanner() {
@@ -294,6 +367,7 @@
     const awarded = S.token ? await P.submitResult(S.token, {}) : null;
     S.token = null;
     showResult(res, awarded);
+    loadHistory();
   }
 
   function showResult(res, awarded) {
@@ -373,6 +447,7 @@
   $('wd-start').addEventListener('click', function () { startRun(S.daily); });
   $('wd-restart').addEventListener('click', function () { startRun(false); });
   $('wd-daily').addEventListener('click', function () { startRun(true); });
+  loadHistory();
 
   // Automatikmodus gilt nur für die freie Runde. Das Tagesrätsel bleibt
   // bewusst beim Start-Button, damit der eine Versuch nicht verloren geht.

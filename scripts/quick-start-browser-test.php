@@ -11,6 +11,9 @@ declare(strict_types=1);
  *     sofort, die alte Partie wird gewertet und der Elo-Hinweis erscheint.
  *   - Wörtle: Beim Verlieren mit Schnellstart nennt der kurze Ergebnis-Hinweis
  *     das Lösungswort; ohne Schnellstart zeigt der Hub Verlust und Lösung.
+ *     Der Verlauf „Letzte Runden“ zeigt die Lösung dauerhaft, auch nach dem
+ *     Neuladen und bei fehlgeschlagener Wertung, und listet keine laufende
+ *     Runde.
  *   - Gegenfall je Spiel: Bei ausgeschaltetem Schnellstart erscheint der
  *     Ergebnis-Hub und die nächste Runde startet nicht automatisch. Ein Klick
  *     auf die Hauptaktion im Hub startet die nächste Runde manuell.
@@ -361,6 +364,14 @@ function qsb_wordle_state(ChromeCdp $cdp): array
         . ' var enter = document.querySelector("#wd-keys .wd-key[data-key=enter]");'
         . ' var flashRect = flashEl ? flashEl.getBoundingClientRect() : null;'
         . ' var flashText = flashEl ? flashEl.querySelector(".result-flash-text") : null;'
+        . ' var historyEl = document.getElementById("wd-history");'
+        . ' var historyList = document.getElementById("wd-history-list");'
+        . ' var historyItems = historyList'
+        . '   ? Array.prototype.slice.call(historyList.querySelectorAll(".wd-history-item"))'
+        . '   : [];'
+        . ' var historyRect = historyEl ? historyEl.getBoundingClientRect() : null;'
+        . ' var historyJump = document.querySelector(".wd-history-jump");'
+        . ' var historyJumpRect = historyJump ? historyJump.getBoundingClientRect() : null;'
         . ' return {'
         . '   submitted: submitted,'
         . '   flash: flashEl ? flashEl.textContent.replace(/\s+/g, " ").trim() : "",'
@@ -376,6 +387,16 @@ function qsb_wordle_state(ChromeCdp $cdp): array
         . '   message: msg ? msg.textContent.trim() : "",'
         . '   attempts: attempts ? attempts.textContent.trim() : "",'
         . '   keysEnabled: !!enter && enter.disabled === false,'
+        . '   history: historyItems.map(function (el) { return el.textContent.replace(/\s+/g, " ").trim(); }),'
+        . '   historyCount: historyItems.length,'
+        . '   historyVisible: !!historyEl && !historyEl.hidden && historyEl.offsetWidth > 0 && historyEl.offsetHeight > 0,'
+        . '   historyInside: !!historyRect && historyRect.left >= -0.5'
+        . '     && historyRect.right <= window.innerWidth + 0.5,'
+        . '   historyUnclipped: !!historyEl && historyEl.scrollWidth <= historyEl.clientWidth + 1,'
+        . '   historyJump: !!historyJump,'
+        . '   historyJumpInside: !!historyJumpRect && historyJumpRect.left >= -0.5'
+        . '     && historyJumpRect.right <= window.innerWidth + 0.5'
+        . '     && historyJumpRect.top >= 0 && historyJumpRect.bottom <= window.innerHeight + 0.5,'
         . '   quickStart: !!(window.Platform && Platform.quickStart("wordle"))'
         . ' };'
         . '})()'
@@ -403,6 +424,24 @@ function qsb_wordle_set_answer(int $userId, string $answer): bool
         (int)$row['id'],
     ]);
     return true;
+}
+
+/** Wartet auf den sichtbaren Verlauf mit genau $count Einträgen; optional
+ *  muss der neueste Eintrag $word nennen. */
+function qsb_wait_wordle_history(ChromeCdp $cdp, int $count, string $word = ''): bool
+{
+    $js = '(function () {'
+        . ' var items = document.querySelectorAll("#wd-history-list .wd-history-item");'
+        . ' var list = document.getElementById("wd-history-list");'
+        . ' if (!list || list.hidden || items.length !== ' . $count . ') return false;'
+        . ' for (var i = 0; i < items.length; i++) {'
+        . '   if (items[i].offsetHeight <= 0) return false;'
+        . ' }'
+        . ($word !== ''
+            ? ' return items[0].textContent.indexOf(' . json_encode($word) . ') !== -1;'
+            : ' return true;')
+        . ' })()';
+    return qsb_wait_js($cdp, $js, 10);
 }
 
 /** Tippt eine Wörtle-Vermutung und wartet auf die gewertete Zeile. */
@@ -911,6 +950,46 @@ try {
         && empty($wordleAfter['hub']),
         json_encode($wordleAfter, JSON_UNESCAPED_UNICODE));
 
+    // Nur die beendete Runde steht im Verlauf; die gerade laufende nächste
+    // Runde darf dort nicht auftauchen. Der Verlauf muss auf 320 px passen.
+    $wordleHistoryShown = qsb_wait_wordle_history($cdp, 1, 'APFEL');
+    $wordleHistoryState = qsb_wordle_state($cdp);
+    $wordleHistoryItems = is_array($wordleHistoryState['history'] ?? null) ? $wordleHistoryState['history'] : [];
+    $wordleHistoryLine = (string)($wordleHistoryItems[0] ?? '');
+    qsb_check('Wörtle: Verlust-Runde steht mit Lösung im Verlauf',
+        $wordleHistoryShown
+        && (int)($wordleHistoryState['historyCount'] ?? 0) === 1
+        && str_contains($wordleHistoryLine, 'Verloren')
+        && str_contains($wordleHistoryLine, 'APFEL')
+        && str_contains($wordleHistoryLine, '6/6')
+        && str_contains($wordleHistoryLine, 'Frei')
+        && !empty($wordleHistoryState['historyVisible'])
+        && !empty($wordleHistoryState['historyInside'])
+        && !empty($wordleHistoryState['historyUnclipped']),
+        json_encode($wordleHistoryState, JSON_UNESCAPED_UNICODE));
+
+    // Der Verlauf muss auf 320 px auch erreichbar sein, nicht nur existieren.
+    $wordleHistoryJumpHash = $cdp->evaluate(
+        '(function () { var a = document.querySelector(".wd-history-jump");'
+        . ' if (!a) return "fehlt"; a.click(); return location.hash; })()'
+    );
+    $wordleHistoryJumped = $wordleHistoryJumpHash === '#wd-history' && chrome_test_wait(
+        $cdp,
+        '(function () {'
+        . ' var el = document.getElementById("wd-history");'
+        . ' if (!el) return false;'
+        . ' var r = el.getBoundingClientRect();'
+        . ' return location.hash === "#wd-history" && r.top < window.innerHeight && r.bottom > 0;'
+        . '})()',
+        4,
+        'Wörtle Verlauf Anker'
+    );
+    qsb_check('Wörtle: Verlauf ist über „Letzte Runden“ auf 320 px erreichbar',
+        $wordleHistoryJumped
+        && !empty($wordleHistoryState['historyJump'])
+        && !empty($wordleHistoryState['historyJumpInside']),
+        json_encode(['hash' => $wordleHistoryJumpHash, 'zustand' => $wordleHistoryState], JSON_UNESCAPED_UNICODE));
+
     // ------------------------------------------- Wörtle: Gegenfall (aus)
     echo "\nWörtle: Gegenfall mit ausgeschaltetem Schnellstart\n";
     qsb_set_quick_start($userId, 'wordle', false);
@@ -947,7 +1026,18 @@ try {
     );
     qsb_check('Wörtle: Eingabe im Gegenfall ist aktiv', $wordleOffInput);
 
-    $wordleOffAnswerSet = qsb_wordle_set_answer($userId, $wordleAnswer);
+    $wordleOffHistoryLoaded = qsb_wait_wordle_history($cdp, 1, 'APFEL');
+    $wordleOffHistoryState = qsb_wordle_state($cdp);
+    qsb_check('Wörtle: Verlauf bleibt nach Neuladen erhalten',
+        $wordleOffHistoryLoaded
+        && (int)($wordleOffHistoryState['historyCount'] ?? 0) === 1
+        && !empty($wordleOffHistoryState['historyVisible']),
+        json_encode($wordleOffHistoryState, JSON_UNESCAPED_UNICODE));
+
+    // Anderes Lösungswort als im ersten Verlust, damit der Test Reihenfolge
+    // und Duplikate im Verlauf wirklich erkennt.
+    $wordleOffAnswer = 'birne';
+    $wordleOffAnswerSet = qsb_wordle_set_answer($userId, $wordleOffAnswer);
     qsb_check('Wörtle: Testlösung im Gegenfall ist gesetzt', $wordleOffAnswerSet);
     if (!$wordleOffAnswerSet) throw new RuntimeException('Wörtle-Testlösung im Gegenfall konnte nicht gesetzt werden.');
 
@@ -968,7 +1058,7 @@ try {
         $wordleOffResult
         && !empty($wordleOffState['hub'])
         && (string)($wordleOffState['hubTitle'] ?? '') === 'Leider nicht gelöst'
-        && str_contains((string)($wordleOffState['hubSub'] ?? ''), 'Lösung: apfel')
+        && str_contains((string)($wordleOffState['hubSub'] ?? ''), 'Lösung: birne')
         && (string)($wordleOffState['flash'] ?? '') === '',
         json_encode($wordleOffState, JSON_UNESCAPED_UNICODE));
 
@@ -986,6 +1076,94 @@ try {
             'session_erwartet' => $wordleOffSession,
             'zustand' => $wordleOffAfter,
         ], JSON_UNESCAPED_UNICODE));
+
+    $wordleOffHistoryUpdated = qsb_wait_wordle_history($cdp, 2, 'BIRNE');
+    $wordleOffHistoryAfter = qsb_wordle_state($cdp);
+    $wordleOffHistoryItems = is_array($wordleOffHistoryAfter['history'] ?? null) ? $wordleOffHistoryAfter['history'] : [];
+    qsb_check('Wörtle: Verlauf ergänzt jede beendete Runde in richtiger Reihenfolge',
+        $wordleOffHistoryUpdated
+        && count($wordleOffHistoryItems) === 2
+        && str_contains((string)($wordleOffHistoryItems[0] ?? ''), 'Verloren')
+        && str_contains((string)($wordleOffHistoryItems[0] ?? ''), 'BIRNE')
+        && str_contains((string)($wordleOffHistoryItems[1] ?? ''), 'Verloren')
+        && str_contains((string)($wordleOffHistoryItems[1] ?? ''), 'APFEL')
+        && !empty($wordleOffHistoryAfter['historyVisible'])
+        && !empty($wordleOffHistoryAfter['historyUnclipped']),
+        json_encode($wordleOffHistoryAfter, JSON_UNESCAPED_UNICODE));
+
+    // Ein angezeigter Verlust bleibt im Verlauf, auch wenn die Wertung
+    // fehlschlägt und die Serverrunde deshalb nie "finished" wird.
+    echo "\nWörtle: Verlauf trotz fehlgeschlagener Wertung\n";
+    $wordleUnscoredPrimary = qsb_click_hub_primary($cdp, 'Neue Runde');
+    $wordleUnscoredReady = $wordleUnscoredPrimary && chrome_test_wait(
+        $cdp,
+        '(function () {'
+        . ' var hub = document.querySelector(".result-hub-backdrop");'
+        . ' var b = document.querySelector("#wd-keys .wd-key[data-key=enter]");'
+        . ' var a = document.getElementById("wd-attempts");'
+        . ' return !hub && !!b && b.disabled === false && !!a && a.textContent.trim() === "0/6";'
+        . '})()',
+        8,
+        'Wörtle neue Runde ohne Wertung'
+    );
+    qsb_check('Wörtle: neue Runde vor fehlgeschlagener Wertung startet',
+        $wordleUnscoredReady,
+        json_encode(['geklickt' => $wordleUnscoredPrimary, 'zustand' => qsb_wordle_state($cdp)], JSON_UNESCAPED_UNICODE));
+    if ($wordleUnscoredReady) {
+        $cdp->evaluate('window.Platform.submitResult = async function () { return null; };');
+        $wordleUnscoredSet = qsb_wordle_set_answer($userId, 'zebra');
+        $wordleUnscoredRows = $wordleUnscoredSet;
+        if ($wordleUnscoredSet) {
+            foreach ($wordleGuesses as $index => $guess) {
+                if ($index === count($wordleGuesses) - 1) sleep(4);
+                $wordleUnscoredRows = qsb_wordle_submit_guess($cdp, $guess, $index + 1);
+                if (!$wordleUnscoredRows) break;
+            }
+        }
+        $wordleUnscoredHub = $wordleUnscoredRows && chrome_test_wait(
+            $cdp,
+            '!!document.querySelector(".result-hub-backdrop")',
+            6,
+            'Wörtle Ergebnis ohne Wertung'
+        );
+        $wordleUnscoredHistory = $wordleUnscoredHub && qsb_wait_wordle_history($cdp, 3, 'ZEBRA');
+        $wordleUnscoredState = qsb_wordle_state($cdp);
+        $wordleUnscoredItems = is_array($wordleUnscoredState['history'] ?? null) ? $wordleUnscoredState['history'] : [];
+        qsb_check('Wörtle: Verlust ohne Wertung zeigt Lösung und steht im Verlauf',
+            $wordleUnscoredHub
+            && str_contains((string)($wordleUnscoredState['hubSub'] ?? ''), 'Lösung: zebra')
+            && $wordleUnscoredHistory
+            && count($wordleUnscoredItems) === 3
+            && str_contains((string)($wordleUnscoredItems[0] ?? ''), 'Verloren')
+            && str_contains((string)($wordleUnscoredItems[0] ?? ''), 'ZEBRA')
+            && str_contains((string)($wordleUnscoredItems[1] ?? ''), 'BIRNE')
+            && str_contains((string)($wordleUnscoredItems[2] ?? ''), 'APFEL'),
+            json_encode($wordleUnscoredState, JSON_UNESCAPED_UNICODE));
+    }
+
+    // Bei einem Ladefehler muss der Verlauf einen Fehler nennen statt eine
+    // leere Liste vorzutäuschen.
+    echo "\nWörtle: Verlauf bei Ladefehler\n";
+    $cdp->call('Network.enable');
+    $cdp->call('Network.setBlockedURLs', ['urls' => ['*wordle-history.php*']]);
+    $cdp->navigate($baseUrl . '/games/wordle/', '/games/wordle/');
+    $wordleHistoryError = chrome_test_wait(
+        $cdp,
+        '(function () {'
+        . ' var empty = document.getElementById("wd-history-empty");'
+        . ' var list = document.getElementById("wd-history-list");'
+        . ' return !!empty && !empty.hidden'
+        . '   && empty.textContent.indexOf("Verlauf konnte nicht geladen werden") !== -1'
+        . '   && !!list && list.hidden;'
+        . '})()',
+        10,
+        'Wörtle Verlauf Fehlerhinweis'
+    );
+    $wordleHistoryErrorState = qsb_wordle_state($cdp);
+    qsb_check('Wörtle: Verlauf meldet Ladefehler statt leerer Liste',
+        $wordleHistoryError && (int)($wordleHistoryErrorState['historyCount'] ?? -1) === 0,
+        json_encode($wordleHistoryErrorState, JSON_UNESCAPED_UNICODE));
+    $cdp->call('Network.setBlockedURLs', ['urls' => []]);
 } catch (Throwable $e) {
     qsb_check('Schnellstart-Browser-Test ohne Ausnahme', false, $e->getMessage());
 } finally {
