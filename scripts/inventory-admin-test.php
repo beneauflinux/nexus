@@ -6,13 +6,16 @@
  *   - all: Gäste sehen das Inventar.
  *   - friends: Gäste und Nicht-Freunde sehen nur den Hinweis, Freunde das
  *     Inventar; Admins sehen es immer.
- *   - Einstellung in settings.php speichern.
- *   - Admin hinzufügen/entfernen, Avatar-Reset und Admin-Protokoll.
+ *   - Einstellung in settings.php speichern (Alle und Nur Freunde) inkl.
+ *     CSRF-Schutz ohne und mit falschem Token.
+ *   - Admin hinzufügen/entfernen (auch verdienter Artikel), Avatar-Reset und
+ *     Admin-Protokoll.
  *   - Duplikat, nicht besessener Artikel und Nicht-Admin werden abgelehnt.
  *   - Nicht-Kosmetik bleibt unangetastet; alte unbekannte Artikel lassen sich
  *     entfernen, auch wenn ihre Avatarfarbe ausgerüstet ist.
  *
- * Aufruf (Server läuft, z. B. php -d extension=pdo_mysql -S 127.0.0.1:8080 -t .):
+ * Aufruf (Server mit fester Basis-URL starten, sonst leiten POSTs auf APP_URL um):
+ *   NEXUS_BASE_URL=http://127.0.0.1:8080 php -d extension=pdo_mysql -S 127.0.0.1:8080 -t .
  *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/inventory-admin-test.php http://127.0.0.1:8080
  *
  * Exit-Code 0 = alle Prüfungen bestanden.
@@ -249,6 +252,29 @@ try {
         'Hinzufügen wird mit Artikelname protokolliert');
     inv_ok(admin_log_label('inventory_add') === 'Inventar-Item hinzugefügt', 'Deutsches Label für inventory_add');
 
+    // Verdiente Artikel (earned_only) kann der Admin ebenfalls hinzufügen.
+    $earnedAdd = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
+        'csrf_token' => $csrf,
+        'action'     => 'admin_inventory_add',
+        'item'       => 'title_sudoku_boss',
+    ]);
+    inv_ok(str_contains($earnedAdd['body'], 'wurde dem Inventar hinzugefügt'), 'Admin kann einen verdienten Artikel hinzufügen');
+    $earnedRow = db_row(
+        'SELECT kind, price_paid FROM user_entitlements WHERE user_id = ? AND item_key = "title_sudoku_boss"',
+        [$targetId]
+    );
+    inv_ok($earnedRow !== null && (string)$earnedRow['kind'] === 'cosmetic' && (int)$earnedRow['price_paid'] === 0,
+        'Verdienter Artikel wird als Kosmetik ohne Kaufpreis freigeschaltet');
+    inv_ok((int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND item_key = "title_sudoku_boss"', [$targetId]) === 0,
+        'Verdienter Artikel wird nicht ausgerüstet');
+    inv_ok(str_contains($earnedAdd['body'], 'Verdient'), 'Hinzugefügter verdienter Artikel trägt die Markierung „Verdient“');
+    $earnedLog = db_row(
+        'SELECT details FROM admin_actions WHERE actor_id = ? AND target_id = ? AND action = "inventory_add" ORDER BY id DESC LIMIT 1',
+        [$adminId, $targetId]
+    );
+    inv_ok($earnedLog !== null && str_contains((string)$earnedLog['details'], 'Sudoku-Meister'),
+        'Verdienter Artikel wird mit Artikelname protokolliert');
+
     $remove = $admin->request('POST', '/profile.php?u=' . urlencode($targetName), [
         'csrf_token' => $csrf,
         'action'     => 'admin_inventory_remove',
@@ -419,6 +445,21 @@ try {
     inv_ok(str_contains($settings['body'], 'Inventar-Sichtbarkeit'), 'Einstellungen zeigen die Inventar-Sichtbarkeit');
     inv_ok(str_contains($settings['body'], 'value="friends" checked'), 'Gespeicherte Freunde-Einstellung ist ausgewählt');
     $settingsCsrf = $targetClient->csrfFrom($settings['body']);
+    $noToken = $targetClient->request('POST', '/settings.php', [
+        'action'               => 'inventory_visibility',
+        'inventory_visibility' => 'all',
+    ]);
+    inv_ok($noToken['code'] === 403, 'CSRF-Schutz in den Einstellungen lehnt Speichern ohne Token ab', 'HTTP ' . $noToken['code']);
+    inv_ok((string)db_val('SELECT inventory_visibility FROM users WHERE id = ?', [$targetId]) === 'friends',
+        'Sichtbarkeit bleibt ohne Token auf friends');
+    $badToken = $targetClient->request('POST', '/settings.php', [
+        'csrf_token'           => str_repeat('0', 64),
+        'action'               => 'inventory_visibility',
+        'inventory_visibility' => 'all',
+    ]);
+    inv_ok($badToken['code'] === 403, 'CSRF-Schutz in den Einstellungen lehnt falsches Token ab', 'HTTP ' . $badToken['code']);
+    inv_ok((string)db_val('SELECT inventory_visibility FROM users WHERE id = ?', [$targetId]) === 'friends',
+        'Sichtbarkeit bleibt bei falschem Token auf friends');
     $save = $targetClient->request('POST', '/settings.php', [
         'csrf_token'           => $settingsCsrf,
         'action'               => 'inventory_visibility',
@@ -431,6 +472,19 @@ try {
     $guestAll = $guest->get('/profile.php?u=' . urlencode($targetName));
     inv_ok(str_contains($guestAll['body'], 'Kosmetik &amp; Inventar'), 'Gast sieht das Inventar bei all');
     inv_ok(str_contains($guestAll['body'], 'Silber-Rahmen'), 'Gast sieht die Artikel bei all');
+
+    $saveFriends = $targetClient->request('POST', '/settings.php', [
+        'csrf_token'           => $settingsCsrf,
+        'action'               => 'inventory_visibility',
+        'inventory_visibility' => 'friends',
+    ]);
+    inv_ok(str_contains($saveFriends['body'], 'nur für Freunde sichtbar'), 'Einstellung lässt sich auf Nur Freunde speichern');
+    inv_ok((string)db_val('SELECT inventory_visibility FROM users WHERE id = ?', [$targetId]) === 'friends',
+        'Sichtbarkeit steht als friends in der Datenbank');
+    inv_ok(str_contains($saveFriends['body'], 'value="friends" checked'), 'Gespeicherte Freunde-Einstellung ist nach dem Speichern ausgewählt');
+    $guestFriends = $guest->get('/profile.php?u=' . urlencode($targetName));
+    inv_ok(str_contains($guestFriends['body'], 'zeigt das Kosmetik-Inventar nur Freunden'), 'Gast sieht nach dem Speichern von Nur Freunde den Hinweis');
+    inv_ok(!str_contains($guestFriends['body'], 'Silber-Rahmen'), 'Gast sieht nach dem Speichern von Nur Freunde keine Artikel');
 
     // ------------------------------------------------------------ Admin-Seiten
     $adminUserPage = $admin->get('/admin/user.php?id=' . $targetId);
