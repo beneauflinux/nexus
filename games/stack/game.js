@@ -73,7 +73,7 @@
   const FALLBACK = {
     fps: 60, scale: 1000, base_w: 1000, block_h: 520,
     perfect_tol: 14, speed_base: 18, speed_step: 1, speed_max: 40,
-    travel_margin: 420, min_width: 90, max_blocks: 400, max_frames: 16200,
+    travel_margin: 420, min_width: 90, max_blocks: 1000, max_frames: 60000,
     speed_num: 1, speed_den: 1, grow_streak: 3, grow_step: 60, grow_max: 1300,
   };
 
@@ -335,9 +335,11 @@
       S.level++;
       updateHud();
 
+      // Harte Obergrenze zuerst: auch eine Extra-Chance führt nicht über
+      // max_blocks hinaus.
+      if (S.level - 1 >= S.cfg.max_blocks) { endRun('tall'); return; }
       const wNow = S.fp[axis + '1'] - S.fp[axis + '0'];
       if (wNow < S.cfg.min_width) { endRun('narrow'); return; }
-      if (S.level - 1 >= S.cfg.max_blocks) { endRun('tall'); return; }
 
       S.side = -S.side;
       startBlock();

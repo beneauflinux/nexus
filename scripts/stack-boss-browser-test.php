@@ -10,7 +10,7 @@ declare(strict_types=1);
  *   - die zweite Extra-Chance nach 60 Blöcken,
  *   - dieselbe Chance nach dem Rundenende „Turm zu schmal“,
  *   - die serverseitige Wertung einer fortgesetzten Runde (Blöcke, Chance),
- *   - einen normalen Hard-Rekordlauf mit sichtbarem Stack-Deckel im Hub.
+ *   - einen normalen Hard-Rekordlauf mit ungedeckelter Belohnung im Hub.
  *
  * Der Test braucht den Testserver mit NEXUS_E2E=1 für den schreibgeschützten
  * Zustands-Hook. Die Tipps laufen über echte pointerdown-Ereignisse; die
@@ -537,11 +537,14 @@ JS;
         && (int)($scoreDetail['revives'] ?? 0) === 1
         && (string)($scoreDetail['verified'] ?? '') === 'server',
         json_encode(['row' => $scoreRow, 'detail' => $scoreDetail], JSON_UNESCAPED_UNICODE));
-    sbb_check('Die gewertete Boss-Runde bleibt bei 200 Punkten und 100 XP',
+    $expectedBossPoints = (int)round(((int)($scoreDetail['blocks'] ?? 0) * 6 + (int)($scoreDetail['perfect'] ?? 0) * 4) * stack_points_factor('boss'));
+    $expectedBossXp = (int)ceil($expectedBossPoints / 2);
+    sbb_check('Die gewertete Boss-Runde ergibt ' . $expectedBossPoints . ' Punkte und ' . $expectedBossXp . ' XP',
         $scoreRow !== null
-        && (int)$scoreRow['points_earned'] === 200
-        && (int)$scoreRow['xp_earned'] === 100,
-        json_encode($scoreRow));
+        && (int)$scoreRow['points_earned'] === $expectedBossPoints
+        && (int)$scoreRow['xp_earned'] === $expectedBossXp
+        && $expectedBossPoints > 200,
+        json_encode($scoreRow) . ' erwartet=' . $expectedBossPoints . '/' . $expectedBossXp);
 
     // Dritter Lauf: Auch an der 60er-Marke löst „Turm zu schmal“ die Chance aus.
     $run3 = $newBossRun('Dritter Lauf ist bereit');
@@ -634,9 +637,9 @@ JS;
         && !in_array('Weiter bei 25', (array)($reuseEnd['actions'] ?? []), true),
         json_encode($reuseEnd, JSON_UNESCAPED_UNICODE));
 
-    // Normaler Hard-Lauf mit einem alten Bestwert: Der Rekordbonus ist
-    // nominal 400, die Endabrechnung bleibt bei 200/100. Der Ergebnis-Hub
-    // muss den Stack-Deckel sichtbar machen.
+    // Normaler Hard-Lauf mit einem alten Bestwert: Der Rekordbonus wird voll
+    // gutgeschrieben, einen Stack-Deckel gibt es nicht mehr. Der Ergebnis-Hub
+    // zeigt den vollen Rekordwert und keinen Deckel-Hinweis.
     dbq(
         'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, assisted, created_at)
          VALUES (?, ?, "hard", 1, 0, NOW())',
@@ -722,39 +725,44 @@ JS;
     $normalHub = chrome_test_wait(
         $cdp,
         '(function(){var r=document.querySelector(".result-hub-reward");'
-        . ' return !!r && r.innerText.indexOf("Stack-Deckel") !== -1;})()',
+        . ' return !!r && r.innerText.indexOf("Rekord") !== -1;})()',
         20,
-        'Deckel-Anzeige'
+        'Rekord-Anzeige'
     );
-    sbb_check('Gedeckelter Rekordlauf zeigt den Stack-Deckel', $normalHub);
+    sbb_check('Rekordlauf zeigt den Rekord im Ergebnis-Hub', $normalHub);
     $normalScore = db_row(
         'SELECT difficulty, points_earned, xp_earned, detail
            FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
         [$userId, (int)$game['id']]
     );
     $normalDetail = json_decode((string)($normalScore['detail'] ?? ''), true);
-    $normalFull = (int)($normalDetail['stack_cap']['full_points'] ?? 0);
+    $normalBase = (int)round(((int)($normalDetail['blocks'] ?? 0) * 6 + (int)($normalDetail['perfect'] ?? 0) * 4) * stack_points_factor('hard'));
+    $normalPersonal = min(600, (int)round($normalBase * 2));
+    $normalWorldBonus = !empty($normalDetail['record']['world']) ? WORLD_RECORD_BONUS : 0;
+    $normalExpected = $normalPersonal + $normalWorldBonus;
+    $normalExpectedXp = (int)ceil($normalBase / 2);
     $normalReward = $cdp->evaluate(
         '(function(){var r=document.querySelector(".result-hub-reward");'
         . ' return r?r.innerText.replace(/\\s+/g," ").trim():null;})()'
     );
-    sbb_check('Deckel-Anzeige nennt ' . $normalFull . ' → 200 Punkte',
-        is_string($normalReward) && $normalFull > 200
-        && str_contains($normalReward, 'Stack-Deckel: ' . $normalFull . ' → 200 Punkte'),
+    sbb_check('Rekord-Anzeige nennt den vollen Rekordwert',
+        is_string($normalReward) && $normalExpected > 200
+        && (int)($normalDetail['record']['record_points'] ?? 0) === $normalPersonal
+        && (int)($normalDetail['record']['world_bonus'] ?? -1) === $normalWorldBonus
+        && str_contains($normalReward, $normalPersonal . ' statt ' . $normalBase . ' Punkte')
+        && str_contains($normalReward, '+' . $normalExpected . ' Punkte')
+        && !str_contains($normalReward, 'Stack-Deckel')
+        && !str_contains($normalReward, 'nominal'),
         (string)$normalReward);
-    sbb_check('Rekordzeile ist als nominal markiert',
-        is_string($normalReward) && str_contains($normalReward, '(400 statt 200 Punkte, nominal)'),
-        (string)$normalReward);
-    sbb_check('Gedeckelter Rekordlauf speichert 200/100',
+    sbb_check('Rekordlauf speichert die vollen Punkte ohne Stack-Deckel',
         $normalScore !== null
         && (string)($normalScore['difficulty'] ?? '') === 'hard'
-        && (int)($normalScore['points_earned'] ?? 0) === 200
-        && (int)($normalScore['xp_earned'] ?? 0) === 100,
-        json_encode($normalScore));
-    sbb_check('Gedeckelter Rekordlauf speichert 400 als Nominalwert',
-        $normalFull > 200
-        && (int)($normalDetail['stack_cap']['credited_points'] ?? 0) === 200,
-        json_encode($normalDetail['stack_cap'] ?? null));
+        && (int)($normalScore['points_earned'] ?? 0) === $normalExpected
+        && (int)($normalScore['xp_earned'] ?? 0) === $normalExpectedXp
+        && $normalExpectedXp > 100,
+        json_encode($normalScore) . ' erwartet=' . $normalExpected . '/' . $normalExpectedXp);
+    sbb_check('Rekordlauf speichert keinen Stack-Deckel',
+        !isset($normalDetail['stack_cap']), json_encode($normalDetail['stack_cap'] ?? null));
 } catch (Throwable $e) {
     sbb_check('Stack-Boss-Browser-Test ohne Ausnahme', false, $e->getMessage());
 } finally {

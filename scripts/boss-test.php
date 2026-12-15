@@ -253,8 +253,17 @@ try {
         (int)($snakeCfg['boss_target'] ?? 0) === 20 && (int)($snakeCfg['boss_elite'] ?? 0) === 100);
     boss_check('Boss-Limits sind großzügiger als normale Runden',
         (int)($flappyCfg['max_frames'] ?? 0) > (int)(flappy_config('normal')['max_frames'] ?? 0)
-        && (int)($stackCfg['max_frames'] ?? 0) > (int)(stack_config('normal')['max_frames'] ?? 0)
+        && (int)($stackCfg['max_frames'] ?? 0) > (int)(stack_config('hard')['max_frames'] ?? 0)
         && (int)($snakeCfg['max_ticks'] ?? 0) > (int)(snake_config('medium')['max_ticks'] ?? 0));
+    boss_check('Stack erlaubt bis zu 1000 Blöcke in normalen und Boss-Runden',
+        (int)(stack_config('medium')['max_blocks'] ?? 0) === 1000
+        && (int)($stackCfg['max_blocks'] ?? 0) === 1000
+        && (int)(stack_config('medium')['max_frames'] ?? 0) === 60000
+        && (int)($stackCfg['max_frames'] ?? 0) === 72000
+        && preg_match(
+            '~max_blocks:\s*1000,\s*max_frames:\s*60000~',
+            (string)file_get_contents(APP_ROOT . '/games/stack/game.js')
+        ) === 1);
     boss_check('Boss-Clients stoppen am Serverlimit',
         str_contains((string)file_get_contents(APP_ROOT . '/games/flappy/game.js'), 'c.max_frames')
         && str_contains((string)file_get_contents(APP_ROOT . '/games/stack/game.js'), 'S.cfg.max_frames')
@@ -391,7 +400,8 @@ try {
     $_SERVER['HTTP_X_CSRF_TOKEN'] = $csrf;
 
     // Frisches Konto: Der erste 26-Block-Sieg ist der erste Boss-Sieg
-    // überhaupt. Die Summe aus Runde und Erfolgen muss unter 1.000 bleiben.
+    // überhaupt. Die Runde wird ohne Stack-Deckel gewertet, die Erfolge
+    // kommen wie gewohnt hinzu.
     dbq('UPDATE user_stats SET level = 5, total_xp = ? WHERE user_id = ?', [xp_for_level(5), $userId]);
     $firstWinSeed = 7;
     $firstWinDrops = boss_stack_drops($firstWinSeed, 26, 'boss');
@@ -406,16 +416,21 @@ try {
     )->fetchAll(PDO::FETCH_COLUMN);
     $firstWinPoints = (int)($firstWinResponse['points'] ?? 0);
     $firstWinXp = (int)($firstWinResponse['xp'] ?? 0);
+    $firstWinAchievementPoints = 0;
     foreach ($firstWinKeys as $firstWinKey) {
         $firstWinReward = db_row('SELECT points_reward, xp_reward FROM achievements WHERE ach_key = ?', [$firstWinKey]);
-        $firstWinPoints += (int)($firstWinReward['points_reward'] ?? 0);
+        $firstWinAchievementPoints += (int)($firstWinReward['points_reward'] ?? 0);
         $firstWinXp += (int)($firstWinReward['xp_reward'] ?? 0);
     }
+    $firstWinPoints += $firstWinAchievementPoints;
     boss_check('Erster 26-Block-Boss-Sieg zählt first_game und first_win mit',
         in_array('first_game', $firstWinKeys, true) && in_array('first_win', $firstWinKeys, true),
         implode(', ', $firstWinKeys));
-    boss_check('Erster 26-Block-Boss-Sieg bleibt unter 1.000 Punkten (' . $firstWinPoints . ' gesamt)',
-        $firstWinPoints < 1000,
+    boss_check('Erster 26-Block-Boss-Sieg bringt ungedeckelte 390 Punkte',
+        (int)($firstWinResponse['points'] ?? 0) === 390,
+        'Punkte ' . (int)($firstWinResponse['points'] ?? 0));
+    boss_check('Erster 26-Block-Boss-Sieg summiert Runde und Erfolge (' . $firstWinPoints . ' gesamt)',
+        $firstWinAchievementPoints > 0 && $firstWinPoints === 390 + $firstWinAchievementPoints,
         'Summe ' . $firstWinPoints . ' aus ' . implode(', ', $firstWinKeys));
     boss_check('Erster 26-Block-Boss-Sieg bleibt unter 1.000 XP (' . $firstWinXp . ' gesamt)',
         $firstWinXp < 1000,
@@ -451,18 +466,52 @@ try {
         && (int)($bossStackReward['xp_reward'] ?? 0) === 10,
         json_encode($bossStackReward));
 
-    // Der einheitliche Deckel gilt auch für normale Stufen. 26 perfekte
-    // Schwer-Blöcke ergeben vor dem Deckel 325 Punkte.
+    // Ohne Stack-Deckel zählen alle Blöcke und perfekten Treffer: 26 perfekte
+    // Schwer-Blöcke ergeben (26×6 + 26×4) × 1,25 = 325 Punkte und 163 XP.
     $hardSeed = 1;
     $hardDrops = boss_stack_drops($hardSeed, 26, 'hard');
     $hardToken = start_game_session('stack', 'hard', ['seed' => $hardSeed]);
     $hardSession = db_row('SELECT * FROM game_sessions WHERE token = ?', [$hardToken]);
     $hardScore = score_stack($hardSession, ['drops' => $hardDrops], 120);
-    boss_check('Stack-Schwer: 26 perfekte Blöcke geben 200 Punkte und 100 XP',
-        (int)($hardScore['points'] ?? 0) === 200
-        && (int)($hardScore['xp'] ?? 0) === 100,
+    boss_check('Stack-Schwer: 26 perfekte Blöcke geben 325 Punkte und 163 XP',
+        (int)($hardScore['points'] ?? 0) === 325
+        && (int)($hardScore['xp'] ?? 0) === 163,
         'points=' . ($hardScore['points'] ?? '?') . ' xp=' . ($hardScore['xp'] ?? '?'));
     dbq('DELETE FROM game_sessions WHERE token = ?', [$hardToken]);
+
+    // Das angehobene Blocklimit: 1000 perfekte Blöcke müssen in jeder Stufe
+    // vollständig durch das Replay kommen und werden ohne eigenen Deckel
+    // gewertet. Besonders Leicht braucht mit Abstand die meisten Frames.
+    $stackLimitCases = [
+        'easy'   => ['points' => 8000,  'xp' => 4000, 'label' => 'Leicht'],
+        'medium' => ['points' => 10000, 'xp' => 5000, 'label' => 'Mittel'],
+        'hard'   => ['points' => 12500, 'xp' => 6250, 'label' => 'Schwer'],
+        'boss'   => ['points' => 15000, 'xp' => 7500, 'label' => 'Boss'],
+    ];
+    foreach ($stackLimitCases as $diff => $case) {
+        $longDrops = boss_stack_drops($hardSeed, 1000, $diff);
+        $longToken = start_game_session('stack', $diff, ['seed' => $hardSeed]);
+        $longSession = db_row('SELECT * FROM game_sessions WHERE token = ?', [$longToken]);
+        $longReplay = stack_replay($hardSeed, $longDrops, $diff);
+        $longScore = score_stack($longSession, ['drops' => $longDrops], 1200);
+        boss_check('Stack-' . $case['label'] . ': 1000 perfekte Blöcke laufen durch das Replay',
+            !empty($longReplay['ok'])
+            && (int)($longReplay['blocks'] ?? 0) === 1000
+            && (int)($longReplay['perfect'] ?? 0) === 1000
+            && (int)($longReplay['frames'] ?? 0) <= (int)stack_config($diff)['max_frames'],
+            json_encode([
+                'blocks' => $longReplay['blocks'] ?? null,
+                'perfect' => $longReplay['perfect'] ?? null,
+                'frames' => $longReplay['frames'] ?? null,
+                'max_frames' => stack_config($diff)['max_frames'],
+            ]));
+        boss_check('Stack-' . $case['label'] . ': 1000 perfekte Blöcke werden ungedeckelt gewertet',
+            (int)($longScore['score_value'] ?? 0) === 1000
+            && (int)($longScore['points'] ?? 0) === $case['points']
+            && (int)($longScore['xp'] ?? 0) === $case['xp'],
+            'points=' . ($longScore['points'] ?? '?') . ' xp=' . ($longScore['xp'] ?? '?'));
+        dbq('DELETE FROM game_sessions WHERE token = ?', [$longToken]);
+    }
 
     // Derselbe 100-Block-Lauf, aber mit ganzen Bewegungszyklen Pause pro
     // Block: Er liegt über dem alten 16.200-Frame-Limit und muss trotzdem

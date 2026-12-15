@@ -6,8 +6,8 @@
  *   - Top-Level record, personal_best und identisches detail.record,
  *   - multiplier-abhängige points_earned und Ledger-Begründung,
  *   - keine XP-Multiplikation,
- *   - Daily: personal_best, aber kein record; Punkte bleiben am Stack-Deckel,
- *   - Stack: Rekord- und Daily-Boni werden auf 200/100 gekappt,
+ *   - Daily: personal_best, aber kein record; Stack-Punkte bleiben ungedeckelt,
+ *   - Stack: Rekordbonus bleibt voll erhalten, kein eigener Stack-Deckel,
  *   - Boss: echter Sudoku-Boss ohne record und ohne personal_best,
  *   - Tageslimit: finale Punkte werden gedeckelt, record.nominal_points bleibt.
  *
@@ -229,37 +229,36 @@ try {
     dbq('UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL 120 SECOND) WHERE token = ?', [$dailyToken]);
     $dailyDrops = e2e_stack_drops((int)($dailyState['seed'] ?? 0), 26, $dailyDifficulty);
     $dailyReplay = stack_replay((int)($dailyState['seed'] ?? 0), $dailyDrops, $dailyDifficulty);
-    $dailyBase = min(200, (int)round(((int)$dailyReplay['blocks'] * 6 + (int)$dailyReplay['perfect'] * 4) * stack_points_factor($dailyDifficulty)));
-    $dailyExpected = min(200, $dailyBase + min(60, (int)floor($dailyBase * 0.2)));
+    $dailyBase = (int)round(((int)$dailyReplay['blocks'] * 6 + (int)$dailyReplay['perfect'] * 4) * stack_points_factor($dailyDifficulty));
+    $dailyBonus = min(60, (int)floor($dailyBase * 0.2));
+    $dailyExpected = $dailyBase + $dailyBonus;
+    $dailyExpectedXp = (int)ceil($dailyBase / 2) + (int)ceil($dailyBonus / 2);
     $dailyResponse = evaluate_and_award($dailyToken, ['drops' => $dailyDrops]);
 
     e2e_check('Daily: Stack-Replay liefert 26 Blöcke', (int)($dailyReplay['blocks'] ?? 0) === 26,
         (string)($dailyReplay['blocks'] ?? ''));
     e2e_check('Daily: personal_best bleibt true', ($dailyResponse['personal_best'] ?? false) === true);
     e2e_check('Daily: kein record-Objekt', !isset($dailyResponse['record']));
-    e2e_check('Daily: Punkte bleiben am Stack-Deckel 200', (int)($dailyResponse['points'] ?? 0) === $dailyExpected,
+    e2e_check('Daily: Punkte liegen ohne Stack-Deckel über 200',
+        (int)($dailyResponse['points'] ?? 0) === $dailyExpected && $dailyExpected > 200,
         'erwartet ' . $dailyExpected . ', erhalten ' . (string)($dailyResponse['points'] ?? ''));
-    e2e_check('Daily: XP bleiben am Stack-Deckel 100', (int)($dailyResponse['xp'] ?? 0) === 100,
-        (string)($dailyResponse['xp'] ?? ''));
-    e2e_check('Daily: Stack-Deckel zeigt mehr als 200 → 200',
-        (int)($dailyResponse['stack_cap']['full_points'] ?? 0) > 200
-        && (int)($dailyResponse['stack_cap']['credited_points'] ?? 0) === 200,
-        json_encode($dailyResponse['stack_cap'] ?? null));
-    e2e_check('Daily: Stack-Deckel kappt auch XP',
-        (int)($dailyResponse['stack_cap']['full_xp'] ?? 0) > 100
-        && (int)($dailyResponse['stack_cap']['credited_xp'] ?? 0) === 100,
-        json_encode($dailyResponse['stack_cap'] ?? null));
+    e2e_check('Daily: XP liegen ohne Stack-Deckel über 100',
+        (int)($dailyResponse['xp'] ?? 0) === $dailyExpectedXp && $dailyExpectedXp > 100,
+        'erwartet ' . $dailyExpectedXp . ', erhalten ' . (string)($dailyResponse['xp'] ?? ''));
+    e2e_check('Daily: kein stack_cap mehr in der Antwort',
+        !isset($dailyResponse['stack_cap']), json_encode($dailyResponse['stack_cap'] ?? null));
     e2e_check('Daily: Tagesergebnis vorhanden', is_array($dailyResponse['daily_result'] ?? null));
     $dailyScore = db_row(
         'SELECT points_earned, xp_earned, detail FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
         [$userId, $stackId]
     );
-    e2e_check('Daily: Spieleintrag speichert 200/100',
-        (int)($dailyScore['points_earned'] ?? 0) === 200
-        && (int)($dailyScore['xp_earned'] ?? 0) === 100,
+    e2e_check('Daily: Spieleintrag speichert die vollen Werte',
+        (int)($dailyScore['points_earned'] ?? 0) === $dailyExpected
+        && (int)($dailyScore['xp_earned'] ?? 0) === $dailyExpectedXp,
         json_encode($dailyScore));
     $dailyDetail = json_decode((string)($dailyScore['detail'] ?? ''), true);
-    e2e_check('Daily: detail enthält keinen record', !isset($dailyDetail['record']));
+    e2e_check('Daily: detail enthält keinen record und keinen Stack-Deckel',
+        !isset($dailyDetail['record']) && !isset($dailyDetail['stack_cap']));
     e2e_check('Daily: Tagesbonus wurde gewährt',
         (int)($dailyDetail['daily']['bonus'] ?? 0) > 0,
         json_encode($dailyDetail['daily'] ?? null));
@@ -268,14 +267,14 @@ try {
           WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
         [$userId, $stackId]
     );
-    e2e_check('Daily: Ledger bucht 200 Punkte', (int)($dailyLedger['delta'] ?? 0) === 200,
+    e2e_check('Daily: Ledger bucht die vollen Punkte', (int)($dailyLedger['delta'] ?? 0) === $dailyExpected,
         json_encode($dailyLedger));
-    e2e_check('Daily: Ledger nennt den Stack-Deckel',
-        str_contains((string)($dailyLedger['reason'] ?? ''), 'Stack-Deckel'),
+    e2e_check('Daily: Ledger nennt keinen Stack-Deckel',
+        !str_contains((string)($dailyLedger['reason'] ?? ''), 'Stack-Deckel'),
         (string)($dailyLedger['reason'] ?? ''));
 
-    // Normaler Stack-Lauf mit Rekord: Basis 200 plus Rekordbonus ergibt
-    // nominal mehr als 200; die Endabrechnung bleibt trotzdem bei 200/100.
+    // Normaler Stack-Lauf mit Rekord: Der Rekordbonus bleibt voll erhalten,
+    // einen eigenen Stack-Deckel gibt es nicht mehr.
     $recordDifficulty = $dailyDifficulty === 'hard' ? 'medium' : 'hard';
     dbq(
         'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, assisted, created_at)
@@ -290,37 +289,50 @@ try {
         [$userId, $stackId, $recordDifficulty, $recordToken, json_encode(['seed' => $recordSeed], JSON_UNESCAPED_UNICODE)]
     );
     $recordDrops = e2e_stack_drops($recordSeed, 26, $recordDifficulty);
+    $recordReplay = stack_replay($recordSeed, $recordDrops, $recordDifficulty);
+    $recordBase = (int)round(((int)$recordReplay['blocks'] * 6 + (int)$recordReplay['perfect'] * 4) * stack_points_factor($recordDifficulty));
     $recordResponse = evaluate_and_award($recordToken, ['drops' => $recordDrops]);
+    $recordPersonalPoints = min(600, (int)round($recordBase * 2));
+    $recordWorldBonus = !empty($recordResponse['record']['world']) ? WORLD_RECORD_BONUS : 0;
+    $recordExpected = $recordPersonalPoints + $recordWorldBonus;
+    $recordExpectedXp = (int)ceil($recordBase / 2);
     e2e_check('Record: normaler Stack-Lauf hat einen Rekord', isset($recordResponse['record']));
-    e2e_check('Record: nominal_points bleiben über 200',
-        (int)($recordResponse['record']['nominal_points'] ?? 0) > 200,
-        (string)($recordResponse['record']['nominal_points'] ?? ''));
-    e2e_check('Record: Stack-Endpunkte bleiben bei 200', (int)($recordResponse['points'] ?? 0) === 200,
-        (string)($recordResponse['points'] ?? ''));
-    e2e_check('Record: Stack-End-XP bleiben bei 100', (int)($recordResponse['xp'] ?? 0) === 100,
-        (string)($recordResponse['xp'] ?? ''));
+    e2e_check('Record: nominal_points entsprechen Rekordwert plus Weltbonus',
+        (int)($recordResponse['record']['record_points'] ?? 0) === $recordPersonalPoints
+        && (int)($recordResponse['record']['world_bonus'] ?? -1) === $recordWorldBonus
+        && (int)($recordResponse['record']['nominal_points'] ?? 0) === $recordExpected
+        && $recordExpected > 200,
+        'erwartet ' . $recordExpected . ', erhalten ' . (string)($recordResponse['record']['nominal_points'] ?? ''));
+    e2e_check('Record: Stack-Punkte bleiben ungedeckelt',
+        (int)($recordResponse['points'] ?? 0) === $recordExpected,
+        'erwartet ' . $recordExpected . ', erhalten ' . (string)($recordResponse['points'] ?? ''));
+    e2e_check('Record: Stack-XP bleiben ungedeckelt',
+        (int)($recordResponse['xp'] ?? 0) === $recordExpectedXp && $recordExpectedXp > 100,
+        'erwartet ' . $recordExpectedXp . ', erhalten ' . (string)($recordResponse['xp'] ?? ''));
+    e2e_check('Record: kein stack_cap in der Antwort',
+        !isset($recordResponse['stack_cap']), json_encode($recordResponse['stack_cap'] ?? null));
     $recordScore = db_row(
         'SELECT points_earned, xp_earned, detail FROM game_scores
           WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
         [$userId, $stackId]
     );
-    e2e_check('Record: Spieleintrag speichert 200/100',
-        (int)($recordScore['points_earned'] ?? 0) === 200
-        && (int)($recordScore['xp_earned'] ?? 0) === 100,
+    e2e_check('Record: Spieleintrag speichert die vollen Werte',
+        (int)($recordScore['points_earned'] ?? 0) === $recordExpected
+        && (int)($recordScore['xp_earned'] ?? 0) === $recordExpectedXp,
         json_encode($recordScore));
-    e2e_check('Record: Stack-Deckel zeigt 400 → 200',
-        (int)($recordResponse['stack_cap']['full_points'] ?? 0) > 200
-        && (int)($recordResponse['stack_cap']['credited_points'] ?? 0) === 200,
-        json_encode($recordResponse['stack_cap'] ?? null));
+    $recordDetail = json_decode((string)($recordScore['detail'] ?? ''), true);
+    e2e_check('Record: detail enthält keinen Stack-Deckel',
+        !isset($recordDetail['stack_cap']), json_encode($recordDetail['stack_cap'] ?? null));
     $recordLedger = db_row(
         'SELECT delta, reason FROM point_transactions
           WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
         [$userId, $stackId]
     );
-    e2e_check('Record: Ledger bucht 200 Punkte', (int)($recordLedger['delta'] ?? 0) === 200,
+    e2e_check('Record: Ledger bucht die vollen Punkte', (int)($recordLedger['delta'] ?? 0) === $recordExpected,
         json_encode($recordLedger));
-    e2e_check('Record: Ledger nennt den Stack-Deckel',
-        str_contains((string)($recordLedger['reason'] ?? ''), 'Stack-Deckel'),
+    e2e_check('Record: Ledger nennt den Rekord, keinen Stack-Deckel',
+        str_contains((string)($recordLedger['reason'] ?? ''), 'Rekord ×2,00')
+        && !str_contains((string)($recordLedger['reason'] ?? ''), 'Stack-Deckel'),
         (string)($recordLedger['reason'] ?? ''));
 
     // Boss: Sudoku ist der bestehende Boss-Modus. Über start_game_session()

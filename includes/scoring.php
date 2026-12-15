@@ -315,9 +315,6 @@ function evaluate_and_award(string $token, array $result): array
                 json_error('Unbekanntes Spiel.');
         }
 
-        // Stack deckelt die Endabrechnung auf 200/100: Rekord- und
-        // Daily-Boni werden nach den Helpern gekappt, damit der Boss nicht
-        // schlechter dasteht als normale Runden.
         // Der Helper ist der einzige Eigentümer der Scope-Liste. Boss bleibt
         // vollständig außerhalb; andere Spiele werden unverändert zurückgegeben.
         if ($session['difficulty'] !== 'boss') {
@@ -331,37 +328,8 @@ function evaluate_and_award(string $token, array $result): array
         // (vor dem Tageslimit, damit die Boni mit hineinlaufen).
         $eval = daily_apply_bonus($pdo, $session, $eval);
 
-        // Stack: Die Stack-Obergrenze gilt auch für die Endabrechnung. Der
-        // Deckel greift vor dem Tageslimit, damit dessen Metadaten nicht über
-        // dem finalen Wert liegen.
-        $stackCap = null;
-        if ($session['game_key'] === 'stack') {
-            $fullPoints = (int)($eval['points'] ?? 0);
-            $fullXp = (int)($eval['xp'] ?? 0);
-            if ($fullPoints > STACK_MAX_POINTS || $fullXp > STACK_MAX_XP) {
-                $stackCap = [
-                    'full_points' => $fullPoints,
-                    'credited_points' => min(STACK_MAX_POINTS, max(0, $fullPoints)),
-                    'full_xp' => $fullXp,
-                    'credited_xp' => min(STACK_MAX_XP, max(0, $fullXp)),
-                ];
-            }
-            $eval['points'] = min(STACK_MAX_POINTS, max(0, $fullPoints));
-            $eval['xp'] = min(STACK_MAX_XP, max(0, $fullXp));
-        }
-
         // Tageslimit gegen Punktes-Farming: heute bereits verdiente Punkte abziehen
         $eval = apply_daily_cap($user['id'], $eval);
-
-        // Nach dem Tageslimit den tatsächlich gutgeschriebenen Betrag und den
-        // Hinweis für die Oberfläche festhalten.
-        if ($stackCap !== null) {
-            $stackCap['credited_points'] = (int)$eval['points'];
-            $stackCap['credited_xp'] = (int)$eval['xp'];
-            $eval['stack_cap'] = $stackCap;
-            $eval['detail']['stack_cap'] = $stackCap;
-            $eval['reason'] .= ' · Stack-Deckel ' . STACK_MAX_POINTS . '/' . STACK_MAX_XP;
-        }
 
         // Session als abgerechnet markieren (einmalig, atomar)
         $upd = $pdo->prepare('UPDATE game_sessions SET status = "finished", finished_at = NOW()
@@ -477,9 +445,6 @@ function evaluate_and_award(string $token, array $result): array
             'daily_cap'    => $eval['daily_cap'] ?? null,
         ];
 
-        if (isset($eval['stack_cap'])) {
-            $response['stack_cap'] = $eval['stack_cap'];
-        }
         if (isset($eval['record'])) {
             $response['record'] = $eval['record'];
         }
@@ -2449,13 +2414,10 @@ function score_stack(array $session, array $result, int $serverDuration): array
     $won     = $isBoss ? ($blocks >= $bossTarget) : ($blocks >= 10);
 
     // Leicht bringt 80 %, Schwer 125 %, Boss 150 % – sonst wäre eine leichtere
-    // Stufe für Punkte immer die schlechtere Wahl.
+    // Stufe für Punkte immer die schlechtere Wahl. Es gibt keinen eigenen
+    // Stack-Deckel; nur das globale Tageslimit begrenzt die Gutschrift.
     $points = (int)round(($blocks * 6 + $perfect * 4) * stack_points_factor($difficulty));
-    // Alle Stack-Stufen deckeln die Basis bei der Stack-Obergrenze. So kann
-    // keine leichtere Stufe den Boss bei der Rundenwertung überholen; der
-    // Boss erreicht den Deckel durch den höheren Faktor am schnellsten.
-    // Die Endabrechnung deckelt Rekord- und Daily-Boni ebenfalls.
-    $points = max(0, min(STACK_MAX_POINTS, $points));
+    $points = max(0, $points);
 
     $grows     = (int)($replay['grows'] ?? 0);
     $maxStreak = (int)($replay['max_streak'] ?? 0);

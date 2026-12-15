@@ -17,10 +17,6 @@
  * z0..z1); geschnitten wird immer nur auf der Achse, auf der der Block läuft.
  */
 
-/** Obergrenze der Stack-Rundenbelohnung (Punkte/XP). */
-const STACK_MAX_POINTS = 200;
-const STACK_MAX_XP = 100;
-
 require_once __DIR__ . '/game2048.php'; // rng2048_next (mulberry32)
 
 /**
@@ -37,11 +33,12 @@ function stack_difficulties(): array
         // Boss: deutlich schnellerer Block, schmalere Todesschwelle und ein
         // Endlosziel. Die Runde endet erst mit Fehlwurf oder zu schmalem Turm;
         // 20 Blöcke bezwingen den Boss, 100 Blöcke sind die Meistermarke. Das
-        // großzügigere Frame-Limit deckt auch langsame 100-Block-Runden ab.
+        // großzügigere Frame-Limit deckt auch lange Boss-Runden bis 1000 Blöcke
+        // und langsame 100-Block-Runden ab.
         'boss'   => [
             'speed_num' => 8, 'speed_den' => 5,
             'speed_base' => 25, 'speed_step' => 3, 'speed_max' => 50,
-            'min_width' => 110, 'max_frames' => 36000,
+            'min_width' => 110, 'max_frames' => 72000,
             'boss_target' => 20, 'boss_elite' => 100,
         ],
     ];
@@ -102,8 +99,8 @@ function stack_config(?string $difficulty = null): array
         'speed_max'     => 40,     // Obergrenze des Tempos
         'travel_margin' => 420,    // Weg über die Turmkante hinaus
         'min_width'     => 90,     // darunter ist der Turm zu schmal
-        'max_blocks'    => 400,    // harte Obergrenze fürs Replay
-        'max_frames'    => 16200,  // 4,5 Minuten
+        'max_blocks'    => 1000,   // harte Obergrenze fürs Replay
+        'max_frames'    => 60000,  // 16,7 Minuten
         'grow_streak'   => 3,      // so viele perfekte Treffer in Folge lassen die Plattform wachsen
         'grow_step'     => 60,     // Zuwachs je Wachstum (beide Achsen, je Seite die Hälfte)
         'grow_max'      => 1300,   // Obergrenze der Plattform (30 % über der Startbreite)
@@ -374,6 +371,9 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium', ar
 
             $wNow = (int)$fp[$axis . '1'] - (int)$fp[$axis . '0'];
             if ($wNow < $widthMin) $widthMin = $wNow;
+            // Harte Obergrenze: auch eine Extra-Chance führt nicht über
+            // max_blocks hinaus. Der Client prüft dieselbe Grenze zuerst.
+            if ($blocks >= $maxBlocks) break;
             if ($wNow < $minWidth) {
                 // Auch ein zu schmaler Turm ist ein Rundenende. Die
                 // Extra-Chance setzt am nächsten Block mit voller
@@ -393,8 +393,6 @@ function stack_replay(int $seed, array $drops, string $difficulty = 'medium', ar
                 $narrow = true;
                 break;
             }
-            if ($blocks >= $maxBlocks) break;
-
             $level++;
             $side = -$side;
             $s = stack_block_setup($level, $fp, $cfg, $side);

@@ -18,7 +18,7 @@
  *   - Snake-Simulation und Snake-E2E,
  *   - eine echte Snake-Runde im Browser mit Hub-/Server-Abgleich,
  *   - der Stack-Tower-Boss mit beiden Extra-Chancen, vollem Neustart,
- *     gewerteter Fortsetzung und einem normalen Rekordlauf mit Deckel-Anzeige,
+ *     gewerteter Fortsetzung und einem normalen Rekordlauf mit Rekordanzeige,
  *   - der Fokus auf der Set-Karte nach Anlegen/Entfernen im Browser,
  *   - Rekord-Multiplier, Rekordvertrag (inkl. Daily/Boss), Boss-Modi, Rekordsperre
  *     und zwei parallele Set-Käufe.
@@ -209,7 +209,7 @@ $tests = [
     ['Schnellstart (Browser)', 'scripts/quick-start-browser-test.php'],
     ['Snake (E2E)',         'scripts/snake-e2e-test.php'],
     ['Snake (Browser)',     'scripts/snake-browser-test.php'],
-    ['Stack-Boss + Deckel (Browser)', 'scripts/stack-boss-browser-test.php'],
+    ['Stack-Boss + Rekordlauf (Browser)', 'scripts/stack-boss-browser-test.php'],
     ['Reversi 1v1',         'scripts/reversi-vs-test.php'],
     ['Kontakt',             'scripts/contact-test.php'],
     ['Admin-Login',         'scripts/admin-login-test.php'],
