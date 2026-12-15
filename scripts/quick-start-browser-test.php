@@ -9,9 +9,12 @@ declare(strict_types=1);
  *     startet sofort und die alte Runde wird im Hintergrund gewertet.
  *   - Schach: Der Ergebnis-Hub wird übersprungen, die nächste Partie startet
  *     sofort, die alte Partie wird gewertet und der Elo-Hinweis erscheint.
+ *   - Gegenfall je Spiel: Bei ausgeschaltetem Schnellstart erscheint der
+ *     Ergebnis-Hub und die nächste Runde startet nicht automatisch.
  *
- * Der Test legt ein Wegwerf-Konto mit Schnellstart für beide Spiele an. Der
- * finally-Block entfernt das Konto und alle daran hängenden Daten.
+ * Der Test legt ein Wegwerf-Konto mit Schnellstart für beide Spiele an und
+ * schaltet ihn für den Gegenfall wieder aus. Der finally-Block entfernt das
+ * Konto und alle daran hängenden Daten.
  *
  * Aufruf:
  *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/quick-start-browser-test.php http://127.0.0.1:8080
@@ -111,6 +114,28 @@ function qsb_active_session(int $userId, string $gameKey): int
     );
 }
 
+function qsb_latest_session_id(int $userId, string $gameKey): int
+{
+    return (int)db_val(
+        'SELECT COALESCE(MAX(gs.id), 0)
+           FROM game_sessions gs
+           JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ? AND g.game_key = ?',
+        [$userId, $gameKey]
+    );
+}
+
+/** Schnellstart für ein Spiel direkt in der Kontoeinstellung umschalten. */
+function qsb_set_quick_start(int $userId, string $gameKey, bool $enabled): void
+{
+    dbq(
+        'INSERT INTO user_game_settings (user_id, game_key, quick_start)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE quick_start = VALUES(quick_start)',
+        [$userId, $gameKey, $enabled ? 1 : 0]
+    );
+}
+
 function qsb_session_status(int $sessionId): string
 {
     return (string)db_val('SELECT status FROM game_sessions WHERE id = ?', [$sessionId]);
@@ -162,16 +187,67 @@ function qsb_ttt_state(ChromeCdp $cdp): array
         . ' var round = document.getElementById("ttt-hud-round");'
         . ' var flash = document.querySelector(".result-flash");'
         . ' var hub = document.querySelector(".result-hub-backdrop");'
+        . ' var hubTitle = document.getElementById("result-hub-title");'
+        . ' var hubPrimary = document.querySelector(".result-hub-backdrop .result-hub-actions .btn-primary");'
         . ' var cells = Array.prototype.slice.call(document.querySelectorAll("#ttt-board .ttt-cell"));'
         . ' return {'
         . '   round: round ? (parseInt(round.textContent, 10) || 0) : 0,'
         . '   flash: flash ? flash.textContent.replace(/\\s+/g, " ").trim() : "",'
         . '   hub: !!hub,'
+        . '   hubTitle: hubTitle ? hubTitle.textContent.trim() : "",'
+        . '   hubPrimary: hubPrimary ? hubPrimary.textContent.trim() : "",'
         . '   empty: cells.filter(function (c) { return !c.disabled && !c.textContent.trim(); }).length'
         . ' };'
         . '})()'
     );
     return is_array($state) ? $state : [];
+}
+
+/** Spielt eine Tic-Tac-Toe-Runde bis Hinweis, Hub oder neue Runde. */
+function qsb_play_ttt_round(ChromeCdp $cdp, int $initialRound, float $seconds = 20): array
+{
+    $state = qsb_ttt_state($cdp);
+    $deadline = microtime(true) + $seconds;
+    while (microtime(true) < $deadline) {
+        $canClick = qsb_wait_js(
+            $cdp,
+            '(function () { var cells = Array.prototype.slice.call(document.querySelectorAll("#ttt-board .ttt-cell"));'
+            . ' return cells.some(function (c) { return !c.disabled && !c.textContent.trim(); }); })()',
+            1.5
+        );
+        if (!$canClick) {
+            $state = qsb_ttt_state($cdp);
+            if ((string)($state['flash'] ?? '') !== '' || !empty($state['hub'])
+                || (int)($state['round'] ?? $initialRound) > $initialRound) {
+                return $state;
+            }
+            continue;
+        }
+
+        $clicked = $cdp->evaluate(
+            '(function () {'
+            . ' var cells = Array.prototype.slice.call(document.querySelectorAll("#ttt-board .ttt-cell"));'
+            . ' var cell = cells.filter(function (c) { return !c.disabled && !c.textContent.trim(); })[0];'
+            . ' if (!cell) return false;'
+            . ' cell.click(); return true;'
+            . '})()'
+        );
+        if (!$clicked) continue;
+
+        qsb_wait_js(
+            $cdp,
+            '(function () { var round = document.getElementById("ttt-hud-round");'
+            . ' return !!document.querySelector(".result-flash") || !!document.querySelector(".result-hub-backdrop")'
+            . ' || (!!round && (parseInt(round.textContent, 10) || 0) > ' . $initialRound . '); })()',
+            1.5
+        );
+        $state = qsb_ttt_state($cdp);
+        if ((string)($state['flash'] ?? '') !== '' || !empty($state['hub'])
+            || (int)($state['round'] ?? $initialRound) > $initialRound) {
+            return $state;
+        }
+    }
+    return qsb_ttt_state($cdp);
 }
 
 /** @return array<string,mixed> */
@@ -181,6 +257,8 @@ function qsb_chess_state(ChromeCdp $cdp): array
         '(function () {'
         . ' var flash = document.querySelector(".result-flash");'
         . ' var hub = document.querySelector(".result-hub-backdrop");'
+        . ' var hubTitle = document.getElementById("result-hub-title");'
+        . ' var hubPrimary = document.querySelector(".result-hub-backdrop .result-hub-actions .btn-primary");'
         . ' var status = document.getElementById("chess-status");'
         . ' var toast = Array.prototype.map.call(document.querySelectorAll(".toast"), function (t) {'
         . '   return t.textContent.replace(/\\s+/g, " ").trim();'
@@ -188,6 +266,8 @@ function qsb_chess_state(ChromeCdp $cdp): array
         . ' return {'
         . '   flash: flash ? flash.textContent.replace(/\\s+/g, " ").trim() : "",'
         . '   hub: !!hub,'
+        . '   hubTitle: hubTitle ? hubTitle.textContent.trim() : "",'
+        . '   hubPrimary: hubPrimary ? hubPrimary.textContent.trim() : "",'
         . '   status: status ? status.textContent.replace(/\\s+/g, " ").trim() : "",'
         . '   toast: toast'
         . ' };'
@@ -255,50 +335,9 @@ try {
 
     $initial = qsb_ttt_state($cdp);
     $initialRound = (int)($initial['round'] ?? 1);
-    $flash = '';
-    $hub = false;
-    $round = $initialRound;
-    $deadline = microtime(true) + 20;
-
-    while (microtime(true) < $deadline) {
-        $canClick = qsb_wait_js(
-            $cdp,
-            '(function () { var cells = Array.prototype.slice.call(document.querySelectorAll("#ttt-board .ttt-cell"));'
-            . ' return cells.some(function (c) { return !c.disabled && !c.textContent.trim(); }); })()',
-            1.5
-        );
-        if (!$canClick) {
-            $state = qsb_ttt_state($cdp);
-            $flash = (string)($state['flash'] ?? '');
-            $hub = !empty($state['hub']);
-            $round = (int)($state['round'] ?? $initialRound);
-            if ($flash !== '' || $hub || $round > $initialRound) break;
-            continue;
-        }
-
-        $clicked = $cdp->evaluate(
-            '(function () {'
-            . ' var cells = Array.prototype.slice.call(document.querySelectorAll("#ttt-board .ttt-cell"));'
-            . ' var cell = cells.filter(function (c) { return !c.disabled && !c.textContent.trim(); })[0];'
-            . ' if (!cell) return false;'
-            . ' cell.click(); return true;'
-            . '})()'
-        );
-        if (!$clicked) continue;
-
-        qsb_wait_js(
-            $cdp,
-            '(function () { var round = document.getElementById("ttt-hud-round");'
-            . ' return !!document.querySelector(".result-flash") || !!document.querySelector(".result-hub-backdrop")'
-            . ' || (!!round && (parseInt(round.textContent, 10) || 0) > ' . $initialRound . '); })()',
-            1.5
-        );
-        $state = qsb_ttt_state($cdp);
-        $flash = (string)($state['flash'] ?? '');
-        $hub = !empty($state['hub']);
-        $round = (int)($state['round'] ?? $initialRound);
-        if ($flash !== '' || $hub || $round > $initialRound) break;
-    }
+    $state = qsb_play_ttt_round($cdp, $initialRound);
+    $flash = (string)($state['flash'] ?? '');
+    $hub = !empty($state['hub']);
 
     qsb_check('Tic-Tac-Toe: kurzer Ergebnis-Hinweis erscheint', $flash !== '', json_encode($flash));
     qsb_check('Tic-Tac-Toe: kein Ergebnis-Hub', !$hub);
@@ -330,6 +369,60 @@ try {
     }, 6);
     qsb_check('Tic-Tac-Toe: neue Runde läuft bereits', $tttNewReady,
         json_encode(['alt' => $tttSession, 'neu' => $tttNewSession]));
+
+    // ------------------------------------------- Tic-Tac-Toe: Gegenfall (aus)
+    echo "\nTic-Tac-Toe: Gegenfall mit ausgeschaltetem Schnellstart\n";
+    qsb_set_quick_start($userId, 'tic-tac-toe', false);
+    $tttOffPrevMax = qsb_latest_session_id($userId, 'tic-tac-toe');
+
+    $cdp->navigate($baseUrl . '/games/tic-tac-toe/', '/games/tic-tac-toe/');
+    $tttOffReady = chrome_test_wait(
+        $cdp,
+        '(function () { return document.querySelectorAll("#ttt-board .ttt-cell").length === 9'
+        . ' && !!document.getElementById("ttt-hud-round")'
+        . ' && !!(window.Platform && Platform.quickStart("tic-tac-toe") === false); })()',
+        20,
+        'Tic-Tac-Toe-Seite (Schnellstart aus)'
+    );
+    qsb_check('Tic-Tac-Toe: Seite ist mit ausgeschaltetem Schnellstart bereit', $tttOffReady);
+    if (!$tttOffReady) throw new RuntimeException('Tic-Tac-Toe-Seite (Schnellstart aus) wurde nicht bereit.');
+
+    $tttOffSession = 0;
+    $tttOffStarted = qsb_wait_db(function () use ($userId, $tttOffPrevMax, &$tttOffSession) {
+        $tttOffSession = qsb_active_session($userId, 'tic-tac-toe');
+        return $tttOffSession > $tttOffPrevMax;
+    }, 15);
+    qsb_check('Tic-Tac-Toe: Serverrunde für den Gegenfall gestartet', $tttOffStarted,
+        json_encode(['vorher' => $tttOffPrevMax, 'jetzt' => $tttOffSession]));
+    if (!$tttOffStarted) throw new RuntimeException('Keine aktive Tic-Tac-Toe-Runde für den Gegenfall.');
+
+    $tttOffInitial = (int)(qsb_ttt_state($cdp)['round'] ?? 1);
+    $tttOffState = qsb_play_ttt_round($cdp, $tttOffInitial);
+    qsb_check('Tic-Tac-Toe: Ergebnis-Hub erscheint bei ausgeschaltetem Schnellstart',
+        !empty($tttOffState['hub'])
+        && (string)($tttOffState['hubTitle'] ?? '') !== ''
+        && (string)($tttOffState['hubPrimary'] ?? '') === 'Nächste Runde',
+        json_encode($tttOffState, JSON_UNESCAPED_UNICODE));
+
+    // Länger als die normale Schnellstart-Pause (600 ms) warten.
+    usleep(1800000);
+    $tttOffAfter = qsb_ttt_state($cdp);
+    $tttOffMaxAfter = qsb_latest_session_id($userId, 'tic-tac-toe');
+    $tttOffStillOpen = !empty($tttOffAfter['hub']);
+    $tttOffStay = (int)($tttOffAfter['round'] ?? 0) === $tttOffInitial;
+    $tttOffNoNewRound = $tttOffStay
+        && (string)($tttOffAfter['flash'] ?? '') === ''
+        && $tttOffMaxAfter === $tttOffSession;
+    qsb_check('Tic-Tac-Toe: nächste Runde startet bei ausgeschaltetem Schnellstart nicht automatisch',
+        $tttOffStillOpen && $tttOffNoNewRound,
+        json_encode([
+            'hub' => $tttOffStillOpen,
+            'round' => $tttOffAfter['round'] ?? null,
+            'erwartet' => $tttOffInitial,
+            'flash' => $tttOffAfter['flash'] ?? '',
+            'session_max' => $tttOffMaxAfter,
+            'session_erwartet' => $tttOffSession,
+        ], JSON_UNESCAPED_UNICODE));
 
     // ----------------------------------------------------------------- Schach
     echo "\nSchach: Schnellstart und Elo-Hinweis\n";
@@ -420,6 +513,92 @@ try {
     qsb_check('Schach: alte Partie wird im Hintergrund gewertet',
         $chessFinished && $chessScore !== null && (int)$chessScore['points_earned'] > 0,
         json_encode(['finished' => $chessFinished, 'score' => $chessScore], JSON_UNESCAPED_UNICODE));
+
+    // ------------------------------------------------- Schach: Gegenfall (aus)
+    echo "\nSchach: Gegenfall mit ausgeschaltetem Schnellstart\n";
+    qsb_set_quick_start($userId, 'chess', false);
+    $chessOffPrevMax = qsb_latest_session_id($userId, 'chess');
+
+    $cdp->navigate($baseUrl . '/games/chess/', '/games/chess/');
+    $chessOffReady = chrome_test_wait(
+        $cdp,
+        '(function () { return document.querySelectorAll("#chess-board .chess-sq").length === 64'
+        . ' && !!document.getElementById("chess-resign")'
+        . ' && !!(window.Platform && Platform.quickStart("chess") === false); })()',
+        20,
+        'Schach-Seite (Schnellstart aus)'
+    );
+    qsb_check('Schach: Seite ist mit ausgeschaltetem Schnellstart bereit', $chessOffReady);
+    if (!$chessOffReady) throw new RuntimeException('Schach-Seite (Schnellstart aus) wurde nicht bereit.');
+
+    $chessOffSession = 0;
+    $chessOffStarted = qsb_wait_db(function () use ($userId, $chessOffPrevMax, &$chessOffSession) {
+        $chessOffSession = qsb_active_session($userId, 'chess');
+        return $chessOffSession > $chessOffPrevMax;
+    }, 15);
+    qsb_check('Schach: Serverpartie für den Gegenfall gestartet', $chessOffStarted,
+        json_encode(['vorher' => $chessOffPrevMax, 'jetzt' => $chessOffSession]));
+    if (!$chessOffStarted) throw new RuntimeException('Keine aktive Schach-Partie für den Gegenfall.');
+
+    // Der Server verlangt mindestens fünf Sekunden Partiezeit.
+    sleep(6);
+
+    $chessOffResign = $cdp->evaluate(
+        '(function () { var b = document.getElementById("chess-resign");'
+        . ' if (!b) return "fehlt"; b.click(); return "ok"; })()'
+    );
+    qsb_check('Schach: Aufgeben-Knopf im Gegenfall ist bedienbar', $chessOffResign === 'ok', (string)$chessOffResign);
+
+    $chessOffConfirm = chrome_test_wait(
+        $cdp,
+        '!!document.querySelector("#platform-modal.open .modal-actions .btn-primary")',
+        5,
+        'Schach Aufgeben im Gegenfall bestätigen'
+    );
+    qsb_check('Schach: Aufgeben-Dialog im Gegenfall erscheint', $chessOffConfirm);
+    if (!$chessOffConfirm) throw new RuntimeException('Aufgeben-Dialog im Gegenfall fehlt.');
+
+    $chessOffConfirmed = $cdp->evaluate(
+        '(function () { var b = document.querySelector("#platform-modal.open .modal-actions .btn-primary");'
+        . ' if (!b) return false; b.click(); return true; })()'
+    );
+    qsb_check('Schach: Aufgeben im Gegenfall wird bestätigt', $chessOffConfirmed === true);
+
+    $chessOffHubWait = chrome_test_wait(
+        $cdp,
+        '(function () { var hub = document.querySelector(".result-hub-backdrop");'
+        . ' var title = document.getElementById("result-hub-title");'
+        . ' return !!hub && !!title && title.textContent.trim() !== ""; })()',
+        8,
+        'Schach Ergebnis-Hub (Schnellstart aus)'
+    );
+    $chessOffState = qsb_chess_state($cdp);
+    qsb_check('Schach: Ergebnis-Hub erscheint bei ausgeschaltetem Schnellstart',
+        $chessOffHubWait
+        && !empty($chessOffState['hub'])
+        && (string)($chessOffState['hubTitle'] ?? '') !== ''
+        && (string)($chessOffState['hubPrimary'] ?? '') === 'Neue Partie'
+        && (string)($chessOffState['flash'] ?? '') === '',
+        json_encode($chessOffState, JSON_UNESCAPED_UNICODE));
+
+    // Länger als die normale Schnellstart-Pause (600 ms) warten.
+    usleep(1800000);
+    $chessOffAfter = qsb_chess_state($cdp);
+    $chessOffMaxAfter = qsb_latest_session_id($userId, 'chess');
+    $chessOffStatus = (string)($chessOffState['status'] ?? '');
+    $chessOffStillOpen = !empty($chessOffAfter['hub'])
+        && (string)($chessOffAfter['hubTitle'] ?? '') === (string)($chessOffState['hubTitle'] ?? '');
+    $chessOffNoNewGame = (string)($chessOffAfter['status'] ?? '') === $chessOffStatus
+        && $chessOffMaxAfter === $chessOffSession;
+    qsb_check('Schach: nächste Partie startet bei ausgeschaltetem Schnellstart nicht automatisch',
+        $chessOffStillOpen && $chessOffNoNewGame,
+        json_encode([
+            'hub' => $chessOffStillOpen,
+            'status' => $chessOffAfter['status'] ?? '',
+            'status_erwartet' => $chessOffStatus,
+            'session_max' => $chessOffMaxAfter,
+            'session_erwartet' => $chessOffSession,
+        ], JSON_UNESCAPED_UNICODE));
 } catch (Throwable $e) {
     qsb_check('Schnellstart-Browser-Test ohne Ausnahme', false, $e->getMessage());
 } finally {
