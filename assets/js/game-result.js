@@ -27,7 +27,9 @@
  *     autoActions: true,          // Rangliste/Daily/Gast/Übersicht anhängen
  *     mount: element,             // z. B. Fullscreen-Bühne; Standard body
  *     dismissible: false,         // Escape und X bleiben gesperrt (z. B. Extra-Chance)
- *     enterAction: true           // Enter löst die Hauptaktion auch dann aus
+ *     enterAction: true,          // Enter löst die Hauptaktion auch dann aus
+ *     quickStart: true,           // kurzer Hinweis statt Hub, Hauptaktion startet automatisch
+ *     flashTitle: '…'             // Text des kurzen Hinweises (z. B. Lösung beim Verlust)
  *   });
  *
  *   Elemente mit data-result-keep-active (z. B. „Vollbild beenden“) bleiben
@@ -188,18 +190,22 @@
     if (flashEl) { flashEl.remove(); flashEl = null; }
   }
 
-  /** Kurzer, nicht blockierender Ergebnis-Hinweis beim Schnellstart. */
+  /**
+   * Kurzer, nicht blockierender Ergebnis-Hinweis beim Schnellstart.
+   * flashTitle ersetzt den Text, wenn der Hinweis mehr als den Titel zeigen
+   * muss (z. B. das Lösungswort einer verlorenen Wörtle-Runde).
+   */
   function showFlash(opts) {
     removeFlash();
     if (!document.body) return;
     const el = document.createElement('div');
-    el.className = 'result-flash';
+    el.className = 'result-flash' + (opts.flashTitle ? ' has-detail' : '');
     el.dataset.tone = opts.tone || 'neutral';
     el.setAttribute('role', 'status');
     el.setAttribute('aria-live', 'polite');
     el.innerHTML = '<span class="result-flash-icon" aria-hidden="true">' + iconFor(opts.tone) + '</span>'
       + '<span class="result-flash-text"></span>';
-    el.querySelector('.result-flash-text').textContent = opts.title || 'Runde beendet';
+    el.querySelector('.result-flash-text').textContent = opts.flashTitle || opts.title || 'Runde beendet';
     document.body.appendChild(el);
     flashEl = el;
     const key = opts.gameKey || P.gameKey;

@@ -1787,12 +1787,22 @@ select.input { cursor: pointer; }
 .result-flash[data-tone="draw"] .result-flash-icon,
 .result-flash[data-tone="neutral"] .result-flash-icon { color: var(--amber); }
 .result-flash-text {
+  min-width: 0;
   overflow: hidden;
   font-family: var(--font-display);
   font-size: 0.9rem;
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Mehrzeilige Zusatzinfo (z. B. Wörtle-Lösung) darf nicht abgeschnitten werden. */
+.result-flash.has-detail { border-radius: 16px; }
+.result-flash.has-detail .result-flash-text {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 @keyframes result-flash-in {
   from { opacity: 0; transform: translate(-50%, -6px); }

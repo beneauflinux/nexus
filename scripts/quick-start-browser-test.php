@@ -9,11 +9,13 @@ declare(strict_types=1);
  *     startet sofort und die alte Runde wird im Hintergrund gewertet.
  *   - Schach: Der Ergebnis-Hub wird übersprungen, die nächste Partie startet
  *     sofort, die alte Partie wird gewertet und der Elo-Hinweis erscheint.
+ *   - Wörtle: Beim Verlieren mit Schnellstart nennt der kurze Ergebnis-Hinweis
+ *     das Lösungswort; ohne Schnellstart zeigt der Hub Verlust und Lösung.
  *   - Gegenfall je Spiel: Bei ausgeschaltetem Schnellstart erscheint der
  *     Ergebnis-Hub und die nächste Runde startet nicht automatisch. Ein Klick
  *     auf die Hauptaktion im Hub startet die nächste Runde manuell.
  *
- * Der Test legt ein Wegwerf-Konto mit Schnellstart für beide Spiele an und
+ * Der Test legt ein Wegwerf-Konto mit Schnellstart für alle drei Spiele an und
  * schaltet ihn für den Gegenfall wieder aus. Der finally-Block entfernt das
  * Konto und alle daran hängenden Daten.
  *
@@ -55,7 +57,7 @@ function qsb_skip(string $label, string $reason): void
     echo "  ⊘ {$label} – ÜBERSPRUNGEN: {$reason}\n";
 }
 
-/** Wegwerf-Konto mit Schnellstart für Tic-Tac-Toe und Schach. */
+/** Wegwerf-Konto mit Schnellstart für Tic-Tac-Toe, Schach und Wörtle. */
 function qsb_user(): array
 {
     $suffix = bin2hex(random_bytes(6));
@@ -69,8 +71,8 @@ function qsb_user(): array
     try {
         dbq('INSERT INTO user_stats (user_id, total_points, total_xp, level) VALUES (?, 0, ?, 10)', [$id, xp_for_level(10)]);
         dbq(
-            'INSERT INTO user_game_settings (user_id, game_key, quick_start) VALUES (?, "tic-tac-toe", 1), (?, "chess", 1)',
-            [$id, $id]
+            'INSERT INTO user_game_settings (user_id, game_key, quick_start) VALUES (?, "tic-tac-toe", 1), (?, "chess", 1), (?, "wordle", 1)',
+            [$id, $id, $id]
         );
     } catch (Throwable $e) {
         dbq('DELETE FROM users WHERE id = ?', [$id]);
@@ -339,6 +341,92 @@ function qsb_chess_state(ChromeCdp $cdp): array
         . '})()'
     );
     return is_array($state) ? $state : [];
+}
+
+/** @return array<string,mixed> */
+function qsb_wordle_state(ChromeCdp $cdp): array
+{
+    $state = $cdp->evaluate(
+        '(function () {'
+        . ' var flashEl = document.querySelector(".result-flash");'
+        . ' var hub = document.querySelector(".result-hub-backdrop");'
+        . ' var title = document.getElementById("result-hub-title");'
+        . ' var sub = document.getElementById("result-hub-sub");'
+        . ' var msg = document.getElementById("wd-message");'
+        . ' var attempts = document.getElementById("wd-attempts");'
+        . ' var submitted = 0;'
+        . ' document.querySelectorAll("#wd-board .wd-row").forEach(function (row) {'
+        . '   if (row.querySelector(".wd-tile.g, .wd-tile.y, .wd-tile.x")) submitted++;'
+        . ' });'
+        . ' var enter = document.querySelector("#wd-keys .wd-key[data-key=enter]");'
+        . ' var flashRect = flashEl ? flashEl.getBoundingClientRect() : null;'
+        . ' var flashText = flashEl ? flashEl.querySelector(".result-flash-text") : null;'
+        . ' return {'
+        . '   submitted: submitted,'
+        . '   flash: flashEl ? flashEl.textContent.replace(/\s+/g, " ").trim() : "",'
+        . '   flashInside: !!flashRect && flashRect.left >= -0.5'
+        . '     && flashRect.right <= window.innerWidth + 0.5'
+        . '     && flashRect.top >= 0 && flashRect.bottom <= window.innerHeight + 0.5,'
+        . '   flashUnclipped: !!flashText'
+        . '     && getComputedStyle(flashText).overflow !== "hidden"'
+        . '     && flashText.scrollWidth <= flashText.clientWidth + 1,'
+        . '   hub: !!hub,'
+        . '   hubTitle: title ? title.textContent.trim() : "",'
+        . '   hubSub: sub ? sub.textContent.trim() : "",'
+        . '   message: msg ? msg.textContent.trim() : "",'
+        . '   attempts: attempts ? attempts.textContent.trim() : "",'
+        . '   keysEnabled: !!enter && enter.disabled === false,'
+        . '   quickStart: !!(window.Platform && Platform.quickStart("wordle"))'
+        . ' };'
+        . '})()'
+    );
+    return is_array($state) ? $state : [];
+}
+
+/** Setzt die Lösung der neuesten aktiven Wörtle-Runde auf ein bekanntes Wort. */
+function qsb_wordle_set_answer(int $userId, string $answer): bool
+{
+    $row = db_row(
+        'SELECT gs.id, gs.state_json
+           FROM game_sessions gs JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ? AND g.game_key = "wordle" AND gs.status = "active"
+          ORDER BY gs.id DESC LIMIT 1',
+        [$userId]
+    );
+    if (!is_array($row)) return false;
+    $state = json_decode((string)($row['state_json'] ?? ''), true);
+    if (!is_array($state) || !isset($state['seed'])) return false;
+    $state['answer'] = $answer;
+    $state['guesses'] = [];
+    dbq('UPDATE game_sessions SET state_json = ? WHERE id = ?', [
+        json_encode($state, JSON_UNESCAPED_UNICODE),
+        (int)$row['id'],
+    ]);
+    return true;
+}
+
+/** Tippt eine Wörtle-Vermutung und wartet auf die gewertete Zeile. */
+function qsb_wordle_submit_guess(ChromeCdp $cdp, string $guess, int $expectedRows): bool
+{
+    $letters = preg_split('//u', $guess, -1, PREG_SPLIT_NO_EMPTY);
+    $cdp->evaluate(
+        '(function (letters) {'
+        . ' letters.forEach(function (letter) {'
+        . '   document.dispatchEvent(new KeyboardEvent("keydown", { key: letter, bubbles: true, cancelable: true }));'
+        . ' });'
+        . ' document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));'
+        . ' return true;'
+        . '})(' . json_encode($letters) . ')'
+    );
+    return qsb_wait_js(
+        $cdp,
+        '(function () { var n = 0;'
+        . ' document.querySelectorAll("#wd-board .wd-row").forEach(function (row) {'
+        . '   if (row.querySelector(".wd-tile.g, .wd-tile.y, .wd-tile.x")) n++;'
+        . ' });'
+        . ' return n >= ' . $expectedRows . '; })()',
+        6
+    );
 }
 
 $userId = 0;
@@ -715,6 +803,189 @@ try {
     );
     qsb_check('Schach: neue Serverpartie läuft nach der Hauptaktion', $chessOffWorkReady,
         json_encode(['alt' => $chessOffMaxAfter, 'neu' => $chessOffNextSession]));
+
+    // ----------------------------------------------------------------- Wörtle
+    echo "\nWörtle: Schnellstart mit Lösungshinweis\n";
+    // Schmaler Handy-Viewport: Der Lösungshinweis muss auch auf 320 px
+    // vollständig sichtbar bleiben und darf nicht abgeschnitten werden.
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 320,
+        'height' => 568,
+        'deviceScaleFactor' => 1,
+        'mobile' => true,
+    ]);
+    $wordlePrevMax = qsb_latest_session_id($userId, 'wordle');
+    $cdp->navigate($baseUrl . '/games/wordle/', '/games/wordle/');
+    // Solo-Spiele starten bei game_autostart=1 von selbst; auf die aktive
+    // Eingabe warten, damit die Serverrunde sicher angelegt ist.
+    $wordleReady = chrome_test_wait(
+        $cdp,
+        '(function () {'
+        . ' var b = document.querySelector("#wd-keys .wd-key[data-key=enter]");'
+        . ' return !!b && b.disabled === false'
+        . ' && document.querySelectorAll("#wd-keys .wd-key").length === 31'
+        . ' && !!(window.Platform && Platform.quickStart("wordle") === true); })()',
+        20,
+        'Wörtle-Seite'
+    );
+    qsb_check('Wörtle-Seite ist mit Schnellstart bereit', $wordleReady);
+    if (!$wordleReady) throw new RuntimeException('Wörtle-Seite wurde nicht bereit.');
+
+    $wordleSession = 0;
+    $wordleStarted = qsb_wait_db(function () use ($userId, $wordlePrevMax, &$wordleSession) {
+        $wordleSession = qsb_active_session($userId, 'wordle');
+        return $wordleSession > $wordlePrevMax;
+    }, 10);
+    qsb_check('Wörtle: Serverrunde gestartet', $wordleStarted,
+        json_encode(['vorher' => $wordlePrevMax, 'jetzt' => $wordleSession]));
+    if (!$wordleStarted) throw new RuntimeException('Keine aktive Wörtle-Runde.');
+
+    $wordleInput = chrome_test_wait(
+        $cdp,
+        '(function () { var b = document.querySelector("#wd-keys .wd-key[data-key=enter]");'
+        . ' return !!b && b.disabled === false; })()',
+        10,
+        'Wörtle Eingabe'
+    );
+    qsb_check('Wörtle: Eingabe ist aktiv', $wordleInput);
+
+    $wordleAnswer = 'apfel';
+    $wordleAnswerSet = qsb_wordle_set_answer($userId, $wordleAnswer);
+    qsb_check('Wörtle: Testlösung ist in der Serverrunde gesetzt', $wordleAnswerSet);
+    if (!$wordleAnswerSet) throw new RuntimeException('Wörtle-Testlösung konnte nicht gesetzt werden.');
+
+    $wordleGuesses = ['abend', 'adler', 'akten', 'album', 'alter', 'ampel'];
+    $wordleRowsOk = true;
+    foreach ($wordleGuesses as $index => $guess) {
+        // Wörtle wertet erst ab drei Sekunden Rundenzeit; sonst schlägt die
+        // Wertung fehl und der Schnellstart wird nicht ausgelöst.
+        if ($index === count($wordleGuesses) - 1) sleep(4);
+        $wordleRowsOk = qsb_wordle_submit_guess($cdp, $guess, $index + 1);
+        if (!$wordleRowsOk) break;
+    }
+    qsb_check('Wörtle: sechs Vermutungen werden gewertet', $wordleRowsOk);
+    $wordleResultShown = $wordleRowsOk && qsb_wait_js(
+        $cdp,
+        '!!document.querySelector(".result-flash") || !!document.querySelector(".result-hub-backdrop")',
+        6
+    );
+    $wordleState = qsb_wordle_state($cdp);
+    qsb_check('Wörtle: kurzer Ergebnis-Hinweis erscheint statt des Hubs',
+        $wordleResultShown
+        && ($wordleState['flash'] ?? '') !== ''
+        && empty($wordleState['hub']),
+        json_encode($wordleState, JSON_UNESCAPED_UNICODE));
+    $wordleFlash = (string)($wordleState['flash'] ?? '');
+    qsb_check('Wörtle: Verlust-Hinweis nennt das Lösungswort',
+        str_contains($wordleFlash, 'Verloren')
+        && str_contains($wordleFlash, 'Lösung: APFEL'),
+        json_encode($wordleState, JSON_UNESCAPED_UNICODE));
+    qsb_check('Wörtle: Solutionshinweis passt auf 320 px ohne Abschneiden',
+        !empty($wordleState['flashInside']) && !empty($wordleState['flashUnclipped']),
+        json_encode($wordleState, JSON_UNESCAPED_UNICODE));
+
+    $wordleNewSession = 0;
+    $wordleNextReady = qsb_wait_db(function () use ($userId, $wordleSession, &$wordleNewSession) {
+        $wordleNewSession = qsb_active_session($userId, 'wordle');
+        return $wordleNewSession > 0 && $wordleNewSession !== $wordleSession;
+    }, 6);
+    $wordleUiReady = chrome_test_wait(
+        $cdp,
+        '(function () {'
+        . ' var b = document.querySelector("#wd-keys .wd-key[data-key=enter]");'
+        . ' var a = document.getElementById("wd-attempts");'
+        . ' return !!b && b.disabled === false && !!a && a.textContent.trim() === "0/6"; })()',
+        6,
+        'Wörtle nächste Runde'
+    );
+    $wordleAfter = qsb_wordle_state($cdp);
+    qsb_check('Wörtle: nächste Runde startet automatisch',
+        $wordleNextReady && $wordleUiReady,
+        json_encode([
+            'alt' => $wordleSession,
+            'neu' => $wordleNewSession,
+            'ui' => $wordleAfter,
+        ], JSON_UNESCAPED_UNICODE));
+    qsb_check('Wörtle: Solutionshinweis bleibt beim Start der nächsten Runde sichtbar',
+        str_contains((string)($wordleAfter['flash'] ?? ''), 'Lösung: APFEL')
+        && empty($wordleAfter['hub']),
+        json_encode($wordleAfter, JSON_UNESCAPED_UNICODE));
+
+    // ------------------------------------------- Wörtle: Gegenfall (aus)
+    echo "\nWörtle: Gegenfall mit ausgeschaltetem Schnellstart\n";
+    qsb_set_quick_start($userId, 'wordle', false);
+    $wordleOffPrevMax = qsb_latest_session_id($userId, 'wordle');
+    $cdp->navigate($baseUrl . '/games/wordle/', '/games/wordle/');
+    $wordleOffReady = chrome_test_wait(
+        $cdp,
+        '(function () {'
+        . ' var b = document.querySelector("#wd-keys .wd-key[data-key=enter]");'
+        . ' return !!b && b.disabled === false'
+        . ' && document.querySelectorAll("#wd-keys .wd-key").length === 31'
+        . ' && !!(window.Platform && Platform.quickStart("wordle") === false); })()',
+        20,
+        'Wörtle-Seite (Schnellstart aus)'
+    );
+    qsb_check('Wörtle: Seite ist mit ausgeschaltetem Schnellstart bereit', $wordleOffReady);
+    if (!$wordleOffReady) throw new RuntimeException('Wörtle-Seite (Schnellstart aus) wurde nicht bereit.');
+
+    $wordleOffSession = 0;
+    $wordleOffStarted = qsb_wait_db(function () use ($userId, $wordleOffPrevMax, &$wordleOffSession) {
+        $wordleOffSession = qsb_active_session($userId, 'wordle');
+        return $wordleOffSession > $wordleOffPrevMax;
+    }, 10);
+    qsb_check('Wörtle: Serverrunde für den Gegenfall gestartet', $wordleOffStarted,
+        json_encode(['vorher' => $wordleOffPrevMax, 'jetzt' => $wordleOffSession]));
+    if (!$wordleOffStarted) throw new RuntimeException('Keine aktive Wörtle-Runde für den Gegenfall.');
+
+    $wordleOffInput = chrome_test_wait(
+        $cdp,
+        '(function () { var b = document.querySelector("#wd-keys .wd-key[data-key=enter]");'
+        . ' return !!b && b.disabled === false; })()',
+        10,
+        'Wörtle Eingabe (Schnellstart aus)'
+    );
+    qsb_check('Wörtle: Eingabe im Gegenfall ist aktiv', $wordleOffInput);
+
+    $wordleOffAnswerSet = qsb_wordle_set_answer($userId, $wordleAnswer);
+    qsb_check('Wörtle: Testlösung im Gegenfall ist gesetzt', $wordleOffAnswerSet);
+    if (!$wordleOffAnswerSet) throw new RuntimeException('Wörtle-Testlösung im Gegenfall konnte nicht gesetzt werden.');
+
+    $wordleOffRowsOk = true;
+    foreach ($wordleGuesses as $index => $guess) {
+        if ($index === count($wordleGuesses) - 1) sleep(4);
+        $wordleOffRowsOk = qsb_wordle_submit_guess($cdp, $guess, $index + 1);
+        if (!$wordleOffRowsOk) break;
+    }
+    qsb_check('Wörtle: sechs Vermutungen im Gegenfall werden gewertet', $wordleOffRowsOk);
+    $wordleOffResult = $wordleOffRowsOk && qsb_wait_js(
+        $cdp,
+        '!!document.querySelector(".result-hub-backdrop")',
+        6
+    );
+    $wordleOffState = qsb_wordle_state($cdp);
+    qsb_check('Wörtle: Ergebnis-Hub zeigt Verlust und Lösung bei ausgeschaltetem Schnellstart',
+        $wordleOffResult
+        && !empty($wordleOffState['hub'])
+        && (string)($wordleOffState['hubTitle'] ?? '') === 'Leider nicht gelöst'
+        && str_contains((string)($wordleOffState['hubSub'] ?? ''), 'Lösung: apfel')
+        && (string)($wordleOffState['flash'] ?? '') === '',
+        json_encode($wordleOffState, JSON_UNESCAPED_UNICODE));
+
+    // Länger als die normale Schnellstart-Pause (350 ms) warten.
+    usleep(1000000);
+    $wordleOffAfter = qsb_wordle_state($cdp);
+    $wordleOffMaxAfter = qsb_latest_session_id($userId, 'wordle');
+    qsb_check('Wörtle: nächste Runde startet bei ausgeschaltetem Schnellstart nicht automatisch',
+        !empty($wordleOffAfter['hub'])
+        && $wordleOffMaxAfter === $wordleOffSession
+        && ($wordleOffAfter['submitted'] ?? 0) === 6,
+        json_encode([
+            'hub' => !empty($wordleOffAfter['hub']),
+            'session_max' => $wordleOffMaxAfter,
+            'session_erwartet' => $wordleOffSession,
+            'zustand' => $wordleOffAfter,
+        ], JSON_UNESCAPED_UNICODE));
 } catch (Throwable $e) {
     qsb_check('Schnellstart-Browser-Test ohne Ausnahme', false, $e->getMessage());
 } finally {

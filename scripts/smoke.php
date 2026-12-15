@@ -1584,6 +1584,297 @@ JS
 }
 
 /**
+ * Browser: kompakte Blockleiste im Querformat und auf 320 px Breite.
+ *
+ * Prüft mit einem hohen (4×1) und einem breiten (1×5) Stein, dass beide
+ * vollständig in ihre Slots passen, die Leiste nicht überläuft und Brett
+ * sowie Leiste nach dem Fortsetzen gleichzeitig sichtbar sind:
+ *   - Querformat 667×375: Brett und seitliche Leiste nebeneinander
+ *   - Hochformat 320×568: Brett über der festen unteren Leiste
+ *
+ * @return array{landscapeOk?:bool,narrowOk?:bool,actual?:array,error?:string}|null
+ */
+function smoke_blockblast_compact_layout(string $baseUrl): ?array
+{
+    $chrome = smoke_chrome();
+    if ($chrome === null) return null;
+
+    $state = [
+        'v' => 1,
+        'started' => true,
+        'finished' => false,
+        'score' => 0,
+        'lines' => 0,
+        'streak' => 0,
+        'maxClear' => 0,
+        'piecesPlaced' => 0,
+        'duration' => 0,
+        'board' => array_fill(0, 64, null),
+        'pieces' => [
+            ['s' => 6, 'c' => 1, 'u' => false], // hoch: 4×1
+            ['s' => 7, 'c' => 0, 'u' => false], // breit: 1×5
+            ['s' => 8, 'c' => 2, 'u' => false], // 2×2 als Gegenprobe
+        ],
+    ];
+    $stateJson = json_encode($state, JSON_UNESCAPED_UNICODE);
+    $bootstrap = "(function(){try{localStorage.setItem('nexus_cookie_notice_v2','necessary');"
+        . "localStorage.setItem('nxs_save_blockblast',JSON.stringify(" . $stateJson . "));}catch(e){}})();";
+
+    $port = smoke_cdp_free_port();
+    $profile = sys_get_temp_dir() . '/nx_smoke_cdp_' . bin2hex(random_bytes(4));
+    $log = sys_get_temp_dir() . '/nx_smoke_cdp_' . bin2hex(random_bytes(4)) . '.log';
+    @mkdir($profile, 0700, true);
+    $proc = null;
+    $cdp = null;
+
+    try {
+        $proc = smoke_cdp_start($chrome, $port, $profile, $log);
+        $cdp = new ChromeCdp(smoke_cdp_page_target($port, $log));
+        $cdp->call('Page.enable');
+        $cdp->call('Runtime.enable');
+        $cdp->call('Page.addScriptToEvaluateOnNewDocument', ['source' => $bootstrap]);
+
+        $scenarios = [
+            'landscape' => ['width' => 667, 'height' => 375],
+            'narrow' => ['width' => 320, 'height' => 568],
+        ];
+        $actual = [];
+
+        foreach ($scenarios as $name => $size) {
+            $cdp->call('Emulation.setDeviceMetricsOverride', [
+                'width' => $size['width'],
+                'height' => $size['height'],
+                'deviceScaleFactor' => 1,
+                'mobile' => true,
+            ]);
+            $cdp->navigate(
+                $baseUrl . '/games/block-blast/?layout=' . $name,
+                '/games/block-blast/'
+            );
+
+            $ready = null;
+            $deadline = microtime(true) + 20;
+            while (microtime(true) < $deadline) {
+                try {
+                    $probe = $cdp->evaluate(<<<'JS'
+(() => {
+  const resume = [...document.querySelectorAll('.modal-box button')]
+    .find((b) => b.textContent.includes('Fortsetzen'));
+  if (resume) { resume.click(); return { clicked: true }; }
+  const slots = [...document.querySelectorAll('#blast-tray .blast-slot')];
+  const counts = slots.map((s) => s.querySelectorAll('.blast-mini.is-block').length);
+  const used = document.querySelectorAll('#blast-tray .blast-slot.is-used').length;
+  const board = [...document.querySelectorAll('#blast-board .blast-cell')]
+    .filter((el) => /(^|\s)c\d+/.test(el.className)).length;
+  return { clicked: false, slots: slots.length, counts, used, board };
+})()
+JS
+                    );
+                } catch (Throwable $e) {
+                    usleep(100000);
+                    continue;
+                }
+                if (is_array($probe)) {
+                    if (!empty($probe['clicked'])) {
+                        usleep(180000);
+                        continue;
+                    }
+                    if ((int)($probe['slots'] ?? 0) === 3
+                        && ($probe['counts'] ?? []) === [4, 5, 4]
+                        && (int)($probe['used'] ?? -1) === 0
+                        && (int)($probe['board'] ?? -1) === 0) {
+                        $ready = $probe;
+                        break;
+                    }
+                }
+                usleep(100000);
+            }
+            if ($ready === null) {
+                return ['error' => 'Test-Spielstand (' . $name . ') wurde nicht geladen.'];
+            }
+            usleep(120000);
+
+            $measure = $cdp->evaluate(<<<'JS'
+(() => {
+  const w = window, d = document;
+  const nav = d.querySelector('.navbar');
+  const navH = nav ? nav.getBoundingClientRect().height : 0;
+  const board = d.getElementById('blast-board');
+  const side = d.querySelector('.blast-side');
+  const tray = d.getElementById('blast-tray');
+  const br = board.getBoundingClientRect();
+  const sr = side.getBoundingClientRect();
+  const sideStyle = getComputedStyle(side);
+  const slots = [...d.querySelectorAll('#blast-tray .blast-slot')].map((el) => {
+    const r = el.getBoundingClientRect();
+    const minis = [...el.querySelectorAll('.blast-mini.is-block')];
+    const rects = minis.map((m) => m.getBoundingClientRect());
+    const inside = rects.length > 0 && rects.every((m) =>
+      m.left >= r.left - 0.5 && m.right <= r.right + 0.5 &&
+      m.top >= r.top - 0.5 && m.bottom <= r.bottom + 0.5);
+    const lefts = new Set(rects.map((m) => Math.round(m.left * 2) / 2));
+    const tops = new Set(rects.map((m) => Math.round(m.top * 2) / 2));
+    const first = rects[0] || null;
+    return {
+      slot: parseInt(el.dataset.slot, 10),
+      count: minis.length,
+      width: r.width,
+      height: r.height,
+      left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+      overflowX: el.scrollWidth > el.clientWidth + 1,
+      overflowY: el.scrollHeight > el.clientHeight + 1,
+      inside: inside,
+      cols: lefts.size,
+      rows: tops.size,
+      mini: first ? { w: first.width, h: first.height } : null
+    };
+  });
+  const slotsVisible = slots.every((s) =>
+    s.left >= 0 && s.right <= w.innerWidth + 0.5 &&
+    s.top >= 0 && s.bottom <= w.innerHeight + 0.5);
+  const boardVisible = br.top >= navH - 1 && br.bottom <= w.innerHeight + 0.5;
+  const sideFixed = sideStyle.position === 'fixed';
+  const sideVisible = sr.top >= 0 && sr.bottom <= w.innerHeight + 0.5;
+  const together = sideFixed
+    ? boardVisible && sideVisible && br.bottom <= sr.top + 1
+    : boardVisible && sideVisible && sr.top >= navH - 1 && br.right <= sr.left + 1;
+  return {
+    inner: [w.innerWidth, w.innerHeight],
+    scrollY: w.scrollY,
+    navH: navH,
+    orientation: w.innerHeight >= w.innerWidth ? 'portrait' : 'landscape',
+    trayDir: getComputedStyle(tray).flexDirection,
+    sidePosition: sideStyle.position,
+    board: { top: br.top, bottom: br.bottom, left: br.left, right: br.right, width: br.width, height: br.height },
+    side: { top: sr.top, bottom: sr.bottom, left: sr.left, right: sr.right, width: sr.width, height: sr.height },
+    slots: slots,
+    slotsVisible: slotsVisible,
+    boardVisible: boardVisible,
+    sideVisible: sideVisible,
+    together: together,
+    pageOverflowX: d.documentElement.scrollWidth > w.innerWidth + 1
+  };
+})()
+JS
+            );
+            // Auch die Bedienung der kompakten Leiste prüfen: hohen und breiten
+            // Stein über ihre sichtbare Trefferfläche antippen und den breiten
+            // Stein per Tap auf Zelle 8 ablegen.
+            if (is_array($measure)) {
+                $measure['interaction'] = $cdp->evaluate(<<<'JS'
+(() => {
+  const d = document;
+  const slots = [...d.querySelectorAll('#blast-tray .blast-slot')];
+  const slotAt = (slot) => slots.find((el) => parseInt(el.dataset.slot, 10) === slot);
+  const tapSlot = (slot) => {
+    const el = slotAt(slot);
+    const mini = el ? el.querySelector('.blast-mini.is-block') : null;
+    if (!mini) return false;
+    const r = mini.getBoundingClientRect();
+    const hit = d.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (!hit || !el.contains(hit)) return false;
+    hit.click();
+    return el.classList.contains('is-selected');
+  };
+  const tallSelected = tapSlot(0);
+  const wideSelected = tapSlot(1);
+  const cell = d.querySelector('#blast-board .blast-cell[data-idx="8"]');
+  let boardHit = false;
+  let colored = 0;
+  let slotUsed = false;
+  if (cell) {
+    const cr = cell.getBoundingClientRect();
+    const hit = d.elementFromPoint(cr.left + cr.width / 2, cr.top + cr.height / 2);
+    const targetCell = hit && hit.closest ? hit.closest('.blast-cell') : null;
+    boardHit = targetCell === cell;
+    if (boardHit) targetCell.click();
+    d.querySelectorAll('#blast-board .blast-cell').forEach((el) => {
+      if (/(^|\s)c\d+/.test(el.className)) colored++;
+    });
+    const wideEl = slotAt(1);
+    slotUsed = !!(wideEl && wideEl.classList.contains('is-used'));
+  }
+  return {
+    tallSelected: tallSelected,
+    wideSelected: wideSelected,
+    boardHit: boardHit,
+    colored: colored,
+    slotUsed: slotUsed,
+    placed: tallSelected && wideSelected && boardHit && colored === 5 && slotUsed
+  };
+})()
+JS
+                );
+            }
+            $actual[$name] = $measure;
+        }
+
+        $land = is_array($actual['landscape'] ?? null) ? $actual['landscape'] : [];
+        $landSlots = is_array($land['slots'] ?? null) ? $land['slots'] : [];
+        $landOk = ($land['inner'] ?? []) === [667, 375]
+            && ($land['orientation'] ?? '') === 'landscape'
+            && ($land['sidePosition'] ?? '') === 'static'
+            && ($land['trayDir'] ?? '') === 'column'
+            && !empty($land['slotsVisible'])
+            && !empty($land['together'])
+            && empty($land['pageOverflowX'])
+            && (float)($land['board']['width'] ?? 0) >= 250
+            && (float)($land['side']['height'] ?? 0) <= 375
+            && count($landSlots) === 3
+            && smoke_blockblast_slot_ok($landSlots[0] ?? [], 4, 4, 1, 12.0)
+            && smoke_blockblast_slot_ok($landSlots[1] ?? [], 5, 1, 5, 12.0)
+            && smoke_blockblast_slot_ok($landSlots[2] ?? [], 4, 2, 2, 12.0)
+            && !empty($land['interaction']['placed']);
+
+        $narrow = is_array($actual['narrow'] ?? null) ? $actual['narrow'] : [];
+        $narrowSlots = is_array($narrow['slots'] ?? null) ? $narrow['slots'] : [];
+        $narrowOk = ($narrow['inner'] ?? []) === [320, 568]
+            && ($narrow['orientation'] ?? '') === 'portrait'
+            && ($narrow['sidePosition'] ?? '') === 'fixed'
+            && ($narrow['trayDir'] ?? '') === 'row'
+            && !empty($narrow['slotsVisible'])
+            && !empty($narrow['together'])
+            && empty($narrow['pageOverflowX'])
+            && (float)($narrow['board']['right'] ?? 999) <= 320
+            && (float)($narrow['board']['left'] ?? -1) >= 0
+            && count($narrowSlots) === 3
+            && smoke_blockblast_slot_ok($narrowSlots[0] ?? [], 4, 4, 1, 13.0)
+            && smoke_blockblast_slot_ok($narrowSlots[1] ?? [], 5, 1, 5, 13.0)
+            && smoke_blockblast_slot_ok($narrowSlots[2] ?? [], 4, 2, 2, 13.0)
+            && !empty($narrow['interaction']['placed']);
+
+        return [
+            'landscapeOk' => $landOk,
+            'narrowOk' => $narrowOk,
+            'actual' => $actual,
+        ];
+    } catch (Throwable $e) {
+        return ['error' => $e->getMessage()];
+    } finally {
+        if ($cdp instanceof ChromeCdp) {
+            try { $cdp->call('Browser.close'); } catch (Throwable $e) { /* Prozess wird ohnehin beendet */ }
+            $cdp->close();
+        }
+        smoke_cdp_stop($proc, $profile, $log);
+    }
+}
+
+/** Hilfsprüfung für einen Block-Bl.-Slot: Anzahl, Raster, Mini-Größe, kein Überlauf. */
+function smoke_blockblast_slot_ok(array $slot, int $count, int $rows, int $cols, float $miniSize): bool
+{
+    if ($slot === []) return false;
+    $mini = is_array($slot['mini'] ?? null) ? $slot['mini'] : [];
+    return (int)($slot['count'] ?? 0) === $count
+        && (int)($slot['rows'] ?? 0) === $rows
+        && (int)($slot['cols'] ?? 0) === $cols
+        && !empty($slot['inside'])
+        && empty($slot['overflowX'])
+        && empty($slot['overflowY'])
+        && abs((float)($mini['w'] ?? 0) - $miniSize) <= 0.6
+        && abs((float)($mini['h'] ?? 0) - $miniSize) <= 0.6;
+}
+
+/**
  * Browser: echtes Pointer-Ziehen und schnelles Tippen im Gäste-Gleiswerk.
  *
  * Die Zellen werden über Input.dispatchMouseEvent angesteuert, damit der
@@ -5096,6 +5387,29 @@ try {
             && ($bbTouchActual['entryOk'] ?? false) === true
             && ($bbTouchActual['viewportOk'] ?? false) === true,
             json_encode($bbTouch));
+    }
+
+    echo "\nBlock Blast: Querformat und 320 px Breite\n";
+    $bbCompact = smoke_blockblast_compact_layout($baseUrl);
+    if ($bbCompact === null) {
+        $bbCompactMissing = 'kein Chromium gefunden (SMOKE_CHROME setzen)';
+        if (getenv('SMOKE_REQUIRE_BROWSER') === '1') {
+            check('Block Blast: Querformat hält Brett und kompakte Leiste mit hohem und breitem Stein sichtbar', false, $bbCompactMissing);
+            check('Block Blast: 320 px Breite hält hohen und breiten Stein in der festen Leiste', false, $bbCompactMissing);
+        } else {
+            skip('Block Blast: Querformat hält Brett und kompakte Leiste mit hohem und breitem Stein sichtbar', $bbCompactMissing);
+            skip('Block Blast: 320 px Breite hält hohen und breiten Stein in der festen Leiste', $bbCompactMissing);
+        }
+    } elseif (isset($bbCompact['error'])) {
+        check('Block Blast: Querformat hält Brett und kompakte Leiste mit hohem und breitem Stein sichtbar', false, (string)$bbCompact['error']);
+        check('Block Blast: 320 px Breite hält hohen und breiten Stein in der festen Leiste', false, (string)$bbCompact['error']);
+    } else {
+        check('Block Blast: Querformat hält Brett und kompakte Leiste mit hohem und breitem Stein sichtbar',
+            ($bbCompact['landscapeOk'] ?? false) === true,
+            json_encode($bbCompact));
+        check('Block Blast: 320 px Breite hält hohen und breiten Stein in der festen Leiste',
+            ($bbCompact['narrowOk'] ?? false) === true,
+            json_encode($bbCompact));
     }
 
     echo "\nGleiswerk: echter Pointer und Tap\n";

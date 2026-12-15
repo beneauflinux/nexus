@@ -299,8 +299,9 @@
   function showResult(res, awarded) {
     const solved = res.status === 'won';
     const attempts = S.rows.length;
-    const subtitle = res.answer
-      ? 'Lösung: ' + res.answer
+    const answer = res.answer ? String(res.answer) : '';
+    const subtitle = answer
+      ? 'Lösung: ' + answer
       : (solved ? 'Rätsel gelöst.' : 'Leider nicht gelöst.');
 
     // Enter startet über die Hauptaktion direkt die nächste Runde.
@@ -318,6 +319,9 @@
       title: solved
         ? (S.daily ? 'Tagesrätsel gelöst' : 'Rätsel gelöst')
         : 'Leider nicht gelöst',
+      // Beim Schnellstart läuft die nächste Runde sofort; der kurze Hinweis
+      // muss deshalb das Lösungswort nennen, sonst ist es nirgends sichtbar.
+      flashTitle: !solved && answer ? 'Verloren – Lösung: ' + answer.toUpperCase() : '',
       subtitle: subtitle,
       stats: [
         { label: 'Versuche', value: attempts + ' / ' + MAX },
