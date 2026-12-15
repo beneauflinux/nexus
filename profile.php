@@ -502,49 +502,56 @@ page_header([
         <?php endif; ?>
 
         <?php if ($isOwn && $inventorySnapshot !== null): ?>
-        <section class="card profile-inventory profile-inventory-own mb-3" id="mein-inventar" aria-labelledby="mein-inventar-title">
-            <div class="card-head">
-                <div>
-                    <h2 id="mein-inventar-title">Mein Inventar</h2>
-                    <p class="card-sub">Deine gesammelten Artikel im Überblick. Ausrüsten kannst du sie im Profil-Editor.</p>
-                </div>
-                <div class="profile-inventory-meta">
+        <details class="card profile-inventory profile-inventory-own mb-3" id="mein-inventar">
+            <summary class="profile-inventory-summary">
+                <span class="inventory-group-icon profile-inventory-summary-icon" aria-hidden="true"><?= icon('spark', 15) ?></span>
+                <h2 id="mein-inventar-title">Mein Inventar</h2>
+                <span class="profile-inventory-meta">
                     <span class="badge badge-cat"><?= nf((int)$inventorySnapshot['count']) ?> Artikel</span>
-                </div>
-            </div>
-            <div class="inventory-visibility-row">
-                <span class="badge badge-<?= $inventoryVisibility === 'all' ? 'easy' : 'hard' ?>">
-                    <?= icon($inventoryVisibility === 'all' ? 'users' : 'lock', 12) ?>
-                    Sichtbar für: <?= $inventoryVisibility === 'all' ? 'Alle' : 'Nur Freunde' ?>
+                    <span class="badge badge-<?= $inventoryVisibility === 'all' ? 'easy' : 'hard' ?>">
+                        <?= icon($inventoryVisibility === 'all' ? 'users' : 'lock', 12) ?>
+                        Sichtbar für: <?= $inventoryVisibility === 'all' ? 'Alle' : 'Nur Freunde' ?>
+                    </span>
+                    <span class="profile-inventory-toggle" aria-hidden="true">
+                        <span class="profile-inventory-toggle-open">Anzeigen</span>
+                        <span class="profile-inventory-toggle-close">Ausblenden</span>
+                        <?= icon('chevron-down', 15, 'profile-inventory-caret') ?>
+                    </span>
                 </span>
-                <a class="card-link" href="<?= url('settings.php#inventar-sichtbarkeit') ?>">Sichtbarkeit ändern <?= icon('arrow-right', 13) ?></a>
-            </div>
-            <?php if ($inventorySnapshot['groups']): ?>
-            <div class="inventory-own-groups">
-                <?php foreach ($inventorySnapshot['groups'] as $group): ?>
-                <div class="inventory-own-group">
-                    <h3 class="inventory-own-title">
-                        <span class="inventory-group-icon" aria-hidden="true"><?= $group['game_key'] !== '' ? game_art((string)$group['cover_key']) : icon('spark', 15) ?></span>
-                        <span><?= e((string)$group['title']) ?></span>
-                        <span class="inventory-count"><?= count($group['items']) ?></span>
-                    </h3>
-                    <ul class="inventory-own-list">
-                        <?php foreach ($group['items'] as $entry): ?>
-                        <li class="inventory-own-item">
-                            <span class="inventory-own-name"><?= e((string)$entry['name']) ?></span>
-                            <span class="inventory-context"><?= e((string)$entry['context']) ?></span>
-                            <?php if (!empty($entry['equipped'])): ?><span class="pe-state"><?= icon('check', 11) ?> Ausgerüstet</span><?php endif; ?>
-                            <?php if (!empty($entry['earned'])): ?><span class="badge badge-ach">Verdient</span><?php endif; ?>
-                        </li>
-                        <?php endforeach; ?>
-                    </ul>
+            </summary>
+            <div class="profile-inventory-body">
+                <p class="card-sub profile-inventory-intro">Deine gesammelten Artikel im Überblick. Ausrüsten kannst du sie im Profil-Editor.</p>
+                <div class="inventory-visibility-row">
+                    <span class="inventory-visibility-label">Sichtbarkeit für andere Profile</span>
+                    <a class="card-link" href="<?= url('settings.php#inventar-sichtbarkeit') ?>">Sichtbarkeit ändern <?= icon('arrow-right', 13) ?></a>
                 </div>
-                <?php endforeach; ?>
+                <?php if ($inventorySnapshot['groups']): ?>
+                <div class="inventory-own-groups">
+                    <?php foreach ($inventorySnapshot['groups'] as $group): ?>
+                    <div class="inventory-own-group">
+                        <h3 class="inventory-own-title">
+                            <span class="inventory-group-icon" aria-hidden="true"><?= $group['game_key'] !== '' ? game_art((string)$group['cover_key']) : icon('spark', 15) ?></span>
+                            <span><?= e((string)$group['title']) ?></span>
+                            <span class="inventory-count"><?= count($group['items']) ?></span>
+                        </h3>
+                        <ul class="inventory-own-list">
+                            <?php foreach ($group['items'] as $entry): ?>
+                            <li class="inventory-own-item">
+                                <span class="inventory-own-name"><?= e((string)$entry['name']) ?></span>
+                                <span class="inventory-context"><?= e((string)$entry['context']) ?></span>
+                                <?php if (!empty($entry['equipped'])): ?><span class="pe-state"><?= icon('check', 11) ?> Ausgerüstet</span><?php endif; ?>
+                                <?php if (!empty($entry['earned'])): ?><span class="badge badge-ach">Verdient</span><?php endif; ?>
+                            </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+                <?php else: ?>
+                <p class="text-muted mb-0">Noch keine Kosmetik im Inventar. Im Shop und über Erfolge kommen neue Artikel dazu.</p>
+                <?php endif; ?>
             </div>
-            <?php else: ?>
-            <p class="text-muted mb-0">Noch keine Kosmetik im Inventar. Im Shop und über Erfolge kommen neue Artikel dazu.</p>
-            <?php endif; ?>
-        </section>
+        </details>
         <?php endif; ?>
 
         <?php if ($showWelcome): ?>

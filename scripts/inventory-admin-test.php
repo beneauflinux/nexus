@@ -14,8 +14,9 @@
  *   - Admin-Auswahl kennzeichnet verdiente und nicht im Verkauf befindliche
  *     Artikel und bietet ein Suchfeld; Entfernen-Knöpfe haben eindeutige
  *     Screenreader-Beschriftungen je Bereich.
- *   - Eigenes Profil zeigt die schreibgeschützte Karte „Mein Inventar“ mit
- *     Sichtbarkeit (Alle/Nur Freunde), Einstellungs-Link und gruppierter Liste.
+ *   - Eigenes Profil zeigt die ausklappbare, standardmäßig eingeklappte
+ *     schreibgeschützte Karte „Mein Inventar“ mit Sichtbarkeit (Alle/Nur Freunde),
+ *     Einstellungs-Link und gruppierter Liste.
  *   - Undo nach dem Entfernen stellt Artikel, Preis, Kaufdatum und Ausrüstung
  *     wieder her; ein zweites Undo und fremde Protokolleinträge werden abgelehnt.
  *   - Duplikat, nicht besessener Artikel und Nicht-Admin werden abgelehnt.
@@ -647,6 +648,12 @@ try {
     inv_ok(!str_contains($ownProfile['body'], 'Kosmetik &amp; Inventar'), 'Eigenes Profil zeigt die eigene statt der öffentlichen Inventar-Karte');
     inv_ok(str_contains($ownProfile['body'], 'id="mein-inventar"') && str_contains($ownProfile['body'], '<h2 id="mein-inventar-title">Mein Inventar</h2>'),
         'Eigenes Profil zeigt die Karte „Mein Inventar“');
+    inv_ok(preg_match('~<details class="card profile-inventory profile-inventory-own mb-3" id="mein-inventar">~', $ownProfile['body']) === 1,
+        'Eigene Inventar-Karte ist ausklappbar und startet eingeklappt');
+    inv_ok(str_contains($ownProfile['body'], '<summary class="profile-inventory-summary">')
+        && str_contains($ownProfile['body'], 'profile-inventory-toggle-open">Anzeigen<')
+        && str_contains($ownProfile['body'], 'profile-inventory-toggle-close">Ausblenden<'),
+        'Zusammenfassung nennt Anzeigen und Ausblenden');
     inv_ok(str_contains($ownProfile['body'], 'Sichtbar für: Nur Freunde'), 'Eigene Karte zeigt die Sichtbarkeit Nur Freunde');
     inv_ok(!str_contains($ownProfile['body'], 'Sichtbar für: Alle'), 'Eigene Karte zeigt nicht gleichzeitig Alle');
     inv_ok(preg_match('~href="[^"]*settings\.php#inventar-sichtbarkeit"~', $ownProfile['body']) === 1
@@ -654,6 +661,9 @@ try {
         'Eigene Karte verlinkt auf die Inventar-Sichtbarkeit in den Einstellungen');
     inv_ok(str_contains($ownProfile['body'], 'inventory-own-groups') && str_contains($ownProfile['body'], 'Profil &amp; Extras'),
         'Eigene Karte gruppiert die Artikel');
+    inv_ok(str_contains($ownProfile['body'], 'profile-inventory-body')
+        && str_contains($ownProfile['body'], 'Sichtbarkeit für andere Profile'),
+        'Aufgeklappte Karte enthält Sichtbarkeitszeile und Artikelgruppen');
     inv_ok(str_contains($ownProfile['body'], 'Silber-Rahmen') && str_contains($ownProfile['body'], 'Kupfer-Avatar'),
         'Eigene Karte listet die gesammelten Artikel');
     inv_ok(!str_contains($ownProfile['body'], 'admin_inventory_') && !str_contains($ownProfile['body'], 'inventory-admin-form')

@@ -2181,6 +2181,33 @@ select.input { cursor: pointer; }
 .inventory-admin-empty { margin: 0; font-size: 0.78rem; }
 .inventory-admin-empty:not(:empty) { margin-top: 6px; }
 .inventory-visibility-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-soft); }
+.inventory-visibility-label { color: var(--text-dim); font-size: 0.78rem; }
+.profile-inventory-own { padding: 0; overflow: hidden; }
+.profile-inventory-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "icon title side";
+  align-items: center;
+  column-gap: 12px;
+  padding: 14px 22px;
+  cursor: pointer;
+  list-style: none;
+}
+.profile-inventory-summary::-webkit-details-marker { display: none; }
+.profile-inventory-summary:hover { background: var(--surface-2); }
+.profile-inventory-summary:focus-visible { outline-offset: -2px !important; }
+.profile-inventory-summary > h2 { grid-area: title; margin: 0; font-size: 1.02rem; }
+.profile-inventory-summary-icon { grid-area: icon; width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-soft); color: var(--green); }
+.profile-inventory-summary > .profile-inventory-meta { grid-area: side; justify-content: flex-end; gap: 8px; }
+.profile-inventory-toggle { display: inline-flex; align-items: center; gap: 4px; color: var(--green); font-size: 0.76rem; font-weight: 600; white-space: nowrap; }
+.profile-inventory-toggle-close { display: none; }
+.profile-inventory-own[open] .profile-inventory-toggle-open { display: none; }
+.profile-inventory-own[open] .profile-inventory-toggle-close { display: inline; }
+.profile-inventory-caret { width: 15px; height: 15px; color: var(--muted); transition: transform 0.15s ease; }
+.profile-inventory-own[open] .profile-inventory-caret { transform: rotate(180deg); }
+.profile-inventory-own[open] > .profile-inventory-summary { border-bottom: 1px solid var(--border); }
+.profile-inventory-body { padding: 16px 22px 20px; }
+.profile-inventory-intro { margin: 0 0 12px; }
 .inventory-own-groups { display: grid; gap: 10px; }
 .inventory-own-group { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-soft); }
 .inventory-own-title { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 0.86rem; }
@@ -2189,6 +2216,16 @@ select.input { cursor: pointer; }
 .inventory-own-name { font-weight: 500; }
 .inventory-own-item .inventory-context { font-size: 0.64rem; }
 .profile-inventory-hidden { padding: 14px 16px; }
+@media (max-width: 640px) {
+  .profile-inventory-summary {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "icon title" "side side";
+    row-gap: 9px;
+    padding: 13px 16px;
+  }
+  .profile-inventory-summary > .profile-inventory-meta { grid-area: side; justify-content: flex-start; }
+  .profile-inventory-body { padding: 14px 16px 18px; }
+}
 
 .profile-edit-backdrop .modal-box { width: min(760px, 100%); max-height: 88vh; overflow-y: auto; }
 .profile-edit-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
