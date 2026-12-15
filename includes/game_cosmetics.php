@@ -191,26 +191,26 @@ function game_cosmetic_items(): array
         ],
         'flappy_bird_violet' => [
             'key' => 'flappy_bird_violet', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'bird',
-            'name' => 'Dunkellila-Vogel', 'description' => 'Helles Lavendel mit dunklem Auge und Schnabel.',
+            'name' => 'Dunkellila-Vogel', 'description' => 'Tiefvioletter Vogel mit hellem Auge und Rosé-Schnabel.',
             'price' => 450, 'min_level' => 16, 'icon' => '🟣',
             'palette' => [
-                'bird_body' => '#ddd6fe', 'bird_belly' => '#c4b5fd',
-                'bird_eye' => '#2e1065', 'bird_beak' => '#7c3aed',
+                'bird_body' => '#6d28d9', 'bird_belly' => '#4c1d95',
+                'bird_eye' => '#f5f3ff', 'bird_beak' => '#f472b6',
             ],
         ],
         'flappy_pipes_violet' => [
             'key' => 'flappy_pipes_violet', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'pipes',
-            'name' => 'Dunkellila-Röhren', 'description' => 'Helle Violet-Röhren mit klarer Kante.',
+            'name' => 'Dunkellila-Röhren', 'description' => 'Tiefviolette Röhren mit abgesetzter Kappe.',
             'price' => 450, 'min_level' => 16, 'icon' => '🟪',
-            'palette' => ['pipe_body' => '#a78bfa', 'pipe_cap' => '#ede9fe'],
+            'palette' => ['pipe_body' => '#581c87', 'pipe_cap' => '#7c3aed'],
         ],
         'flappy_sky_violet' => [
             'key' => 'flappy_sky_violet', 'kind' => 'cosmetic', 'game_key' => 'flappy', 'slot' => 'sky',
-            'name' => 'Dunkellila-Himmel', 'description' => 'Schwarzer Nachthimmel mit violettem Licht.',
+            'name' => 'Lavendellicht', 'description' => 'Heller Lavendelhimmel mit weichem Verlauf.',
             'price' => 450, 'min_level' => 16, 'icon' => '🌌',
             'palette' => [
-                'sky_top' => '#0f0524', 'sky_mid' => '#2e1065', 'sky_bottom' => '#4c1d95',
-                'ground' => '#0f0524', 'ground_edge' => '#7c3aed',
+                'sky_top' => '#f5f3ff', 'sky_mid' => '#e9d5ff', 'sky_bottom' => '#c4b5fd',
+                'ground' => '#2e1065', 'ground_edge' => '#a78bfa',
             ],
         ],
         'flappy_bird_ember' => [
@@ -952,7 +952,7 @@ function game_cosmetic_sets(): array
         ],
         'set_flappy_violet' => [
             'key' => 'set_flappy_violet', 'kind' => 'set', 'game_key' => 'flappy',
-            'name' => 'Dunkellila-Set', 'description' => 'Dunkellila Vogel, Röhren und Himmel zusammen.',
+            'name' => 'Dunkellila-Set', 'description' => 'Dunkellila Vogel, Röhren und Lavendellicht zusammen.',
             'discount' => 220, 'icon' => '🟣',
             'items' => ['flappy_bird_violet', 'flappy_pipes_violet', 'flappy_sky_violet'],
         ],
@@ -1124,6 +1124,71 @@ function game_cosmetic_sets_for_game(string $gameKey): array
     return $out;
 }
 
+/**
+ * Wählt aus ausgerüsteten Flattervogel-Teilen die größte lesbare Kombination.
+ * Fehlende Slots ergänzt der Standard-Look. Bei Gleichstand bleiben eher
+ * Himmel und Röhren erhalten.
+ *
+ * @param array<string,array> $bySlot slot => Look-Artikel
+ * @return array<string,array> lesbare Teile (slot => Look-Artikel)
+ */
+function game_flappy_readable_parts(array $bySlot): array
+{
+    $slots = ['bird', 'pipes', 'sky'];
+    $best = [];
+    $bestCount = -1;
+    for ($mask = 7; $mask >= 0; $mask--) {
+        $parts = [];
+        $palette = game_cosmetic_default_palette('flappy');
+        foreach ($slots as $index => $slot) {
+            if (($mask & (1 << $index)) === 0 || !isset($bySlot[$slot])) continue;
+            $parts[$slot] = $bySlot[$slot];
+            $palette = array_merge($palette, (array)($bySlot[$slot]['palette'] ?? []));
+        }
+        if (count($parts) <= $bestCount) continue;
+        if (game_flappy_visibility($palette)['ok']) {
+            $best = $parts;
+            $bestCount = count($parts);
+        }
+    }
+    return $best;
+}
+
+/**
+ * Hält gespeicherte Flattervogel-Looks lesbar. Nach einer Palettenänderung
+ * können früher gültige Mischungen unter 3:1 liegen. Dann bleiben die größten
+ * lesbaren Teile ausgerüstet und der Rest wird abgelegt.
+ *
+ * @param array<string,string> $equipped slot => item_key
+ * @return bool true, wenn mindestens ein Teil abgelegt wurde
+ */
+function game_flappy_repair_equipped(int $userId, array $equipped): bool
+{
+    $items = game_cosmetic_items_for_game('flappy', true);
+    $owned = null;
+    $bySlot = [];
+    foreach (['bird', 'pipes', 'sky'] as $slot) {
+        $key = (string)($equipped['flappy.' . $slot] ?? '');
+        $item = $key !== '' ? ($items[$key] ?? null) : null;
+        if ($item === null) continue;
+        if ($owned === null) $owned = array_fill_keys(array_keys(store_owned($userId, 'cosmetic')), true);
+        if (!isset($owned[$key])) continue;
+        $bySlot[$slot] = $item;
+    }
+    if (!$bySlot) return false;
+    $kept = game_flappy_readable_parts($bySlot);
+    if (count($kept) === count($bySlot)) return false;
+    foreach ($bySlot as $slot => $item) {
+        if (isset($kept[$slot])) continue;
+        dbq(
+            'DELETE FROM user_cosmetic_equipment WHERE user_id = ? AND slot = ? AND item_key = ?',
+            [$userId, 'flappy.' . $slot, (string)$item['key']]
+        );
+    }
+    store_clear_cache();
+    return true;
+}
+
 /** Effektive Looks eines Nutzers: nur ausgerüstete und besessene Artikel. */
 function game_cosmetic_state(string $gameKey, ?int $userId = null): array
 {
@@ -1137,6 +1202,9 @@ function game_cosmetic_state(string $gameKey, ?int $userId = null): array
     $equipped = store_equipped((int)$userId);
     if (!$equipped) return $state;
     $ownedKeys = array_fill_keys(array_keys(store_owned((int)$userId, 'cosmetic')), true);
+    if ($gameKey === 'flappy' && game_flappy_repair_equipped((int)$userId, $equipped)) {
+        $equipped = store_equipped((int)$userId);
+    }
 
     foreach (game_cosmetic_items_for_game($gameKey, true) as $key => $item) {
         $slotKey = game_cosmetic_slot_key($item);

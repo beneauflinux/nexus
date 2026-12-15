@@ -129,6 +129,9 @@ $catalog = array_filter($catalog, static fn(array $item): bool => empty($item['e
 // Set-exklusive Teile (set_only) zeigen nur ihre Set-Karte, nie eine Einzelkarte.
 $catalog = array_filter($catalog, static fn(array $item): bool => empty($item['set_only']));
 $equipped = store_equipped($userId);
+if ($userId > 0 && game_flappy_repair_equipped($userId, $equipped)) {
+    $equipped = store_equipped($userId);
+}
 $balance = user_points_balance($userId);
 $lifetime = (int)$user['total_points'];
 $level = store_user_level_by_id($userId);

@@ -849,6 +849,33 @@ try {
         && ($state['palette']['pipe_body'] ?? '') === '#c4b5fd'
         && ($state['palette']['sky_top'] ?? '') === '#020617');
 
+    // Nach einer Palettenänderung können gespeicherte Mischungen unter 3:1
+    // liegen. Das Laden des Looks legt dann nur die unlesbaren Teile ab.
+    $staleLookUser = st_user('stalelook', 0, 30);
+    $createdIds[] = $staleLookUser['id'];
+    foreach (['flappy_bird_violet', 'flappy_pipes_rose', 'flappy_sky_rose'] as $staleKey) {
+        dbq(
+            'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, ?, "cosmetic", 0, NOW())',
+            [$staleLookUser['id'], $staleKey]
+        );
+    }
+    foreach (['flappy.bird' => 'flappy_bird_violet', 'flappy.pipes' => 'flappy_pipes_rose', 'flappy.sky' => 'flappy_sky_rose'] as $staleSlot => $staleKey) {
+        dbq(
+            'INSERT INTO user_cosmetic_equipment (user_id, slot, item_key, updated_at) VALUES (?, ?, ?, NOW())',
+            [$staleLookUser['id'], $staleSlot, $staleKey]
+        );
+    }
+    $staleState = game_cosmetic_state('flappy', (int)$staleLookUser['id']);
+    st_check('Unlesbar gespeicherter Flattervogel-Look wird lesbar bereinigt',
+        !isset($staleState['palette']['bird_body'])
+        && ($staleState['palette']['pipe_body'] ?? '') === '#f472b6'
+        && ($staleState['palette']['sky_top'] ?? '') === '#2a0714'
+        && game_flappy_visibility($staleState['palette'])['ok']
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.bird"', [$staleLookUser['id']]) === ''
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.pipes"', [$staleLookUser['id']]) === 'flappy_pipes_rose'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.sky"', [$staleLookUser['id']]) === 'flappy_sky_rose',
+        json_encode($staleState['palette']));
+
     // Gemischte Looks: Der Wüsten-Vogel verschwindet auf dem Nacht-Himmel.
     foreach (['flappy_bird_desert', 'flappy_bird_rose', 'flappy_sky_desert'] as $extraLook) {
         dbq(
@@ -952,9 +979,10 @@ try {
         && (store_static_item('flappy_pipes_rose')['palette']['pipe_body'] ?? '') === '#f472b6'
         && (store_static_item('flappy_sky_rose')['palette']['sky_top'] ?? '') === '#2a0714');
     st_check('Dunkellila-Set liefert Vogel-, Röhren- und Himmelsfarben',
-        (store_static_item('flappy_bird_violet')['palette']['bird_body'] ?? '') === '#ddd6fe'
-        && (store_static_item('flappy_pipes_violet')['palette']['pipe_body'] ?? '') === '#a78bfa'
-        && (store_static_item('flappy_sky_violet')['palette']['sky_top'] ?? '') === '#0f0524');
+        (store_static_item('flappy_bird_violet')['palette']['bird_body'] ?? '') === '#6d28d9'
+        && (store_static_item('flappy_pipes_violet')['palette']['pipe_body'] ?? '') === '#581c87'
+        && (store_static_item('flappy_pipes_violet')['palette']['pipe_cap'] ?? '') === '#7c3aed'
+        && (store_static_item('flappy_sky_violet')['palette']['sky_top'] ?? '') === '#f5f3ff');
     st_check('Vier Flattervogel-Sets nutzen die Set-Leiste',
         str_contains($lookShop, 'class="set-shelf"')
         && substr_count($lookShop, 'shop-set-card') >= 4

@@ -200,6 +200,37 @@ foreach (game_cosmetic_sets() as $set) {
     }
 }
 
+// Dunkellila soll sich klar vom Nachtflug-Set unterscheiden: die Röhren sind
+// deutlich dunkler als die hellen Neon-Röhren.
+echo "\nFlattervogel-Lookunterschiede\n";
+$neonPipesColor = (string)($items['flappy_pipes_neon']['palette']['pipe_body'] ?? '');
+$violetPipesColor = (string)($items['flappy_pipes_violet']['palette']['pipe_body'] ?? '');
+$violetCapColor = (string)($items['flappy_pipes_violet']['palette']['pipe_cap'] ?? '');
+lc_assert('Dunkellila-Röhren sind deutlich dunkler als Neon-Röhren',
+    $neonPipesColor !== '' && $violetPipesColor !== ''
+        && game_palette_luminance($violetPipesColor) * 3 <= game_palette_luminance($neonPipesColor));
+$violetSkyStops = game_flappy_sky_stops((array)($items['flappy_sky_violet']['palette'] ?? []));
+[$violetCapMin, $violetCapAt] = game_flappy_min_contrast($violetCapColor, $violetSkyStops);
+lc_assert('Dunkellila-Röhrenkappe ist heller als die Röhre',
+    $violetCapColor !== '' && $violetPipesColor !== ''
+        && game_palette_luminance($violetCapColor) > game_palette_luminance($violetPipesColor));
+lc_check(
+    sprintf('Dunkellila-Röhrenkappe vor dem Himmel (schwächste Stelle bei %d %%)', (int)round($violetCapAt * 100)),
+    $violetCapColor,
+    game_flappy_gradient_color($violetSkyStops, $violetCapAt),
+    GAME_FLAPPY_MIN_CONTRAST
+);
+
+// Frühere Mischungen können nach einer Palettenänderung unter 3:1 liegen.
+// Dann bleibt die größte lesbare Teilmenge erhalten (hier Röhren und Himmel).
+$repairedParts = game_flappy_readable_parts([
+    'bird' => (array)$items['flappy_bird_violet'],
+    'pipes' => (array)$items['flappy_pipes_rose'],
+    'sky' => (array)$items['flappy_sky_rose'],
+]);
+lc_assert('Unlesbare gespeicherte Mischung behält die größten lesbaren Teile',
+    array_keys($repairedParts) === ['pipes', 'sky']);
+
 // Gemischte Looks: Vogel, Röhren und Himmel dürfen aus verschiedenen Sets
 // stammen. Der Schutz sperrt jede Kombination unter 3:1.
 echo "\nFlattervogel-Mischungen\n";
