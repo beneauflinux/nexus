@@ -378,10 +378,10 @@ function smoke_cdp_start(string $chrome, int $port, string $profile, string $log
     return $proc;
 }
 
-/** Liefert die WebSocket-URL der ersten CDP-Page. */
-function smoke_cdp_page_target(int $port, string $log): string
+/** Liefert die WebSocket-URL der ersten CDP-Page (optional bis $deadline). */
+function smoke_cdp_page_target(int $port, string $log, ?float $deadline = null): string
 {
-    $deadline = microtime(true) + 15;
+    $deadline = $deadline ?? microtime(true) + 15;
     $created = false;
 
     while (microtime(true) < $deadline) {
@@ -617,11 +617,15 @@ HTML;
 /**
  * Browser: Eingeloggte Nutzer dürfen keinen localStorage-Bestwert sehen.
  *
+ * Prüft 2048 und Block Blast nacheinander in je einem eigenen Chrome-Lauf:
  * Die Testseite meldet den Nutzer serverseitig an, setzt bewusst falsche
- * localStorage-Bestwerte und lädt 2048 und Block Blast in iframes. Gelesen
- * wird der tatsächlich gerenderte HUD-Wert.
+ * localStorage-Bestwerte und lädt das Spiel in einem iframe. Gelesen wird
+ * der tatsächlich gerenderte HUD-Wert, sobald der iframe fertig geladen ist.
  *
- * @return array{ok?:bool,actual?:array,expected?:array,error?:string}|null
+ * Jeder Lauf hat ein Zeitlimit und wird bei einem Fehler ohne gültiges
+ * Ergebnis höchstens einmal wiederholt. So bleibt die Gesamtlaufzeit begrenzt.
+ *
+ * @return array{actual:array<string,string>,local:array<string,?string>,errors:array<string,string>}|null
  *         null = kein Browser gefunden
  */
 function smoke_best_localstorage(string $baseUrl, string $root, int $userId, int $expected2048, int $expectedBlast): ?array
@@ -629,8 +633,73 @@ function smoke_best_localstorage(string $baseUrl, string $root, int $userId, int
     $chrome = smoke_chrome();
     if ($chrome === null) return null;
 
-    $harness = $root . '/_smoke-best-localstorage.php';
-    $expectedJson = json_encode(['g2048' => $expected2048, 'blockblast' => $expectedBlast], JSON_UNESCAPED_UNICODE);
+    $games = [
+        'g2048' => [
+            'path' => '/games/2048/',
+            'hud' => 'hud-best',
+            'bestKey' => 'nxs_2048_best',
+            'expected' => $expected2048,
+            'label' => 'Bestwerte 2048 im Browser',
+            'ready' => '(doc.querySelector(".modal-box") !== null) || (doc.getElementById("btn-finish") !== null && !doc.getElementById("btn-finish").disabled)',
+        ],
+        'blockblast' => [
+            'path' => '/games/block-blast/',
+            'hud' => 'blast-best',
+            'bestKey' => 'nxs_blockblast_best',
+            'expected' => $expectedBlast,
+            'label' => 'Bestwerte Block Blast im Browser',
+            'ready' => '(doc.querySelector(".modal-box") !== null) || (doc.querySelector("#blast-tray .blast-slot .blast-mini") !== null)',
+        ],
+    ];
+    $attempts = 2;
+    $timeoutSeconds = 25;
+    $result = ['actual' => [], 'local' => [], 'errors' => []];
+
+    foreach ($games as $gameKey => $game) {
+        $run = null;
+        $lastTimeout = false;
+        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+            $run = smoke_best_localstorage_once($baseUrl, $root, $userId, $gameKey, $game, $chrome, $timeoutSeconds);
+            if (!isset($run['error'])) break;
+            $lastTimeout = !empty($run['timeout']);
+            if ($attempt < $attempts) usleep(300000);
+        }
+        if ($run === null || isset($run['error'])) {
+            $error = (string)($run['error'] ?? 'kein Versuch ausgeführt');
+            if ($lastTimeout && $attempts > 1) {
+                $error = "Chrome-Zeitlimit: „{$game['label']}“ hat im {$attempts}. Versuch nach {$timeoutSeconds} s nicht geantwortet; Chrome wurde beendet.";
+            }
+            $result['errors'][$gameKey] = $error;
+            continue;
+        }
+        $result['actual'][$gameKey] = (string)($run['actual'] ?? '');
+        $result['local'][$gameKey] = $run['local'] ?? null;
+        if ($result['actual'][$gameKey] !== (string)$game['expected']
+            || $result['local'][$gameKey] !== '999999') {
+            $result['errors'][$gameKey] = 'Erwartet ' . $game['expected'] . ', gelesen ' . json_encode([
+                'actual' => $result['actual'][$gameKey],
+                'local' => $result['local'][$gameKey],
+            ]);
+        }
+    }
+    return $result;
+}
+
+/**
+ * Ein einzelner Chrome-Lauf für ein Spiel: Testseite schreiben, per CDP
+ * öffnen, bis zum Ergebnis oder zum Zeitlimit warten und Chrome beenden.
+ *
+ * Bewusst ohne --virtual-time-budget: Chrome hält die virtuelle Zeit an,
+ * solange Netzwerk-Anfragen offen sind; eine hängende Anfrage (etwa der
+ * Statusabruf der angemeldeten Seite) würde den Lauf sonst nie beenden.
+ *
+ * @param array{path:string,hud:string,bestKey:string,expected:int,label:string,ready:string} $game
+ * @return array{actual?:string,local?:?string,error?:string,timeout?:bool}
+ */
+function smoke_best_localstorage_once(string $baseUrl, string $root, int $userId, string $gameKey, array $game, string $chrome, int $timeoutSeconds): array
+{
+    $harnessFile = '_smoke-best-' . $gameKey . '.php';
+    $harness = $root . '/' . $harnessFile;
     $template = <<<'HTML'
 <?php
 require_once __DIR__ . '/includes/init.php';
@@ -639,48 +708,43 @@ header('Content-Type: text/html; charset=utf-8');
 ?>
 <!doctype html><html lang="de"><body>
 <script>
-window.EXPECTED = __EXPECTED__;
-localStorage.setItem('nxs_2048_best', '999999');
-localStorage.setItem('nxs_blockblast_best', '999999');
+localStorage.setItem('__BEST_KEY__', '999999');
 </script>
-<iframe id="g2" src="/games/2048/" style="width:480px;height:700px;border:0"></iframe>
-<iframe id="bb" src="/games/block-blast/" style="width:480px;height:700px;border:0"></iframe>
-<pre id="out">{}</pre>
+<iframe id="game" src="__GAME_PATH__" style="width:480px;height:700px;border:0"></iframe>
+<pre id="out"></pre>
 <script>
 (function () {
   var out = document.getElementById('out');
-  var g2 = document.getElementById('g2');
-  var bb = document.getElementById('bb');
-  var expected = window.EXPECTED || {};
-  var done = false, ticks = 0;
+  var frame = document.getElementById('game');
+  var bestKey = '__BEST_KEY__';
+  var hudId = '__HUD_ID__';
+  var done = false, ticks = 0, loadedAt = 0;
 
   function digits(value) { return String(value || '').replace(/[^\d]/g, ''); }
   function finish(obj) { out.textContent = JSON.stringify(obj); done = true; }
 
-  function read() {
-    var d2 = g2.contentDocument, db = bb.contentDocument;
-    if (!d2 || !db) return false;
-    var h2 = d2.getElementById('hud-best');
-    var hb = db.getElementById('blast-best');
-    if (!h2 || !hb) return false;
+  function isReady(doc) {
+    if (doc.querySelector('.modal-box')) return true;
+    return (__READY__);
+  }
 
-    var actual = { g2048: digits(h2.textContent), blockblast: digits(hb.textContent) };
-    var local = {
-      g2048: localStorage.getItem('nxs_2048_best'),
-      blockblast: localStorage.getItem('nxs_blockblast_best')
-    };
-    var ok = actual.g2048 === String(expected.g2048)
-      && actual.blockblast === String(expected.blockblast)
-      && local.g2048 === '999999'
-      && local.blockblast === '999999';
-    finish({ ok: ok, actual: actual, expected: expected, local: local });
+  function read() {
+    var doc = frame.contentDocument;
+    if (!doc || doc.readyState !== 'complete') return false;
+    var hud = doc.getElementById(hudId);
+    if (!hud) return false;
+    if (!isReady(doc)) return false;
+    // Kurz warten, damit auch späte Initialisierung den HUD-Wert gesetzt hat.
+    if (!loadedAt) loadedAt = Date.now();
+    if (Date.now() - loadedAt < 300) return false;
+    finish({ actual: digits(hud.textContent), local: localStorage.getItem(bestKey) });
     return true;
   }
 
   function tick() {
     if (done) return;
-    if (++ticks > 180) { finish({ error: 'Timeout beim Lesen der HUD-Werte' }); return; }
-    try { if (read()) return; } catch (e) { /* Frames laden noch */ }
+    if (++ticks > 180) { finish({ error: 'Timeout beim Lesen des HUD-Werts' }); return; }
+    try { if (read()) return; } catch (e) { /* Frame lädt noch */ }
     setTimeout(tick, 100);
   }
 
@@ -689,44 +753,74 @@ localStorage.setItem('nxs_blockblast_best', '999999');
 </script></body></html>
 HTML;
 
-    $html = str_replace(['__USER_ID__', '__EXPECTED__'], [(string)$userId, $expectedJson], $template);
-    file_put_contents($harness, $html);
-    $profile = sys_get_temp_dir() . '/nx_smoke_best_' . bin2hex(random_bytes(4));
+    $html = str_replace(
+        ['__USER_ID__', '__BEST_KEY__', '__GAME_PATH__', '__HUD_ID__', '__READY__'],
+        [(string)$userId, $game['bestKey'], $game['path'], $game['hud'], $game['ready']],
+        $template
+    );
+    $port = smoke_cdp_free_port();
+    $profile = sys_get_temp_dir() . '/nx_smoke_best_' . $gameKey . '_' . bin2hex(random_bytes(4));
+    $log = sys_get_temp_dir() . '/nx_smoke_best_' . $gameKey . '_' . bin2hex(random_bytes(4)) . '.log';
+    @mkdir($profile, 0700, true);
+    $proc = null;
+    $cdp = null;
+    $deadline = microtime(true) + $timeoutSeconds;
+    $timeoutError = "Chrome-Zeitlimit: „{$game['label']}“ hat nach {$timeoutSeconds} s nicht geantwortet; Chrome wurde beendet.";
+    $timeoutResult = ['error' => $timeoutError, 'timeout' => true];
 
     try {
-        $run = chrome_test_dump_dom($chrome, [
-            '--headless=new',
-            '--disable-gpu',
-            '--no-first-run',
-            '--no-default-browser-check',
-            '--user-data-dir=' . $profile,
-            '--window-size=1000,760',
-            '--virtual-time-budget=30000',
-            '--dump-dom',
-            $baseUrl . '/_smoke-best-localstorage.php',
-        ], 60, 'Bestwerte 2048 / Block Blast');
-        if ($run['error'] !== '') {
-            return ['error' => $run['error']];
+        if (file_put_contents($harness, $html) === false) {
+            return ['error' => 'Testseite konnte nicht geschrieben werden.'];
         }
-        $dom = $run['dom'];
+        $proc = smoke_cdp_start($chrome, $port, $profile, $log);
+        $ws = smoke_cdp_page_target($port, $log, $deadline);
+        $cdp = new ChromeCdp($ws, max(0.05, $deadline - microtime(true)));
+        $cdp->setTimeout(max(0.05, $deadline - microtime(true)));
+        $cdp->call('Page.enable');
+        $cdp->setTimeout(max(0.05, $deadline - microtime(true)));
+        $cdp->call('Runtime.enable');
+        $cdp->setTimeout(max(0.05, $deadline - microtime(true)));
+        $cdp->call('Page.navigate', ['url' => $baseUrl . '/' . $harnessFile]);
 
-        if (!preg_match('~<pre id="out">(\{.*?\})</pre>~s', $dom, $m)) {
-            return ['error' => 'Browserseite lieferte kein Ergebnis'];
-        }
-        $data = json_decode($m[1], true);
-        return is_array($data) ? $data : ['error' => 'Ergebnis nicht lesbar'];
-    } finally {
-        @unlink($harness);
-        if (is_dir($profile)) {
-            $items = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($profile, FilesystemIterator::SKIP_DOTS),
-                RecursiveIteratorIterator::CHILD_FIRST
-            );
-            foreach ($items as $item) {
-                $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+        while (microtime(true) < $deadline) {
+            $cdp->setTimeout(max(0.05, $deadline - microtime(true)));
+            try {
+                $raw = $cdp->evaluate(
+                    "(function () { var o = document.getElementById('out'); return o ? String(o.textContent || '') : ''; })()"
+                );
+            } catch (Throwable $e) {
+                if (microtime(true) >= $deadline) break;
+                // Der Ausführungskontext wechselt während der Navigation.
+                usleep(100000);
+                continue;
             }
-            @rmdir($profile);
+            if (is_string($raw) && str_starts_with($raw, '{')) {
+                $data = json_decode($raw, true);
+                if (is_array($data) && (array_key_exists('actual', $data) || isset($data['error']))) {
+                    if (isset($data['error'])) {
+                        return ['error' => $game['label'] . ': ' . (string)$data['error']];
+                    }
+                    return [
+                        'actual' => (string)($data['actual'] ?? ''),
+                        'local' => isset($data['local']) ? (string)$data['local'] : null,
+                    ];
+                }
+            }
+            usleep(100000);
         }
+
+        return $timeoutResult;
+    } catch (Throwable $e) {
+        if (microtime(true) >= $deadline) return $timeoutResult;
+        return ['error' => 'Browser-Prüfung fehlgeschlagen: ' . $e->getMessage()];
+    } finally {
+        if ($cdp instanceof ChromeCdp) $cdp->close();
+        try {
+            smoke_cdp_stop($proc, $profile, $log);
+        } catch (Throwable $e) {
+            // Aufräumfehler darf das Ergebnis nicht verdecken.
+        }
+        @unlink($harness);
     }
 }
 
@@ -5342,20 +5436,18 @@ try {
     if ($bestBrowser === null) {
         skip('2048 zeigt im Browser den Server-Bestwert', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
         skip('Block Blast zeigt im Browser den Server-Bestwert', 'kein Chromium gefunden (SMOKE_CHROME setzen)');
-    } elseif (isset($bestBrowser['error'])) {
-        check('2048 zeigt im Browser den Server-Bestwert', false, (string)$bestBrowser['error']);
-        check('Block Blast zeigt im Browser den Server-Bestwert', false, (string)$bestBrowser['error']);
     } else {
         $bestActual = $bestBrowser['actual'] ?? [];
         $bestLocal = $bestBrowser['local'] ?? [];
+        $bestErrors = $bestBrowser['errors'] ?? [];
         check('2048 zeigt im Browser den Server-Bestwert',
             ($bestActual['g2048'] ?? null) === (string)$g2RecordScore
             && ($bestLocal['g2048'] ?? null) === '999999',
-            json_encode($bestBrowser));
+            $bestErrors['g2048'] ?? json_encode($bestBrowser));
         check('Block Blast zeigt im Browser den Server-Bestwert',
             ($bestActual['blockblast'] ?? null) === '100'
             && ($bestLocal['blockblast'] ?? null) === '999999',
-            json_encode($bestBrowser));
+            $bestErrors['blockblast'] ?? json_encode($bestBrowser));
     }
 
     echo "\nBlock Blast: mobiler Drag\n";

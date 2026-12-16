@@ -16,7 +16,7 @@ final class ChromeCdp
     private string $pending = '';
     private int $nextId = 0;
 
-    public function __construct(string $webSocketUrl)
+    public function __construct(string $webSocketUrl, float $timeoutSeconds = 10.0)
     {
         $parts = parse_url($webSocketUrl);
         if (!is_array($parts) || ($parts['scheme'] ?? '') !== 'ws') {
@@ -34,7 +34,7 @@ final class ChromeCdp
         if (!is_resource($socket)) {
             throw new RuntimeException('CDP-Verbindung fehlgeschlagen: ' . $errstr);
         }
-        stream_set_timeout($socket, 10);
+        self::applyTimeout($socket, $timeoutSeconds);
         $this->socket = $socket;
 
         $key = base64_encode(random_bytes(16));
@@ -76,6 +76,22 @@ final class ChromeCdp
             @fclose($this->socket);
         }
         $this->socket = null;
+    }
+
+    /** Setzt das Zeitlimit für die nächsten CDP-Antworten (Sekunden, auch Bruchteile). */
+    public function setTimeout(float $seconds): void
+    {
+        if (!is_resource($this->socket)) return;
+        self::applyTimeout($this->socket, $seconds);
+    }
+
+    /** @param resource $socket */
+    private static function applyTimeout($socket, float $seconds): void
+    {
+        $seconds = max(0.05, $seconds);
+        $whole = (int)floor($seconds);
+        $micro = min(999999, (int)(($seconds - $whole) * 1000000));
+        stream_set_timeout($socket, $whole, $micro);
     }
 
     /**
