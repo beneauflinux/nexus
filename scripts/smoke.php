@@ -5566,24 +5566,72 @@ try {
             json_encode($ctRealDaily));
     }
 
-    echo "\nSudoku nicht mehr in der Daily\n";
+    echo "\nDaily-Sudoku\n";
     $sdA = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);
-    check('Sudoku-Daily wird abgelehnt', ($sdA['ok'] ?? true) === false
-        && (int)($sdA['__status'] ?? 0) === 400
-        && str_contains((string)($sdA['error'] ?? ''), 'keine Tages-Challenge'), json_encode($sdA));
+    $sdAToken = (string)($sdA['token'] ?? '');
+    check('Sudoku-Daily gestartet', $sdAToken !== '', (string)($sdA['error'] ?? ''));
 
-    $sdPage = $clientA->request('GET', '/daily.php')['body'];
-    check('Daily-Übersicht führt Sudoku nicht', strpos($sdPage, 'daily.php?game=sudoku') === false);
+    $sdPuzzleA = $clientA->api('POST', '/api/sudoku-puzzle.php', ['token' => $sdAToken]);
+    $sdB = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);
+    $sdBToken = (string)($sdB['token'] ?? '');
+    $sdPuzzleB = $clientB->api('POST', '/api/sudoku-puzzle.php', ['token' => $sdBToken]);
+    $sdPuzzle = $sdPuzzleA['puzzle'] ?? [];
+    check(
+        'Gleiches Rätsel für alle',
+        count($sdPuzzle) === 81 && $sdPuzzle === ($sdPuzzleB['puzzle'] ?? []),
+        'A=' . count($sdPuzzle) . ' Felder, B=' . count($sdPuzzleB['puzzle'] ?? [])
+    );
 
-    $sdApi = $clientA->api('GET', '/api/daily.php');
-    check('Daily-API führt Sudoku nicht',
-        !in_array('sudoku', array_column((array)($sdApi['games'] ?? []), 'game_key'), true));
+    $sdState = json_decode((string)db_val('SELECT state_json FROM game_sessions WHERE token = ?', [$sdAToken]), true) ?: [];
+    $sdSolution = array_map('intval', (array)($sdState['solution'] ?? []));
+    check('Lösung bleibt serverseitig', count($sdSolution) === 81);
 
+    // Mindestdauer der Wertung (20 s) per Backdating erfüllen statt zu warten.
+    dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 25 SECOND WHERE token = ?', [$sdAToken]);
+    $sdSubmit = $clientA->api('POST', '/api/submit-score.php', ['token' => $sdAToken, 'result' => ['grid' => $sdSolution]]);
+    check('Sudoku-Daily gewertet', ($sdSubmit['ok'] ?? false) === true, (string)($sdSubmit['error'] ?? ''));
+
+    $sdDaily = $sdSubmit['daily_result'] ?? null;
+    check('Wertung nach Serverzeit', is_array($sdDaily) && (int)($sdDaily['score_value'] ?? 0) >= 25, json_encode($sdDaily));
+
+    $sdAttempt = db_row('SELECT session_id, finished_at, score_value, points FROM daily_attempts
+                          WHERE user_id = ? AND game_key = "sudoku" AND challenge_date = ?', [$userA, daily_today()]);
+    check('Sudoku-Versuch abgeschlossen', $sdAttempt && $sdAttempt['finished_at'] !== null && (int)$sdAttempt['score_value'] >= 25,
+        json_encode($sdAttempt));
+
+    $sdPoints = (int)($sdAttempt['points'] ?? 0);
+    check('Sudoku-Wertung vergibt Punkte', $sdPoints > 0, 'points=' . ($sdAttempt['points'] ?? 'fehlt'));
+
+    // Dashboard-Karte: gewertet, mit Rang und den Punkten aus der Wertung.
     $sdDash = $clientA->request('GET', '/dashboard.php')['body'];
-    check('Dashboard zeigt keine Sudoku-Daily',
-        strpos($sdDash, 'Tägliche Challenges') !== false
-        && strpos($sdDash, 'daily.php?game=sudoku') === false
-        && strpos($sdDash, 'games/sudoku/?daily=1') === false);
+    $sdDashText = trim((string)preg_replace('/\s+/u', ' ', strip_tags($sdDash)));
+    $sdPointsText = number_format($sdPoints, 0, ',', '.');
+    // Seit der Spielzeit-Karte steht „Sudoku“ auch außerhalb der Tageskarte.
+    // Deshalb gezielt ab der Überschrift der täglichen Challenges suchen.
+    $sdDailyPos = mb_strpos($sdDashText, 'Tägliche Challenges');
+    $sdCardPos = $sdDailyPos !== false ? mb_strpos($sdDashText, 'Sudoku', $sdDailyPos) : false;
+    check('Dashboard zeigt Sudoku als gewertet',
+        strpos($sdDash, 'games/sudoku/?daily=1') === false
+        && strpos($sdDash, 'daily.php?game=sudoku') !== false
+        && $sdCardPos !== false
+        && preg_match(
+            '~Sudoku.{0,160}?Gewertet.{0,120}?' . preg_quote($sdPointsText, '~') . ' Punkte~u',
+            (string)mb_substr($sdDashText, $sdCardPos, 320)
+        ) === 1,
+        'Karte: ' . ($sdCardPos === false ? 'Sudoku nicht gefunden' : mb_substr($sdDashText, $sdCardPos, 200))
+    );
+
+    // Ein zweiter Lauf am selben Tag ist ausgeschlossen.
+    $sdAgain = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);
+    check('Zweiter Sudoku-Versuch abgelehnt', ($sdAgain['ok'] ?? true) === false, json_encode($sdAgain));
+    $sdAttemptAfter = db_row('SELECT session_id FROM daily_attempts
+                               WHERE user_id = ? AND game_key = "sudoku" AND challenge_date = ?', [$userA, daily_today()]);
+    check('Kein zweiter Sudoku-Lauf angelegt',
+        (int)($sdAttemptAfter['session_id'] ?? 0) === (int)($sdAttempt['session_id'] ?? -1),
+        'session_id=' . ($sdAttemptAfter['session_id'] ?? '?') . ' statt ' . ($sdAttempt['session_id'] ?? '?'));
+
+    $sdPage = $clientA->request('GET', '/daily.php?game=sudoku')['body'];
+    check('Sudoku steht in der Daily-Übersicht', strpos($sdPage, 'Sudoku') !== false);
 
     echo "\nDaily Vier gewinnt: Fortsetzen\n";
     $cfStart = microtime(true);
