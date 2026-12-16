@@ -348,7 +348,7 @@ function smoke_chrome(): ?string
 }
 
 /** Startet Chrome mit CDP-Port; gibt den Prozess-Handle zurück. */
-function smoke_cdp_start(string $chrome, int $port, string $profile, string $log)
+function smoke_cdp_start(string $chrome, int $port, string $profile, string $log, string $windowSize = '390,844')
 {
     // Array-Form: unter Unix startet Chrome direkt statt über eine Shell.
     // Nur so beendet proc_terminate() später den Browser und nicht nur die Shell.
@@ -361,7 +361,7 @@ function smoke_cdp_start(string $chrome, int $port, string $profile, string $log
         '--remote-debugging-port=' . $port,
         '--remote-allow-origins=*',
         '--user-data-dir=' . $profile,
-        '--window-size=390,844',
+        '--window-size=' . $windowSize,
         'about:blank',
     ];
     $descriptors = [
@@ -449,6 +449,87 @@ function smoke_cdp_stop($proc, string $profile, string $log): void
 }
 
 /**
+ * Führt eine temporäre Testseite per CDP in einem eigenen Chrome-Lauf aus.
+ *
+ * Die Testseite schreibt ihr Ergebnis als JSON in <pre id="out">. Gewartet
+ * wird bis zur Gesamtdeadline; ein hängender Lauf wird beendet und liefert
+ * eine klare Zeitlimit-Meldung. Bewusst ohne --virtual-time-budget: Chrome
+ * hält die virtuelle Zeit an, solange Netzwerk-Anfragen offen sind.
+ *
+ * @return array{data?:array<string,mixed>,error?:string,timeout?:bool}
+ */
+function smoke_cdp_harness_json(
+    string $baseUrl,
+    string $root,
+    string $harnessFile,
+    string $html,
+    string $chrome,
+    int $timeoutSeconds,
+    string $label,
+    string $windowSize
+): array {
+    $harness = $root . '/' . $harnessFile;
+    $port = smoke_cdp_free_port();
+    $profile = sys_get_temp_dir() . '/nx_smoke_' . bin2hex(random_bytes(4));
+    $log = sys_get_temp_dir() . '/nx_smoke_' . bin2hex(random_bytes(4)) . '.log';
+    @mkdir($profile, 0700, true);
+    $proc = null;
+    $cdp = null;
+    $deadline = microtime(true) + $timeoutSeconds;
+    $timeoutError = "Chrome-Zeitlimit: „{$label}“ hat nach {$timeoutSeconds} s nicht geantwortet; Chrome wurde beendet.";
+    $timeoutResult = ['error' => $timeoutError, 'timeout' => true];
+
+    try {
+        if (file_put_contents($harness, $html) === false) {
+            return ['error' => 'Testseite konnte nicht geschrieben werden.'];
+        }
+        $proc = smoke_cdp_start($chrome, $port, $profile, $log, $windowSize);
+        $ws = smoke_cdp_page_target($port, $log, $deadline);
+        $cdp = new ChromeCdp($ws, max(0.05, $deadline - microtime(true)));
+        $cdp->setTimeout(max(0.05, $deadline - microtime(true)));
+        $cdp->call('Page.enable');
+        $cdp->setTimeout(max(0.05, $deadline - microtime(true)));
+        $cdp->call('Runtime.enable');
+        $cdp->setTimeout(max(0.05, $deadline - microtime(true)));
+        $cdp->call('Page.navigate', ['url' => $baseUrl . '/' . $harnessFile]);
+
+        while (microtime(true) < $deadline) {
+            $cdp->setTimeout(max(0.05, $deadline - microtime(true)));
+            try {
+                $raw = $cdp->evaluate(
+                    "(function () { var o = document.getElementById('out'); return o ? String(o.textContent || '') : ''; })()"
+                );
+            } catch (Throwable $e) {
+                if (microtime(true) >= $deadline) break;
+                // Der Ausführungskontext wechselt während der Navigation.
+                usleep(100000);
+                continue;
+            }
+            if (is_string($raw) && str_starts_with($raw, '{')) {
+                $data = json_decode($raw, true);
+                if (is_array($data) && $data !== []) {
+                    return ['data' => $data];
+                }
+            }
+            usleep(100000);
+        }
+
+        return $timeoutResult;
+    } catch (Throwable $e) {
+        if (microtime(true) >= $deadline) return $timeoutResult;
+        return ['error' => 'Browser-Prüfung fehlgeschlagen: ' . $e->getMessage()];
+    } finally {
+        if ($cdp instanceof ChromeCdp) $cdp->close();
+        try {
+            smoke_cdp_stop($proc, $profile, $log);
+        } catch (Throwable $e) {
+            // Aufräumfehler darf das Ergebnis nicht verdecken.
+        }
+        @unlink($harness);
+    }
+}
+
+/**
  * Cache-Buster im gelieferten HTML gegen die echten Dateizeiten prüfen.
  *
  * Muss ?v=<filemtime> sein – eine feste Release-Nummer würde alte Assets
@@ -506,7 +587,6 @@ function smoke_stack_camera(string $baseUrl, string $root): ?array
     $chrome = smoke_chrome();
     if ($chrome === null) return null;
 
-    $harness = $root . '/_smoke-stack-camera.php';
     $html = <<<'HTML'
 <?php
 // Temporäre Messseite des Smoke-Tests (wird nach dem Lauf gelöscht).
@@ -514,7 +594,7 @@ header('Content-Type: text/html; charset=utf-8');
 ?>
 <!doctype html><html lang="de"><body>
 <iframe id="f" src="/games/stack/" style="width:380px;height:680px;border:0"></iframe>
-<pre id="out">{}</pre>
+<pre id="out"></pre>
 <script>
 (function () {
   var out = document.getElementById('out');
@@ -574,44 +654,20 @@ header('Content-Type: text/html; charset=utf-8');
 </script></body></html>
 HTML;
 
-    file_put_contents($harness, $html);
-    $profile = sys_get_temp_dir() . '/nx_smoke_cam_' . bin2hex(random_bytes(4));
-
-    try {
-        $run = chrome_test_dump_dom($chrome, [
-            '--headless=new',
-            '--disable-gpu',
-            '--no-first-run',
-            '--no-default-browser-check',
-            '--user-data-dir=' . $profile,
-            '--window-size=420,760',
-            '--virtual-time-budget=25000',
-            '--dump-dom',
-            $baseUrl . '/_smoke-stack-camera.php',
-        ], 55, 'Kamera-Messung im Browser');
-        if ($run['error'] !== '') {
-            return ['error' => $run['error']];
-        }
-        $dom = $run['dom'];
-
-        if (!preg_match('~<pre id="out">(\{.*?\})</pre>~s', $dom, $m)) {
-            return ['error' => 'Messseite lieferte kein Ergebnis'];
-        }
-        $data = json_decode($m[1], true);
-        return is_array($data) ? $data : ['error' => 'Ergebnis nicht lesbar'];
-    } finally {
-        @unlink($harness);
-        if (is_dir($profile)) {
-            $items = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($profile, FilesystemIterator::SKIP_DOTS),
-                RecursiveIteratorIterator::CHILD_FIRST
-            );
-            foreach ($items as $item) {
-                $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
-            }
-            @rmdir($profile);
-        }
+    $run = smoke_cdp_harness_json(
+        $baseUrl,
+        $root,
+        '_smoke-stack-camera.php',
+        $html,
+        $chrome,
+        55,
+        'Kamera-Messung im Browser',
+        '420,760'
+    );
+    if (isset($run['error'])) {
+        return ['error' => $run['error']];
     }
+    return $run['data'];
 }
 
 /**
@@ -699,7 +755,6 @@ function smoke_best_localstorage(string $baseUrl, string $root, int $userId, int
 function smoke_best_localstorage_once(string $baseUrl, string $root, int $userId, string $gameKey, array $game, string $chrome, int $timeoutSeconds): array
 {
     $harnessFile = '_smoke-best-' . $gameKey . '.php';
-    $harness = $root . '/' . $harnessFile;
     $template = <<<'HTML'
 <?php
 require_once __DIR__ . '/includes/init.php';
@@ -758,70 +813,27 @@ HTML;
         [(string)$userId, $game['bestKey'], $game['path'], $game['hud'], $game['ready']],
         $template
     );
-    $port = smoke_cdp_free_port();
-    $profile = sys_get_temp_dir() . '/nx_smoke_best_' . $gameKey . '_' . bin2hex(random_bytes(4));
-    $log = sys_get_temp_dir() . '/nx_smoke_best_' . $gameKey . '_' . bin2hex(random_bytes(4)) . '.log';
-    @mkdir($profile, 0700, true);
-    $proc = null;
-    $cdp = null;
-    $deadline = microtime(true) + $timeoutSeconds;
-    $timeoutError = "Chrome-Zeitlimit: „{$game['label']}“ hat nach {$timeoutSeconds} s nicht geantwortet; Chrome wurde beendet.";
-    $timeoutResult = ['error' => $timeoutError, 'timeout' => true];
-
-    try {
-        if (file_put_contents($harness, $html) === false) {
-            return ['error' => 'Testseite konnte nicht geschrieben werden.'];
-        }
-        $proc = smoke_cdp_start($chrome, $port, $profile, $log);
-        $ws = smoke_cdp_page_target($port, $log, $deadline);
-        $cdp = new ChromeCdp($ws, max(0.05, $deadline - microtime(true)));
-        $cdp->setTimeout(max(0.05, $deadline - microtime(true)));
-        $cdp->call('Page.enable');
-        $cdp->setTimeout(max(0.05, $deadline - microtime(true)));
-        $cdp->call('Runtime.enable');
-        $cdp->setTimeout(max(0.05, $deadline - microtime(true)));
-        $cdp->call('Page.navigate', ['url' => $baseUrl . '/' . $harnessFile]);
-
-        while (microtime(true) < $deadline) {
-            $cdp->setTimeout(max(0.05, $deadline - microtime(true)));
-            try {
-                $raw = $cdp->evaluate(
-                    "(function () { var o = document.getElementById('out'); return o ? String(o.textContent || '') : ''; })()"
-                );
-            } catch (Throwable $e) {
-                if (microtime(true) >= $deadline) break;
-                // Der Ausführungskontext wechselt während der Navigation.
-                usleep(100000);
-                continue;
-            }
-            if (is_string($raw) && str_starts_with($raw, '{')) {
-                $data = json_decode($raw, true);
-                if (is_array($data) && (array_key_exists('actual', $data) || isset($data['error']))) {
-                    if (isset($data['error'])) {
-                        return ['error' => $game['label'] . ': ' . (string)$data['error']];
-                    }
-                    return [
-                        'actual' => (string)($data['actual'] ?? ''),
-                        'local' => isset($data['local']) ? (string)$data['local'] : null,
-                    ];
-                }
-            }
-            usleep(100000);
-        }
-
-        return $timeoutResult;
-    } catch (Throwable $e) {
-        if (microtime(true) >= $deadline) return $timeoutResult;
-        return ['error' => 'Browser-Prüfung fehlgeschlagen: ' . $e->getMessage()];
-    } finally {
-        if ($cdp instanceof ChromeCdp) $cdp->close();
-        try {
-            smoke_cdp_stop($proc, $profile, $log);
-        } catch (Throwable $e) {
-            // Aufräumfehler darf das Ergebnis nicht verdecken.
-        }
-        @unlink($harness);
+    $run = smoke_cdp_harness_json(
+        $baseUrl,
+        $root,
+        $harnessFile,
+        $html,
+        $chrome,
+        $timeoutSeconds,
+        $game['label'],
+        '390,844'
+    );
+    if (isset($run['error'])) {
+        return $run;
     }
+    $data = $run['data'];
+    if (isset($data['error'])) {
+        return ['error' => $game['label'] . ': ' . (string)$data['error']];
+    }
+    return [
+        'actual' => (string)($data['actual'] ?? ''),
+        'local' => isset($data['local']) ? (string)$data['local'] : null,
+    ];
 }
 
 /**
@@ -840,7 +852,6 @@ function smoke_blockblast_drag(string $baseUrl, string $root): ?array
     $chrome = smoke_chrome();
     if ($chrome === null) return null;
 
-    $harness = $root . '/_smoke-blockblast-drag.php';
     $state = json_encode([
         'v' => 1,
         'started' => true,
@@ -864,7 +875,7 @@ function smoke_blockblast_drag(string $baseUrl, string $root): ?array
 header('Content-Type: text/html; charset=utf-8');
 ?>
 <!doctype html><html lang="de"><body>
-<pre id="out">{}</pre>
+<pre id="out"></pre>
 <script>
 (function () {
   var out = document.getElementById('out');
@@ -1137,54 +1148,30 @@ header('Content-Type: text/html; charset=utf-8');
 HTML;
 
     $html = str_replace('__STATE__', $state, $template);
-    file_put_contents($harness, $html);
-    $profile = sys_get_temp_dir() . '/nx_smoke_bbdrag_' . bin2hex(random_bytes(4));
-
-    try {
-        $run = chrome_test_dump_dom($chrome, [
-            '--headless=new',
-            '--disable-gpu',
-            '--no-first-run',
-            '--no-default-browser-check',
-            '--user-data-dir=' . $profile,
-            '--window-size=500,900',
-            '--virtual-time-budget=40000',
-            '--dump-dom',
-            $baseUrl . '/_smoke-blockblast-drag.php',
-        ], 70, 'Block Blast: mobiler Drag');
-        if ($run['error'] !== '') {
-            return ['error' => $run['error']];
-        }
-        $dom = $run['dom'];
-
-        if (!preg_match('~<pre id="out">(\{.*?\})</pre>~s', $dom, $m)) {
-            return ['error' => 'Browserseite lieferte kein Ergebnis'];
-        }
-        $data = json_decode($m[1], true);
-        if (!is_array($data)) return ['error' => 'Ergebnis nicht lesbar'];
-        if (isset($data['error'])) return ['error' => (string)$data['error']];
-        return [
-            'actual' => $data,
-            'expected' => [
-                'anchor' => [1, 1],
-                'target' => 9,
-                'ghost' => [0, 1, 8, 9],
-                'placed' => [0, 1, 8, 9],
-            ],
-        ];
-    } finally {
-        @unlink($harness);
-        if (is_dir($profile)) {
-            $items = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($profile, FilesystemIterator::SKIP_DOTS),
-                RecursiveIteratorIterator::CHILD_FIRST
-            );
-            foreach ($items as $item) {
-                $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
-            }
-            @rmdir($profile);
-        }
+    $run = smoke_cdp_harness_json(
+        $baseUrl,
+        $root,
+        '_smoke-blockblast-drag.php',
+        $html,
+        $chrome,
+        70,
+        'Block Blast: mobiler Drag',
+        '500,900'
+    );
+    if (isset($run['error'])) {
+        return ['error' => $run['error']];
     }
+    $data = $run['data'];
+    if (isset($data['error'])) return ['error' => (string)$data['error']];
+    return [
+        'actual' => $data,
+        'expected' => [
+            'anchor' => [1, 1],
+            'target' => 9,
+            'ghost' => [0, 1, 8, 9],
+            'placed' => [0, 1, 8, 9],
+        ],
+    ];
 }
 
 /** Liefert einen freien lokalen TCP-Port für Chrome CDP. */
@@ -3174,7 +3161,6 @@ function smoke_maze_guest_resume(string $baseUrl, string $root): ?array
     $chrome = smoke_chrome();
     if ($chrome === null) return null;
 
-    $harness = $root . '/_smoke-maze-resume.php';
     $html = <<<'HTML'
 <?php
 // Temporäre Browserseite des Smoke-Tests (wird nach dem Lauf gelöscht).
@@ -3182,7 +3168,7 @@ header('Content-Type: text/html; charset=utf-8');
 ?>
 <!doctype html><html lang="de"><body>
 <iframe id="f" src="/games/labyrinth/" style="width:420px;height:700px;border:0"></iframe>
-<pre id="out">{}</pre>
+<pre id="out"></pre>
 <script>
 (function () {
   var out = document.getElementById('out');
@@ -3369,44 +3355,20 @@ header('Content-Type: text/html; charset=utf-8');
 </script></body></html>
 HTML;
 
-    file_put_contents($harness, $html);
-    $profile = sys_get_temp_dir() . '/nx_smoke_maze_' . bin2hex(random_bytes(4));
-
-    try {
-        $run = chrome_test_dump_dom($chrome, [
-            '--headless=new',
-            '--disable-gpu',
-            '--no-first-run',
-            '--no-default-browser-check',
-            '--user-data-dir=' . $profile,
-            '--window-size=480,820',
-            '--virtual-time-budget=45000',
-            '--dump-dom',
-            $baseUrl . '/_smoke-maze-resume.php',
-        ], 75, 'Gast-Fortsetzen im Browser');
-        if ($run['error'] !== '') {
-            return ['error' => $run['error']];
-        }
-        $dom = $run['dom'];
-
-        if (!preg_match('~<pre id="out">(\{.*?\})</pre>~s', $dom, $m)) {
-            return ['error' => 'Browserseite lieferte kein Ergebnis'];
-        }
-        $data = json_decode($m[1], true);
-        return is_array($data) ? $data : ['error' => 'Ergebnis nicht lesbar'];
-    } finally {
-        @unlink($harness);
-        if (is_dir($profile)) {
-            $items = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($profile, FilesystemIterator::SKIP_DOTS),
-                RecursiveIteratorIterator::CHILD_FIRST
-            );
-            foreach ($items as $item) {
-                $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
-            }
-            @rmdir($profile);
-        }
+    $run = smoke_cdp_harness_json(
+        $baseUrl,
+        $root,
+        '_smoke-maze-resume.php',
+        $html,
+        $chrome,
+        75,
+        'Gast-Fortsetzen im Browser',
+        '480,820'
+    );
+    if (isset($run['error'])) {
+        return ['error' => $run['error']];
     }
+    return $run['data'];
 }
 
 /**
