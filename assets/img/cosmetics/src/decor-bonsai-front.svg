@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
+  <defs>
+    <filter id="blur8"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="blur20"><feGaussianBlur stdDeviation="20"/></filter>
+    <filter id="blur3"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.72" numOctaves="3" seed="7" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .28 0"/>
+    </filter>
+    
+  </defs>
+  <g transform="translate(110 120) rotate(0)"><path d="M0 0 C14 -9 24 -3 22 7 C14 15 2 12 0 0Z" fill="#86efac" opacity=".75"/></g><g transform="translate(193 187) rotate(41)"><path d="M0 0 C14 -9 24 -3 22 7 C14 15 2 12 0 0Z" fill="#4ade80" opacity=".75"/></g><g transform="translate(276 254) rotate(82)"><path d="M0 0 C14 -9 24 -3 22 7 C14 15 2 12 0 0Z" fill="#fde68a" opacity=".75"/></g><g transform="translate(359 321) rotate(123)"><path d="M0 0 C14 -9 24 -3 22 7 C14 15 2 12 0 0Z" fill="#86efac" opacity=".75"/></g><g transform="translate(442 388) rotate(164)"><path d="M0 0 C14 -9 24 -3 22 7 C14 15 2 12 0 0Z" fill="#4ade80" opacity=".75"/></g><g transform="translate(525 455) rotate(205)"><path d="M0 0 C14 -9 24 -3 22 7 C14 15 2 12 0 0Z" fill="#fde68a" opacity=".75"/></g><g transform="translate(178 162) rotate(246)"><path d="M0 0 C14 -9 24 -3 22 7 C14 15 2 12 0 0Z" fill="#86efac" opacity=".75"/></g><g transform="translate(261 229) rotate(287)"><path d="M0 0 C14 -9 24 -3 22 7 C14 15 2 12 0 0Z" fill="#4ade80" opacity=".75"/></g><g transform="translate(344 296) rotate(328)"><path d="M0 0 C14 -9 24 -3 22 7 C14 15 2 12 0 0Z" fill="#fde68a" opacity=".75"/></g><g transform="translate(427 363) rotate(369)"><path d="M0 0 C14 -9 24 -3 22 7 C14 15 2 12 0 0Z" fill="#86efac" opacity=".75"/></g><g transform="translate(510 430) rotate(410)"><path d="M0 0 C14 -9 24 -3 22 7 C14 15 2 12 0 0Z" fill="#4ade80" opacity=".75"/></g><g transform="translate(163 137) rotate(451)"><path d="M0 0 C14 -9 24 -3 22 7 C14 15 2 12 0 0Z" fill="#fde68a" opacity=".75"/></g><g transform="translate(246 204) rotate(492)"><path d="M0 0 C14 -9 24 -3 22 7 C14 15 2 12 0 0Z" fill="#86efac" opacity=".75"/></g><g transform="translate(329 271) rotate(533)"><path d="M0 0 C14 -9 24 -3 22 7 C14 15 2 12 0 0Z" fill="#4ade80" opacity=".75"/></g>
+  
+</svg>

@@ -230,14 +230,10 @@ $groups = [
 // durcheinander in einem Raster stehen. Innerhalb einer Gruppe nach Preis.
 $sections = ['' => $groups[$tab]];
 if ($tab === 'style') {
-    $slotLabels = [
-        'avatar_color'  => 'Avatarfarben',
-        'avatar_frame'  => 'Avatar-Rahmen',
-        'profile_theme' => 'Profil-Themes',
-        'title'         => 'Titel',
-        'name_effect'   => 'Namenseffekte',
-        'showcase'      => 'Schaufenster',
-    ];
+    $slotLabels = array_map(
+        static fn(array $slot): string => (string)$slot['shop_label'],
+        store_profile_slots()
+    );
     $bySlot = [];
     $other = [];
     foreach ($groups['style'] as $item) {
@@ -266,30 +262,26 @@ function shop_is_equipped(array $item, array $equipped): bool
 function shop_reward_type(array $item): string
 {
     if ((string)($item['game_key'] ?? '') !== '') return 'game';
-    return match ((string)($item['slot'] ?? '')) {
-        'title' => 'title',
-        'avatar_frame' => 'frame',
-        'profile_theme' => 'theme',
-        'avatar_color' => 'color',
-        'name_effect' => 'effect',
-        'showcase' => 'showcase',
-        default => 'other',
-    };
+    $slot = (string)($item['slot'] ?? '');
+    foreach (store_profile_slots() as $slotKey => $slotDef) {
+        if ($slotKey === $slot && ($slotDef['reward_type'] ?? '') !== '') {
+            return (string)$slotDef['reward_type'];
+        }
+    }
+    return 'other';
 }
 
-/** Anzeigenamen der Belohnungsarten in fester Reihenfolge. */
+/** Anzeigenamen der Belohnungsarten in der Reihenfolge der Slot-Registry. */
 function shop_reward_type_labels(): array
 {
-    return [
-        'title' => 'Titel',
-        'frame' => 'Rahmen',
-        'theme' => 'Profil-Theme',
-        'effect' => 'Namenseffekt',
-        'color' => 'Avatarfarbe',
-        'showcase' => 'Schaufenster',
-        'game' => 'Spiel-Look',
-        'other' => 'Sonstiges',
-    ];
+    $labels = [];
+    foreach (store_profile_slots() as $slotDef) {
+        $type = (string)($slotDef['reward_type'] ?? '');
+        if ($type !== '' && !isset($labels[$type])) $labels[$type] = (string)$slotDef['reward_label'];
+    }
+    $labels['game'] = 'Spiel-Look';
+    $labels['other'] = 'Sonstiges';
+    return $labels;
 }
 
 /** Sind alle Teile des Sets gerade angelegt? */
@@ -439,7 +431,11 @@ function shop_set_shelf(array $sets, int $userId, array $equipped, int $level, i
         . '</div>';
 }
 
-page_header(['title' => 'Punkte-Shop – ' . APP_NAME, 'nav' => 'shop']);
+page_header([
+    'title' => 'Punkte-Shop – ' . APP_NAME,
+    'css'   => ['assets/css/cosmetics.css'],
+    'nav'   => 'shop',
+]);
 ?>
 
 <main>

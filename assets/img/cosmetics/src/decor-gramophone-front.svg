@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
+  <defs>
+    <filter id="blur8"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="blur20"><feGaussianBlur stdDeviation="20"/></filter>
+    <filter id="blur3"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.72" numOctaves="3" seed="7" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .28 0"/>
+    </filter>
+    
+  </defs>
+  <g fill="none" stroke="#fde68a" stroke-width="7" stroke-linecap="round" opacity=".85">
+          <path d="M520 110 C560 80 590 100 575 130 C565 150 545 148 545 136"/><path d="M560 340 C600 315 625 340 610 365 C600 382 583 378 583 367"/>
+        </g>
+        <g fill="#fbbf24" opacity=".9"><ellipse cx="130" cy="210" rx="11" ry="8" transform="rotate(-25 130 210)"/><rect x="148" y="158" width="6" height="56" rx="3"/><ellipse cx="470" cy="100" rx="9" ry="7" transform="rotate(-25 470 100)"/><rect x="485" y="55" width="5" height="48" rx="2"/></g>
+        <circle cx="180" cy="360" r="28" fill="none" stroke="#34d399" stroke-width="5" opacity=".55"/><circle cx="545" cy="440" r="20" fill="none" stroke="#5eead4" stroke-width="4" opacity=".5"/>
+  
+</svg>

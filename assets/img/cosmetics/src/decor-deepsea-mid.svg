@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
+  <defs>
+    <filter id="blur8"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="blur20"><feGaussianBlur stdDeviation="20"/></filter>
+    <filter id="blur3"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.72" numOctaves="3" seed="7" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .28 0"/>
+    </filter>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#e0fffb" stop-opacity=".34"/><stop offset="1" stop-color="#67e8f9" stop-opacity=".14"/></linearGradient>
+        <radialGradient id="aqua" cx=".5" cy=".35" r=".65"><stop stop-color="#5eead4" stop-opacity=".4"/><stop offset="1" stop-color="#0e7490" stop-opacity=".08"/></radialGradient>
+        <linearGradient id="reef" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fb7185"/><stop offset="1" stop-color="#9d174d"/></linearGradient>
+        <linearGradient id="sand" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fde68a"/><stop offset="1" stop-color="#b45309"/></linearGradient>
+        <clipPath id="dome"><path d="M170 410 C160 250 230 150 320 150 C410 150 480 250 470 410Z"/></clipPath>
+  </defs>
+  <ellipse cx="320" cy="565" rx="190" ry="30" fill="#000" opacity=".3" filter="url(#blur8)"/>
+        <g clip-path="url(#dome)">
+          <rect x="160" y="140" width="320" height="290" fill="url(#aqua)"/>
+          <path d="M150 430 C220 380 420 380 490 430 L480 460 L160 460Z" fill="url(#sand)"/>
+          <path d="M250 420 C245 355 270 320 258 280 C282 325 290 360 292 420Z" fill="url(#reef)"/>
+          <path d="M370 420 C370 360 392 330 382 288 C404 335 410 370 410 420Z" fill="#f472b6"/>
+          <path d="M310 420 C308 380 320 350 314 320 C330 356 336 386 338 420Z" fill="#22d3ee" opacity=".8"/>
+          <path d="M395 285 C385 260 400 240 420 245 C435 250 442 270 430 285 C420 298 402 298 395 285Z" fill="#fb923c"/>
+          <path d="M430 285 L450 275 L448 295Z" fill="#fdba74"/>
+          <circle cx="420" cy="267" r="3.5" fill="#fff7ed"/>
+          <g transform="translate(250 245) rotate(-10)"><path d="M0 0 C20 -18 50 -10 58 6 C40 16 15 14 0 0Z" fill="#fda4af"/><path d="M58 6 L76 -2 L72 16Z" fill="#fecdd3"/><circle cx="22" cy="2" r="3" fill="#3b0716"/></g>
+        </g>
+        <path d="M170 410 C160 250 230 150 320 150 C410 150 480 250 470 410" fill="none" stroke="#ccfbf1" stroke-width="9" opacity=".7"/>
+        <ellipse cx="320" cy="416" rx="164" ry="24" fill="#1e293b" stroke="#fbbf24" stroke-width="8"/>
+        <path d="M245 438 H395 L380 500 H260Z" fill="#5b3a1e" stroke="#d97706" stroke-width="6"/>
+        <rect x="228" y="498" width="184" height="32" rx="12" fill="#3f2714" stroke="#f59e0b" stroke-width="5"/>
+        <ellipse cx="320" cy="416" rx="142" ry="15" fill="none" stroke="#fde68a" stroke-width="3" opacity=".65"/>
+  
+</svg>

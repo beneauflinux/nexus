@@ -254,9 +254,9 @@ function level_from_xp(int $xp): array
 /** Verfügbare Avatar-Farbverläufe */
 function avatar_presets(): array
 {
-    // a1–a6 sind frei; c1–c11 sind Premium-Farben aus dem Shop. Die Prüfung
+    // a1–a6 sind frei; c1–c14 sind Premium-Farben aus dem Shop. Die Prüfung
     // auf Besitz erfolgt beim Speichern bzw. beim Kauf, nicht hier.
-    return ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10', 'c11'];
+    return ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10', 'c11', 'c12', 'c13', 'c14'];
 }
 
 /** Avatar-HTML: Farbverlauf-Kreis mit Initiale */

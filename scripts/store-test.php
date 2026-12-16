@@ -351,11 +351,29 @@ try {
     $globalStatic = array_filter($static, fn($i) => !store_is_game_cosmetic($i));
     $keys = array_keys($static);
     st_check('Katalogschlüssel sind eindeutig', count($keys) === count(array_unique($keys)));
-    st_check('Globaler Katalog enthält alle 6 Style-Slots', array_values(array_unique(array_column(
+    st_check('Globaler Katalog enthält alle 7 Style-Slots', array_values(array_unique(array_column(
         array_filter($globalStatic, fn($i) => $i['kind'] === 'cosmetic'),
         'slot'
-    ))) === ['avatar_color', 'avatar_frame', 'profile_theme', 'title', 'name_effect', 'showcase']);
-    $slots = ['avatar_color', 'avatar_frame', 'profile_theme', 'title', 'name_effect', 'showcase'];
+    ))) === ['avatar_color', 'avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'showcase']);
+    $slots = ['avatar_color', 'avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'showcase'];
+    $slotRegistry = store_profile_slots();
+    st_check('Slot-Registry führt sieben Profil-Slots in fester Reihenfolge',
+        array_keys($slotRegistry) === $slots
+        && $slotRegistry['profile_decor']['label'] === 'Profil-Deko'
+        && $slotRegistry['profile_decor']['shop_label'] === 'Profil-Deko');
+    st_check('Kontextlabel nutzt die Slot-Registry',
+        store_cosmetic_context_label(store_static_item('decor_bonsai')) === 'Profil-Deko'
+        && store_cosmetic_context_label(store_static_item('avatar_deepsea')) === 'Avatarfarbe');
+    $editorSlots = array_keys(array_filter($slotRegistry, static fn(array $slot): bool => !empty($slot['editor'])));
+    $rewardLabels = [];
+    foreach ($slotRegistry as $slotDef) {
+        $rewardLabels[(string)$slotDef['reward_type']] = (string)$slotDef['reward_label'];
+    }
+    st_check('Profil-Editor und Shop-Belohnungsarten kommen aus der Registry',
+        $editorSlots === ['avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect']
+        && ($rewardLabels['decor'] ?? '') === 'Profil-Deko'
+        && ($rewardLabels['effect'] ?? '') === 'Namenseffekt'
+        && ($rewardLabels['color'] ?? '') === 'Avatarfarbe');
     $slotOk = true;
     foreach ($globalStatic as $item) {
         if ($item['kind'] === 'cosmetic' && !in_array($item['slot'] ?? '', $slots, true)) $slotOk = false;
@@ -502,10 +520,10 @@ try {
     st_check('Login für den Set-Zustand',
         $setShopClient->login($setBuyer['username'], $setBuyer['password']), $setShopClient->error());
     $setStyleHtml = $setShopClient->request('GET', '/shop.php?tab=style')['body'];
-    st_check('Sechs Profil-Sets nutzen die kompakte Set-Leiste',
+    st_check('Neun Profil-Sets nutzen die kompakte Set-Leiste',
         str_contains($setStyleHtml, 'class="set-shelf"')
         && str_contains($setStyleHtml, 'data-set-step="1"')
-        && substr_count($setStyleHtml, 'shop-set-card') >= 6);
+        && substr_count($setStyleHtml, 'shop-set-card') >= 9);
     $copperCard = st_shop_card($setStyleHtml, 'set_copper', 'set-');
     st_check('Angelegtes Profil-Set zeigt „Angelegt“ statt des Anlege-Knopfs',
         $copperCard !== ''
@@ -561,6 +579,125 @@ try {
         if ($roseItem === null || empty($roseItem['set_only'])) $roseOnly = false;
     }
     st_check('Rosé-Teile sind als nur im Set markiert', $roseOnly);
+
+    // Hochstufige Sets mit Profil-Deko: alle Teile set_only, fünf Teile pro Set.
+    $highSets = [
+        'set_deepsea' => [
+            'name' => 'Tiefsee-Set', 'price' => 6500, 'value' => 7500, 'savings' => 1000, 'min_level' => 35,
+            'items' => ['avatar_deepsea', 'frame_deepsea', 'theme_deepsea', 'decor_deepsea', 'effect_deepsea'],
+            'decor' => 'decor_deepsea',
+        ],
+        'set_clockwork' => [
+            'name' => 'Uhrwerk-Set', 'price' => 8500, 'value' => 9500, 'savings' => 1000, 'min_level' => 40,
+            'items' => ['avatar_clockwork', 'frame_clockwork', 'theme_clockwork', 'decor_clockwork', 'effect_clockwork'],
+            'decor' => 'decor_clockwork',
+        ],
+        'set_fable' => [
+            'name' => 'Märchenwald-Set', 'price' => 11000, 'value' => 12200, 'savings' => 1200, 'min_level' => 50,
+            'items' => ['avatar_fable', 'frame_fable', 'theme_fable', 'decor_fable', 'effect_fable'],
+            'decor' => 'decor_fable',
+        ],
+    ];
+    foreach ($highSets as $highKey => $highExpected) {
+        $highSet = store_set_item($highKey);
+        st_check($highExpected['name'] . ' bündelt fünf exklusive Teile zum Setpreis',
+            $highSet !== null
+            && !empty($highSet['exclusive'])
+            && (string)$highSet['name'] === $highExpected['name']
+            && array_column($highSet['items'], 'key') === $highExpected['items']
+            && (int)$highSet['price'] === $highExpected['price']
+            && (int)$highSet['value'] === $highExpected['value']
+            && (int)$highSet['savings'] === $highExpected['savings']
+            && (int)$highSet['min_level'] === $highExpected['min_level']);
+        $partsOnly = true;
+        foreach ($highExpected['items'] as $highPartKey) {
+            $highPart = store_static_item($highPartKey);
+            if ($highPart === null || empty($highPart['set_only']) || (int)$highPart['min_level'] !== $highExpected['min_level']) {
+                $partsOnly = false;
+            }
+        }
+        st_check($highExpected['name'] . ': alle Teile sind nur im Set erhältlich', $partsOnly);
+    }
+
+    // Einzelteile ab hohem Level: Preise, Level, Slots und CSS-Klassen.
+    $highSingles = [
+        'frame_compass' => [2600, 32, 'avatar_frame', 'frame-compass'],
+        'frame_coral' => [3200, 38, 'avatar_frame', 'frame-coral'],
+        'frame_crystal' => [3800, 44, 'avatar_frame', 'frame-crystal'],
+        'theme_aurora' => [2800, 34, 'profile_theme', 'theme-aurora'],
+        'theme_lagoon' => [3200, 40, 'profile_theme', 'theme-lagoon'],
+        'theme_autumn' => [3800, 46, 'profile_theme', 'theme-autumn'],
+        'decor_bonsai' => [2600, 36, 'profile_decor', 'decor-bonsai'],
+        'decor_telescope' => [3200, 42, 'profile_decor', 'decor-telescope'],
+        'decor_gramophone' => [4000, 48, 'profile_decor', 'decor-gramophone'],
+        'effect_golddust' => [2500, 33, 'name_effect', 'name-effect-golddust'],
+        'effect_oil' => [2900, 39, 'name_effect', 'name-effect-oil'],
+        'effect_embers' => [3600, 47, 'name_effect', 'name-effect-embers'],
+    ];
+    $singlesOk = true;
+    foreach ($highSingles as $singleKey => $singleExpected) {
+        $single = store_static_item($singleKey);
+        if ($single === null
+            || (int)$single['price'] !== $singleExpected[0]
+            || (int)$single['min_level'] !== $singleExpected[1]
+            || (string)($single['slot'] ?? '') !== $singleExpected[2]
+            || (string)($single['css_class'] ?? '') !== $singleExpected[3]
+            || !empty($single['set_only'])) {
+            $singlesOk = false;
+        }
+    }
+    st_check('Zwölf neue Einzelteile haben Preis, Level, Slot und CSS-Klasse', $singlesOk);
+    $decorPreview = store_cosmetic_preview(store_static_item('decor_deepsea'));
+    st_check('Profil-Deko liefert eine dekorative Vorschau',
+        str_contains($decorPreview, 'decor-preview decor-deepsea')
+        && str_contains($decorPreview, 'aria-hidden="true"'));
+    st_check('Avatarfarben umfassen c12 bis c14',
+        in_array('c12', store_free_avatar_presets(), true) === false
+        && store_static_item('avatar_deepsea')['avatar_value'] === 'c12'
+        && store_static_item('avatar_clockwork')['avatar_value'] === 'c13'
+        && store_static_item('avatar_fable')['avatar_value'] === 'c14');
+
+    // Kauf des Tiefsee-Sets rüstet alle fünf Teile inklusive Deko aus.
+    $deepseaBuyer = st_user('deepseabuyer', 10000, 36);
+    $createdIds[] = $deepseaBuyer['id'];
+    $r = store_buy_set(st_fetch($deepseaBuyer['id']), 'set_deepsea');
+    st_check('Tiefsee-Set kostet 6.500 Punkte und schaltet fünf Teile frei',
+        !empty($r['ok']) && (int)($r['price'] ?? 0) === 6500
+        && st_spent($deepseaBuyer['id']) === 6500 && st_balance($deepseaBuyer['id']) === 3500
+        && count(store_owned($deepseaBuyer['id'], 'cosmetic')) === 5);
+    st_check('Tiefsee-Set rüstet auch die Profil-Deko aus',
+        (string)db_val('SELECT avatar FROM users WHERE id = ?', [$deepseaBuyer['id']]) === 'c12'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "avatar_frame"', [$deepseaBuyer['id']]) === 'frame_deepsea'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "profile_theme"', [$deepseaBuyer['id']]) === 'theme_deepsea'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "profile_decor"', [$deepseaBuyer['id']]) === 'decor_deepsea'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "name_effect"', [$deepseaBuyer['id']]) === 'effect_deepsea');
+    $deepseaClient = new StoreClient($baseUrl);
+    st_check('Login für den Tiefsee-Client',
+        $deepseaClient->login($deepseaBuyer['username'], $deepseaBuyer['password']), $deepseaClient->error());
+    $deepseaPreview = $deepseaClient->request('GET', '/profile.php?u=' . urlencode($deepseaBuyer['username']))['body'];
+    st_check('Profil zeigt Theme und Deko-Ebenen des Tiefsee-Sets',
+        str_contains($deepseaPreview, 'theme-deepsea')
+        && str_contains($deepseaPreview, 'profile-decor decor-deepsea')
+        && str_contains($deepseaPreview, 'pd-mid') && str_contains($deepseaPreview, 'pd-front')
+        && str_contains($deepseaPreview, 'aria-hidden="true"')
+        && str_contains($deepseaPreview, 'assets/css/cosmetics.css'));
+    $deepseaRemove = store_unequip_cosmetic(st_fetch($deepseaBuyer['id']), 'profile_decor');
+    st_check('Profil-Deko lässt sich über die Registry entfernen',
+        !empty($deepseaRemove['ok'])
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "profile_decor"', [$deepseaBuyer['id']]) === '');
+    $r = store_buy_entitlement(st_fetch($deepseaBuyer['id']), 'decor_bonsai');
+    st_check('Neue Profil-Deko ist einzeln kaufbar',
+        !empty($r['ok']) && user_owns($deepseaBuyer['id'], 'decor_bonsai') && st_spent($deepseaBuyer['id']) === 9100);
+    $r = store_buy_entitlement(st_fetch($deepseaBuyer['id']), 'decor_clockwork');
+    st_check('Uhrwerk-Deko lässt sich nicht einzeln kaufen',
+        empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'nur im Set')
+        && !user_owns($deepseaBuyer['id'], 'decor_clockwork'));
+    $shopStyleCheck = $deepseaClient->request('GET', '/shop.php?tab=style')['body'];
+    st_check('Shop zeigt Profil-Deko als eigene Gruppe und lädt Kosmetik-CSS',
+        str_contains($shopStyleCheck, 'assets/css/cosmetics.css')
+        && str_contains($shopStyleCheck, 'Profil-Deko')
+        && str_contains($shopStyleCheck, 'decor-preview decor-bonsai')
+        && str_contains($shopStyleCheck, 'set_deepsea'));
 
     // Rosen-Set (Blume): ab Level 30, nur komplett, mit Blüten-Dekor.
     $rosesSet = store_set_item('set_roses');
@@ -2213,6 +2350,14 @@ try {
         && str_contains($adminPage['body'], 'id="sets"')
         && str_contains($adminPage['body'], 'Kupfer-Set')
         && str_contains($adminPage['body'], 'Setpreis'));
+
+    st_check('Admin-Shop zeigt neue Sets und Profil-Deko aus der Registry',
+        str_contains($adminPage['body'], 'Profil-Deko')
+        && str_contains($adminPage['body'], 'Tiefsee-Set')
+        && str_contains($adminPage['body'], 'Uhrwerk-Set')
+        && str_contains($adminPage['body'], 'Märchenwald-Set')
+        && str_contains($adminPage['body'], 'decor_bonsai')
+        && str_contains($adminPage['body'], 'decor_deepsea'));
 
     $guestAdmin = new StoreClient($baseUrl);
     $guestAdminPage = $guestAdmin->request('GET', '/admin/store.php', null, false, false);

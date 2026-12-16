@@ -5,7 +5,7 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 36 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
+ * Der Lauf umfasst 38 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
  * die Quest-Rotation, Minesweeper, die Spiele-Einstellungen und die Replay-Tests
  * der Extra-Chancen, danach die Ablauftests:
  *
@@ -224,7 +224,9 @@ $tests = [
     ['Wörtle (Browser)',    'scripts/wordle-browser-test.php'],
     ['Spielzeit',           'scripts/playtime-test.php'],
     ['Shop-Fokus (Browser)', 'scripts/store-focus-browser-test.php'],
+    ['Profil-Kosmetik (Browser)', 'scripts/profile-cosmetics-browser-test.php'],
     ['Look-Kontrast',       'scripts/look-contrast-test.php'],
+    ['Kosmetik-Assets',     'scripts/cosmetics-assets-test.php'],
     ['Newsletter',          'scripts/newsletter-test.php'],
     ['Kronendoku',          'scripts/meowdoku-selftest.php'],
     ['Kronendoku-Belohnungen', 'scripts/meowdoku-reward-test.php'],

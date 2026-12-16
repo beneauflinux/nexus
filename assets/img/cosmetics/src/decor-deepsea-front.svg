@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
+  <defs>
+    <filter id="blur8"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="blur20"><feGaussianBlur stdDeviation="20"/></filter>
+    <filter id="blur3"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.72" numOctaves="3" seed="7" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .28 0"/>
+    </filter>
+    <radialGradient id="bub" cx=".35" cy=".3" r=".7"><stop stop-color="#fff" stop-opacity=".85"/><stop offset=".4" stop-color="#a5f3fc" stop-opacity=".22"/><stop offset="1" stop-color="#e0ffff" stop-opacity=".5"/></radialGradient>
+  </defs>
+  <g opacity=".9">
+        <circle cx="215" cy="235" r="14" fill="url(#bub)" stroke="#d8fffb" stroke-width="2.5"/><circle cx="258" cy="190" r="8" fill="url(#bub)" stroke="#d8fffb" stroke-width="2"/>
+        <circle cx="415" cy="290" r="18" fill="url(#bub)" stroke="#d8fffb" stroke-width="2.5"/><circle cx="445" cy="205" r="10" fill="url(#bub)" stroke="#d8fffb" stroke-width="2"/>
+        <circle cx="205" cy="330" r="9" fill="url(#bub)" stroke="#d8fffb" stroke-width="2"/><circle cx="390" cy="165" r="6" fill="url(#bub)" stroke="#d8fffb" stroke-width="2"/>
+        <circle cx="290" cy="170" r="5" fill="url(#bub)" stroke="#d8fffb" stroke-width="2"/>
+      </g>
+      <path d="M230 190 C250 160 300 150 330 170" fill="none" stroke="#fff" stroke-width="5" opacity=".55" stroke-linecap="round"/>
+  
+</svg>

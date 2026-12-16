@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
+  <defs>
+    <filter id="blur8"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="blur20"><feGaussianBlur stdDeviation="20"/></filter>
+    <filter id="blur3"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.72" numOctaves="3" seed="7" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .28 0"/>
+    </filter>
+    <linearGradient id="brass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fef3c7"/><stop offset=".4" stop-color="#f59e0b"/><stop offset=".75" stop-color="#b45309"/><stop offset="1" stop-color="#78350f"/></linearGradient>
+        <linearGradient id="tube" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#fde68a"/><stop offset=".5" stop-color="#d97706"/><stop offset="1" stop-color="#7c2d12"/></linearGradient>
+        <radialGradient id="lens" cx=".35" cy=".3" r=".7"><stop stop-color="#e0f2fe"/><stop offset=".45" stop-color="#38bdf8"/><stop offset="1" stop-color="#0c4a6e"/></radialGradient>
+  </defs>
+  <ellipse cx="320" cy="565" rx="190" ry="30" fill="#000" opacity=".3" filter="url(#blur8)"/>
+        <path d="M320 350 L200 548 M320 350 L440 548 M320 350 L320 560" stroke="#78350f" stroke-width="14" stroke-linecap="round"/>
+        <path d="M320 350 L285 548 M320 350 L365 548" stroke="#b45309" stroke-width="8" stroke-linecap="round"/>
+        <circle cx="320" cy="350" r="34" fill="url(#brass)" stroke="#451a03" stroke-width="6"/>
+        <g transform="rotate(-28 320 300)">
+          <rect x="150" y="252" width="280" height="82" rx="34" fill="url(#tube)" stroke="#451a03" stroke-width="7"/>
+          <rect x="132" y="238" width="52" height="110" rx="16" fill="url(#brass)" stroke="#451a03" stroke-width="6"/>
+          <rect x="392" y="262" width="42" height="62" rx="12" fill="#7c2d12" stroke="#451a03" stroke-width="5"/>
+          <rect x="245" y="240" width="34" height="104" rx="8" fill="#92400e" stroke="#451a03" stroke-width="4"/>
+          <circle cx="138" cy="293" r="38" fill="url(#lens)" stroke="#451a03" stroke-width="6"/>
+          <circle cx="126" cy="282" r="10" fill="#fff" opacity=".65"/>
+        </g>
+        <circle cx="320" cy="350" r="14" fill="#fbbf24" stroke="#451a03" stroke-width="4"/>
+  
+</svg>

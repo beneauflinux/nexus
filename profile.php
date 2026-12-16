@@ -373,9 +373,10 @@ if ($adminCanManage && $inventorySnapshot !== null) {
 // Kosmetik einmal bestimmen: Das Profil-Theme gilt für die ganze Seite.
 $themeClass = store_cosmetic_class((string)($profile['cosmetics']['profile_theme'] ?? ''));
 $nameEffect = store_cosmetic_class((string)($profile['cosmetics']['name_effect'] ?? ''));
+$decorClass = store_cosmetic_class((string)($profile['cosmetics']['profile_decor'] ?? ''));
 $profileTitle = store_title_text((string)($profile['cosmetics']['title'] ?? ''));
 
-$profileClasses = trim('profile-view ' . ($themeClass !== '' ? 'has-theme ' . $themeClass : ''));
+$profileClasses = trim('profile-view ' . ($themeClass !== '' ? 'has-theme ' . $themeClass : '') . ($decorClass !== '' ? ' has-decor' : ''));
 
 // Editor-Meldungen erscheinen im offenen Editor, sonst oben auf der Seite.
 $alerts = '';
@@ -384,6 +385,7 @@ if ($error) $alerts .= '<div class="alert alert-error">' . icon('alert', 15) . '
 
 page_header([
     'title' => e($profile['username']) . ' – Profil | ' . APP_NAME,
+    'css'   => ['assets/css/cosmetics.css'],
     'nav'   => 'profile',
     'js'    => array_values(array_filter([
         'assets/js/versus-picker.js',
@@ -400,6 +402,13 @@ page_header([
 
         <!-- Profil-Kopf -->
         <div class="card profile-card mb-3">
+            <?php if ($decorClass !== ''): ?>
+            <div class="profile-decor <?= e($decorClass) ?>" aria-hidden="true">
+                <span class="pd-layer pd-scrim"></span>
+                <span class="pd-layer pd-mid"></span>
+                <span class="pd-layer pd-front"></span>
+            </div>
+            <?php endif; ?>
             <div class="profile-head">
                 <?= avatar_html($profile, 88) ?>
                 <div class="ph-info">
@@ -1076,12 +1085,16 @@ page_header([
             foreach ($ownedBySlot['avatar_color'] ?? [] as $avatarItem) {
                 $avatarNames[(string)($avatarItem['avatar_value'] ?? '')] = (string)$avatarItem['name'];
             }
-            $peSections = [
-                'avatar_frame'  => ['title' => 'Avatar-Rahmen', 'icon' => 'user', 'empty' => 'Kein Rahmen'],
-                'profile_theme' => ['title' => 'Profil-Theme', 'icon' => 'grid', 'empty' => 'Standard'],
-                'title'         => ['title' => 'Titel', 'icon' => 'spark', 'empty' => 'Kein Titel'],
-                'name_effect'   => ['title' => 'Nameneffekt', 'icon' => 'bolt', 'empty' => 'Kein Effekt'],
-            ];
+            $slotDefs = store_profile_slots();
+            $peSections = [];
+            foreach ($slotDefs as $peSlot => $peDef) {
+                if (empty($peDef['editor'])) continue;
+                $peSections[$peSlot] = [
+                    'title' => (string)$peDef['label'],
+                    'icon'  => (string)$peDef['icon'],
+                    'empty' => (string)$peDef['empty'],
+                ];
+            }
             $ownsShowcase = isset($ownedKeys['showcase_pin']);
             $hasOwnedExtras = $ownsShowcase || $showcaseEquipped || $ownedBySlot !== [];
         ?>

@@ -276,6 +276,16 @@ try {
         'Auswahlfeld kennzeichnet nicht im Verkauf befindliche Artikel');
     inv_ok(preg_match('~<option value="avatar_rose"[^>]*>[^<]*\(nur im Set\)</option>~u', $adminProfile['body']) === 1,
         'Auswahlfeld kennzeichnet nur im Set enthaltene Artikel');
+    inv_ok(preg_match('~<option value="decor_bonsai"[^>]*>[^<]*Profil-Deko[^<]*</option>~u', $adminProfile['body']) === 1
+        && preg_match('~<option value="decor_deepsea"[^>]*>[^<]*Profil-Deko[^<]*\(nur im Set\)</option>~u', $adminProfile['body']) === 1,
+        'Auswahlfeld führt Profil-Deko und kennzeichnet Set-Deko');
+    inv_ok(store_cosmetic_context_label(store_static_item('decor_gramophone')) === 'Profil-Deko'
+        && store_cosmetic_context_label(store_static_item('theme_fable')) === 'Profil-Theme',
+        'Kontextlabels für Profil-Deko und Theme kommen aus der Registry');
+    $decorSnapshot = store_inventory_snapshot($targetId);
+    inv_ok(($decorSnapshot['groups'][0]['title'] ?? '') === 'Profil & Extras'
+        && array_key_exists('decor_bonsai', store_static_catalog()),
+        'Profil-Deko gehört zur Profil-Gruppe im Inventar');
     inv_ok(str_contains($adminProfile['body'], 'id="inventory-add-search"')
         && str_contains($adminProfile['body'], 'aria-controls="inventory-add-item"'),
         'Admin-Auswahl hat ein Suchfeld');

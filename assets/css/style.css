@@ -579,6 +579,9 @@ select.input { cursor: pointer; }
 .avatar.c9 { background: linear-gradient(135deg, #bae6fd 0%, #38bdf8 55%, #0369a1 100%); color: #041b2b; }
 .avatar.c10 { background: linear-gradient(135deg, #bbf7d0 0%, #34d399 55%, #059669 100%); color: #04211a; }
 .avatar.c11 { background: linear-gradient(135deg, #be123c 0%, #9f1239 55%, #701a33 100%); color: #fff1f2; }
+.avatar.c12 { background: linear-gradient(135deg, #0e7490 0%, #155e75 55%, #083344 100%); color: #ecfeff; }
+.avatar.c13 { background: linear-gradient(135deg, #b45309 0%, #92400e 55%, #451a03 100%); color: #fef3c7; }
+.avatar.c14 { background: linear-gradient(135deg, #166534 0%, #14532d 55%, #052e16 100%); color: #ecfdf5; }
 
 .avatar.frame-bronze { box-shadow: 0 0 0 2px #b7794b, inset 0 0 0 1px rgba(255,255,255,.18); }
 /* Kupfer-Rahmen: polierter Ring mit dunkler Patina, warmen Lichtkanten und
@@ -707,6 +710,209 @@ select.input { cursor: pointer; }
 }
 .avatar.frame-stack-boss::before {
   background: repeating-conic-gradient(from 0deg, #fbbf24 0deg 8deg, #78350f 8deg 12deg, rgba(251, 191, 36, .12) 12deg 24deg);
+}
+
+/* Hochstufige 3D-Rahmen. Die Ringe und Ornamente skalieren in em, damit sie
+   in Navbar, Profil und Rangliste gleich wirken. */
+.avatar.frame-compass {
+  position: relative;
+  isolation: isolate;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 245, 214, .65),
+    0 0 0 2px #78350f,
+    0 0 0 4px #f59e0b,
+    0 0 0 6px #b45309,
+    0 3px 12px rgba(0, 0, 0, .45);
+}
+.avatar.frame-compass::before {
+  content: "";
+  position: absolute;
+  inset: -18%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(from 0deg,
+    #78350f 0deg 18deg, #fde68a 18deg 24deg, #78350f 24deg 72deg, #fde68a 72deg 78deg,
+    #78350f 78deg 162deg, #fde68a 162deg 168deg, #78350f 168deg 252deg, #fde68a 252deg 258deg,
+    #78350f 258deg 342deg, #fde68a 342deg 348deg, #78350f 348deg 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - .16em), #000 calc(100% - .15em));
+  mask: radial-gradient(farthest-side, transparent calc(100% - .16em), #000 calc(100% - .15em));
+  opacity: .95;
+}
+.avatar.frame-compass::after {
+  content: "";
+  position: absolute;
+  top: -.14em;
+  right: -.14em;
+  width: .5em;
+  height: .5em;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle at 34% 30%, #fff7d6 0 16%, #f59e0b 17% 54%, #78350f 55% 100%);
+  box-shadow: 0 0 0 .07em #451a03, 0 .08em .22em rgba(0, 0, 0, .55);
+}
+.avatar.frame-coral {
+  position: relative;
+  isolation: isolate;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 241, 242, .7),
+    0 0 0 2px #7f1d1d,
+    0 0 0 4px #fb7185,
+    0 0 0 6px #fda4af,
+    0 0 14px rgba(251, 113, 133, .35);
+}
+.avatar.frame-coral::before {
+  content: "";
+  position: absolute;
+  inset: -17%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: repeating-conic-gradient(from 8deg, rgba(255, 241, 242, .95) 0deg 7deg, transparent 7deg 28deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - .17em), #000 calc(100% - .16em));
+  mask: radial-gradient(farthest-side, transparent calc(100% - .17em), #000 calc(100% - .16em));
+}
+.avatar.frame-coral::after {
+  content: "";
+  position: absolute;
+  right: -.34em;
+  bottom: -.28em;
+  width: .56em;
+  height: .56em;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 26% 72%, #fb7185 0 22%, transparent 23%),
+    radial-gradient(circle at 58% 48%, #fda4af 0 20%, transparent 21%),
+    radial-gradient(circle at 82% 24%, #fff1f2 0 14%, transparent 15%);
+  filter: drop-shadow(0 .05em .1em rgba(0, 0, 0, .5));
+}
+.avatar.frame-crystal {
+  position: relative;
+  isolation: isolate;
+  box-shadow:
+    inset 0 0 0 1px rgba(240, 249, 255, .75),
+    0 0 0 2px #1e3a8a,
+    0 0 0 4px #7dd3fc,
+    0 0 0 6px #c4b5fd,
+    0 0 16px rgba(125, 211, 252, .38);
+}
+.avatar.frame-crystal::before {
+  content: "";
+  position: absolute;
+  inset: -16%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(from 18deg, #e0f2fe, #38bdf8, #c4b5fd, #f0abfc, #bae6fd, #38bdf8, #e0f2fe);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - .14em), #000 calc(100% - .13em));
+  mask: radial-gradient(farthest-side, transparent calc(100% - .14em), #000 calc(100% - .13em));
+  opacity: .92;
+}
+.avatar.frame-crystal::after {
+  content: "";
+  position: absolute;
+  top: -.2em;
+  right: -.16em;
+  width: .38em;
+  height: .38em;
+  transform: rotate(45deg);
+  pointer-events: none;
+  background: linear-gradient(135deg, #f0f9ff, #7dd3fc 48%, #c4b5fd);
+  box-shadow: 0 0 0 .05em #1e3a8a, 0 0 .2em rgba(125, 211, 252, .7);
+}
+.avatar.frame-deepsea {
+  position: relative;
+  isolation: isolate;
+  box-shadow:
+    inset 0 0 0 1px rgba(236, 254, 255, .7),
+    0 0 0 2px #164e63,
+    0 0 0 4px #67e8f9,
+    0 0 0 6px #0e7490,
+    0 0 16px rgba(103, 232, 249, .36);
+}
+.avatar.frame-deepsea::before {
+  content: "";
+  position: absolute;
+  inset: -18%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: repeating-conic-gradient(from 4deg, rgba(224, 255, 251, .98) 0deg 6deg, transparent 6deg 26deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - .18em), #000 calc(100% - .17em));
+  mask: radial-gradient(farthest-side, transparent calc(100% - .18em), #000 calc(100% - .17em));
+}
+.avatar.frame-deepsea::after {
+  content: "";
+  position: absolute;
+  top: -.12em;
+  right: -.1em;
+  width: .48em;
+  height: .48em;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle at 32% 28%, #fff 0 18%, rgba(186, 247, 255, .55) 22% 46%, rgba(103, 232, 249, .28) 52% 70%, transparent 76%);
+  box-shadow: inset 0 0 0 .04em #e0fffb, 0 .04em .18em rgba(0, 0, 0, .45);
+}
+.avatar.frame-clockwork {
+  position: relative;
+  isolation: isolate;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 247, 214, .65),
+    0 0 0 2px #451a03,
+    0 0 0 4px #d97706,
+    0 0 0 6px #78350f,
+    0 3px 14px rgba(180, 83, 9, .4);
+}
+.avatar.frame-clockwork::before {
+  content: "";
+  position: absolute;
+  inset: -17%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, #f59e0b 0deg 9deg, #78350f 9deg 18deg, transparent 18deg 30deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - .16em), #000 calc(100% - .15em));
+  mask: radial-gradient(farthest-side, transparent calc(100% - .16em), #000 calc(100% - .15em));
+}
+.avatar.frame-clockwork::after {
+  content: "";
+  position: absolute;
+  top: -.16em;
+  left: -.14em;
+  width: .44em;
+  height: .44em;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle at 36% 30%, #fff7d6 0 18%, #fbbf24 19% 58%, #92400e 59% 100%);
+  box-shadow: 0 0 0 .06em #451a03, 0 .06em .16em rgba(0, 0, 0, .5);
+}
+.avatar.frame-fable {
+  position: relative;
+  isolation: isolate;
+  box-shadow:
+    inset 0 0 0 1px rgba(236, 253, 245, .65),
+    0 0 0 2px #14532d,
+    0 0 0 4px #34d399,
+    0 0 0 6px #166534,
+    0 0 16px rgba(253, 224, 71, .3);
+}
+.avatar.frame-fable::before {
+  content: "";
+  position: absolute;
+  inset: -18%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: repeating-conic-gradient(from 12deg, rgba(253, 224, 71, .95) 0deg 5deg, transparent 5deg 30deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - .18em), #000 calc(100% - .17em));
+  mask: radial-gradient(farthest-side, transparent calc(100% - .18em), #000 calc(100% - .17em));
+}
+.avatar.frame-fable::after {
+  content: "";
+  position: absolute;
+  right: -.26em;
+  bottom: -.22em;
+  width: .54em;
+  height: .54em;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 34% 62%, #fb7185 0 26%, transparent 27%),
+    radial-gradient(circle at 66% 30%, #fde047 0 14%, transparent 15%);
+  filter: drop-shadow(0 .05em .12em rgba(0, 0, 0, .55));
 }
 
 .online-dot {

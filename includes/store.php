@@ -29,6 +29,28 @@ function store_free_avatar_presets(): array
 }
 
 /**
+ * Zentrale Liste der globalen Profil-Slots.
+ *
+ * Quelle für Shop-Gruppen, Profil-Editor, Inventar, Kontextlabels und die
+ * Liste der ausrüstbaren Slots in store_unequip_cosmetic(). Ein neuer Slot
+ * braucht dadurch nur hier und in der Darstellung ergänzt zu werden.
+ *
+ * @return array<string,array{label:string,shop_label:string,icon:string,empty:string,editor:bool,reward_type:string,reward_label:string}>
+ */
+function store_profile_slots(): array
+{
+    return [
+        'avatar_color'  => ['label' => 'Avatarfarbe', 'shop_label' => 'Avatar-Farben', 'icon' => 'user', 'empty' => 'Standard', 'editor' => false, 'reward_type' => 'color', 'reward_label' => 'Avatarfarbe'],
+        'avatar_frame'  => ['label' => 'Avatar-Rahmen', 'shop_label' => 'Avatar-Rahmen', 'icon' => 'user', 'empty' => 'Kein Rahmen', 'editor' => true, 'reward_type' => 'frame', 'reward_label' => 'Rahmen'],
+        'profile_theme' => ['label' => 'Profil-Theme', 'shop_label' => 'Profil-Themes', 'icon' => 'grid', 'empty' => 'Standard', 'editor' => true, 'reward_type' => 'theme', 'reward_label' => 'Profil-Theme'],
+        'profile_decor' => ['label' => 'Profil-Deko', 'shop_label' => 'Profil-Deko', 'icon' => 'spark', 'empty' => 'Keine Deko', 'editor' => true, 'reward_type' => 'decor', 'reward_label' => 'Profil-Deko'],
+        'title'         => ['label' => 'Titel', 'shop_label' => 'Titel', 'icon' => 'spark', 'empty' => 'Kein Titel', 'editor' => true, 'reward_type' => 'title', 'reward_label' => 'Titel'],
+        'name_effect'   => ['label' => 'Nameneffekt', 'shop_label' => 'Nameneffekte', 'icon' => 'bolt', 'empty' => 'Kein Effekt', 'editor' => true, 'reward_type' => 'effect', 'reward_label' => 'Namenseffekt'],
+        'showcase'      => ['label' => 'Lieblingsspiel-Pin', 'shop_label' => 'Schaufenster', 'icon' => 'target', 'empty' => 'Kein Pin', 'editor' => false, 'reward_type' => 'showcase', 'reward_label' => 'Schaufenster'],
+    ];
+}
+
+/**
  * Kosmetische Katalogartikel.
  *
  * avatar_value ist der Wert, der aus Kompatibilitätsgründen in users.avatar
@@ -113,6 +135,25 @@ function store_global_cosmetic_catalog(): array
             'price' => 450, 'min_level' => 9, 'avatar_value' => 'c10',
             'css_class' => 'c10', 'icon' => '🌿',
         ],
+        // Hochstufige Set-Avatarfarben (nur komplett im jeweiligen Set).
+        'avatar_deepsea' => [
+            'key' => 'avatar_deepsea', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
+            'name' => 'Abgrundblau', 'description' => 'Tiefes Ozeanblau mit hellem Schaumrand. Nur im Tiefsee-Set.',
+            'price' => 1200, 'min_level' => 35, 'avatar_value' => 'c12',
+            'css_class' => 'c12', 'icon' => '🌊', 'set_only' => true,
+        ],
+        'avatar_clockwork' => [
+            'key' => 'avatar_clockwork', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
+            'name' => 'Messingglut', 'description' => 'Warmer Messington mit dunkler Patina. Nur im Uhrwerk-Set.',
+            'price' => 1500, 'min_level' => 40, 'avatar_value' => 'c13',
+            'css_class' => 'c13', 'icon' => '⚙️', 'set_only' => true,
+        ],
+        'avatar_fable' => [
+            'key' => 'avatar_fable', 'kind' => 'cosmetic', 'slot' => 'avatar_color',
+            'name' => 'Waldnebel', 'description' => 'Tiefes Moosgrün mit nebliger Lichtkante. Nur im Märchenwald-Set.',
+            'price' => 1800, 'min_level' => 50, 'avatar_value' => 'c14',
+            'css_class' => 'c14', 'icon' => '🍄', 'set_only' => true,
+        ],
 
         // ---------------------------------------------------- Avatar-Rahmen
         'frame_bronze' => [
@@ -167,6 +208,37 @@ function store_global_cosmetic_catalog(): array
             'name' => 'Glut-Rahmen', 'description' => 'Warme Ringe aus Rot und Orange.',
             'price' => 950, 'min_level' => 16, 'css_class' => 'frame-ember', 'icon' => '🔥',
         ],
+        // 3D-Rahmen für hohe Level (einzeln und als Set-Teil).
+        'frame_compass' => [
+            'key' => 'frame_compass', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Kompass-Rahmen', 'description' => 'Messingring mit erhabener Rose und schwebender Nadel.',
+            'price' => 2600, 'min_level' => 32, 'css_class' => 'frame-compass', 'icon' => '🧭',
+        ],
+        'frame_coral' => [
+            'key' => 'frame_coral', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Korallen-Rahmen', 'description' => 'Perlengeriebter Ring mit Korallenästen und Glanzpunkten.',
+            'price' => 3200, 'min_level' => 38, 'css_class' => 'frame-coral', 'icon' => '🪸',
+        ],
+        'frame_crystal' => [
+            'key' => 'frame_crystal', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Kristall-Rahmen', 'description' => 'Facettierter Ring mit prismatischen Lichtkanten.',
+            'price' => 3800, 'min_level' => 44, 'css_class' => 'frame-crystal', 'icon' => '💎',
+        ],
+        'frame_deepsea' => [
+            'key' => 'frame_deepsea', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Perlen-Rahmen', 'description' => 'Perlmuttring mit schwebenden Blasen. Nur im Tiefsee-Set.',
+            'price' => 1800, 'min_level' => 35, 'css_class' => 'frame-deepsea', 'icon' => '🐚', 'set_only' => true,
+        ],
+        'frame_clockwork' => [
+            'key' => 'frame_clockwork', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Zahnrad-Rahmen', 'description' => 'Messingkranz mit tiefem Zahnrad und Glanzkante. Nur im Uhrwerk-Set.',
+            'price' => 2400, 'min_level' => 40, 'css_class' => 'frame-clockwork', 'icon' => '⚙️', 'set_only' => true,
+        ],
+        'frame_fable' => [
+            'key' => 'frame_fable', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
+            'name' => 'Ranken-Rahmen', 'description' => 'Gewundener Blattkranz mit leuchtenden Punkten. Nur im Märchenwald-Set.',
+            'price' => 3000, 'min_level' => 50, 'css_class' => 'frame-fable', 'icon' => '🍄', 'set_only' => true,
+        ],
 
         // ---------------------------------------------------- Profil-Themes
         'theme_midnight' => [
@@ -220,6 +292,69 @@ function store_global_cosmetic_catalog(): array
             'key' => 'theme_ember', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
             'name' => 'Glut', 'description' => 'Warme Rottöne wie glühende Kohle.',
             'price' => 750, 'min_level' => 13, 'css_class' => 'theme-ember', 'icon' => '🔥',
+        ],
+        // Gemalte Hochlevel-Themes (Bildflächen mit 3D-Ebenen im Profilkopf).
+        'theme_deepsea' => [
+            'key' => 'theme_deepsea', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Tiefsee', 'description' => 'Gemalte Unterwasserwelt mit Lichtstrahlen und Korallen. Nur im Tiefsee-Set.',
+            'price' => 1700, 'min_level' => 35, 'css_class' => 'theme-deepsea', 'icon' => '🌊', 'set_only' => true,
+        ],
+        'theme_clockwork' => [
+            'key' => 'theme_clockwork', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Uhrwerk', 'description' => 'Gemalte Werkstatt mit Messing, Blaupause und warmem Lampenlicht. Nur im Uhrwerk-Set.',
+            'price' => 2100, 'min_level' => 40, 'css_class' => 'theme-clockwork', 'icon' => '⚙️', 'set_only' => true,
+        ],
+        'theme_fable' => [
+            'key' => 'theme_fable', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Märchenwald', 'description' => 'Gemalter Abendwald mit leuchtenden Pilzen und Glühpunkten. Nur im Märchenwald-Set.',
+            'price' => 2800, 'min_level' => 50, 'css_class' => 'theme-fable', 'icon' => '🍄', 'set_only' => true,
+        ],
+        'theme_aurora' => [
+            'key' => 'theme_aurora', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Nordlicht', 'description' => 'Gemalter Nachthimmel mit tanzenden Polarlichtern über verschneiten Tannen.',
+            'price' => 2800, 'min_level' => 34, 'css_class' => 'theme-aurora', 'icon' => '🌌',
+        ],
+        'theme_lagoon' => [
+            'key' => 'theme_lagoon', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Lagune', 'description' => 'Gemalte Bucht mit türkisem Wasser, Palmen und warmem Abendlicht.',
+            'price' => 3200, 'min_level' => 40, 'css_class' => 'theme-lagoon', 'icon' => '🏝️',
+        ],
+        'theme_autumn' => [
+            'key' => 'theme_autumn', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Herbstwald', 'description' => 'Gemalter Wald in Gold, Orange und Rot mit weichen Lichtstrahlen.',
+            'price' => 3800, 'min_level' => 46, 'css_class' => 'theme-autumn', 'icon' => '🍂',
+        ],
+
+        // ---------------------------------------------------- Profil-Deko (3D-Ebene)
+        'decor_deepsea' => [
+            'key' => 'decor_deepsea', 'kind' => 'cosmetic', 'slot' => 'profile_decor',
+            'name' => 'Aquarium-Kuppel', 'description' => 'Schwebende Glaskuppel mit Korallen, Fischen und Blasen vor dem Profilkopf. Nur im Tiefsee-Set.',
+            'price' => 1600, 'min_level' => 35, 'css_class' => 'decor-deepsea', 'icon' => '🫧', 'set_only' => true,
+        ],
+        'decor_clockwork' => [
+            'key' => 'decor_clockwork', 'kind' => 'cosmetic', 'slot' => 'profile_decor',
+            'name' => 'Uhrwerk', 'description' => 'Langsam drehende Messingzahnräder mit warmem Glanz vor dem Profilkopf. Nur im Uhrwerk-Set.',
+            'price' => 2100, 'min_level' => 40, 'css_class' => 'decor-clockwork', 'icon' => '⚙️', 'set_only' => true,
+        ],
+        'decor_fable' => [
+            'key' => 'decor_fable', 'kind' => 'cosmetic', 'slot' => 'profile_decor',
+            'name' => 'Leuchtpilze', 'description' => 'Leuchtende Pilze mit Glühpunkten und Ranken vor dem Profilkopf. Nur im Märchenwald-Set.',
+            'price' => 2800, 'min_level' => 50, 'css_class' => 'decor-fable', 'icon' => '🍄', 'set_only' => true,
+        ],
+        'decor_bonsai' => [
+            'key' => 'decor_bonsai', 'kind' => 'cosmetic', 'slot' => 'profile_decor',
+            'name' => 'Bonsai', 'description' => 'Gemalter Bonsai im Keramiktopf mit fallenden Blättern.',
+            'price' => 2600, 'min_level' => 36, 'css_class' => 'decor-bonsai', 'icon' => '🌳',
+        ],
+        'decor_telescope' => [
+            'key' => 'decor_telescope', 'kind' => 'cosmetic', 'slot' => 'profile_decor',
+            'name' => 'Teleskop', 'description' => 'Messingteleskop auf Stativ mit Sternenstaub und Lichtkegel.',
+            'price' => 3200, 'min_level' => 42, 'css_class' => 'decor-telescope', 'icon' => '🔭',
+        ],
+        'decor_gramophone' => [
+            'key' => 'decor_gramophone', 'kind' => 'cosmetic', 'slot' => 'profile_decor',
+            'name' => 'Schallplattenspieler', 'description' => 'Antikes Grammophon mit Messingtrichter und schwebenden Noten.',
+            'price' => 4000, 'min_level' => 48, 'css_class' => 'decor-gramophone', 'icon' => '🎶',
         ],
 
         // ---------------------------------------------------- Titel
@@ -342,6 +477,37 @@ function store_global_cosmetic_catalog(): array
             'name' => 'Glutschrift', 'description' => 'Orange und Rot glühen um deinen Namen.',
             'price' => 1200, 'min_level' => 20, 'css_class' => 'name-effect-ember', 'icon' => '🔥',
         ],
+        // Hochstufige Namenseffekte (einzeln und als Set-Teil).
+        'effect_deepsea' => [
+            'key' => 'effect_deepsea', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Meeresleuchten', 'description' => 'Türkiser Verlauf mit weichem Leuchten. Nur im Tiefsee-Set.',
+            'price' => 1200, 'min_level' => 35, 'css_class' => 'name-effect-deepsea', 'icon' => '🌊', 'set_only' => true,
+        ],
+        'effect_clockwork' => [
+            'key' => 'effect_clockwork', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Messingglanz', 'description' => 'Warmer Goldverlauf mit Messingschatten. Nur im Uhrwerk-Set.',
+            'price' => 1400, 'min_level' => 40, 'css_class' => 'name-effect-clockwork', 'icon' => '⚙️', 'set_only' => true,
+        ],
+        'effect_fable' => [
+            'key' => 'effect_fable', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Feenlicht', 'description' => 'Heller Grün-Gold-Verlauf mit weichem Glühen. Nur im Märchenwald-Set.',
+            'price' => 1800, 'min_level' => 50, 'css_class' => 'name-effect-fable', 'icon' => '✨', 'set_only' => true,
+        ],
+        'effect_golddust' => [
+            'key' => 'effect_golddust', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Goldstaub', 'description' => 'Funkelnder Goldverlauf mit feinen Lichtpunkten.',
+            'price' => 2500, 'min_level' => 33, 'css_class' => 'name-effect-golddust', 'icon' => '✨',
+        ],
+        'effect_oil' => [
+            'key' => 'effect_oil', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Ölglanz', 'description' => 'Perlmuttartiger Verlauf aus Mint, Blau, Violett und Rose.',
+            'price' => 2900, 'min_level' => 39, 'css_class' => 'name-effect-oil', 'icon' => '🌈',
+        ],
+        'effect_embers' => [
+            'key' => 'effect_embers', 'kind' => 'cosmetic', 'slot' => 'name_effect',
+            'name' => 'Glutfunken', 'description' => 'Glühender Orange-Rot-Verlauf mit warmem Schein.',
+            'price' => 3600, 'min_level' => 47, 'css_class' => 'name-effect-embers', 'icon' => '🔥',
+        ],
 
         // ---------------------------------------------------- Schaufenster
         'showcase_pin' => [
@@ -426,6 +592,32 @@ function store_global_set_catalog(): array
             'discount' => 490,
             'items' => ['avatar_ember', 'frame_ember', 'theme_ember', 'effect_ember'],
             'icon' => '🔥',
+        ],
+        // Hochstufige Sets mit fünf Teilen inklusive Profil-Deko. Alle Teile
+        // sind set_only und damit nur komplett erhältlich.
+        'set_deepsea' => [
+            'key' => 'set_deepsea', 'kind' => 'set',
+            'name' => 'Tiefsee-Set',
+            'description' => 'Fünf Teile für tiefes Wasser: Avatar, Perlen-Rahmen, gemaltes Tiefsee-Theme, Aquarium-Kuppel und Meeresleuchten. Die Teile gibt es nur im Set.',
+            'discount' => 1000,
+            'items' => ['avatar_deepsea', 'frame_deepsea', 'theme_deepsea', 'decor_deepsea', 'effect_deepsea'],
+            'icon' => '🌊',
+        ],
+        'set_clockwork' => [
+            'key' => 'set_clockwork', 'kind' => 'set',
+            'name' => 'Uhrwerk-Set',
+            'description' => 'Fünf Teile aus Messing: Avatar, Zahnrad-Rahmen, gemaltes Uhrwerk-Theme, drehende Zahnräder und Messingglanz. Die Teile gibt es nur im Set.',
+            'discount' => 1000,
+            'items' => ['avatar_clockwork', 'frame_clockwork', 'theme_clockwork', 'decor_clockwork', 'effect_clockwork'],
+            'icon' => '⚙️',
+        ],
+        'set_fable' => [
+            'key' => 'set_fable', 'kind' => 'set',
+            'name' => 'Märchenwald-Set',
+            'description' => 'Fünf Teile aus dem Abendwald: Avatar, Ranken-Rahmen, gemaltes Märchenwald-Theme, Leuchtpilze und Feenlicht. Die Teile gibt es nur im Set.',
+            'discount' => 1200,
+            'items' => ['avatar_fable', 'frame_fable', 'theme_fable', 'decor_fable', 'effect_fable'],
+            'icon' => '🍄',
         ],
     ];
 }
@@ -822,7 +1014,10 @@ function store_cosmetic_preview(array $item): string
         return '<span class="avatar a1 ' . e((string)($item['css_class'] ?? '')) . ' shop-avatar-preview">N</span>';
     }
     if ($slot === 'profile_theme') {
-        return '<span class="theme-preview ' . e((string)($item['css_class'] ?? '')) . '">Aa</span>';
+        return '<span class="theme-preview ' . e((string)($item['css_class'] ?? '')) . '"><span class="theme-preview-label">Aa</span></span>';
+    }
+    if ($slot === 'profile_decor') {
+        return '<span class="decor-preview ' . e((string)($item['css_class'] ?? '')) . '" aria-hidden="true"><span class="decor-preview-art"></span></span>';
     }
     if ($slot === 'name_effect') {
         return '<span class="shop-name-preview ' . e((string)($item['css_class'] ?? '')) . '">Nexus</span>';
@@ -1048,15 +1243,9 @@ function store_cosmetic_context_label(array $item): string
         return $gameName . ' · ' . $slotName;
     }
 
-    $labels = [
-        'avatar_color'  => 'Avatarfarbe',
-        'avatar_frame'  => 'Avatar-Rahmen',
-        'profile_theme' => 'Profil-Theme',
-        'name_effect'   => 'Nameneffekt',
-        'title'         => 'Titel',
-        'showcase'      => 'Lieblingsspiel-Pin',
-    ];
-    return $labels[$slot] ?? ($slot !== '' ? $slot : 'Kosmetik');
+    $slots = store_profile_slots();
+    if (isset($slots[$slot])) return $slots[$slot]['label'];
+    return $slot !== '' ? $slot : 'Kosmetik';
 }
 
 /**
@@ -1120,14 +1309,10 @@ function store_inventory_snapshot(int $userId): array
     $equipped = store_equipped($userId);
     $catalog = store_cosmetic_catalog();
     $gameDefs = game_cosmetic_games();
-    $profileSlots = [
-        'avatar_color'  => 'Avatarfarbe',
-        'avatar_frame'  => 'Avatar-Rahmen',
-        'profile_theme' => 'Profil-Theme',
-        'name_effect'   => 'Nameneffekt',
-        'title'         => 'Titel',
-        'showcase'      => 'Lieblingsspiel-Pin',
-    ];
+    $profileSlots = array_map(
+        static fn(array $slot): string => (string)$slot['label'],
+        store_profile_slots()
+    );
     $profileOrder = array_flip(array_keys($profileSlots));
     $profileItems = [];
     $gameItems = [];
@@ -2033,7 +2218,7 @@ function store_equip_cosmetic(array $user, string $itemKey): array
 /** Einen Kosmetik-Slot leeren. */
 function store_unequip_cosmetic(array $user, string $slot): array
 {
-    $valid = ['avatar_color', 'avatar_frame', 'profile_theme', 'title', 'name_effect', 'showcase'];
+    $valid = array_keys(store_profile_slots());
     $isGameSlot = preg_match('/^([a-z0-9-]+)\.([a-z0-9_]+)$/', $slot, $slotMatch) === 1;
     if ($isGameSlot) {
         $slotItem = null;

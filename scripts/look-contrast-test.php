@@ -487,6 +487,105 @@ if ($exclusive !== []) {
     lc_check('Shop: „Nur im Set“ auf Kartenfläche', $exclusive[0], $surface, 4.5);
 }
 
+// Hochlevel-Kosmetik: Avatarfarben und 3D-Rahmen stehen global in style.css.
+foreach (['c12' => 'Tiefsee', 'c13' => 'Uhrwerk', 'c14' => 'Märchenwald'] as $avatarKey => $avatarLabel) {
+    $avatarHexes = $ruleHexes($ruleBody('.avatar.' . $avatarKey));
+    lc_assert("Avatar {$avatarLabel}: drei Verlaufsstufen und Textfarbe", count($avatarHexes) === 4);
+    if (count($avatarHexes) === 4) {
+        foreach (array_slice($avatarHexes, 0, 3) as $index => $stop) {
+            lc_check("Avatar {$avatarLabel}: Initiale auf Stufe " . ($index + 1), $avatarHexes[3], $stop, 4.5);
+        }
+    }
+}
+foreach (['frame-compass' => 'Kompass', 'frame-coral' => 'Koralle', 'frame-crystal' => 'Kristall', 'frame-deepsea' => 'Perlen', 'frame-clockwork' => 'Zahnrad', 'frame-fable' => 'Ranken'] as $frameClass => $frameLabel) {
+    $frameHexes = $ruleHexes($ruleBody('.avatar.' . $frameClass));
+    lc_assert("Rahmen {$frameLabel}: Regel mit sichtbaren Ringen", count($frameHexes) >= 3);
+    $brightest = null;
+    foreach ($frameHexes as $frameHex) {
+        if ($brightest === null || lc_luminance($frameHex) > lc_luminance($brightest)) $brightest = $frameHex;
+    }
+    lc_assert("Rahmen {$frameLabel}: hellster Ring gefunden", $brightest !== null);
+    if ($brightest !== null) lc_check("Rahmen {$frameLabel}: hellster Ring auf dem Seitengrund", $brightest, $pageBg, 3.0);
+}
+
+// Gemalte Themes, Profil-Deko und neue Namenseffekte stehen in cosmetics.css.
+$cosmeticCss = (string)file_get_contents(APP_ROOT . '/assets/css/cosmetics.css');
+$cosmeticRuleBody = static function (string $selector) use ($cosmeticCss): string {
+    $pattern = '/' . preg_quote($selector, '/') . '\s*\{([^}]*)\}/';
+    if (preg_match_all($pattern, $cosmeticCss, $matches) < 1) return '';
+    // Bei gruppierten Selektoren kann der letzte Name auch in der Gruppenregel
+    // stehen; dort fehlen die Theme-Variablen. Die längste Regel ist die eigene.
+    $bodies = $matches[1];
+    usort($bodies, static fn(string $a, string $b): int => strlen($b) <=> strlen($a));
+    return $bodies[0];
+};
+$newThemes = [
+    'Tiefsee' => 'theme-deepsea',
+    'Uhrwerk' => 'theme-clockwork',
+    'Märchenwald' => 'theme-fable',
+    'Nordlicht' => 'theme-aurora',
+    'Lagune' => 'theme-lagoon',
+    'Herbstwald' => 'theme-autumn',
+];
+$newThemeHeads = [];
+foreach ($newThemes as $themeLabel => $themeClass) {
+    $themeBody = $cosmeticRuleBody('.profile-view.' . $themeClass);
+    $themeHeadA = lc_css_var($themeBody, '--pt-head-a');
+    $themeHeadB = lc_css_var($themeBody, '--pt-head-b');
+    $themeMuted = lc_css_var($themeBody, '--muted');
+    $newThemeHeads[$themeLabel] = ['a' => $themeHeadA, 'b' => $themeHeadB];
+    lc_assert("Theme {$themeLabel}: eigene Textfarbe für gedämpften Text", $themeMuted !== null);
+    lc_assert("Theme {$themeLabel}: gemaltes Bild ist lokal verlinkt", str_contains($themeBody, "url('../img/cosmetics/"));
+    lc_check("Theme {$themeLabel}: gedämpfter Text oben", $themeMuted, $themeHeadA, 4.5);
+    lc_check("Theme {$themeLabel}: gedämpfter Text unten", $themeMuted, $themeHeadB, 4.5);
+    lc_check("Theme {$themeLabel}: gedämpfter Text auf hellster Kartenfläche", $themeMuted, $lightest, 4.5);
+    lc_assert("Theme {$themeLabel}: gedämpfter Text bleibt leiser als --text-dim",
+        lc_luminance((string)$themeMuted) < lc_luminance($textDim));
+
+    $previewBody = $cosmeticRuleBody('.theme-preview.' . $themeClass);
+    $themePreview = $ruleHexes($previewBody);
+    lc_assert("Theme-Vorschau {$themeLabel}: gemaltes Thumbnail und Scrim",
+        str_contains($previewBody, "url('../img/cosmetics/")
+        && str_contains($previewBody, 'rgba('));
+    lc_assert("Theme-Vorschau {$themeLabel}: Textfarbe vorhanden", $themePreview !== []);
+    if ($themePreview !== []) {
+        $previewText = $themePreview[count($themePreview) - 1];
+        $badgeBg = $ruleHexes($cosmeticRuleBody('.theme-preview-label'))[0] ?? null;
+        lc_assert("Theme-Vorschau {$themeLabel}: dunkles Text-Badge vorhanden", $badgeBg !== null);
+        if ($badgeBg !== null) {
+            lc_check("Theme-Vorschau {$themeLabel}: Text auf dem Badge", $previewText, $badgeBg, 4.5);
+        }
+    }
+}
+
+foreach (['deepsea' => 'Meeresleuchten', 'clockwork' => 'Messingglanz', 'fable' => 'Feenlicht', 'golddust' => 'Goldstaub', 'oil' => 'Ölglanz', 'embers' => 'Glutfunken'] as $effectKey => $effectLabel) {
+    $newEffectHexes = $ruleHexes($cosmeticRuleBody('.name-effect-' . $effectKey));
+    lc_assert("Namenseffekt {$effectLabel}: Regel mit vier Verlaufsstufen", count($newEffectHexes) === 4);
+    $newEffectDark = $darkest($newEffectHexes);
+    lc_assert("Namenseffekt {$effectLabel}: dunkelster Stop gefunden", $newEffectDark !== null);
+    if ($newEffectDark !== null) {
+        foreach ($newThemeHeads as $themeLabel => $heads) {
+            lc_check("Namenseffekt {$effectLabel}: dunkelster Stop auf Theme {$themeLabel} oben", $newEffectDark, $heads['a'], 3.0);
+            lc_check("Namenseffekt {$effectLabel}: dunkelster Stop auf Theme {$themeLabel} unten", $newEffectDark, $heads['b'], 3.0);
+        }
+        lc_check("Namenseffekt {$effectLabel}: dunkelster Stop auf Karte ohne Theme", $newEffectDark, $surface, 3.0);
+    }
+}
+
+// Profil-Deko: alle sechs Motive haben lokale Ebenen und einen dunklen Scrim.
+foreach (['deepsea', 'clockwork', 'fable', 'bonsai', 'telescope', 'gramophone'] as $decorKey) {
+    $decorBody = $cosmeticRuleBody('.profile-decor.decor-' . $decorKey);
+    lc_assert("Profil-Deko {$decorKey}: mittlere und vordere Ebene lokal verlinkt",
+        str_contains($decorBody, "decor-mid-640.webp") && str_contains($decorBody, "decor-front-640.webp"));
+    $decorPreviewBody = $cosmeticRuleBody('.decor-preview.decor-' . $decorKey . ' .decor-preview-art');
+    lc_assert("Profil-Deko {$decorKey}: eigene Vorschau lokal verlinkt", str_contains($decorPreviewBody, "decor-preview-320.webp"));
+}
+$decorScrim = $cosmeticRuleBody('.profile-decor .pd-scrim');
+lc_assert('Profil-Deko: Scrim sichert den Textkontrast', str_contains($decorScrim, 'rgba(6, 8, 12,'));
+lc_assert('Profil-Deko: Ebene ignoriert Klicks', str_contains($cosmeticRuleBody('.profile-decor'), 'pointer-events: none'));
+lc_assert('Profil-Deko: Bewegung wird bei prefers-reduced-motion gestoppt',
+    str_contains($cosmeticCss, '@media (prefers-reduced-motion: reduce)') && str_contains($cosmeticCss, '.reduce-motion .profile-decor .pd-layer'));
+
 // Looks-Übersicht: Kacheltexte und der Hinweis über dem Raster.
 $countsColor = lc_resolve_var(lc_css_property($ruleBody('.looks-overview-counts'), 'color'), $rootVars);
 $lockColor = lc_resolve_var(lc_css_property($ruleBody('.looks-overview-lock'), 'color'), $rootVars);

@@ -1,0 +1,459 @@
+/* ==========================================================================
+   NEXUS Arcade – gemalte Hochlevel-Kosmetik
+   --------------------------------------------------------------------------
+   Themes mit Bildflächen, 3D-Profil-Deko und neue Namenseffekte. Die Datei
+   wird nur auf Profil- und Shop-Seite geladen. Avatar-Rahmen und -Farben
+   stehen global in style.css, damit sie auch in Navbar und Ranglisten gelten.
+   ========================================================================== */
+
+/* ---------------------------------------------------------------- Themes */
+
+.profile-view.theme-deepsea,
+.profile-view.theme-clockwork,
+.profile-view.theme-fable,
+.profile-view.theme-aurora,
+.profile-view.theme-lagoon,
+.profile-view.theme-autumn {
+  --pt-art: none;
+  --pt-overlay: none;
+}
+.profile-view.theme-deepsea {
+  --pt-line: #1b5563;
+  --pt-head-a: #04131f;
+  --pt-head-b: #062b3b;
+  --muted: #8ba6ae;
+  --pt-art: url('../img/cosmetics/deepsea/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/deepsea/overlay-1280.webp');
+}
+.profile-view.theme-clockwork {
+  --pt-line: #5b3a1e;
+  --pt-head-a: #160d09;
+  --pt-head-b: #2b1a10;
+  --muted: #b99a76;
+  --pt-art: url('../img/cosmetics/clockwork/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/clockwork/overlay-1280.webp');
+}
+.profile-view.theme-fable {
+  --pt-line: #1d4a37;
+  --pt-head-a: #061412;
+  --pt-head-b: #0c2a24;
+  --muted: #83a896;
+  --pt-art: url('../img/cosmetics/fable/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/fable/overlay-1280.webp');
+}
+.profile-view.theme-aurora {
+  --pt-line: #1e4059;
+  --pt-head-a: #040b17;
+  --pt-head-b: #0a1e36;
+  --muted: #8aa6c4;
+  --pt-art: url('../img/cosmetics/aurora/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/aurora/overlay-1280.webp');
+}
+.profile-view.theme-lagoon {
+  --pt-line: #1f5d63;
+  --pt-head-a: #06141f;
+  --pt-head-b: #0d3b45;
+  --muted: #89a8b0;
+  --pt-art: url('../img/cosmetics/lagoon/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/lagoon/overlay-1280.webp');
+}
+.profile-view.theme-autumn {
+  --pt-line: #5a3517;
+  --pt-head-a: #150f0a;
+  --pt-head-b: #3a2412;
+  --muted: #b89a7c;
+  --pt-art: url('../img/cosmetics/autumn/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/autumn/overlay-1280.webp');
+}
+
+/* Ghost-Knöpfe im Profilkopf bekommen über dem Bild eine dunkle Fläche,
+   damit ihre Beschriftung auch über hellen Bildstellen lesbar bleibt. */
+.profile-view:is(.theme-deepsea, .theme-clockwork, .theme-fable, .theme-aurora, .theme-lagoon, .theme-autumn) :is(.profile-head-actions, #friend-action-box) .btn-ghost {
+  background: rgba(6, 10, 14, .74);
+  border-color: rgba(255, 255, 255, .22);
+  color: #f8fafc;
+  backdrop-filter: blur(6px);
+}
+
+/* Dunkler Verlauf links sichert Text auf jedem Bild; die Bildfläche bleibt
+   rechts sichtbar. Fällt ein Bild aus, greift der Verlauf des Themes. */
+.profile-view.theme-deepsea .profile-card,
+.profile-view.theme-clockwork .profile-card,
+.profile-view.theme-fable .profile-card,
+.profile-view.theme-aurora .profile-card,
+.profile-view.theme-lagoon .profile-card,
+.profile-view.theme-autumn .profile-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border-color: var(--pt-line);
+  background-color: var(--pt-head-b);
+  background-image:
+    linear-gradient(90deg, rgba(4, 8, 12, .9) 0%, rgba(4, 8, 12, .72) 45%, rgba(4, 8, 12, .28) 78%, rgba(4, 8, 12, .12) 100%),
+    var(--pt-art);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.profile-view.theme-deepsea .profile-head,
+.profile-view.theme-clockwork .profile-head,
+.profile-view.theme-fable .profile-head,
+.profile-view.theme-aurora .profile-head,
+.profile-view.theme-lagoon .profile-head,
+.profile-view.theme-autumn .profile-head {
+  position: relative;
+  z-index: 3;
+}
+.profile-view.theme-deepsea .profile-card::before,
+.profile-view.theme-clockwork .profile-card::before,
+.profile-view.theme-fable .profile-card::before,
+.profile-view.theme-aurora .profile-card::before,
+.profile-view.theme-lagoon .profile-card::before,
+.profile-view.theme-autumn .profile-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image: var(--pt-overlay);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: .58;
+  animation: cosmetics-drift 20s ease-in-out infinite alternate;
+}
+
+@media (max-width: 640px) {
+  .profile-view.theme-deepsea .profile-card,
+  .profile-view.theme-clockwork .profile-card,
+  .profile-view.theme-fable .profile-card,
+  .profile-view.theme-aurora .profile-card,
+  .profile-view.theme-lagoon .profile-card,
+  .profile-view.theme-autumn .profile-card {
+    background-image:
+      linear-gradient(180deg, rgba(4, 8, 12, .8) 0%, rgba(4, 8, 12, .9) 100%),
+      var(--pt-art);
+    background-position: 72% center;
+  }
+  .profile-view.theme-deepsea .profile-card::before,
+  .profile-view.theme-clockwork .profile-card::before,
+  .profile-view.theme-fable .profile-card::before,
+  .profile-view.theme-aurora .profile-card::before,
+  .profile-view.theme-lagoon .profile-card::before,
+  .profile-view.theme-autumn .profile-card::before {
+    opacity: .38;
+  }
+}
+
+/* ---------------------------------------------------------------- Profil-Deko */
+
+/* Deko ohne Theme: eigene dunkle Fläche. Mit Theme (auch alten Themes)
+   bleibt der Theme-Hintergrund erhalten; nur Layout und Ebenen kommen dazu. */
+.profile-view.has-decor .profile-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.profile-view.has-decor:not(.has-theme) .profile-card {
+  background-color: #141923;
+  background-image: radial-gradient(circle at 84% 42%, #2a3850, #141923 64%, #0d1118);
+}
+.profile-view.has-decor .profile-head {
+  position: relative;
+  z-index: 3;
+}
+
+.profile-decor {
+  --decor-mid: none;
+  --decor-front: none;
+  --decor-size: min(38%, 360px);
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+  perspective: 900px;
+  perspective-origin: 72% 50%;
+}
+.profile-decor .pd-layer {
+  position: absolute;
+  pointer-events: none;
+  background-repeat: no-repeat;
+  background-size: contain;
+  background-position: center;
+}
+.profile-decor .pd-scrim {
+  inset: 0;
+  z-index: 0;
+  background: linear-gradient(90deg, rgba(6, 8, 12, .78) 0%, rgba(6, 8, 12, .46) 46%, rgba(6, 8, 12, .1) 78%, rgba(6, 8, 12, .02) 100%);
+}
+.profile-decor .pd-mid {
+  z-index: 1;
+  top: 50%;
+  right: 5%;
+  width: var(--decor-size);
+  aspect-ratio: 1;
+  background-image: var(--decor-mid);
+  transform: translateY(-50%) translateZ(34px) rotateY(-8deg) rotateX(3deg);
+  filter: drop-shadow(0 18px 22px rgba(0, 0, 0, .45));
+  animation: cosmetics-float 7s ease-in-out infinite;
+}
+.profile-decor .pd-front {
+  z-index: 2;
+  top: 50%;
+  right: 2%;
+  width: calc(var(--decor-size) * 1.14);
+  aspect-ratio: 1;
+  background-image: var(--decor-front);
+  transform: translateY(-50%) translateZ(64px) rotateY(-8deg);
+  animation: cosmetics-front 9s ease-in-out infinite;
+}
+.profile-decor.decor-deepsea {
+  --decor-mid: url('../img/cosmetics/deepsea/decor-mid-640.webp');
+  --decor-front: url('../img/cosmetics/deepsea/decor-front-640.webp');
+}
+.profile-decor.decor-clockwork {
+  --decor-mid: url('../img/cosmetics/clockwork/decor-mid-640.webp');
+  --decor-front: url('../img/cosmetics/clockwork/decor-front-640.webp');
+}
+.profile-decor.decor-clockwork .pd-mid {
+  animation: cosmetics-gear 30s linear infinite;
+}
+.profile-decor.decor-fable {
+  --decor-mid: url('../img/cosmetics/fable/decor-mid-640.webp');
+  --decor-front: url('../img/cosmetics/fable/decor-front-640.webp');
+}
+.profile-decor.decor-bonsai {
+  --decor-mid: url('../img/cosmetics/bonsai/decor-mid-640.webp');
+  --decor-front: url('../img/cosmetics/bonsai/decor-front-640.webp');
+}
+.profile-decor.decor-telescope {
+  --decor-mid: url('../img/cosmetics/telescope/decor-mid-640.webp');
+  --decor-front: url('../img/cosmetics/telescope/decor-front-640.webp');
+}
+.profile-decor.decor-gramophone {
+  --decor-mid: url('../img/cosmetics/gramophone/decor-mid-640.webp');
+  --decor-front: url('../img/cosmetics/gramophone/decor-front-640.webp');
+}
+
+@media (max-width: 640px) {
+  .profile-decor {
+    --decor-size: min(40%, 165px);
+    perspective: 700px;
+  }
+  .profile-decor .pd-scrim {
+    background: linear-gradient(90deg, rgba(6, 8, 12, .94) 0%, rgba(6, 8, 12, .86) 58%, rgba(6, 8, 12, .62) 100%);
+  }
+  .profile-decor .pd-mid { top: 80%; right: -2%; opacity: .9; }
+  .profile-decor .pd-front { top: 80%; right: -6%; opacity: .92; }
+}
+
+@keyframes cosmetics-drift {
+  from { transform: translate3d(-1.2%, 0, 0) scale(1.01); }
+  to { transform: translate3d(1.2%, 0, 0) scale(1.03); }
+}
+@keyframes cosmetics-float {
+  0%, 100% { transform: translateY(-50%) translateZ(34px) rotateY(-8deg) rotateX(3deg); }
+  50% { transform: translateY(calc(-50% - 10px)) translateZ(42px) rotateY(-4deg) rotateX(5deg); }
+}
+@keyframes cosmetics-front {
+  0%, 100% { transform: translateY(-50%) translateZ(64px) rotateY(-8deg); }
+  50% { transform: translateY(calc(-50% + 12px)) translateZ(76px) rotateY(-5deg); }
+}
+@keyframes cosmetics-gear {
+  from { transform: translateY(-50%) translateZ(34px) rotateY(-8deg) rotate(0deg); }
+  to { transform: translateY(-50%) translateZ(34px) rotateY(-8deg) rotate(360deg); }
+}
+
+/* ---------------------------------------------------------------- Namenseffekte */
+
+.name-effect-deepsea {
+  background: linear-gradient(90deg, #ccfbf1, #5eead4 30%, #22d3ee 60%, #a5f3fc);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: name-prism 7s linear infinite;
+  filter: drop-shadow(0 0 7px rgba(34, 211, 238, .4));
+}
+.name-effect-clockwork {
+  background: linear-gradient(90deg, #fef3c7, #fbbf24 30%, #d97706 60%, #fde68a);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: name-prism 8s linear infinite;
+  filter: drop-shadow(0 0 7px rgba(245, 158, 11, .4));
+}
+.name-effect-fable {
+  background: linear-gradient(90deg, #ecfccb, #86efac 30%, #fde047 60%, #bbf7d0);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: name-prism 7s linear infinite;
+  filter: drop-shadow(0 0 8px rgba(134, 239, 172, .42));
+}
+.name-effect-golddust {
+  background: linear-gradient(90deg, #fff7d6, #fde68a 30%, #f59e0b 60%, #fffbe6);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: name-prism 6s linear infinite;
+  filter: drop-shadow(0 0 7px rgba(245, 158, 11, .45));
+}
+.name-effect-oil {
+  background: linear-gradient(90deg, #a7f3d0, #93c5fd 30%, #c4b5fd 62%, #f9a8d4);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: name-prism 9s linear infinite;
+  filter: drop-shadow(0 0 7px rgba(196, 181, 253, .4));
+}
+.name-effect-embers {
+  background: linear-gradient(90deg, #fff7ed, #fdba74 30%, #fb923c 60%, #f87171);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: name-prism 6s linear infinite;
+  filter: drop-shadow(0 0 8px rgba(251, 146, 60, .42));
+}
+
+/* ---------------------------------------------------------------- Vorschauen */
+
+/* Gemalte Vorschau: das Thumbnail bleibt sichtbar, ein halbtransparenter
+   Scrim dämpft es. Die Schrift sitzt auf einem dunklen Badge und ist damit
+   unabhängig von hellen Bildstellen lesbar. */
+.theme-preview-label {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #0b1016;
+  color: inherit;
+  font-size: .8rem;
+  line-height: 1.2;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .55);
+}
+.theme-preview.theme-deepsea {
+  background-image: linear-gradient(180deg, rgba(6, 35, 48, .18), rgba(4, 18, 26, .42)), url('../img/cosmetics/deepsea/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #f0fdff;
+}
+.theme-preview.theme-clockwork {
+  background-image: linear-gradient(180deg, rgba(43, 26, 16, .18), rgba(20, 12, 8, .42)), url('../img/cosmetics/clockwork/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #fff3d6;
+}
+.theme-preview.theme-fable {
+  background-image: linear-gradient(180deg, rgba(12, 42, 36, .18), rgba(5, 20, 18, .42)), url('../img/cosmetics/fable/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #f0fdf4;
+}
+.theme-preview.theme-aurora {
+  background-image: linear-gradient(180deg, rgba(10, 30, 54, .18), rgba(4, 12, 24, .42)), url('../img/cosmetics/aurora/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #eff6ff;
+}
+.theme-preview.theme-lagoon {
+  background-image: linear-gradient(180deg, rgba(13, 59, 69, .18), rgba(5, 24, 30, .42)), url('../img/cosmetics/lagoon/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #f0fdfa;
+}
+.theme-preview.theme-autumn {
+  background-image: linear-gradient(180deg, rgba(58, 36, 18, .18), rgba(24, 14, 8, .42)), url('../img/cosmetics/autumn/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #fffbeb;
+}
+
+.decor-preview {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 60px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: #141923;
+}
+.decor-preview-art {
+  width: 100%;
+  height: 100%;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.decor-preview.decor-deepsea .decor-preview-art { background-image: url('../img/cosmetics/deepsea/decor-preview-320.webp'); }
+.decor-preview.decor-clockwork .decor-preview-art { background-image: url('../img/cosmetics/clockwork/decor-preview-320.webp'); }
+.decor-preview.decor-fable .decor-preview-art { background-image: url('../img/cosmetics/fable/decor-preview-320.webp'); }
+.decor-preview.decor-bonsai .decor-preview-art { background-image: url('../img/cosmetics/bonsai/decor-preview-320.webp'); }
+.decor-preview.decor-telescope .decor-preview-art { background-image: url('../img/cosmetics/telescope/decor-preview-320.webp'); }
+.decor-preview.decor-gramophone .decor-preview-art { background-image: url('../img/cosmetics/gramophone/decor-preview-320.webp'); }
+
+/* Set-Karten im Shop: jeweils passende Farbfläche zum Motiv. */
+.shop-set-deepsea .shop-set-visual {
+  border-color: rgba(45, 212, 191, .34);
+  background:
+    radial-gradient(circle at 74% 26%, rgba(103, 232, 249, .2), transparent 46%),
+    linear-gradient(145deg, rgba(6, 43, 59, .92), rgba(4, 15, 24, .92));
+}
+.shop-set-clockwork .shop-set-visual {
+  border-color: rgba(245, 158, 11, .34);
+  background:
+    radial-gradient(circle at 72% 28%, rgba(253, 230, 138, .2), transparent 46%),
+    linear-gradient(145deg, rgba(58, 32, 14, .92), rgba(22, 13, 9, .92));
+}
+.shop-set-fable .shop-set-visual {
+  border-color: rgba(52, 211, 153, .34);
+  background:
+    radial-gradient(circle at 72% 28%, rgba(253, 224, 71, .18), transparent 46%),
+    linear-gradient(145deg, rgba(12, 42, 36, .92), rgba(6, 20, 18, .92));
+}
+.shop-set-deepsea .shop-set-pieces,
+.shop-set-clockwork .shop-set-pieces,
+.shop-set-fable .shop-set-pieces {
+  grid-template-columns: repeat(3, 28px);
+}
+
+/* ---------------------------------------------------------------- Bewegung */
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-decor .pd-layer,
+  .profile-view.theme-deepsea .profile-card::before,
+  .profile-view.theme-clockwork .profile-card::before,
+  .profile-view.theme-fable .profile-card::before,
+  .profile-view.theme-aurora .profile-card::before,
+  .profile-view.theme-lagoon .profile-card::before,
+  .profile-view.theme-autumn .profile-card::before,
+  .name-effect-deepsea,
+  .name-effect-clockwork,
+  .name-effect-fable,
+  .name-effect-golddust,
+  .name-effect-oil,
+  .name-effect-embers {
+    animation: none !important;
+  }
+}
+.reduce-motion .profile-decor .pd-layer,
+.reduce-motion .profile-view.theme-deepsea .profile-card::before,
+.reduce-motion .profile-view.theme-clockwork .profile-card::before,
+.reduce-motion .profile-view.theme-fable .profile-card::before,
+.reduce-motion .profile-view.theme-aurora .profile-card::before,
+.reduce-motion .profile-view.theme-lagoon .profile-card::before,
+.reduce-motion .profile-view.theme-autumn .profile-card::before,
+.reduce-motion .name-effect-deepsea,
+.reduce-motion .name-effect-clockwork,
+.reduce-motion .name-effect-fable,
+.reduce-motion .name-effect-golddust,
+.reduce-motion .name-effect-oil,
+.reduce-motion .name-effect-embers {
+  animation: none !important;
+}

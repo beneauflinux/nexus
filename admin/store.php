@@ -212,14 +212,10 @@ foreach (array_keys($serviceDefaults) as $serviceKey) {
     if ($service !== null) $services[$serviceKey] = $service;
 }
 
-$slotLabels = [
-    'avatar_color'  => 'Avatar-Farben',
-    'avatar_frame'  => 'Avatar-Rahmen',
-    'profile_theme' => 'Profil-Themes',
-    'title'         => 'Titel',
-    'name_effect'   => 'Namenseffekte',
-    'showcase'      => 'Schaufenster',
-];
+$slotLabels = array_map(
+    static fn(array $slot): string => (string)$slot['shop_label'],
+    store_profile_slots()
+);
 $cosmeticGroups = [];
 $gameCosmeticGroups = [];
 $consumables = [];

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
+  <defs>
+    <filter id="blur8"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="blur20"><feGaussianBlur stdDeviation="20"/></filter>
+    <filter id="blur3"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.72" numOctaves="3" seed="7" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .28 0"/>
+    </filter>
+    <radialGradient id="spark" cx=".5" cy=".5" r=".5"><stop stop-color="#fff" stop-opacity=".95"/><stop offset=".35" stop-color="#bae6fd" stop-opacity=".65"/><stop offset="1" stop-color="#bae6fd" stop-opacity="0"/></radialGradient>
+  </defs>
+  <g transform="rotate(-28 320 300)" opacity=".85"><path d="M128 293 L40 90 L200 220Z" fill="#bae6fd" opacity=".16"/><path d="M128 293 L20 180 L170 240Z" fill="#e0f2fe" opacity=".1"/></g>
+        <circle cx="120" cy="130" r="14" fill="url(#spark)"/><circle cx="155" cy="170" r="8" fill="url(#spark)"/><circle cx="480" cy="110" r="16" fill="url(#spark)"/><circle cx="520" cy="210" r="9" fill="url(#spark)"/><circle cx="260" cy="90" r="7" fill="url(#spark)"/><circle cx="430" cy="410" r="10" fill="url(#spark)"/><circle cx="100" cy="420" r="9" fill="url(#spark)"/><circle cx="520" cy="460" r="8" fill="url(#spark)"/><circle cx="380" cy="120" r="6" fill="url(#spark)"/>
+        <path d="M460 120 L468 142 L490 150 L468 158 L460 180 L452 158 L430 150 L452 142Z" fill="#fef3c7" opacity=".85"/>
+        <path d="M135 380 L140 395 L155 400 L140 405 L135 420 L130 405 L115 400 L130 395Z" fill="#bae6fd" opacity=".8"/>
+  
+</svg>

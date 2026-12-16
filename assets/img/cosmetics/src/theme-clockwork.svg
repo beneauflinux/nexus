@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <filter id="blur8"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="blur20"><feGaussianBlur stdDeviation="20"/></filter>
+    <filter id="blur3"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.72" numOctaves="3" seed="7" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .28 0"/>
+    </filter>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#160d09"/><stop offset=".48" stop-color="#2b1a10"/><stop offset="1" stop-color="#5a3516"/></linearGradient>
+      <radialGradient id="lamp" cx=".78" cy=".24" r=".5"><stop stop-color="#ffd27a" stop-opacity=".75"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient>
+      <linearGradient id="brass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fde68a"/><stop offset=".45" stop-color="#d97706"/><stop offset="1" stop-color="#78350f"/></linearGradient>
+      <linearGradient id="copper" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fdba74"/><stop offset="1" stop-color="#9a3412"/></linearGradient>
+      <pattern id="planks" width="90" height="640" patternUnits="userSpaceOnUse"><rect width="90" height="640" fill="#2a180e"/><rect width="5" height="640" fill="#170c07" opacity=".65"/><path d="M0 80H90M0 240H90M0 410H90M0 560H90" stroke="#170c07" stroke-width="4" opacity=".5"/></pattern>
+  </defs>
+  <rect width="1280" height="640" fill="url(#bg)"/><rect x="520" width="760" height="640" fill="url(#planks)" opacity=".72"/><rect width="1280" height="640" fill="url(#lamp)"/>
+      <g opacity=".6"><rect x="790" y="80" width="180" height="130" fill="#12324d" stroke="#93c5fd" stroke-width="3" transform="rotate(-4 880 145)"/><path d="M805 110H940M805 135H955M805 160H925" stroke="#93c5fd" stroke-width="2" opacity=".5"/><circle cx="860" cy="170" r="22" fill="none" stroke="#93c5fd" stroke-width="2" transform="rotate(-4 880 145)"/></g>
+      <g opacity=".35" fill="none" stroke="#fb923c" stroke-width="14"><path d="M650 0 V200 Q650 260 710 260 H760"/><path d="M1280 500 H1120 Q1060 500 1060 560 V640"/></g>
+      <g>
+    <polygon points="1105.0,127.0 1114.9,127.4 1137.1,103.5 1148.8,106.5 1158.4,139.2 1167.1,143.8 1197.5,131.9 1206.7,139.7 1201.2,173.3 1207.0,181.3 1239.6,183.7 1244.5,194.8 1224.9,222.6 1226.7,232.4 1255.0,248.7 1254.6,260.8 1224.9,277.4 1222.3,287.0 1240.7,313.9 1235.1,324.6 1201.2,326.7 1194.7,334.2 1199.6,366.4 1189.9,373.7 1158.4,360.8 1149.3,364.8 1139.7,395.9 1127.8,398.3 1105.0,373.0 1095.1,372.6 1072.9,396.5 1061.2,393.5 1051.6,360.8 1042.9,356.2 1012.5,368.1 1003.3,360.3 1008.8,326.7 1003.0,318.7 970.4,316.3 965.5,305.2 985.1,277.4 983.3,267.6 955.0,251.3 955.4,239.2 985.1,222.6 987.7,213.0 969.3,186.1 974.9,175.4 1008.8,173.3 1015.3,165.8 1010.4,133.6 1020.1,126.3 1051.6,139.2 1060.7,135.2 1070.3,104.1 1082.2,101.7" fill="url(#brass)" stroke="#2a1608" stroke-width="5" stroke-linejoin="round"/>
+    <circle cx="1105" cy="250" r="108.0" fill="none" stroke="rgba(255,235,180,.35)" stroke-width="4"/>
+    <circle cx="1105" cy="250" r="51.0" fill="#160d07" stroke="#2a1608" stroke-width="5"/>
+    <circle cx="1067.5" cy="205.0" r="27.0" fill="rgba(255,240,190,.3)"/>
+  </g>
+      <g>
+    <polygon points="890.0,383.9 898.1,384.3 916.1,368.3 925.6,371.2 933.0,395.4 939.9,399.8 963.5,395.0 970.2,402.2 964.6,426.9 968.3,434.2 991.1,441.8 993.3,451.4 976.1,470.0 975.7,478.1 991.7,496.1 988.8,505.6 964.6,513.0 960.2,519.9 965.0,543.5 957.8,550.2 933.0,544.6 925.8,548.3 918.2,571.1 908.6,573.3 890.0,556.1 881.9,555.7 863.9,571.7 854.4,568.8 847.0,544.6 840.1,540.2 816.5,545.0 809.8,537.8 815.4,513.0 811.7,505.8 788.9,498.2 786.7,488.6 803.9,470.0 804.3,461.9 788.3,443.9 791.2,434.4 815.4,426.9 819.8,420.1 815.0,396.5 822.2,389.8 846.9,395.4 854.2,391.7 861.8,368.9 871.4,366.7" fill="url(#copper)" stroke="#2a1608" stroke-width="5" stroke-linejoin="round"/>
+    <circle cx="890" cy="470" r="75.6" fill="none" stroke="rgba(255,235,180,.35)" stroke-width="4"/>
+    <circle cx="890" cy="470" r="35.7" fill="#160d07" stroke="#2a1608" stroke-width="5"/>
+    <circle cx="863.8" cy="438.5" r="18.9" fill="rgba(255,240,190,.3)"/>
+  </g>
+      <g>
+    <polygon points="1200.0,462.6 1207.2,463.1 1223.0,453.9 1231.1,457.3 1236.9,476.0 1242.1,481.0 1260.1,484.2 1264.1,492.0 1256.5,510.0 1257.3,517.2 1269.1,531.2 1267.2,539.8 1249.7,548.7 1245.7,554.7 1245.7,573.0 1238.7,578.3 1219.6,573.9 1212.7,576.0 1201.0,590.0 1192.2,589.6 1180.4,573.9 1173.8,571.1 1155.8,574.2 1149.3,568.3 1150.3,548.7 1147.1,542.2 1131.2,533.1 1130.1,524.4 1143.5,510.0 1145.2,503.0 1138.9,485.8 1143.7,478.5 1163.1,476.0 1168.9,471.8 1175.1,454.6 1183.5,452.0" fill="url(#brass)" stroke="#2a1608" stroke-width="5" stroke-linejoin="round"/>
+    <circle cx="1200" cy="520" r="50.4" fill="none" stroke="rgba(255,235,180,.35)" stroke-width="4"/>
+    <circle cx="1200" cy="520" r="23.8" fill="#160d07" stroke="#2a1608" stroke-width="5"/>
+    <circle cx="1182.5" cy="499.0" r="12.6" fill="rgba(255,240,190,.3)"/>
+  </g>
+      <g transform="translate(760 90)"><rect width="130" height="90" rx="8" fill="#3b2414" stroke="#d97706" stroke-width="4"/><circle cx="40" cy="45" r="24" fill="#1c0f08" stroke="#fbbf24" stroke-width="4"/><path d="M40 26V45L54 52" stroke="#fde68a" stroke-width="4" fill="none"/><rect x="78" y="28" width="34" height="34" rx="4" fill="#26140b" stroke="#d97706" stroke-width="3"/></g>
+  <rect width="1280" height="640" filter="url(#grain)" opacity=".16"/>
+</svg>
