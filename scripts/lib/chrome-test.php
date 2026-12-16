@@ -99,25 +99,99 @@ function chrome_test_target(int $port, string $log): string
     throw new RuntimeException('CDP-Endpunkt nicht erreichbar.' . ($tail !== '' ? ' ' . $tail : ''));
 }
 
-function chrome_test_stop($proc, string $profile, string $log): void
+/** Beendet einen Chrome-Prozess samt Kindprozessen und schließt ihn. */
+function chrome_test_kill($proc): void
 {
-    if (is_resource($proc)) {
-        $status = proc_get_status($proc);
-        $pid = (int)($status['pid'] ?? 0);
-        if (PHP_OS_FAMILY === 'Windows' && $pid > 0 && !empty($status['running'])) {
-            @exec('taskkill /F /T /PID ' . $pid . ' 2>NUL');
-        } else {
-            @proc_terminate($proc, 15);
-            $deadline = microtime(true) + 2;
-            while (microtime(true) < $deadline) {
-                $status = proc_get_status($proc);
-                if (empty($status['running'])) break;
-                usleep(50000);
-            }
-            if (!empty($status['running'])) @proc_terminate($proc, 9);
+    if (!is_resource($proc)) return;
+
+    $status = proc_get_status($proc);
+    $pid = (int)($status['pid'] ?? 0);
+    if (PHP_OS_FAMILY === 'Windows' && $pid > 0 && !empty($status['running'])) {
+        @exec('taskkill /F /T /PID ' . $pid . ' 2>NUL');
+    } elseif (!empty($status['running'])) {
+        @proc_terminate($proc, 15);
+        $deadline = microtime(true) + 2;
+        while (microtime(true) < $deadline) {
+            $status = proc_get_status($proc);
+            if (empty($status['running'])) break;
+            usleep(50000);
         }
+        if (!empty($status['running'])) @proc_terminate($proc, 9);
+    }
+    @proc_close($proc);
+}
+
+/**
+ * Führt Chrome headless mit --dump-dom aus und begrenzt die Laufzeit.
+ *
+ * Läuft der Browser über das Zeitlimit, wird er samt Kindern beendet und
+ * der Aufruf liefert eine klare Fehlermeldung statt endlos zu warten.
+ *
+ * @param list<string> $args Chrome-Schalter und URL (ohne Programmnamen).
+ * @return array{dom:string,error:string} error ist bei Erfolg leer.
+ */
+function chrome_test_dump_dom(string $chrome, array $args, int $timeoutSeconds, string $label): array
+{
+    $suffix = bin2hex(random_bytes(4));
+    $outFile = sys_get_temp_dir() . '/nx_chrome_out_' . $suffix . '.log';
+    $errFile = sys_get_temp_dir() . '/nx_chrome_err_' . $suffix . '.log';
+
+    $descriptors = [
+        0 => ['pipe', 'r'],
+        1 => ['file', $outFile, 'a'],
+        2 => ['file', $errFile, 'a'],
+    ];
+    $pipes = [];
+    $proc = @proc_open(array_merge([$chrome], $args), $descriptors, $pipes);
+    if (!is_resource($proc)) {
+        @unlink($outFile);
+        @unlink($errFile);
+        return ['dom' => '', 'error' => 'Chrome konnte nicht gestartet werden.'];
+    }
+    if (isset($pipes[0]) && is_resource($pipes[0])) fclose($pipes[0]);
+
+    $deadline = microtime(true) + $timeoutSeconds;
+    $timedOut = false;
+    while (true) {
+        $status = proc_get_status($proc);
+        if (empty($status['running'])) break;
+        if (microtime(true) >= $deadline) {
+            $timedOut = true;
+            break;
+        }
+        usleep(50000);
+    }
+    if ($timedOut) {
+        chrome_test_kill($proc);
+    } else {
         @proc_close($proc);
     }
+
+    $dom = is_file($outFile) ? (string)file_get_contents($outFile) : '';
+    $stderr = is_file($errFile) ? (string)file_get_contents($errFile) : '';
+    foreach ([$outFile, $errFile] as $file) {
+        for ($attempt = 0; $attempt < 10 && is_file($file); $attempt++) {
+            @unlink($file);
+            if (!is_file($file)) break;
+            usleep(50000);
+        }
+    }
+
+    if ($timedOut) {
+        return [
+            'dom' => '',
+            'error' => "Chrome-Zeitlimit: „{$label}“ hat nach {$timeoutSeconds} s nicht geantwortet; Chrome wurde beendet.",
+        ];
+    }
+    return [
+        'dom' => $dom . ($stderr !== '' ? "\n" . $stderr : ''),
+        'error' => '',
+    ];
+}
+
+function chrome_test_stop($proc, string $profile, string $log): void
+{
+    chrome_test_kill($proc);
 
     if (is_dir($profile)) {
         usleep(250000);
