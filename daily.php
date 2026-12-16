@@ -7,10 +7,11 @@ $gameKeys = array_keys(daily_games());
 $requestedKey = trim((string)($_GET['game'] ?? ''));
 $gameKey = $requestedKey !== '' ? $requestedKey : ($gameKeys[0] ?? '');
 if ($requestedKey !== '' && !daily_config($requestedKey)) {
-    // Ein Premium-Spiel ohne eigene Tages-Challenge (etwa 2048) führt zur
-    // Spielseite, statt stillschweigend die erste Daily zu zeigen.
+    // Ein bestehendes Spiel ohne eigene Tages-Challenge (etwa 2048 oder das
+    // entfernte Sudoku) führt zur Spielseite, statt stillschweigend die erste
+    // Daily unter der falschen Adresse zu zeigen.
     $requestedGame = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$requestedKey]);
-    if ($requestedGame && !empty($requestedGame['is_premium'])) {
+    if ($requestedGame) {
         header('Location: ' . game_url($requestedKey));
         exit;
     }
@@ -333,11 +334,6 @@ page_header([
           </tbody>
         </table>
       </div>
-      <?php if ($gameKey === 'sudoku'): ?>
-      <p class="text-muted" style="padding:10px 14px; margin:0; font-size:.82rem;">
-        Läufe mit gekauften Tipps sind als assisted markiert und nicht in der Tagesrangliste.
-      </p>
-      <?php endif; ?>
     </div>
 
     <?php if ($finished && $myRank > count($board)): ?>

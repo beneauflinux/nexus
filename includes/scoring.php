@@ -1260,10 +1260,19 @@ function score_minesweeper(array $session, array $result, int $serverDuration): 
     $won = !empty($validation['won']);
     $base = (int)$cfg['base_points'];
     $target = max(1, (int)$cfg['target_time']);
-    $points = $won ? $base : 5;
     if ($won) {
+        $points = $base;
         if ($serverDuration <= $target) $points += 20;
         if ($serverDuration <= intdiv($target, 2)) $points += 20;
+    } else {
+        // Trostpunkte: Die Stufe und die vor der Mine geräumten sicheren Felder
+        // zählen mit, damit eine Niederlage nicht leer ausgeht.
+        $lossBase = max(0, (int)($cfg['loss_points'] ?? 10));
+        $safeRevealed = min($safeTotal, max(0, (int)($validation['safe_revealed'] ?? 0)));
+        $progressBonus = $safeTotal > 0
+            ? min(MINESWEEPER_LOSS_PROGRESS_MAX, intdiv($safeRevealed * MINESWEEPER_LOSS_PROGRESS_MAX, $safeTotal))
+            : 0;
+        $points = $lossBase + $progressBonus;
     }
 
     $aux = 0;
@@ -1288,6 +1297,7 @@ function score_minesweeper(array $session, array $result, int $serverDuration): 
             'mines'         => (int)$board['mines'],
             'time'          => $serverDuration,
             'revealed'      => (int)$validation['revealed'],
+            'safe_revealed' => (int)($validation['safe_revealed'] ?? 0),
             'safe_total'    => $safeTotal,
             'flags'         => (int)$validation['flags'],
             'correct_flags' => (int)$validation['correct_flags'],

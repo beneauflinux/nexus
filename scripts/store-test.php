@@ -10,7 +10,8 @@
  *
  * Es werden ausschließlich Wegwerfkonten angelegt und am Ende gelöscht.
  * Die Premium-/Boss-Flags von 2048 und Sudoku werden für die Dauer des Tests
- * gesetzt und im finally-Block wiederhergestellt. Flattervogel ist dagegen
+ * gesetzt und im finally-Block wiederhergestellt; Blockfill wird nur für den
+ * Daily-Premiumtest kurz umgestellt und sofort danach zurückgesetzt. Flattervogel ist dagegen
  * dauerhaft Premium (Level 5, 1.000 Punkte); diese Produktkonfiguration wird
  * geprüft und absichtlich nicht zurückgesetzt.
  */
@@ -1603,56 +1604,26 @@ try {
     st_check('Assisted-Lauf fehlt in der unassisted Bestenliste',
         $boardHtml !== '' && !str_contains($boardHtml, $a['username']));
 
-    // -------------------------------------------------------------- 7b. Daily + assisted
-    // Ein bezahlter Tipp in der Tages-Challenge wird in daily_attempts markiert
-    // und aus Rang/Tagesliste ausgeschlossen.
-    dbq('UPDATE user_consumables SET quantity = 1 WHERE user_id = ? AND item_key = "hint"', [$a['id']]);
+    // -------------------------------------------------------------- 7b. Sudoku nicht mehr in der Daily
+    // Sudoku ist aus der Täglichen Challenge entfernt: kein Katalog-Eintrag,
+    // kein Start und keine Tagesrangliste mehr.
+    st_check('Sudoku ist nicht in der Tages-Challenge',
+        !isset(daily_games()['sudoku']) && daily_config('sudoku') === null);
     $dailyStartA = $clientA->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);
-    $dailyTokenA = (string)($dailyStartA['token'] ?? '');
-    st_check('Daily-Sudoku gestartet', !empty($dailyStartA['ok']) && preg_match('/^[a-f0-9]{64}$/', $dailyTokenA) === 1, (string)($dailyStartA['error'] ?? ''));
-    $dailyPuzzleA = $clientA->api('POST', '/api/sudoku-puzzle.php', ['token' => $dailyTokenA]);
-    $dailyStateA = json_decode((string)db_val('SELECT state_json FROM game_sessions WHERE token = ?', [$dailyTokenA]), true);
-    $dailyHintA = null;
-    for ($i = 0; $i < 4; $i++) {
-        $dailyHintA = $clientA->api('POST', '/api/sudoku-hint.php', ['token' => $dailyTokenA, 'board' => $dailyStateA['puzzle'] ?? []]);
-    }
-    st_check('Daily-Tipp liefert Lösungswert', !empty($dailyPuzzleA['ok']) && !empty($dailyHintA['ok']));
-    st_check('Daily-Tipp ist nach drei freien Hinweisen bezahlt', !empty($dailyHintA['paid']));
-    dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 30 SECOND WHERE token = ?', [$dailyTokenA]);
-    $dailySubmitA = $clientA->api('POST', '/api/submit-score.php', [
-        'token' => $dailyTokenA,
-        'result' => ['grid' => array_map('intval', $dailyStateA['solution'] ?? [])],
-    ]);
-    st_check('Daily mit Tipp gewertet', !empty($dailySubmitA['ok']), (string)($dailySubmitA['error'] ?? ''));
-    $dailyAttemptA = db_row(
-        'SELECT assisted, points FROM daily_attempts WHERE challenge_date = ? AND game_key = "sudoku" AND user_id = ?',
-        [daily_today(), $a['id']]
-    );
-    st_check('Daily-Versuch ist als assisted markiert', (int)($dailyAttemptA['assisted'] ?? 0) === 1);
+    st_check('Daily-Start für Sudoku wird abgelehnt', empty($dailyStartA['ok'])
+        && (int)($dailyStartA['__status'] ?? 0) === 400
+        && str_contains((string)($dailyStartA['error'] ?? ''), 'keine Tages-Challenge'));
     $dailyApiA = $clientA->api('GET', '/api/daily.php?game_key=sudoku');
-    $dailyEntryA = null;
-    foreach (($dailyApiA['games'] ?? []) as $entry) {
-        if (($entry['game_key'] ?? '') === 'sudoku') $dailyEntryA = $entry;
-    }
-    st_check('Daily-API kennzeichnet assisted ohne Rang', !empty($dailyEntryA['assisted']) && ($dailyEntryA['rank'] ?? null) === null);
-    $dailyPageA = $clientA->request('GET', '/daily.php?game=sudoku')['body'];
-    st_check('Daily-Seite zeigt Tipp-Hilfe', str_contains($dailyPageA, 'Tipp-Hilfe'));
-    $dailyBoardA = daily_leaderboard('sudoku', daily_today(), 50);
-    st_check('Assisted-Daily fehlt in der Tagesrangliste', !array_filter($dailyBoardA, fn($row) => (int)$row['user_id'] === (int)$a['id']));
-
-    // Positivkontrolle: ein unassisted Daily-Lauf bleibt sichtbar und hat einen Rang.
-    $leaderDailyStart = $clientL->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);
-    $leaderDailyToken = (string)($leaderDailyStart['token'] ?? '');
-    $clientL->api('POST', '/api/sudoku-puzzle.php', ['token' => $leaderDailyToken]);
-    $leaderDailyState = json_decode((string)db_val('SELECT state_json FROM game_sessions WHERE token = ?', [$leaderDailyToken]), true);
-    dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 30 SECOND WHERE token = ?', [$leaderDailyToken]);
-    $leaderDailySubmit = $clientL->api('POST', '/api/submit-score.php', [
-        'token' => $leaderDailyToken,
-        'result' => ['grid' => array_map('intval', $leaderDailyState['solution'] ?? [])],
-    ]);
-    st_check('Unassisted Daily gewertet', !empty($leaderDailySubmit['ok']), (string)($leaderDailySubmit['error'] ?? ''));
-    $dailyBoard = daily_leaderboard('sudoku', daily_today(), 50);
-    st_check('Unassisted Daily bleibt in der Tagesrangliste', (bool)array_filter($dailyBoard, fn($row) => (int)$row['user_id'] === (int)$leader['id']));
+    st_check('Daily-API kennt Sudoku nicht mehr', empty($dailyApiA['ok'])
+        && (int)($dailyApiA['__status'] ?? 0) === 400);
+    $dailyPageA = $clientA->request('GET', '/daily.php')['body'];
+    st_check('Daily-Übersicht führt Sudoku nicht mehr', !str_contains($dailyPageA, 'daily.php?game=sudoku'));
+    $dailyRedirect = $clientA->request('GET', '/daily.php?game=sudoku', null, false, false);
+    st_check('Daily-Adresse für Sudoku leitet zur Spielseite', (int)$dailyRedirect['code'] === 302
+        && str_contains((string)$dailyRedirect['location'], 'games/sudoku/'));
+    $dailyListA = $clientA->api('GET', '/api/daily.php');
+    st_check('Daily-Liste enthält Sudoku nicht',
+        !in_array('sudoku', array_column((array)($dailyListA['games'] ?? []), 'game_key'), true));
 
     // -------------------------------------------------------------- 8. Premium-Spiel
     dbq('UPDATE games SET is_premium = 1, unlock_price = 1200, unlock_min_level = 1 WHERE id = ?', [$g2048['id']]);
@@ -1663,23 +1634,25 @@ try {
 
     // Premium-Spiele bleiben in allen Daily-Oberflächen sichtbar. Nur der
     // Start ist ohne Freischaltung gesperrt; Besitzer spielen normal mit.
-    dbq('UPDATE games SET is_premium = 1, unlock_price = 100, unlock_min_level = 1 WHERE id = ?', [$sudoku['id']]);
-    dbq('DELETE FROM daily_challenges WHERE challenge_date = ? AND game_key = "sudoku"', [daily_today()]);
+    $blockfill = db_row('SELECT * FROM games WHERE game_key = "blockfill"');
+    st_check('Blockfill-Zeile für Daily-Premiumtest vorhanden', $blockfill !== null);
+    dbq('UPDATE games SET is_premium = 1, unlock_price = 100, unlock_min_level = 1 WHERE id = ?', [(int)$blockfill['id']]);
+    dbq('DELETE FROM daily_challenges WHERE challenge_date = ? AND game_key = "blockfill"', [daily_today()]);
     $premiumDailyPage = $clientA->request('GET', '/daily.php')['body'];
-    $premiumDailyApi = $clientB->api('GET', '/api/daily.php?game_key=sudoku');
+    $premiumDailyApi = $clientB->api('GET', '/api/daily.php?game_key=blockfill');
     $premiumDailyEntry = null;
     foreach (($premiumDailyApi['games'] ?? []) as $entry) {
-        if (($entry['game_key'] ?? '') === 'sudoku') $premiumDailyEntry = $entry;
+        if (($entry['game_key'] ?? '') === 'blockfill') $premiumDailyEntry = $entry;
     }
-    st_check('Premium-Spiel bleibt in Daily-Tabs', str_contains($premiumDailyPage, 'daily.php?game=sudoku'));
+    st_check('Premium-Spiel bleibt in Daily-Tabs', str_contains($premiumDailyPage, 'daily.php?game=blockfill'));
     st_check('Premium-Spiel bleibt in Daily-API', is_array($premiumDailyEntry)
         && !empty($premiumDailyEntry['premium']) && !empty($premiumDailyEntry['locked'])
         && (int)($premiumDailyEntry['unlock_price'] ?? 0) === 100);
     st_check('Premium-Spiel legt Tages-Challenge an', (int)db_val(
-        'SELECT COUNT(*) FROM daily_challenges WHERE challenge_date = ? AND game_key = "sudoku"', [daily_today()]
-    ) === 1 && isset(daily_games()['sudoku']));
+        'SELECT COUNT(*) FROM daily_challenges WHERE challenge_date = ? AND game_key = "blockfill"', [daily_today()]
+    ) === 1 && isset(daily_games()['blockfill']));
 
-    $premiumDailyLockedPage = $clientB->request('GET', '/daily.php?game=sudoku')['body'];
+    $premiumDailyLockedPage = $clientB->request('GET', '/daily.php?game=blockfill')['body'];
     st_check('Daily-Seite zeigt Premium-Sperre mit Preis, Level und Guthaben',
         str_contains($premiumDailyLockedPage, 'Premium-Spiel:')
         && str_contains($premiumDailyLockedPage, 'id="daily-unlock"')
@@ -1692,33 +1665,36 @@ try {
         && !str_contains($premiumDailyLockedPage, 'Jetzt spielen'));
     $premiumDash = $clientB->request('GET', '/dashboard.php')['body'];
     st_check('Dashboard zeigt Premium-Daily mit Daily-Freischaltung',
-        preg_match('~Sudoku.{0,900}?games/sudoku/\?daily=1~su', $premiumDash) === 1);
+        preg_match('~Blockfill.{0,900}?games/blockfill/\?daily=1~su', $premiumDash) === 1);
 
-    $lockedDailyStart = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);
+    $lockedDailyStart = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'blockfill', 'daily' => true]);
     st_check('Daily-Start ohne Freischaltung gesperrt', empty($lockedDailyStart['ok'])
         && (int)($lockedDailyStart['__status'] ?? 0) === 403
         && str_contains((string)($lockedDailyStart['error'] ?? ''), 'freigeschaltet'));
 
     dbq(
         'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, ?, "game", 0, NOW())',
-        [$b['id'], 'game:' . $sudoku['id']]
+        [$b['id'], 'game:' . $blockfill['id']]
     );
-    $unlockedDailyPage = $clientB->request('GET', '/daily.php?game=sudoku')['body'];
+    $unlockedDailyPage = $clientB->request('GET', '/daily.php?game=blockfill')['body'];
     st_check('Daily-Seite bietet nach Freischaltung den Start',
         str_contains($unlockedDailyPage, '?daily=1')
         && !str_contains($unlockedDailyPage, 'Jetzt freischalten'));
-    $unlockedDailyStart = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);
+    $unlockedDailyStart = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'blockfill', 'daily' => true]);
     $unlockedDailyToken = (string)($unlockedDailyStart['token'] ?? '');
     st_check('Daily-Start mit Freischaltung erlaubt', !empty($unlockedDailyStart['ok'])
         && strlen($unlockedDailyToken) === 64, (string)($unlockedDailyStart['error'] ?? ''));
     dbq(
-        'DELETE FROM daily_attempts WHERE challenge_date = ? AND game_key = "sudoku" AND user_id = ?',
+        'DELETE FROM daily_attempts WHERE challenge_date = ? AND game_key = "blockfill" AND user_id = ?',
         [daily_today(), $b['id']]
     );
     if ($unlockedDailyToken !== '') {
         dbq('DELETE FROM game_sessions WHERE token = ?', [$unlockedDailyToken]);
     }
-    dbq('DELETE FROM user_entitlements WHERE user_id = ? AND item_key = ?', [$b['id'], 'game:' . $sudoku['id']]);
+    dbq('DELETE FROM user_entitlements WHERE user_id = ? AND item_key = ?', [$b['id'], 'game:' . $blockfill['id']]);
+    dbq('UPDATE games SET is_premium = ?, unlock_price = ?, unlock_min_level = ? WHERE id = ?', [
+        (int)$blockfill['is_premium'], (int)$blockfill['unlock_price'], (int)$blockfill['unlock_min_level'], (int)$blockfill['id'],
+    ]);
 
     $premiumPage = $clientB->request('GET', '/games/2048/index.php')['body'];
     st_check('Premium-Spielseite zeigt Paywall', str_contains($premiumPage, 'Premium-Spiel') && str_contains($premiumPage, 'freischalten'));
@@ -1860,16 +1836,12 @@ try {
     $started = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'g2048', 'difficulty' => 'easy']);
     st_check('Start nach Kauf erlaubt', !empty($started['ok']) && strlen((string)($started['token'] ?? '')) === 64);
 
-    // Auch nach dem vorherigen Freischaltungs-Test bleibt der Start für einen
-    // Nicht-Besitzer gesperrt; die Freischaltung wurde oben wieder entfernt.
-    dbq('UPDATE games SET is_premium = 1, unlock_price = 100, unlock_min_level = 1 WHERE id = ?', [$sudoku['id']]);
-    $daily = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'sudoku', 'daily' => true]);
+    // Auch nach dem vorherigen Freischaltungs-Test bleibt der Daily-Start für
+    // einen Nicht-Besitzer gesperrt (Flattervogel ist Premium).
+    $daily = $clientB->api('POST', '/api/start-game.php', ['game_key' => 'flappy', 'daily' => true]);
     st_check('Daily-Start ohne Freischaltung bleibt gesperrt', empty($daily['ok'])
         && (int)($daily['__status'] ?? 0) === 403
         && str_contains((string)($daily['error'] ?? ''), 'freigeschaltet'));
-    dbq('UPDATE games SET is_premium = ?, unlock_price = ?, unlock_min_level = ? WHERE id = ?', [
-        (int)$sudoku['is_premium'], (int)$sudoku['unlock_price'], (int)$sudoku['unlock_min_level'], $sudoku['id'],
-    ]);
 
     // -------------------------------------------------------------- 8b. Flattervogel
     // Produktentscheidung: Flattervogel ist Premium, kostet 1.000 Punkte und

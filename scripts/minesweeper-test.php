@@ -188,13 +188,37 @@ try {
         && (int)$score['detail']['mines'] === 99 && (string)$score['detail']['verified'] === 'server');
 
     $lossScore = score_minesweeper($session, ['revealed' => [$mines[0]], 'flags' => []], 120);
-    ms_check('Niederlage gibt 5 Punkte und won=0',
-        (int)$lossScore['points'] === 5 && empty($lossScore['won']));
+    ms_check('Boss-Niederlage gibt 25 Trostpunkte und won=0',
+        (int)$lossScore['points'] === 25 && empty($lossScore['won'])
+        && (int)($lossScore['detail']['safe_revealed'] ?? -1) === 0,
+        'points=' . ($lossScore['points'] ?? '?') . ' safe_revealed=' . ($lossScore['detail']['safe_revealed'] ?? '?'));
 
     $easyBoard = minesweeper_generate('easy', 777);
     $easySafe = ms_safe_indices($easyBoard);
+    $easySession = ['difficulty' => 'easy', 'state_json' => json_encode(['seed' => 777, 'board' => $easyBoard])];
+    $easyMines = ms_mine_indices($easyBoard);
+    $easyLossEarly = score_minesweeper($easySession, ['revealed' => [$easyMines[0]], 'flags' => []], 120);
+    $easyLossProgress = score_minesweeper($easySession, [
+        'revealed' => array_merge(array_slice($easySafe, 0, 36), [$easyMines[0]]),
+        'flags'  => [],
+    ], 120);
+    $easyLossFull = score_minesweeper($easySession, [
+        'revealed' => array_merge($easySafe, [$easyMines[0]]),
+        'flags'  => [],
+    ], 120);
+    ms_check('Leicht-Niederlage gibt 10 Trostpunkte',
+        (int)$easyLossEarly['points'] === 10 && empty($easyLossEarly['won']),
+        (string)($easyLossEarly['points'] ?? '?'));
+    ms_check('Niederlage mit mehr geräumten Feldern gibt mehr Punkte',
+        (int)$easyLossProgress['points'] === 17
+        && (int)$easyLossProgress['detail']['safe_revealed'] === 36,
+        'points=' . ($easyLossProgress['points'] ?? '?') . ' safe=' . ($easyLossProgress['detail']['safe_revealed'] ?? '?'));
+    ms_check('Trostpunkte sind nach oben gedeckelt',
+        (int)$easyLossFull['points'] === 25,
+        (string)($easyLossFull['points'] ?? '?'));
+
     $easyScore = score_minesweeper(
-        ['difficulty' => 'easy', 'state_json' => json_encode(['seed' => 777, 'board' => $easyBoard])],
+        $easySession,
         ['revealed' => $easySafe, 'flags' => []],
         25
     );

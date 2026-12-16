@@ -13,8 +13,6 @@
     const $ = (id) => document.getElementById(id);
     const P = window.Platform;
     const Result = window.GameResult;
-    // Tages-Challenge: gleiches Rätsel für alle, ein Versuch pro Tag.
-    const DAILY = !P.isGuest && new URLSearchParams(location.search).get('daily') === '1';
 
     // ------------------------------------------------------------- Konstanten
     const TARGETS = { easy: 38, medium: 32, hard: 28, boss: 24 };   // Ziel-Anzahl Vorgaben
@@ -44,9 +42,6 @@
 
     let timerId = null;
     let saveTimerId = null;
-    // Tages-Challenge: laufender Versuch, dessen Fortschritt beim Start
-    // übernommen wird (Token-Abgleich passiert in newGame).
-    let pendingResume = null;
 
     // ============================================================= GENERATOR
 
@@ -538,7 +533,7 @@
         let solution = null;
         let serverHintMeta = null;
         if (!P.isGuest) {
-            const token = await P.startSession(GAME_KEY, diff, DAILY ? { daily: true } : null);
+            const token = await P.startSession(GAME_KEY, diff);
             if (token) {
                 const res = await loadServerPuzzle(token);
                 if (res && res.ok && Array.isArray(res.puzzle) && res.puzzle.length === 81) {
@@ -546,12 +541,6 @@
                     puzzle = res.puzzle.map(v => parseInt(v, 10) || 0);
                     solution = solvePuzzle(puzzle);
                     serverHintMeta = res;
-                    // Beim Tagesrätsel gibt der Server die Stufe vor.
-                    if (DAILY && ['easy', 'medium', 'hard'].includes(res.difficulty)) {
-                        S.diff = res.difficulty;
-                        document.querySelectorAll('#diff-picker .diff-btn').forEach(b =>
-                            b.classList.toggle('active', b.dataset.diff === S.diff));
-                    }
                 }
             }
         }
@@ -561,9 +550,7 @@
             puzzle = gen.board;
             solution = gen.solution;
             if (!P.isGuest) {
-                P.toast(DAILY && P.lastSessionError
-                    ? P.lastSessionError
-                    : 'Rätsel konnte nicht geladen werden – Runde wird nicht gewertet.', 'error');
+                P.toast('Rätsel konnte nicht geladen werden – Runde wird nicht gewertet.', 'error');
             }
         }
 
@@ -571,23 +558,6 @@
         S.solution = solution.slice();
         S.given = puzzle.map(v => v !== 0);
         S.notes = new Array(81).fill(0);
-
-        // Fortschritt eines laufenden Tagesversuchs übernehmen: gleiche Session
-        // und gleiches Rätsel. Die Wertung bleibt die Serverzeit.
-        if (pendingResume) {
-            const saved = pendingResume;
-            pendingResume = null;
-            const samePuzzle = Array.isArray(saved.board) && saved.board.length === 81
-                && Array.isArray(saved.given) && saved.given.length === 81
-                && saved.given.every((g, i) => !!g === S.given[i]);
-            if (S.token && saved.token === S.token && samePuzzle) {
-                S.board = saved.board.map(v => parseInt(v, 10) || 0);
-                S.notes = Array.isArray(saved.notes) ? saved.notes.slice() : S.notes;
-                while (S.notes.length < 81) S.notes.push(0);
-                S.time = Math.max(0, saved.time | 0);
-                S.errors = Math.max(0, saved.errors | 0);
-            }
-        }
 
         // Serverzähler haben Vorrang vor einem evtl. veralteten lokalen Save.
         if (serverHintMeta) applyServerHintMeta(serverHintMeta);
@@ -618,23 +588,21 @@
             note = 'Die Wertung konnte nicht gespeichert werden.';
         }
 
-        const actions = [];
-        if (!DAILY) {
-            actions.push({ label: 'Neues Spiel', variant: 'primary', onClick: () => newGame(S.diff) });
-            actions.push({
+        const actions = [
+            { label: 'Neues Spiel', variant: 'primary', onClick: () => newGame(S.diff) },
+            {
                 label: 'Schwierigkeit wählen',
                 onClick: () => {
                     const picker = document.querySelector('#diff-picker .diff-btn.active') || document.querySelector('#diff-picker .diff-btn');
                     if (picker) picker.focus();
                 },
-            });
-        }
+            },
+        ];
 
         Result.show({
             gameKey: GAME_KEY,
             difficulty: S.diff,
-            daily: DAILY,
-            dailyRank: true,
+            daily: false,
             tone: 'win',
             title: 'Rätsel gelöst!',
             subtitle: 'Zeit ' + P.formatTime(S.time) + ' · ' + S.errors + ' Fehler · ' + (S.hintsUsed + S.paidHints) + ' Hinweise',
@@ -645,7 +613,7 @@
             ],
             rewardHtml: Result.rewardHtml(awarded),
             note: note,
-            quickStart: !DAILY && (P.isGuest || !!awarded),
+            quickStart: P.isGuest || !!awarded,
             quickStartDelay: 350,
             quickStartReducedDelay: 90,
             actions: actions,
@@ -712,12 +680,7 @@
             const state = await P.loadGame(GAME_KEY);
             if (state && state.board && state.solution) {
                 const hasProgress = state.board.some((v, i) => !state.given[i] && v !== 0);
-                if (hasProgress && DAILY) {
-                    // Ein zweiter Lauf ist ausgeschlossen – der Versuch läuft
-                    // weiter, sobald das Token zur Session passt. Keine
-                    // Rückfrage, die den Fortschritt verwerfen könnte.
-                    pendingResume = state;
-                } else if (hasProgress) {
+                if (hasProgress) {
                     const go = await P.confirm(
                         'Dein gespeichertes Sudoku (' + (state.difficulty || 'easy') + ') wurde gefunden – möchtest du fortsetzen?',
                         { title: 'Spielstand gefunden', okLabel: 'Fortsetzen', cancelLabel: 'Neues Rätsel' }
@@ -750,7 +713,7 @@
         if (root.querySelector('#diff-picker .diff-btn[data-diff="boss"]')) ladder.push('boss');
         const startDiff = bossStart ? 'boss' : P.difficultyFromUrl(ladder, 'easy');
         if (P.startGate) {
-            P.startGate(function () { newGame(startDiff, true); }, { daily: DAILY });
+            P.startGate(function () { newGame(startDiff, true); });
         } else {
             newGame(startDiff, true);
         }

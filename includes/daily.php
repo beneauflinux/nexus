@@ -71,14 +71,6 @@ function daily_games(): array
             'score_label'  => 'Futter',
             'value_format' => 'number',
         ],
-        'sudoku' => [
-            'label'        => 'Sudoku',
-            'order'        => 'asc',
-            'score_label'  => 'Zeit',
-            'value_format' => 'time',
-            'note'         => 'gleiches Rätsel für alle',
-            'rule'         => 'gleiches Rätsel für alle · schnellste Serverzeit gewinnt',
-        ],
         'wordle' => [
             'label'        => 'Wörtle',
             'order'        => 'asc',
@@ -235,7 +227,7 @@ function daily_challenge(string $gameKey): ?array
 function daily_meta(string $gameKey, string $date, int $seed): array
 {
     $meta = ['daily' => $date];
-    if (in_array($gameKey, ['blockfill', 'meowdoku', 'connect-tracks', 'flappy', 'wordle', 'sudoku', 'stack', 'snake'], true)) {
+    if (in_array($gameKey, ['blockfill', 'meowdoku', 'connect-tracks', 'flappy', 'wordle', 'stack', 'snake'], true)) {
         $meta['seed'] = $seed;
     }
     // Snake spielt die Tages-Challenge immer in der Original-Version,
@@ -516,6 +508,8 @@ function daily_finish(PDO $pdo, array $session, array $eval): ?array
     $cfg = daily_config((string)$session['game_key']);
     $isTime = ($cfg['value_format'] ?? '') === 'time';
 
+    // assisted stammt aus der früheren Sudoku-Daily (bezahlte Tipps); alte
+    // Versuche bleiben so markiert und von der Tagesrangliste ausgeschlossen.
     $assisted = (!empty($eval['assisted']) || (int)($eval['detail']['paid_hints'] ?? 0) > 0) ? 1 : 0;
     $scoreValue = (int)$eval['score_value'];
     if ($isTime) {

@@ -14,25 +14,28 @@
 
 require_once __DIR__ . '/game2048.php'; // rng2048_next()
 
+/** Höchster Zusatz für vor der Mine geräumte sichere Felder (Trostpunkte). */
+if (!defined('MINESWEEPER_LOSS_PROGRESS_MAX')) define('MINESWEEPER_LOSS_PROGRESS_MAX', 15);
+
 /** Alle spielbaren Stufen. Boss ist die vierte Stufe, kein Endlosmodus. */
 function minesweeper_configs(): array
 {
     return [
         'easy' => [
             'label' => 'Leicht', 'rows' => 9, 'cols' => 9, 'mines' => 10,
-            'base_points' => 60, 'target_time' => 60,
+            'base_points' => 60, 'target_time' => 60, 'loss_points' => 10,
         ],
         'medium' => [
             'label' => 'Mittel', 'rows' => 12, 'cols' => 12, 'mines' => 24,
-            'base_points' => 100, 'target_time' => 180,
+            'base_points' => 100, 'target_time' => 180, 'loss_points' => 15,
         ],
         'hard' => [
             'label' => 'Schwer', 'rows' => 16, 'cols' => 16, 'mines' => 40,
-            'base_points' => 160, 'target_time' => 360,
+            'base_points' => 160, 'target_time' => 360, 'loss_points' => 20,
         ],
         'boss' => [
             'label' => 'Boss', 'rows' => 16, 'cols' => 30, 'mines' => 99,
-            'base_points' => 220, 'target_time' => 600,
+            'base_points' => 220, 'target_time' => 600, 'loss_points' => 25,
         ],
     ];
 }
@@ -209,7 +212,7 @@ function minesweeper_state_from_session(?string $stateJson): ?array
 /**
  * Prüft Aufdeckungen und Fahnen gegen das Serverboard.
  *
- * @return array{ok:bool,error?:string,won:bool,mine_hit:bool,revealed:int,safe_total:int,
+ * @return array{ok:bool,error?:string,won:bool,mine_hit:bool,revealed:int,safe_revealed:int,safe_total:int,
  *               flags:int,correct_flags:int,all_flags_correct:bool,no_flags:bool}
  */
 function minesweeper_replay_validate(array $board, array $revealed, array $flags): array
@@ -289,7 +292,7 @@ function minesweeper_replay_validate(array $board, array $revealed, array $flags
     if ($mineHit) {
         return [
             'ok' => true, 'won' => false, 'mine_hit' => true,
-            'revealed' => count($revealedSet), 'safe_total' => $safeTotal,
+            'revealed' => count($revealedSet), 'safe_revealed' => $safeRevealed, 'safe_total' => $safeTotal,
             'flags' => count($flagSet), 'correct_flags' => $correctFlags,
             'all_flags_correct' => $allFlagsCorrect, 'no_flags' => $noFlags,
         ];
@@ -303,7 +306,7 @@ function minesweeper_replay_validate(array $board, array $revealed, array $flags
 
     return [
         'ok' => true, 'won' => true, 'mine_hit' => false,
-        'revealed' => count($revealedSet), 'safe_total' => $safeTotal,
+        'revealed' => count($revealedSet), 'safe_revealed' => $safeRevealed, 'safe_total' => $safeTotal,
         'flags' => count($flagSet), 'correct_flags' => $correctFlags,
         'all_flags_correct' => $allFlagsCorrect, 'no_flags' => $noFlags,
     ];
