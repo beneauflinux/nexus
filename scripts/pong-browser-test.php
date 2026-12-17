@@ -444,15 +444,53 @@ try {
     $afterMedium = $cdp->evaluate('window.__pongE2E.state()');
     pb_check('Stufenwahl wechselt zurück auf Mittel', ($afterMedium['difficulty'] ?? '') === 'medium', json_encode($afterMedium));
 
-    echo "\nDesktop: Start, Tastatur und Pointer\n";
-    pb_click_selector($cdp, '#pong-start');
-    $running = chrome_test_wait(
-        $cdp,
-        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && !s.resultOpen && s.startDisabled ? s : null; })()',
-        15,
-        'Rundenstart'
+    echo "\nDesktop: Start im Vollbild\n";
+    pb_click_selector($cdp, '#pong-full');
+    usleep(250000);
+    $fsIdle = $cdp->evaluate(
+        '(function(){ var r = document.getElementById("pong-root"); var s = document.getElementById("pong-start");'
+        . ' var f = document.getElementById("pong-full"); var st = document.getElementById("pong-stage");'
+        . ' var sr = st.getBoundingClientRect(); var br = s.getBoundingClientRect();'
+        . ' var hit = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);'
+        . ' return { fs: r.classList.contains("pong-fs"), lock: document.documentElement.classList.contains("pong-fs-open"),'
+        . '   native: document.fullscreenElement === r,'
+        . '   startVisible: !s.hidden && !s.disabled && s.offsetParent !== null && br.width > 0 && br.height > 0,'
+        . '   startHit: !!hit && (hit === s || s.contains(hit)), fullText: f ? f.textContent.trim() : "",'
+        . '   stageInView: sr.left >= -1 && sr.top >= -1 && sr.right <= window.innerWidth + 1 && sr.bottom <= window.innerHeight + 1,'
+        . '   ratio: sr.height > 0 ? sr.width / sr.height : 0, toolbarAboveStage: br.bottom <= sr.top + 1 }; })()'
     );
-    pb_check('Runde startet per Klick und der Startknopf ist gesperrt', $running);
+    pb_check('Vollbild zeigt Shell, HUD und Startknopf sichtbar über der Bühne',
+        is_array($fsIdle) && !empty($fsIdle['fs']) && !empty($fsIdle['lock']) && !empty($fsIdle['native'])
+        && !empty($fsIdle['startVisible'])
+        && !empty($fsIdle['startHit']) && str_contains((string)($fsIdle['fullText'] ?? ''), 'Vollbild beenden')
+        && !empty($fsIdle['stageInView']) && abs((float)($fsIdle['ratio'] ?? 0) - 16 / 9) < 0.03
+        && !empty($fsIdle['toolbarAboveStage']),
+        json_encode($fsIdle));
+    pb_click_selector($cdp, '#pong-start');
+    $runningInFs = chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); var r = document.getElementById("pong-root");'
+        . ' return s.phase === "running" && !s.resultOpen && s.startDisabled && r.classList.contains("pong-fs") ? s : null; })()',
+        15,
+        'Start im Vollbild'
+    );
+    pb_check('Runde startet direkt im Vollbild', $runningInFs);
+    pb_click_selector($cdp, '#pong-full');
+    usleep(250000);
+    $fsClosed = $cdp->evaluate(
+        '(function(){ var r = document.getElementById("pong-root"); return { fs: r.classList.contains("pong-fs"),'
+        . ' lock: document.documentElement.classList.contains("pong-fs-open"), fullText: document.getElementById("pong-full").textContent.trim() }; })()'
+    );
+    pb_check('Vollbild beenden bringt die normale Seite während der Runde zurück',
+        is_array($fsClosed) && empty($fsClosed['fs']) && empty($fsClosed['lock'])
+        && !str_contains((string)($fsClosed['fullText'] ?? ''), 'beenden'),
+        json_encode($fsClosed));
+
+    echo "\nDesktop: Start, Tastatur und Pointer\n";
+    $running = $cdp->evaluate('window.__pongE2E.state()');
+    pb_check('Runde startet per Klick und der Startknopf ist gesperrt',
+        is_array($running) && ($running['phase'] ?? '') === 'running' && !empty($running['startDisabled']),
+        json_encode($running));
     $startState = $cdp->evaluate('window.__pongE2E.state()');
     $startToken = (string)($startState['token'] ?? '');
     $startSeed = (int)($startState['seed'] ?? 0);
@@ -587,15 +625,96 @@ try {
     pb_click_selector($cdp, '#pong-full');
     usleep(250000);
     $fsOn = $cdp->evaluate(
-        '(function(){ var s = document.getElementById("pong-stage"); var b = document.getElementById("pong-fs-exit");'
-        . ' return { cls: s.classList.contains("pong-fs"), exitVisible: !!b && getComputedStyle(b).display !== "none" }; })()'
+        '(function(){ var r = document.getElementById("pong-root"); var s = document.getElementById("pong-start");'
+        . ' var f = document.getElementById("pong-full"); var st = document.getElementById("pong-stage");'
+        . ' var cr = document.getElementById("pong-canvas").getBoundingClientRect(); var sr = st.getBoundingClientRect();'
+        . ' return { cls: r.classList.contains("pong-fs"), lock: document.documentElement.classList.contains("pong-fs-open"),'
+        . '   native: document.fullscreenElement === r,'
+        . '   toolbarVisible: s.offsetParent !== null && f.offsetParent !== null && f.textContent.indexOf("Vollbild beenden") !== -1,'
+        . '   canvasRatio: cr.height > 0 ? cr.width / cr.height : 0,'
+        . '   stageInView: sr.left >= -1 && sr.top >= -1 && sr.right <= window.innerWidth + 1 && sr.bottom <= window.innerHeight + 1 }; })()'
     );
-    pb_check('Vollbild-Knopf aktiviert den Vollbildmodus',
-        is_array($fsOn) && !empty($fsOn['cls']) && !empty($fsOn['exitVisible']), json_encode($fsOn));
-    pb_click_selector($cdp, '#pong-fs-exit');
+    pb_check('Vollbild-Knopf aktiviert die Spiel-Shell mit sichtbarer Werkzeugleiste',
+        is_array($fsOn) && !empty($fsOn['cls']) && !empty($fsOn['lock']) && !empty($fsOn['native'])
+        && !empty($fsOn['toolbarVisible'])
+        && abs((float)($fsOn['canvasRatio'] ?? 0) - 16 / 9) < 0.03 && !empty($fsOn['stageInView']),
+        json_encode($fsOn));
+    pb_click_selector($cdp, '#pong-full');
     usleep(250000);
-    $fsOff = $cdp->evaluate('document.getElementById("pong-stage").classList.contains("pong-fs")');
-    pb_check('Vollbild beenden stellt die normale Bühne wieder her', $fsOff === false);
+    $fsOff = $cdp->evaluate(
+        '(function(){ var r = document.getElementById("pong-root"); return { fs: r.classList.contains("pong-fs"),'
+        . ' lock: document.documentElement.classList.contains("pong-fs-open") }; })()'
+    );
+    pb_check('Vollbild beenden stellt die normale Bühne wieder her',
+        is_array($fsOff) && empty($fsOff['fs']) && empty($fsOff['lock']), json_encode($fsOff));
+
+    // Erzwungener Fallback ohne Browser-Vollbild (iPhone/iPad): Start bleibt
+    // sichtbar, die Seite scrollt nicht und Escape beendet das Vollbild.
+    $fallbackEntered = $cdp->evaluate(
+        '(function(){'
+        . ' var r = document.getElementById("pong-root");'
+        . ' window.__pbFullscreenReq = r.requestFullscreen;'
+        . ' Object.defineProperty(document, "fullscreenEnabled", { configurable: true, get: function(){ return false; } });'
+        . ' r.requestFullscreen = null;'
+        . ' document.getElementById("pong-full").click();'
+        . ' window.scrollTo(0, 0); window.scrollBy(0, 250);'
+        . ' return { fs: r.classList.contains("pong-fs"), lock: document.documentElement.classList.contains("pong-fs-open"),'
+        . '   native: document.fullscreenElement === r, scrollY: window.scrollY,'
+        . '   fullText: document.getElementById("pong-full").textContent.trim(),'
+        . '   startVisible: document.getElementById("pong-start").offsetParent !== null };'
+        . '})()'
+    );
+    pb_check('Vollbild-Fallback sperrt Scroll und hält Start sichtbar',
+        is_array($fallbackEntered) && !empty($fallbackEntered['fs']) && !empty($fallbackEntered['lock'])
+        && empty($fallbackEntered['native']) && (int)($fallbackEntered['scrollY'] ?? -1) === 0
+        && str_contains((string)($fallbackEntered['fullText'] ?? ''), 'Vollbild beenden')
+        && !empty($fallbackEntered['startVisible']),
+        json_encode($fallbackEntered));
+    $phaseBeforeEsc = $cdp->evaluate('window.__pongE2E.state().phase');
+    pb_key($cdp, 'Escape', 'Escape', 27, 'keyDown');
+    pb_key($cdp, 'Escape', 'Escape', 27, 'keyUp');
+    usleep(150000);
+    $fallbackExited = $cdp->evaluate(
+        '(function(){'
+        . ' var r = document.getElementById("pong-root");'
+        . ' var out = { fs: r.classList.contains("pong-fs"), lock: document.documentElement.classList.contains("pong-fs-open"),'
+        . '   phase: window.__pongE2E.state().phase, fullText: document.getElementById("pong-full").textContent.trim() };'
+        . ' r.requestFullscreen = window.__pbFullscreenReq; delete window.__pbFullscreenReq;'
+        . ' delete document.fullscreenEnabled;'
+        . ' return out;'
+        . '})()'
+    );
+    pb_check('Escape beendet den Vollbild-Fallback, ohne die Runde zu pausieren',
+        is_array($fallbackExited) && empty($fallbackExited['fs']) && empty($fallbackExited['lock'])
+        && ($fallbackExited['phase'] ?? '') === $phaseBeforeEsc
+        && !str_contains((string)($fallbackExited['fullText'] ?? ''), 'beenden'),
+        json_encode([$phaseBeforeEsc, $fallbackExited]));
+
+    // Spätes fullscreenchange nach dem Beenden (z. B. verspätete Browser-
+    // Antwort) darf die Shell nicht wieder öffnen.
+    $fsRace = $cdp->evaluate(
+        '(function () {'
+        . ' var b = document.getElementById("pong-full");'
+        . ' var root = document.getElementById("pong-root");'
+        . ' var orig = root.requestFullscreen;'
+        . ' root.requestFullscreen = function () { return new Promise(function () {}); };'
+        . ' b.click(); b.click();'
+        . ' Object.defineProperty(document, "fullscreenElement", {'
+        . '   configurable: true, get: function () { return root; }'
+        . ' });'
+        . ' document.dispatchEvent(new Event("fullscreenchange"));'
+        . ' var out = { fs: root.classList.contains("pong-fs"),'
+        . '   lock: document.documentElement.classList.contains("pong-fs-open"),'
+        . '   fullText: b.textContent.trim() };'
+        . ' delete document.fullscreenElement;'
+        . ' root.requestFullscreen = orig;'
+        . ' return out;'
+        . '})()'
+    );
+    pb_check('Spätes Vollbild nach dem Beenden bleibt aus',
+        is_array($fsRace) && empty($fsRace['fs']) && empty($fsRace['lock'])
+        && !str_contains((string)($fsRace['fullText'] ?? ''), 'beenden'),
+        json_encode($fsRace));
 
     echo "\nDesktop: Finish über Testhook und echte Wertung\n";
     $restartToken = (string)($afterRestart['token'] ?? '');
@@ -1333,6 +1452,69 @@ try {
     );
     pb_check('Beenden aus dem Ergebnis-Hub führt zurück zur Auswahl mit Startknopf', $afterEnd);
 
+    echo "\nDesktop: Ergebnis-Hub im Vollbild\n";
+    pb_click_selector($cdp, '#pong-start');
+    chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && s.startDisabled ? s : null; })()',
+        15,
+        'Start für Vollbild-Hub'
+    );
+    $hubFsState = $cdp->evaluate('window.__pongE2E.state()');
+    $hubFsToken = (string)($hubFsState['token'] ?? '');
+    $hubFsSeed = (int)($hubFsState['seed'] ?? 0);
+    $hubFsBackdated = pb_backdate_session($hubFsToken, $hubFsSeed, 'medium', false);
+    pb_check('Session für den Ergebnis-Hub im Vollbild zurückdatiert', $hubFsBackdated > 0, (string)$hubFsBackdated);
+    sleep(4);
+    pb_click_selector($cdp, '#pong-full');
+    usleep(250000);
+    $hubFsFull = $cdp->evaluate(
+        '(function(){ var r = document.getElementById("pong-root");'
+        . ' return { fs: r.classList.contains("pong-fs"), native: document.fullscreenElement === r }; })()'
+    );
+    pb_check('Vollbild vor dem Rundenende ist aktiv',
+        is_array($hubFsFull) && !empty($hubFsFull['fs']) && !empty($hubFsFull['native']), json_encode($hubFsFull));
+    $hubFsFinished = $cdp->evaluate('window.__pongE2E.autopilotFinish()');
+    $hubFsReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 20, 'Ergebnis-Hub im Vollbild');
+    $hubFsUi = $cdp->evaluate(
+        '(function(){'
+        . ' var r = document.getElementById("pong-root"); var stage = document.getElementById("pong-stage");'
+        . ' var hub = document.querySelector(".result-hub-backdrop"); var dialog = document.querySelector(".result-hub");'
+        . ' var tb = document.querySelector(".pong-toolbar"); var full = document.getElementById("pong-full");'
+        . ' var dr = dialog ? dialog.getBoundingClientRect() : null;'
+        . ' return { fs: r.classList.contains("pong-fs"), hub: !!hub, hubInStage: !!(hub && stage && stage.contains(hub)),'
+        . '   toolbarInert: !!(tb && tb.inert), buttonInert: !!(full && (full.inert || full.closest("[inert]"))),'
+        . '   dialogInView: !!dr && dr.left >= 0 && dr.right <= window.innerWidth + 1 && dr.top >= 0 && dr.bottom <= window.innerHeight + 1,'
+        . '   vw: window.innerWidth, vh: window.innerHeight };'
+        . '})()'
+    );
+    pb_check('Ergebnis-Hub erscheint im Vollbild innerhalb des Viewports, Werkzeugleiste bleibt gesperrt',
+        $hubFsReady && $hubFsFinished === true && is_array($hubFsUi) && !empty($hubFsUi['fs'])
+        && !empty($hubFsUi['hub']) && !empty($hubFsUi['hubInStage']) && !empty($hubFsUi['toolbarInert'])
+        && !empty($hubFsUi['buttonInert']) && !empty($hubFsUi['dialogInView']),
+        json_encode([$hubFsFinished, $hubFsUi]));
+    $hubFsEndClick = pb_click_hub_action($cdp, 'Beenden');
+    $hubFsIdle = chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "idle" && !s.resultOpen && !s.startDisabled ? s : null; })()',
+        5,
+        'Beenden im Vollbild-Hub'
+    );
+    pb_check('Beenden im Ergebnis-Hub schließt den Dialog im Vollbild',
+        $hubFsEndClick && $hubFsIdle
+        && $cdp->evaluate('document.getElementById("pong-root").classList.contains("pong-fs")') === true,
+        json_encode($hubFsIdle));
+    pb_click_selector($cdp, '#pong-full');
+    usleep(250000);
+    $hubFsExit = $cdp->evaluate(
+        '(function(){ var r = document.getElementById("pong-root"); return { fs: r.classList.contains("pong-fs"),'
+        . ' lock: document.documentElement.classList.contains("pong-fs-open"), fullText: document.getElementById("pong-full").textContent.trim() }; })()'
+    );
+    pb_check('Nach dem Ergebnis-Hub lässt sich das Vollbild über den Knopf beenden',
+        is_array($hubFsExit) && empty($hubFsExit['fs']) && empty($hubFsExit['lock'])
+        && !str_contains((string)($hubFsExit['fullText'] ?? ''), 'beenden'),
+        json_encode($hubFsExit));
+
     echo "\nGastmodus\n";
     $cdp->call('Network.clearBrowserCookies');
     $cdp->navigate($baseUrl . '/games/pong/?e2e=1&difficulty=medium', '/games/pong/');
@@ -1422,14 +1604,46 @@ try {
         && (float)($mStart['bottom'] ?? 9999) <= (float)($mStage['top'] ?? 0) + 1,
         json_encode($mobileLayout));
 
+    echo "\nMobil: Vollbild und Start\n";
+    pb_click_selector($cdp, '#pong-full');
+    usleep(250000);
+    $mFs = $cdp->evaluate(
+        '(function(){ var r = document.getElementById("pong-root"); var s = document.getElementById("pong-start");'
+        . ' var st = document.getElementById("pong-stage"); var cr = document.getElementById("pong-canvas").getBoundingClientRect();'
+        . ' var sr = st.getBoundingClientRect(); var br = s.getBoundingClientRect();'
+        . ' var hit = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);'
+        . ' return { fs: r.classList.contains("pong-fs"),'
+        . '   startVisible: !s.disabled && s.offsetParent !== null && br.width > 0 && br.height > 0'
+        . '     && br.left >= 0 && br.right <= window.innerWidth + 1 && br.top >= 0 && br.bottom <= window.innerHeight + 1,'
+        . '   startHit: !!hit && (hit === s || s.contains(hit)),'
+        . '   stageInView: sr.left >= -1 && sr.top >= -1 && sr.right <= window.innerWidth + 1 && sr.bottom <= window.innerHeight + 1,'
+        . '   toolbarAboveStage: br.bottom <= sr.top + 1, ratio: cr.height > 0 ? cr.width / cr.height : 0,'
+        . '   scrollWidth: document.documentElement.scrollWidth, vw: window.innerWidth, vh: window.innerHeight }; })()'
+    );
+    pb_check('Mobiles Vollbild zeigt den Startknopf sichtbar und die Bühne passt in den Restplatz',
+        is_array($mFs) && !empty($mFs['fs']) && !empty($mFs['startVisible']) && !empty($mFs['startHit'])
+        && !empty($mFs['stageInView']) && !empty($mFs['toolbarAboveStage'])
+        && abs((float)($mFs['ratio'] ?? 0) - 16 / 9) < 0.03
+        && (int)($mFs['scrollWidth'] ?? 9999) <= 391,
+        json_encode($mFs));
     pb_click_selector($cdp, '#pong-start');
     $mobileRunning = chrome_test_wait(
         $cdp,
-        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && !s.resultOpen && s.startDisabled ? s : null; })()',
+        '(function(){ var s = window.__pongE2E.state(); var r = document.getElementById("pong-root");'
+        . ' return s.phase === "running" && !s.resultOpen && s.startDisabled && r.classList.contains("pong-fs") ? s : null; })()',
         15,
-        'mobile Runde'
+        'mobiler Start im Vollbild'
     );
-    pb_check('Runde startet auf dem Handy', $mobileRunning);
+    pb_check('Runde startet auf dem Handy direkt im Vollbild', $mobileRunning);
+    pb_click_selector($cdp, '#pong-full');
+    usleep(250000);
+    $mobileFsOff = $cdp->evaluate(
+        '(function(){ var r = document.getElementById("pong-root"); return { fs: r.classList.contains("pong-fs"),'
+        . ' lock: document.documentElement.classList.contains("pong-fs-open") }; })()'
+    );
+    pb_check('Mobiles Vollbild lässt sich während der Runde beenden',
+        is_array($mobileFsOff) && empty($mobileFsOff['fs']) && empty($mobileFsOff['lock']),
+        json_encode($mobileFsOff));
     // Canvas mittig in den Viewport holen, damit der Touch nicht im Sticky-Kopf landet.
     $cdp->evaluate('document.getElementById("pong-canvas").scrollIntoView({block:"center", inline:"center", behavior:"instant"})');
     usleep(200000);

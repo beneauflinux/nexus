@@ -59,7 +59,6 @@
   const controlHint = $('pong-control-hint');
   const controlInputs = root.querySelectorAll('input[name="pong-control"]');
   const fullBtn = $('pong-full');
-  const fsExitBtn = $('pong-fs-exit');
   const diffGroup = $('pong-diff');
   const tabBot = $('pong-tab-ai');
   const tabPlayers = $('pong-tab-vs');
@@ -932,6 +931,12 @@
       }
       return;
     }
+    if (ev.key === 'Escape' && root.classList.contains('pong-fs') && !document.fullscreenElement) {
+      // Fester Vollbild-Fallback ohne Browser-Vollbild: Escape beendet ihn.
+      ev.preventDefault();
+      exitFullscreen();
+      return;
+    }
     if (ev.key === 'Escape') {
       if (S.phase === 'running') {
         ev.preventDefault();
@@ -1081,11 +1086,31 @@
 
   // ---------------------------------------------------------------- Vollbild
 
+  // Die Shell wird auch ohne Element-Vollbild (iPhone/iPad) fest über die Seite
+  // gelegt. HUD und Werkzeugleiste bleiben sichtbar, damit man im Vollbild
+  // starten, pausieren und beenden kann.
+  function layoutFullscreen() {
+    const main = root.querySelector('.pong-main');
+    if (!main) { fitCanvas(); return; }
+    if (!root.classList.contains('pong-fs')) {
+      root.style.removeProperty('--pong-stage-width');
+      fitCanvas();
+      return;
+    }
+    const rect = main.getBoundingClientRect();
+    const width = Math.max(160, Math.min(rect.width, rect.height * (16 / 9)));
+    root.style.setProperty('--pong-stage-width', Math.floor(width) + 'px');
+    fitCanvas();
+  }
+
+  // Fester Modus ohne Browser-Vollbild (iPhone/iPad). Ein fehlgeschlagener
+  // Vollbild-Versuch darf ihn nicht über ein spätes fullscreenchange wieder
+  // abschalten.
   let fallbackFullscreen = false;
   let fullscreenWanted = false;
 
   function fullscreenActive() {
-    return document.fullscreenElement === stage || stage.classList.contains('pong-fs');
+    return document.fullscreenElement === root || root.classList.contains('pong-fs');
   }
 
   function syncFullButton() {
@@ -1096,10 +1121,17 @@
   }
 
   function applyFullscreenShell(active) {
-    stage.classList.toggle('pong-fs', active);
+    root.classList.toggle('pong-fs', active);
     document.documentElement.classList.toggle('pong-fs-open', active);
     syncFullButton();
-    window.requestAnimationFrame(fitCanvas);
+    if (active) {
+      layoutFullscreen();
+      window.requestAnimationFrame(layoutFullscreen);
+    } else {
+      root.style.removeProperty('--pong-stage-width');
+      window.requestAnimationFrame(fitCanvas);
+      setTimeout(fitCanvas, 120);
+    }
   }
 
   function leaveNativeFullscreen() {
@@ -1111,18 +1143,22 @@
   }
 
   function enterFullscreen() {
+    // Sofort den festen Modus zeigen. Er hängt nicht von der Vollbild-Freigabe
+    // ab und bleibt aktiv, wenn der Browser sie verweigert oder nicht antwortet.
     fullscreenWanted = true;
     fallbackFullscreen = true;
     applyFullscreenShell(true);
-    if (document.fullscreenEnabled && stage.requestFullscreen) {
+    if (document.fullscreenEnabled && root.requestFullscreen) {
       try {
-        const done = stage.requestFullscreen();
+        const done = root.requestFullscreen();
         if (done && done.then) {
           done.then(function () {
             if (fullscreenWanted) {
+              // Echtes Vollbild aktiv: Beim Beenden räumt fullscreenchange auf.
               fallbackFullscreen = false;
               applyFullscreenShell(true);
             } else {
+              // Der Nutzer hat schon beendet: spätes Vollbild sofort schließen.
               leaveNativeFullscreen();
             }
           }).catch(function () {});
@@ -1145,17 +1181,18 @@
       else enterFullscreen();
     });
   }
-  if (fsExitBtn) fsExitBtn.addEventListener('click', exitFullscreen);
 
   document.addEventListener('fullscreenchange', function () {
-    if (document.fullscreenElement === stage) {
+    if (document.fullscreenElement === root) {
       if (!fullscreenWanted) {
+        // Spätes echtes Vollbild nach dem Beenden nicht wieder öffnen.
         leaveNativeFullscreen();
         return;
       }
       fallbackFullscreen = false;
       applyFullscreenShell(true);
     } else if (!fallbackFullscreen) {
+      // Browser-Vollbild per Esc beendet; die Shell wird wieder normal.
       fullscreenWanted = false;
       applyFullscreenShell(false);
     }
@@ -1221,9 +1258,14 @@
   if (tabPlayers) tabPlayers.addEventListener('click', function () { onTabClick('players'); });
   if (vsBackBtn) vsBackBtn.addEventListener('click', function () { setView('bot'); });
 
-  window.addEventListener('resize', fitCanvas);
+  let resizeTimer = 0;
+  window.addEventListener('resize', function () {
+    layoutFullscreen();
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { layoutFullscreen(); fitCanvas(); }, 80);
+  });
   if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(fitCanvas).catch(function () {});
+    document.fonts.ready.then(function () { layoutFullscreen(); fitCanvas(); }).catch(function () {});
   }
 
   // ---------------------------------------------------------------- E2E-Hook

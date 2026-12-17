@@ -146,8 +146,6 @@ page_header([
             <canvas id="pong-canvas" class="pong-canvas" width="960" height="540" tabindex="0"
                     aria-label="Pong: Spielfeld mit zwei Schlägern und Ball. Steuere den linken Schläger per Tastatur, Mausrad oder Mausbewegung. Touch-Ziehen funktioniert immer. Die Steuerung wählst du in den Einstellungen."></canvas>
 
-            <button type="button" class="game-fs-exit" id="pong-fs-exit" data-result-keep-active>🗗 Vollbild beenden</button>
-
             <div class="pong-overlay" id="pong-pause-overlay" hidden>
               <div class="pong-panel pong-panel-small">
                 <span class="pong-kicker">Pause</span>
