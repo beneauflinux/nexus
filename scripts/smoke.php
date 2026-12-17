@@ -5722,15 +5722,25 @@ try {
     $msMine = array_search(1, array_map('intval', $msMap), true);
     check('Minesweeper-Runde gestartet', $msToken !== '' && $msMine !== false, (string)($msStart['error'] ?? ''));
     if ($msToken !== '' && $msMine !== false) {
-        dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 10 SECOND WHERE token = ?', [$msToken]);
+        dbq('UPDATE game_sessions SET started_at = started_at - INTERVAL 7 SECOND WHERE token = ?', [$msToken]);
+        $msFast = $clientA->api('POST', '/api/submit-score.php', [
+            'token' => $msToken,
+            'result' => ['revealed' => [(int)$msMine], 'flags' => []],
+        ]);
+        check('Minesweeper-Niederlage vor 10 s wird abgelehnt',
+            ($msFast['ok'] ?? true) === false
+            && (int)($msFast['__status'] ?? 0) === 422
+            && str_contains((string)($msFast['error'] ?? ''), 'zu schnell'),
+            json_encode($msFast, JSON_UNESCAPED_UNICODE));
+        dbq('UPDATE game_sessions SET started_at = NOW() - INTERVAL 12 SECOND WHERE token = ?', [$msToken]);
         $msSubmit = $clientA->api('POST', '/api/submit-score.php', [
             'token' => $msToken,
             'result' => ['revealed' => [(int)$msMine], 'flags' => []],
         ]);
-        check('Minesweeper-Niederlage gibt 10 Trostpunkte und 5 XP', ($msSubmit['ok'] ?? false) === true
+        check('Minesweeper-Niederlage gibt 5 Trostpunkte und 3 XP', ($msSubmit['ok'] ?? false) === true
             && ($msSubmit['won'] ?? null) === false
-            && (int)($msSubmit['points'] ?? 0) === 10
-            && (int)($msSubmit['xp'] ?? 0) === 5
+            && (int)($msSubmit['points'] ?? 0) === 5
+            && (int)($msSubmit['xp'] ?? 0) === 3
             && (int)($msSubmit['bests']['easy'] ?? -1) === 0,
             json_encode($msSubmit, JSON_UNESCAPED_UNICODE));
         $msRow = db_row(
@@ -5742,7 +5752,7 @@ try {
         );
         check('Minesweeper-Niederlage wird als won=0 gespeichert',
             $msRow !== null && (int)$msRow['won'] === 0
-            && (int)$msRow['points_earned'] === 10 && (int)$msRow['xp_earned'] === 5,
+            && (int)$msRow['points_earned'] === 5 && (int)$msRow['xp_earned'] === 3,
             json_encode($msRow));
     }
 

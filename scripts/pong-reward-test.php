@@ -668,11 +668,15 @@ try {
     );
     $attemptDetail = json_decode((string)($attempt['detail_json'] ?? ''), true) ?: [];
     $attemptResult = $attempt !== null ? daily_result($attempt) : null;
+    // Die Serverzeit kann durch den Sekundenwechsel zwischen Backdating und
+    // Einreichen um ein bis wenige Sekunden über der Replay-Dauer liegen.
+    $dailyExpectedMin = (int)($dailyReplay['duration'] ?? -1) + 10;
+    $dailyDuration = (int)($attemptResult['duration'] ?? 0);
     pr_check('Daily-Versuch ist abgeschlossen und speichert Sieg und Siegzeit',
         $attempt !== null && $attempt['finished_at'] !== null
         && ($attemptDetail['outcome'] ?? '') === 'win' && !empty($attemptDetail['daily'])
         && $attemptResult !== null && $attemptResult['won'] === true
-        && (int)($attemptResult['duration'] ?? 0) === (int)($dailyReplay['duration'] ?? -1) + 10,
+        && $dailyDuration >= $dailyExpectedMin && $dailyDuration <= $dailyExpectedMin + 5,
         json_encode([$attempt, $attemptDetail, $attemptResult]));
     $dailyAgain = $client->api('/api/pong-start.php', ['difficulty' => 'medium', 'daily' => true]);
     pr_check('Zweiter Daily-Start wird mit 409 abgelehnt',

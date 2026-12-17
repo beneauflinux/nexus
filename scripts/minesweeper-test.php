@@ -102,21 +102,48 @@ try {
         (int)$configs['boss']['rows'] === 16 && (int)$configs['boss']['cols'] === 30
         && (int)$configs['boss']['mines'] === 99);
     ms_check('Boss heißt boss, nicht expert', minesweeper_config('boss') !== null && minesweeper_config('expert') === null);
-    ms_check('Trostpunkte und Mindestdauern: Leicht 10/3, Mittel 15/6, Schwer 20/10, Boss 10/30',
-        (int)$configs['easy']['loss_points'] === 10 && (int)$configs['easy']['min_duration'] === 3
-        && (int)$configs['medium']['loss_points'] === 15 && (int)$configs['medium']['min_duration'] === 6
-        && (int)$configs['hard']['loss_points'] === 20 && (int)$configs['hard']['min_duration'] === 10
-        && (int)$configs['boss']['loss_points'] === 10 && (int)$configs['boss']['min_duration'] === 30);
-    ms_check('Mindestdauer nutzt die Stufenwerte (Boss 30 s, Leicht 3 s)',
-        minesweeper_min_duration('boss') === 30
+    ms_check('Trostpunkte und Niederlagen-Schwellen: Leicht 5 ab 10 s, Mittel 8 ab 20 s, Schwer 10 ab 30 s, Boss 10 ab 30 s',
+        (int)$configs['easy']['loss_points'] === 5 && (int)$configs['easy']['loss_min_duration'] === 10
+        && (int)$configs['medium']['loss_points'] === 8 && (int)$configs['medium']['loss_min_duration'] === 20
+        && (int)$configs['hard']['loss_points'] === 10 && (int)$configs['hard']['loss_min_duration'] === 30
+        && (int)$configs['boss']['loss_points'] === 10 && (int)$configs['boss']['loss_min_duration'] === 30);
+    ms_check('Trostpunkte reichen je Stufe bis zur Obergrenze: Leicht 5–15, Mittel 8–20, Schwer 10–25, Boss 10–25',
+        (int)$configs['easy']['loss_progress_max'] === 10
+        && (int)$configs['medium']['loss_progress_max'] === 12
+        && (int)$configs['hard']['loss_progress_max'] === 15
+        && (int)$configs['boss']['loss_progress_max'] === 15
+        && (int)$configs['easy']['loss_points'] + (int)$configs['easy']['loss_progress_max'] === 15
+        && (int)$configs['medium']['loss_points'] + (int)$configs['medium']['loss_progress_max'] === 20
+        && (int)$configs['hard']['loss_points'] + (int)$configs['hard']['loss_progress_max'] === 25
+        && (int)$configs['boss']['loss_points'] + (int)$configs['boss']['loss_progress_max'] === 25);
+    ms_check('Allgemeine Mindestdauer bleibt für Siege bei Leicht 3 s, Mittel 6 s, Schwer 10 s, Boss 30 s',
+        (int)$configs['easy']['min_duration'] === 3
         && minesweeper_min_duration('easy') === 3
         && minesweeper_min_duration('medium') === 6
-        && minesweeper_min_duration('hard') === 10);
-    ms_check('Boss-Niederlage wird vor 30 s abgelehnt und ab 30 s angenommen',
-        minesweeper_duration_allowed('boss', 29) === false
-        && minesweeper_duration_allowed('boss', 30) === true
-        && minesweeper_duration_allowed('easy', 2) === false
-        && minesweeper_duration_allowed('easy', 3) === true);
+        && minesweeper_min_duration('hard') === 10
+        && minesweeper_min_duration('boss') === 30);
+    ms_check('Siege werden ab der allgemeinen Mindestdauer angenommen',
+        minesweeper_duration_allowed('easy', 2) === false
+        && minesweeper_duration_allowed('easy', 3) === true
+        && minesweeper_duration_allowed('medium', 5) === false
+        && minesweeper_duration_allowed('medium', 6) === true
+        && minesweeper_duration_allowed('hard', 9) === false
+        && minesweeper_duration_allowed('hard', 10) === true
+        && minesweeper_duration_allowed('boss', 29) === false
+        && minesweeper_duration_allowed('boss', 30) === true);
+    ms_check('Niederlagen erhalten Trostpunkte erst ab 10/20/30/30 s',
+        minesweeper_loss_min_duration('easy') === 10
+        && minesweeper_loss_min_duration('medium') === 20
+        && minesweeper_loss_min_duration('hard') === 30
+        && minesweeper_loss_min_duration('boss') === 30
+        && minesweeper_loss_duration_allowed('easy', 9) === false
+        && minesweeper_loss_duration_allowed('easy', 10) === true
+        && minesweeper_loss_duration_allowed('medium', 19) === false
+        && minesweeper_loss_duration_allowed('medium', 20) === true
+        && minesweeper_loss_duration_allowed('hard', 29) === false
+        && minesweeper_loss_duration_allowed('hard', 30) === true
+        && minesweeper_loss_duration_allowed('boss', 29) === false
+        && minesweeper_loss_duration_allowed('boss', 30) === true);
 
     $game = db_row('SELECT * FROM games WHERE game_key = "minesweeper"');
     ms_check('Spielzeile vorhanden', $game !== null);
@@ -214,9 +241,10 @@ try {
     );
     $bossSafeTotal = (int)$win['safe_total'];
     $bossLossBase = (int)$configs['boss']['loss_points'];
+    $bossProgressMax = (int)$configs['boss']['loss_progress_max'];
     $bossOpeningExpected = $bossLossBase + min(
-        MINESWEEPER_LOSS_PROGRESS_MAX,
-        intdiv(count($board['opening']) * MINESWEEPER_LOSS_PROGRESS_MAX, $bossSafeTotal)
+        $bossProgressMax,
+        intdiv(count($board['opening']) * $bossProgressMax, $bossSafeTotal)
     );
     ms_check('Boss-Niederlage nach 30 s mit Startfeld gibt 10 Trostpunkte plus Fortschritt',
         (int)$bossOpeningLoss['points'] === $bossOpeningExpected && empty($bossOpeningLoss['won'])
@@ -227,7 +255,7 @@ try {
         ['revealed' => array_merge($safe, [$mines[0]]), 'flags' => []],
         30
     );
-    $bossLossCap = $bossLossBase + MINESWEEPER_LOSS_PROGRESS_MAX;
+    $bossLossCap = $bossLossBase + $bossProgressMax;
     ms_check('Boss-Trostpunkte sind bei vollem Fortschritt auf 25 gedeckelt',
         (int)$bossFullLoss['points'] === $bossLossCap && (int)$bossFullLoss['xp'] === (int)ceil($bossLossCap / 2)
         && (int)($bossFullLoss['detail']['safe_revealed'] ?? -1) === $bossSafeTotal,
@@ -237,25 +265,91 @@ try {
     $easySafe = ms_safe_indices($easyBoard);
     $easySession = ['difficulty' => 'easy', 'state_json' => json_encode(['seed' => 777, 'board' => $easyBoard])];
     $easyMines = ms_mine_indices($easyBoard);
-    $easyLossEarly = score_minesweeper($easySession, ['revealed' => [$easyMines[0]], 'flags' => []], 120);
+    $easyLossEarly = score_minesweeper($easySession, ['revealed' => [$easyMines[0]], 'flags' => []], 10);
     $easyLossProgress = score_minesweeper($easySession, [
         'revealed' => array_merge(array_slice($easySafe, 0, 36), [$easyMines[0]]),
         'flags'  => [],
-    ], 120);
+    ], 10);
     $easyLossFull = score_minesweeper($easySession, [
         'revealed' => array_merge($easySafe, [$easyMines[0]]),
         'flags'  => [],
-    ], 120);
-    ms_check('Leicht-Niederlage gibt 10 Trostpunkte',
-        (int)$easyLossEarly['points'] === 10 && empty($easyLossEarly['won']),
-        (string)($easyLossEarly['points'] ?? '?'));
-    ms_check('Niederlage mit mehr geräumten Feldern gibt mehr Punkte',
-        (int)$easyLossProgress['points'] === 17
+    ], 10);
+    ms_check('Leicht-Niederlage nach 10 s gibt 5 Trostpunkte und 3 XP',
+        (int)$easyLossEarly['points'] === 5 && (int)$easyLossEarly['xp'] === 3 && empty($easyLossEarly['won']),
+        'points=' . ($easyLossEarly['points'] ?? '?') . ' xp=' . ($easyLossEarly['xp'] ?? '?'));
+    ms_check('Leicht: mehr geräumte Felder geben mehr Trostpunkte',
+        (int)$easyLossProgress['points'] === 10
         && (int)$easyLossProgress['detail']['safe_revealed'] === 36,
         'points=' . ($easyLossProgress['points'] ?? '?') . ' safe=' . ($easyLossProgress['detail']['safe_revealed'] ?? '?'));
-    ms_check('Trostpunkte sind nach oben gedeckelt',
-        (int)$easyLossFull['points'] === 25,
+    ms_check('Leicht-Trostpunkte sind bei vollem Fortschritt auf 15 gedeckelt',
+        (int)$easyLossFull['points'] === 15 && (int)$easyLossFull['xp'] === 8,
         (string)($easyLossFull['points'] ?? '?'));
+
+    $mediumBoard = minesweeper_generate('medium', 888);
+    $mediumSafe = ms_safe_indices($mediumBoard);
+    $mediumMines = ms_mine_indices($mediumBoard);
+    $mediumSession = ['difficulty' => 'medium', 'state_json' => json_encode(['seed' => 888, 'board' => $mediumBoard])];
+    $mediumSafeTotal = count($mediumSafe);
+    $mediumProgressCount = intdiv($mediumSafeTotal, 2);
+    $mediumProgressExpected = 14;
+    $mediumLossEarly = score_minesweeper($mediumSession, ['revealed' => [$mediumMines[0]], 'flags' => []], 20);
+    $mediumLossProgress = score_minesweeper($mediumSession, [
+        'revealed' => array_merge(array_slice($mediumSafe, 0, $mediumProgressCount), [$mediumMines[0]]),
+        'flags'  => [],
+    ], 20);
+    $mediumLossFull = score_minesweeper($mediumSession, [
+        'revealed' => array_merge($mediumSafe, [$mediumMines[0]]),
+        'flags'  => [],
+    ], 20);
+    ms_check('Mittel-Niederlage nach 20 s gibt 8 Trostpunkte und 4 XP',
+        (int)$mediumLossEarly['points'] === 8 && (int)$mediumLossEarly['xp'] === 4 && empty($mediumLossEarly['won']),
+        'points=' . ($mediumLossEarly['points'] ?? '?') . ' xp=' . ($mediumLossEarly['xp'] ?? '?'));
+    ms_check('Mittel-Trostpunkte steigen mit geräumten Feldern',
+        (int)$mediumLossProgress['points'] === $mediumProgressExpected
+        && $mediumProgressExpected > 8 && $mediumProgressExpected < 20
+        && (int)($mediumLossProgress['detail']['safe_revealed'] ?? -1) === $mediumProgressCount,
+        'points=' . ($mediumLossProgress['points'] ?? '?') . ' expected=' . $mediumProgressExpected);
+    ms_check('Mittel-Trostpunkte sind bei vollem Fortschritt auf 20 gedeckelt',
+        (int)$mediumLossFull['points'] === 20 && (int)$mediumLossFull['xp'] === 10,
+        'points=' . ($mediumLossFull['points'] ?? '?'));
+
+    $hardBoard = minesweeper_generate('hard', 999);
+    $hardSafe = ms_safe_indices($hardBoard);
+    $hardMines = ms_mine_indices($hardBoard);
+    $hardSession = ['difficulty' => 'hard', 'state_json' => json_encode(['seed' => 999, 'board' => $hardBoard])];
+    $hardProgressCount = 108;
+    $hardLossEarly = score_minesweeper($hardSession, ['revealed' => [$hardMines[0]], 'flags' => []], 30);
+    $hardLossProgress = score_minesweeper($hardSession, [
+        'revealed' => array_merge(array_slice($hardSafe, 0, $hardProgressCount), [$hardMines[0]]),
+        'flags'  => [],
+    ], 30);
+    $hardLossFull = score_minesweeper($hardSession, [
+        'revealed' => array_merge($hardSafe, [$hardMines[0]]),
+        'flags'  => [],
+    ], 30);
+    ms_check('Schwer-Niederlage nach 30 s gibt 10 Trostpunkte und 5 XP',
+        (int)$hardLossEarly['points'] === 10 && (int)$hardLossEarly['xp'] === 5 && empty($hardLossEarly['won']),
+        'points=' . ($hardLossEarly['points'] ?? '?') . ' xp=' . ($hardLossEarly['xp'] ?? '?'));
+    ms_check('Schwer-Trostpunkte steigen mit geräumten Feldern',
+        (int)$hardLossProgress['points'] === 17
+        && (int)($hardLossProgress['detail']['safe_revealed'] ?? -1) === $hardProgressCount,
+        'points=' . ($hardLossProgress['points'] ?? '?') . ' safe=' . ($hardLossProgress['detail']['safe_revealed'] ?? '?'));
+    ms_check('Schwer-Trostpunkte sind bei vollem Fortschritt auf 25 gedeckelt',
+        (int)$hardLossFull['points'] === 25 && (int)$hardLossFull['xp'] === 13,
+        'points=' . ($hardLossFull['points'] ?? '?'));
+
+    $quickWins = [
+        'Leicht' => score_minesweeper($easySession, ['revealed' => $easySafe, 'flags' => []], 3),
+        'Mittel' => score_minesweeper($mediumSession, ['revealed' => $mediumSafe, 'flags' => []], 6),
+        'Schwer' => score_minesweeper($hardSession, ['revealed' => $hardSafe, 'flags' => []], 10),
+    ];
+    ms_check('Schnelle Siege unter der Niederlagen-Schwelle bleiben gültig: Leicht 3 s = 100, Mittel 6 s = 140, Schwer 10 s = 200',
+        !empty($quickWins['Leicht']['won']) && (int)$quickWins['Leicht']['points'] === 100
+        && !empty($quickWins['Mittel']['won']) && (int)$quickWins['Mittel']['points'] === 140
+        && !empty($quickWins['Schwer']['won']) && (int)$quickWins['Schwer']['points'] === 200,
+        'Leicht=' . ($quickWins['Leicht']['points'] ?? '?')
+        . ' Mittel=' . ($quickWins['Mittel']['points'] ?? '?')
+        . ' Schwer=' . ($quickWins['Schwer']['points'] ?? '?'));
 
     $easyScore = score_minesweeper(
         $easySession,

@@ -1265,11 +1265,16 @@ function score_minesweeper(array $session, array $result, int $serverDuration): 
     if ($cfg === null) json_error('Ungültiger Schwierigkeitsgrad.');
 
     $safeTotal = (int)($validation['safe_total'] ?? 0);
-    if (!minesweeper_duration_allowed($diff, $serverDuration)) {
+    $won = !empty($validation['won']);
+    // Siege behalten die allgemeine Mindestdauer; Niederlagen erhalten
+    // Trostpunkte erst ab der höheren Stufen-Schwelle.
+    $durationOk = $won
+        ? minesweeper_duration_allowed($diff, $serverDuration)
+        : minesweeper_loss_duration_allowed($diff, $serverDuration);
+    if (!$durationOk) {
         json_error('Ergebnis zu schnell eingereicht.', 422);
     }
 
-    $won = !empty($validation['won']);
     $base = (int)$cfg['base_points'];
     $target = max(1, (int)$cfg['target_time']);
     if ($won) {
@@ -1278,11 +1283,13 @@ function score_minesweeper(array $session, array $result, int $serverDuration): 
         if ($serverDuration <= intdiv($target, 2)) $points += 20;
     } else {
         // Trostpunkte: Die Stufe und die vor der Mine geräumten sicheren Felder
-        // zählen mit, damit eine Niederlage nicht leer ausgeht.
-        $lossBase = max(0, (int)($cfg['loss_points'] ?? 10));
+        // zählen mit, damit eine Niederlage nicht leer ausgeht. Der Zusatz ist
+        // je Stufe gedeckelt (Leicht 5–15, Mittel 8–20, Schwer 10–25, Boss 10–25).
+        $lossBase = max(0, (int)($cfg['loss_points'] ?? 0));
+        $lossProgressMax = max(0, (int)($cfg['loss_progress_max'] ?? 0));
         $safeRevealed = min($safeTotal, max(0, (int)($validation['safe_revealed'] ?? 0)));
         $progressBonus = $safeTotal > 0
-            ? min(MINESWEEPER_LOSS_PROGRESS_MAX, intdiv($safeRevealed * MINESWEEPER_LOSS_PROGRESS_MAX, $safeTotal))
+            ? min($lossProgressMax, intdiv($safeRevealed * $lossProgressMax, $safeTotal))
             : 0;
         $points = $lossBase + $progressBonus;
     }

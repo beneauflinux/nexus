@@ -14,28 +14,29 @@
 
 require_once __DIR__ . '/game2048.php'; // rng2048_next()
 
-/** Höchster Zusatz für vor der Mine geräumte sichere Felder (Trostpunkte). */
-if (!defined('MINESWEEPER_LOSS_PROGRESS_MAX')) define('MINESWEEPER_LOSS_PROGRESS_MAX', 15);
-
 /** Alle spielbaren Stufen. Boss ist die vierte Stufe, kein Endlosmodus. */
 function minesweeper_configs(): array
 {
     return [
         'easy' => [
             'label' => 'Leicht', 'rows' => 9, 'cols' => 9, 'mines' => 10,
-            'base_points' => 60, 'target_time' => 60, 'loss_points' => 10, 'min_duration' => 3,
+            'base_points' => 60, 'target_time' => 60, 'loss_points' => 5,
+            'loss_progress_max' => 10, 'min_duration' => 3, 'loss_min_duration' => 10,
         ],
         'medium' => [
             'label' => 'Mittel', 'rows' => 12, 'cols' => 12, 'mines' => 24,
-            'base_points' => 100, 'target_time' => 180, 'loss_points' => 15, 'min_duration' => 6,
+            'base_points' => 100, 'target_time' => 180, 'loss_points' => 8,
+            'loss_progress_max' => 12, 'min_duration' => 6, 'loss_min_duration' => 20,
         ],
         'hard' => [
             'label' => 'Schwer', 'rows' => 16, 'cols' => 16, 'mines' => 40,
-            'base_points' => 160, 'target_time' => 360, 'loss_points' => 20, 'min_duration' => 10,
+            'base_points' => 160, 'target_time' => 360, 'loss_points' => 10,
+            'loss_progress_max' => 15, 'min_duration' => 10, 'loss_min_duration' => 30,
         ],
         'boss' => [
             'label' => 'Boss', 'rows' => 16, 'cols' => 30, 'mines' => 99,
-            'base_points' => 220, 'target_time' => 600, 'loss_points' => 10, 'min_duration' => 30,
+            'base_points' => 220, 'target_time' => 600, 'loss_points' => 10,
+            'loss_progress_max' => 15, 'min_duration' => 30, 'loss_min_duration' => 30,
         ],
     ];
 }
@@ -60,6 +61,22 @@ function minesweeper_min_duration(string $difficulty): int
 function minesweeper_duration_allowed(string $difficulty, int $serverDuration): bool
 {
     return $serverDuration >= minesweeper_min_duration($difficulty);
+}
+
+/** Mindestdauer einer Niederlage für Trostpunkte in Sekunden. */
+function minesweeper_loss_min_duration(string $difficulty): int
+{
+    $cfg = minesweeper_config($difficulty);
+    if ($cfg === null) {
+        throw new InvalidArgumentException('Unbekannte Minesweeper-Stufe.');
+    }
+    return max(minesweeper_min_duration($difficulty), (int)($cfg['loss_min_duration'] ?? $cfg['min_duration']));
+}
+
+/** Prüft, ob die Serverdauer für Trostpunkte einer Niederlage ausreicht. */
+function minesweeper_loss_duration_allowed(string $difficulty, int $serverDuration): bool
+{
+    return $serverDuration >= minesweeper_loss_min_duration($difficulty);
 }
 
 /** Nachbarindizes eines Feldes (ohne Randüberlauf). */
