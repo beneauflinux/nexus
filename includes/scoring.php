@@ -1260,13 +1260,14 @@ function score_minesweeper(array $session, array $result, int $serverDuration): 
         json_error((string)($validation['error'] ?? 'Ergebnis nicht nachvollziehbar.'), 422);
     }
 
-    $safeTotal = (int)($validation['safe_total'] ?? 0);
-    $minDuration = max(3, min(30, intdiv(max(1, $safeTotal), 20)));
-    if ($serverDuration < $minDuration) json_error('Ergebnis zu schnell eingereicht.', 422);
-
     $diff = (string)$session['difficulty'];
     $cfg = minesweeper_config($diff);
     if ($cfg === null) json_error('Ungültiger Schwierigkeitsgrad.');
+
+    $safeTotal = (int)($validation['safe_total'] ?? 0);
+    if (!minesweeper_duration_allowed($diff, $serverDuration)) {
+        json_error('Ergebnis zu schnell eingereicht.', 422);
+    }
 
     $won = !empty($validation['won']);
     $base = (int)$cfg['base_points'];

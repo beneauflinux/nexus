@@ -102,6 +102,21 @@ try {
         (int)$configs['boss']['rows'] === 16 && (int)$configs['boss']['cols'] === 30
         && (int)$configs['boss']['mines'] === 99);
     ms_check('Boss heißt boss, nicht expert', minesweeper_config('boss') !== null && minesweeper_config('expert') === null);
+    ms_check('Trostpunkte und Mindestdauern: Leicht 10/3, Mittel 15/6, Schwer 20/10, Boss 10/30',
+        (int)$configs['easy']['loss_points'] === 10 && (int)$configs['easy']['min_duration'] === 3
+        && (int)$configs['medium']['loss_points'] === 15 && (int)$configs['medium']['min_duration'] === 6
+        && (int)$configs['hard']['loss_points'] === 20 && (int)$configs['hard']['min_duration'] === 10
+        && (int)$configs['boss']['loss_points'] === 10 && (int)$configs['boss']['min_duration'] === 30);
+    ms_check('Mindestdauer nutzt die Stufenwerte (Boss 30 s, Leicht 3 s)',
+        minesweeper_min_duration('boss') === 30
+        && minesweeper_min_duration('easy') === 3
+        && minesweeper_min_duration('medium') === 6
+        && minesweeper_min_duration('hard') === 10);
+    ms_check('Boss-Niederlage wird vor 30 s abgelehnt und ab 30 s angenommen',
+        minesweeper_duration_allowed('boss', 29) === false
+        && minesweeper_duration_allowed('boss', 30) === true
+        && minesweeper_duration_allowed('easy', 2) === false
+        && minesweeper_duration_allowed('easy', 3) === true);
 
     $game = db_row('SELECT * FROM games WHERE game_key = "minesweeper"');
     ms_check('Spielzeile vorhanden', $game !== null);
@@ -188,10 +203,35 @@ try {
         && (int)$score['detail']['mines'] === 99 && (string)$score['detail']['verified'] === 'server');
 
     $lossScore = score_minesweeper($session, ['revealed' => [$mines[0]], 'flags' => []], 120);
-    ms_check('Boss-Niederlage gibt 25 Trostpunkte und won=0',
-        (int)$lossScore['points'] === 25 && empty($lossScore['won'])
+    ms_check('Boss-Niederlage gibt 10 Trostpunkte, 5 XP und won=0',
+        (int)$lossScore['points'] === 10 && (int)$lossScore['xp'] === 5 && empty($lossScore['won'])
         && (int)($lossScore['detail']['safe_revealed'] ?? -1) === 0,
-        'points=' . ($lossScore['points'] ?? '?') . ' safe_revealed=' . ($lossScore['detail']['safe_revealed'] ?? '?'));
+        'points=' . ($lossScore['points'] ?? '?') . ' xp=' . ($lossScore['xp'] ?? '?') . ' safe_revealed=' . ($lossScore['detail']['safe_revealed'] ?? '?'));
+    $bossOpeningLoss = score_minesweeper(
+        $session,
+        ['revealed' => array_merge($board['opening'], [$mines[0]]), 'flags' => []],
+        30
+    );
+    $bossSafeTotal = (int)$win['safe_total'];
+    $bossLossBase = (int)$configs['boss']['loss_points'];
+    $bossOpeningExpected = $bossLossBase + min(
+        MINESWEEPER_LOSS_PROGRESS_MAX,
+        intdiv(count($board['opening']) * MINESWEEPER_LOSS_PROGRESS_MAX, $bossSafeTotal)
+    );
+    ms_check('Boss-Niederlage nach 30 s mit Startfeld gibt 10 Trostpunkte plus Fortschritt',
+        (int)$bossOpeningLoss['points'] === $bossOpeningExpected && empty($bossOpeningLoss['won'])
+        && (int)($bossOpeningLoss['detail']['safe_revealed'] ?? -1) === count($board['opening']),
+        'points=' . ($bossOpeningLoss['points'] ?? '?') . ' expected=' . $bossOpeningExpected);
+    $bossFullLoss = score_minesweeper(
+        $session,
+        ['revealed' => array_merge($safe, [$mines[0]]), 'flags' => []],
+        30
+    );
+    $bossLossCap = $bossLossBase + MINESWEEPER_LOSS_PROGRESS_MAX;
+    ms_check('Boss-Trostpunkte sind bei vollem Fortschritt auf 25 gedeckelt',
+        (int)$bossFullLoss['points'] === $bossLossCap && (int)$bossFullLoss['xp'] === (int)ceil($bossLossCap / 2)
+        && (int)($bossFullLoss['detail']['safe_revealed'] ?? -1) === $bossSafeTotal,
+        'points=' . ($bossFullLoss['points'] ?? '?') . ' safe=' . ($bossFullLoss['detail']['safe_revealed'] ?? '?'));
 
     $easyBoard = minesweeper_generate('easy', 777);
     $easySafe = ms_safe_indices($easyBoard);

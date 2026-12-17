@@ -23,19 +23,19 @@ function minesweeper_configs(): array
     return [
         'easy' => [
             'label' => 'Leicht', 'rows' => 9, 'cols' => 9, 'mines' => 10,
-            'base_points' => 60, 'target_time' => 60, 'loss_points' => 10,
+            'base_points' => 60, 'target_time' => 60, 'loss_points' => 10, 'min_duration' => 3,
         ],
         'medium' => [
             'label' => 'Mittel', 'rows' => 12, 'cols' => 12, 'mines' => 24,
-            'base_points' => 100, 'target_time' => 180, 'loss_points' => 15,
+            'base_points' => 100, 'target_time' => 180, 'loss_points' => 15, 'min_duration' => 6,
         ],
         'hard' => [
             'label' => 'Schwer', 'rows' => 16, 'cols' => 16, 'mines' => 40,
-            'base_points' => 160, 'target_time' => 360, 'loss_points' => 20,
+            'base_points' => 160, 'target_time' => 360, 'loss_points' => 20, 'min_duration' => 10,
         ],
         'boss' => [
             'label' => 'Boss', 'rows' => 16, 'cols' => 30, 'mines' => 99,
-            'base_points' => 220, 'target_time' => 600, 'loss_points' => 25,
+            'base_points' => 220, 'target_time' => 600, 'loss_points' => 10, 'min_duration' => 30,
         ],
     ];
 }
@@ -44,6 +44,22 @@ function minesweeper_configs(): array
 function minesweeper_config(string $difficulty): ?array
 {
     return minesweeper_configs()[$difficulty] ?? null;
+}
+
+/** Mindestdauer einer gewerteten Runde in Sekunden. */
+function minesweeper_min_duration(string $difficulty): int
+{
+    $cfg = minesweeper_config($difficulty);
+    if ($cfg === null) {
+        throw new InvalidArgumentException('Unbekannte Minesweeper-Stufe.');
+    }
+    return max(3, (int)$cfg['min_duration']);
+}
+
+/** Prüft, ob die Serverdauer für eine gewertete Runde ausreicht. */
+function minesweeper_duration_allowed(string $difficulty, int $serverDuration): bool
+{
+    return $serverDuration >= minesweeper_min_duration($difficulty);
 }
 
 /** Nachbarindizes eines Feldes (ohne Randüberlauf). */
