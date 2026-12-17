@@ -282,8 +282,9 @@ function evaluate_and_award(string $token, array $result): array
         }
 
         $serverDuration = max(0, time() - strtotime($session['started_at']));
-        // Gleiswerk hat laut Plan kein Zeitlimit; andere Spiele behalten die
-        // Schutzgrenze gegen uralte, unplausible Session-Tokens.
+        // Gleiswerk hat kein globales 24h-Limit (stattdessen Zeitprüfung pro
+        // Rätsel); andere Spiele behalten die Schutzgrenze gegen uralte,
+        // unplausible Session-Tokens.
         if ($serverDuration > 86400 && $session['game_key'] !== 'connect-tracks') {
             $pdo->rollBack();
             json_error('Spielsitzung abgelaufen. Bitte starte das Spiel neu.');
@@ -1120,7 +1121,7 @@ function connect_tracks_award_progress(PDO $pdo, array $session, array &$state, 
     $solved = (int)($summary['solved'] ?? 0);
     if ($solved < 1) return null;
 
-    $targetPoints = (int)($summary['points'] ?? 0);
+    $targetPoints = connect_tracks_round_points((int)($summary['points'] ?? 0));
     $targetXp = (int)ceil($targetPoints / 2);
     $paidPoints = max(0, (int)($state['awarded_points'] ?? 0));
     $paidXp = max(0, (int)($state['awarded_xp'] ?? 0));
@@ -1998,16 +1999,22 @@ function connect_tracks_replay_award(array $session, array $user): ?array
     $finishedAt = trim((string)($session['finished_at'] ?? ''));
     $solvedCount = count($state['solved'] ?? []);
     if ($finishedAt === '' || $solvedCount < 1) return null;
+    // Neue Einträge speichern die Zahl plausibler Rätsel als score_value,
+    // alte Einträge die Zahl aller gelösten Rätsel; beide werden gefunden.
+    $plausibleCount = 0;
+    foreach ((array)($state['solved'] ?? []) as $entry) {
+        if (!empty($entry['plausible'])) $plausibleCount++;
+    }
     $score = db_row(
         'SELECT points_earned, xp_earned, detail, created_at
            FROM game_scores
-          WHERE user_id = ? AND game_id = ? AND difficulty = ? AND score_value = ?
+          WHERE user_id = ? AND game_id = ? AND difficulty = ? AND score_value IN (?, ?)
             AND created_at BETWEEN DATE_SUB(?, INTERVAL 5 SECOND)
                                AND DATE_ADD(?, INTERVAL 5 SECOND)
           ORDER BY ABS(TIMESTAMPDIFF(SECOND, created_at, ?)) ASC, id DESC LIMIT 1',
         [
             (int)$user['id'], (int)($session['game_id'] ?? 0),
-            (string)($session['difficulty'] ?? ''), $solvedCount,
+            (string)($session['difficulty'] ?? ''), $solvedCount, $plausibleCount,
             $finishedAt, $finishedAt, $finishedAt,
         ]
     );
@@ -2080,7 +2087,10 @@ function score_connect_tracks(array $session, array $result, int $serverDuration
         json_error('Die Tages-Challenge umfasst genau ' . $dailyLevels . ' Rätsel.', 422);
     }
 
-    $targetPoints = (int)$summary['points'];
+    // Rundenpunkte werden zentral auf CONNECT_TRACKS_MAX_POINTS (450)
+    // begrenzt; Sofortgutschrift und Endwertung ziehen nur noch die bereits
+    // gezahlten Beträge ab.
+    $targetPoints = connect_tracks_round_points((int)$summary['points']);
     $targetXp = (int)ceil($targetPoints / 2);
     $paidPoints = max(0, (int)($state['awarded_points'] ?? 0));
     $paidXp = max(0, (int)($state['awarded_xp'] ?? 0));
@@ -2090,6 +2100,9 @@ function score_connect_tracks(array $session, array $result, int $serverDuration
     $plausible = (int)($summary['plausible'] ?? 0);
     $perfect = !empty($summary['perfect']);
     $cleared = $plausible >= CONNECT_TRACKS_CLEAR_LEVELS;
+    // Zu schnelle Rätsel zählen nicht als gelöst, perfekt oder gewonnen und
+    // lösen auch keinen Tages- oder Serienbonus aus.
+    $won = $isDaily ? $plausible > 0 : $cleared;
     $flags = 0;
     if ($perfect) $flags |= 1;
     if ($cleared) $flags |= 2;
@@ -2099,10 +2112,13 @@ function score_connect_tracks(array $session, array $result, int $serverDuration
         'xp'             => $xp,
         'already_points' => $paidPoints,
         'already_xp'     => $paidXp,
-        'minimum'        => $paidPoints > 0 ? 0 : 1,
-        'score_value'    => $solved,
+        // Zu schnelle Rätsel haben keine Punkte verdient; dann darf auch das
+        // Tageslimit-Minimum keinen Punkt schenken.
+        'minimum'        => ($targetPoints > 0 && $paidPoints === 0) ? 1 : 0,
+        'score_value'    => $plausible,
         'aux_value'      => $flags,
-        'won'            => $isDaily || $cleared,
+        'won'            => $won,
+        'skip_daily_bonus' => $targetPoints <= 0,
         'reason'         => 'Gleiswerk: ' . $solved . ' Rätsel, ' . $plausible . ' plausibel'
             . ($isDaily ? ' (Daily)' : ''),
         'bonus_base'     => $targetPoints,
@@ -2120,7 +2136,7 @@ function score_connect_tracks(array $session, array $result, int $serverDuration
             'daily_levels'   => $isDaily ? $dailyLevels : null,
             'verified'       => 'server',
         ],
-        'outcome'        => ($isDaily || $cleared) ? 'win' : 'loss',
+        'outcome'        => $won ? 'win' : 'loss',
     ];
 }
 
@@ -2424,10 +2440,12 @@ function score_stack(array $session, array $result, int $serverDuration): array
     $won     = $isBoss ? ($blocks >= $bossTarget) : ($blocks >= 10);
 
     // Leicht bringt 80 %, Schwer 125 %, Boss 150 % – sonst wäre eine leichtere
-    // Stufe für Punkte immer die schlechtere Wahl. Es gibt keinen eigenen
-    // Stack-Deckel; nur das globale Tageslimit begrenzt die Gutschrift.
+    // Stufe für Punkte immer die schlechtere Wahl. Die Basis wird auf
+    // STACK_MAX_POINTS (300) begrenzt; Rekord- und Daily-Boni kommen wie bei
+    // den anderen Spielen obendrauf. Der Boss erreicht den Deckel durch
+    // seinen Faktor am schnellsten.
     $points = (int)round(($blocks * 6 + $perfect * 4) * stack_points_factor($difficulty));
-    $points = max(0, $points);
+    $points = max(0, min(STACK_MAX_POINTS, $points));
 
     $grows     = (int)($replay['grows'] ?? 0);
     $maxStreak = (int)($replay['max_streak'] ?? 0);

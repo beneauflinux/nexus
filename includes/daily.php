@@ -453,6 +453,21 @@ function daily_apply_bonus(PDO $pdo, array $session, array $eval): array
     $stmt->execute([(int)$session['user_id']]);
     $streak = $stmt->fetch() ?: null;
 
+    // Runden ohne anrechenbare Leistung (z. B. Gleiswerk nur mit zu schnellen
+    // Rätseln) geben keinen Tages- oder Serienbonus; die Serie bleibt stehen.
+    if (!empty($eval['skip_daily_bonus'])) {
+        $eval['reason'] .= ' · Tages-Challenge +0';
+        $eval['detail']['daily'] = [
+            'date' => $date,
+            'streak' => $streak ? (int)$streak['current_streak'] : 0,
+            'bonus' => 0,
+            'daily_bonus' => 0,
+            'streak_bonus' => 0,
+            'skipped' => true,
+        ];
+        return $eval;
+    }
+
     $today = daily_today();
     $yesterday = (string)db_val('SELECT DATE_SUB(?, INTERVAL 1 DAY)', [$today]);
     $firstToday = !$streak || (string)$streak['last_date'] !== $today;

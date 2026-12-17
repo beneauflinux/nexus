@@ -2884,6 +2884,15 @@ JS
                     . ' statt ' . ($n * $n) . ' Felder: ' . json_encode($page));
             }
 
+            // Der Browser-Test löst sofort; für die Zeitprüfung pro Rätsel wird
+            // die Levelzeit wie in den anderen E2E-Tests vorab gealtert.
+            $agedState = $state;
+            $agedState['level_started_at'] = time() - connect_tracks_min_level_seconds($n) - 1;
+            dbq(
+                'UPDATE game_sessions SET state_json = ? WHERE token = ?',
+                [json_encode($agedState, JSON_UNESCAPED_UNICODE), $token]
+            );
+
             $path = smoke_connect_tracks_path($puzzle);
             $scrollBoard();
             $points = [];

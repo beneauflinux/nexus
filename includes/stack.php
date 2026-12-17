@@ -17,6 +17,14 @@
  * z0..z1); geschnitten wird immer nur auf der Achse, auf der der Block läuft.
  */
 
+/**
+ * Obergrenze der Stack-Basisbelohnung pro Runde (Punkte vor Rekord- und
+ * Daily-Bonus). Alle Stufen liegen damit auf dem Niveau der anderen
+ * Arcade-Spiele; der Boss erreicht den Deckel durch seinen Faktor am
+ * schnellsten.
+ */
+if (!defined('STACK_MAX_POINTS')) define('STACK_MAX_POINTS', 300);
+
 require_once __DIR__ . '/game2048.php'; // rng2048_next (mulberry32)
 
 /**

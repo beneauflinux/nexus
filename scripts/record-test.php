@@ -162,6 +162,9 @@ try {
     echo "\nPersönlicher Rekord ohne Zuwachs\n";
     $d = rt_user();
     rt_clear($games['g2048'], 'easy');
+    // Sentinel: ein sehr hoher Testwert verhindert, dass echte Bestwerte aus
+    // der lokalen Datenbank hier einen Allzeit-Bonus auslösen.
+    rt_score(rt_user(), $games['g2048'], 'easy', 2000000);
     rt_score($d, $games['g2048'], 'easy', 20);
     $eval = rt_apply($d, $games['g2048'], 'g2048', 'easy', 21, 1);
     rt_check('personal_best bleibt true', ($eval['personal_best'] ?? false) === true);
@@ -185,6 +188,8 @@ try {
     echo "\nRundung, Cap und Flattervogel\n";
     $g = rt_user();
     rt_clear($games['stack'], 'medium');
+    // Sentinel gegen echte Bestwerte aus der lokalen Datenbank.
+    rt_score(rt_user(), $games['stack'], 'medium', 2000000);
     rt_score($g, $games['stack'], 'medium', 12);
     $eval = rt_apply($g, $games['stack'], 'stack', 'medium', 13, 164);
     rt_check('12 → 13 ergibt Multiplier 1,08', (float)($eval['record']['multiplier'] ?? 0) === 1.08);
@@ -193,6 +198,7 @@ try {
 
     $h = rt_user();
     rt_clear($games['stack'], 'hard');
+    rt_score(rt_user(), $games['stack'], 'hard', 2000000);
     rt_score($h, $games['stack'], 'hard', 10);
     $eval = rt_apply($h, $games['stack'], 'stack', 'hard', 30, 100);
     rt_check('Multiplier wird bei 2,00 gedeckelt', (float)($eval['record']['multiplier'] ?? 0) === 2.0);
@@ -200,6 +206,7 @@ try {
 
     $i = rt_user();
     rt_clear($games['stack'], 'medium');
+    rt_score(rt_user(), $games['stack'], 'medium', 2000000);
     rt_score($i, $games['stack'], 'medium', 12);
     $eval = rt_apply($i, $games['stack'], 'stack', 'medium', 24, 300);
     rt_check('Basis 300 × 2,00 ergibt 600', (int)$eval['record']['record_points'] === 600);
@@ -227,6 +234,7 @@ try {
     echo "\nKein Rekord und nur eigener Bestwert\n";
     $k = rt_user();
     rt_clear($games['stack'], 'medium');
+    rt_score(rt_user(), $games['stack'], 'medium', 2000000);
     rt_score($k, $games['stack'], 'medium', 12);
     $eval = rt_apply($k, $games['stack'], 'stack', 'medium', 24, 164);
     rt_check('nur eigener Bestwert löst keinen Weltbonus aus', ($eval['record']['world'] ?? true) === false);
@@ -235,6 +243,7 @@ try {
 
     $l = rt_user();
     rt_clear($games['stack'], 'medium');
+    rt_score(rt_user(), $games['stack'], 'medium', 2000000);
     rt_score($l, $games['stack'], 'medium', 12);
     $eval = rt_apply($l, $games['stack'], 'stack', 'medium', 12, 164);
     rt_check('Gleichstand ist kein Rekord', ($eval['personal_best'] ?? true) === false && !isset($eval['record']));

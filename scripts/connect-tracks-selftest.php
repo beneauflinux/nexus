@@ -200,6 +200,32 @@ check((int)$final['summary']['points'] === 15, '5×5 ohne Fehler gibt 15 Punkte'
 check((int)$fresh['level'] === 2 && count($fresh['solved']) === 1, 'gelöstes Rätsel erhöht das Level');
 check((int)$final['summary']['solved'] === 1 && !empty($final['summary']['perfect']), 'Zusammenfassung zählt Solved und Perfect');
 
+// Zeitprüfung pro Rätsel: zu schnell = 0 Punkte, spätere Rätsel bleiben wertbar.
+check(connect_tracks_min_level_seconds(4) === 2
+    && connect_tracks_min_level_seconds(12) === 12,
+    'Mindestdauer skaliert mit der Brettgröße',
+    connect_tracks_min_level_seconds(4) . '/' . connect_tracks_min_level_seconds(12));
+$fastState = connect_tracks_init_state(['seed' => 55], 'medium');
+$fastState['level_started_at'] = time();
+$fastFinal = connect_tracks_finalize_level($fastState, $puzzle, ['started_at' => date('Y-m-d H:i:s')]);
+check(empty($fastState['solved'][0]['plausible'])
+    && (int)($fastState['solved'][0]['points'] ?? -1) === 0
+    && (int)($fastFinal['summary']['points'] ?? -1) === 0
+    && (int)($fastFinal['summary']['plausible'] ?? -1) === 0,
+    'zu schnelles Rätsel bringt keine Punkte',
+    json_encode($fastState['solved'][0] ?? null));
+check(empty($fastFinal['summary']['perfect']),
+    'zu schnelles Rätsel zählt nicht als Perfect',
+    json_encode($fastFinal['summary'] ?? null));
+$fastState['level_started_at'] = time() - 20;
+$secondPuzzle = connect_tracks_pool(5)[1];
+connect_tracks_finalize_level($fastState, $secondPuzzle, ['started_at' => date('Y-m-d H:i:s', time() - 20)]);
+$mixedSummary = connect_tracks_summary($fastState);
+check((int)$mixedSummary['solved'] === 2 && (int)$mixedSummary['plausible'] === 1
+    && (int)$mixedSummary['points'] === 15,
+    'späteres normales Rätsel zählt nach einem zu schnellen',
+    json_encode($mixedSummary));
+
 // Dritter Fehler setzt nur das aktuelle Rätsel zurück.
 $exhaust = empty_state();
 for ($i = 0; $i < 3; $i++) {
@@ -229,6 +255,37 @@ check((int)$scored['points'] === 15 && (int)$scored['already_points'] === 0, 'We
 check(((int)$scored['aux_value'] & 1) === 1, 'perfect-Flag wird gesetzt');
 check(connect_tracks_level_points(5, 0) === 15, 'Reset ohne Fehler behält den +5-Bonus');
 check(connect_tracks_level_points(5, 1) === 10, 'ein Fehler entfernt den +5-Bonus');
+
+check(CONNECT_TRACKS_MAX_POINTS >= 400 && CONNECT_TRACKS_MAX_POINTS <= 500,
+    'Gleiswerk-Rundendeckel liegt bei etwa 450 Punkten',
+    (string)CONNECT_TRACKS_MAX_POINTS);
+check(connect_tracks_round_points(600) === CONNECT_TRACKS_MAX_POINTS
+    && connect_tracks_round_points(120) === 120,
+    'Rundenpunkte-Helfer kappt nur oberhalb des Deckels');
+$capState = empty_state();
+$capState['solved'] = [];
+for ($i = 0; $i < 40; $i++) {
+    $capState['solved'][] = [
+        'level' => $i + 1, 'size' => 5, 'id' => $i + 1, 'seconds' => 10,
+        'mistakes' => 0, 'resets' => 0, 'points' => 15, 'plausible' => true,
+    ];
+}
+$capState['level'] = 41;
+$capSummary = connect_tracks_summary($capState);
+check((int)$capSummary['solved'] === 40 && (int)$capSummary['plausible'] === 40
+    && (int)$capSummary['points'] === CONNECT_TRACKS_MAX_POINTS,
+    'Rundendeckel begrenzt 40 plausible Rätsel auf 450 Punkte',
+    json_encode($capSummary));
+$capped = score_connect_tracks(
+    ['started_at' => date('Y-m-d H:i:s', time() - 300), 'state_json' => json_encode($capState)],
+    [],
+    300
+);
+check((int)$capped['points'] === CONNECT_TRACKS_MAX_POINTS
+    && (int)$capped['detail']['points'] === CONNECT_TRACKS_MAX_POINTS
+    && (int)$capped['bonus_base'] === CONNECT_TRACKS_MAX_POINTS,
+    'Endwertung und Bonus-Basis sind auf 450 gedeckelt',
+    json_encode(['points' => $capped['points'] ?? null, 'basis' => $capped['bonus_base'] ?? null]));
 
 $dailyState = empty_state();
 $dailyState['daily'] = '2026-12-06';

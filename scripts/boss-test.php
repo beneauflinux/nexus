@@ -282,6 +282,9 @@ try {
         flappy_points_factor('boss') === 1.5
         && stack_points_factor('boss') === 1.5
         && snake_points_factor('boss') === 1.5);
+    boss_check('Stack-Deckel liegt im Zielbereich 300–350 Punkte',
+        STACK_MAX_POINTS >= 300 && STACK_MAX_POINTS <= 350,
+        'Deckel ' . STACK_MAX_POINTS);
     boss_check('Boss-Shop-Item für Flattervogel vorhanden', store_item('boss:' . (int)$games['flappy']['id']) !== null);
     boss_check('Boss-Shop-Item für Stack vorhanden', store_item('boss:' . (int)$games['stack']['id']) !== null);
     boss_check('Boss-Shop-Item für Snake vorhanden', store_item('boss:' . (int)$games['snake']['id']) !== null);
@@ -400,8 +403,8 @@ try {
     $_SERVER['HTTP_X_CSRF_TOKEN'] = $csrf;
 
     // Frisches Konto: Der erste 26-Block-Sieg ist der erste Boss-Sieg
-    // überhaupt. Die Runde wird ohne Stack-Deckel gewertet, die Erfolge
-    // kommen wie gewohnt hinzu.
+    // überhaupt. Die Runde wird auf den Stack-Basisdeckel (300) begrenzt
+    // gewertet, die Erfolge kommen wie gewohnt hinzu.
     dbq('UPDATE user_stats SET level = 5, total_xp = ? WHERE user_id = ?', [xp_for_level(5), $userId]);
     $firstWinSeed = 7;
     $firstWinDrops = boss_stack_drops($firstWinSeed, 26, 'boss');
@@ -426,11 +429,11 @@ try {
     boss_check('Erster 26-Block-Boss-Sieg zählt first_game und first_win mit',
         in_array('first_game', $firstWinKeys, true) && in_array('first_win', $firstWinKeys, true),
         implode(', ', $firstWinKeys));
-    boss_check('Erster 26-Block-Boss-Sieg bringt ungedeckelte 390 Punkte',
-        (int)($firstWinResponse['points'] ?? 0) === 390,
+    boss_check('Erster 26-Block-Boss-Sieg bringt gedeckelte ' . STACK_MAX_POINTS . ' Punkte',
+        (int)($firstWinResponse['points'] ?? 0) === STACK_MAX_POINTS,
         'Punkte ' . (int)($firstWinResponse['points'] ?? 0));
     boss_check('Erster 26-Block-Boss-Sieg summiert Runde und Erfolge (' . $firstWinPoints . ' gesamt)',
-        $firstWinAchievementPoints > 0 && $firstWinPoints === 390 + $firstWinAchievementPoints,
+        $firstWinAchievementPoints > 0 && $firstWinPoints === STACK_MAX_POINTS + $firstWinAchievementPoints,
         'Summe ' . $firstWinPoints . ' aus ' . implode(', ', $firstWinKeys));
     boss_check('Erster 26-Block-Boss-Sieg bleibt unter 1.000 XP (' . $firstWinXp . ' gesamt)',
         $firstWinXp < 1000,
@@ -466,27 +469,29 @@ try {
         && (int)($bossStackReward['xp_reward'] ?? 0) === 10,
         json_encode($bossStackReward));
 
-    // Ohne Stack-Deckel zählen alle Blöcke und perfekten Treffer: 26 perfekte
-    // Schwer-Blöcke ergeben (26×6 + 26×4) × 1,25 = 325 Punkte und 163 XP.
+    // Alle Blöcke zählen ins Replay, die Basis wird aber auf STACK_MAX_POINTS
+    // (300) begrenzt: 26 perfekte Schwer-Blöcke ergeben roh
+    // (26×6 + 26×4) × 1,25 = 325 Punkte und landen bei 300 Punkten / 150 XP.
     $hardSeed = 1;
     $hardDrops = boss_stack_drops($hardSeed, 26, 'hard');
     $hardToken = start_game_session('stack', 'hard', ['seed' => $hardSeed]);
     $hardSession = db_row('SELECT * FROM game_sessions WHERE token = ?', [$hardToken]);
     $hardScore = score_stack($hardSession, ['drops' => $hardDrops], 120);
-    boss_check('Stack-Schwer: 26 perfekte Blöcke geben 325 Punkte und 163 XP',
-        (int)($hardScore['points'] ?? 0) === 325
-        && (int)($hardScore['xp'] ?? 0) === 163,
+    boss_check('Stack-Schwer: 26 perfekte Blöcke werden auf ' . STACK_MAX_POINTS . ' Punkte und ' . (int)ceil(STACK_MAX_POINTS / 2) . ' XP gedeckelt',
+        (int)($hardScore['points'] ?? 0) === STACK_MAX_POINTS
+        && (int)($hardScore['xp'] ?? 0) === (int)ceil(STACK_MAX_POINTS / 2),
         'points=' . ($hardScore['points'] ?? '?') . ' xp=' . ($hardScore['xp'] ?? '?'));
     dbq('DELETE FROM game_sessions WHERE token = ?', [$hardToken]);
 
     // Das angehobene Blocklimit: 1000 perfekte Blöcke müssen in jeder Stufe
-    // vollständig durch das Replay kommen und werden ohne eigenen Deckel
-    // gewertet. Besonders Leicht braucht mit Abstand die meisten Frames.
+    // vollständig durch das Replay kommen, die Basisbelohnung bleibt aber auf
+    // STACK_MAX_POINTS (300) begrenzt. Besonders Leicht braucht mit Abstand
+    // die meisten Frames.
     $stackLimitCases = [
-        'easy'   => ['points' => 8000,  'xp' => 4000, 'label' => 'Leicht'],
-        'medium' => ['points' => 10000, 'xp' => 5000, 'label' => 'Mittel'],
-        'hard'   => ['points' => 12500, 'xp' => 6250, 'label' => 'Schwer'],
-        'boss'   => ['points' => 15000, 'xp' => 7500, 'label' => 'Boss'],
+        'easy'   => ['points' => STACK_MAX_POINTS, 'xp' => (int)ceil(STACK_MAX_POINTS / 2), 'label' => 'Leicht'],
+        'medium' => ['points' => STACK_MAX_POINTS, 'xp' => (int)ceil(STACK_MAX_POINTS / 2), 'label' => 'Mittel'],
+        'hard'   => ['points' => STACK_MAX_POINTS, 'xp' => (int)ceil(STACK_MAX_POINTS / 2), 'label' => 'Schwer'],
+        'boss'   => ['points' => STACK_MAX_POINTS, 'xp' => (int)ceil(STACK_MAX_POINTS / 2), 'label' => 'Boss'],
     ];
     foreach ($stackLimitCases as $diff => $case) {
         $longDrops = boss_stack_drops($hardSeed, 1000, $diff);
@@ -505,7 +510,7 @@ try {
                 'frames' => $longReplay['frames'] ?? null,
                 'max_frames' => stack_config($diff)['max_frames'],
             ]));
-        boss_check('Stack-' . $case['label'] . ': 1000 perfekte Blöcke werden ungedeckelt gewertet',
+        boss_check('Stack-' . $case['label'] . ': 1000 perfekte Blöcke werden auf ' . $case['points'] . ' Punkte / ' . $case['xp'] . ' XP gedeckelt',
             (int)($longScore['score_value'] ?? 0) === 1000
             && (int)($longScore['points'] ?? 0) === $case['points']
             && (int)($longScore['xp'] ?? 0) === $case['xp'],

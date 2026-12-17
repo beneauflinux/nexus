@@ -325,25 +325,60 @@ function http_test(string $baseUrl, PDO $pdo): void
         check((int)($score['points_earned'] ?? 0) === 10, 'Spieleintrag zeigt die Rundenpunkte',
             (string)($score['points_earned'] ?? ''));
 
-        // Schnelles 4×4 über den echten Submit-Pfad: Die Lösung erfolgt hier
-        // ohne Wartezeit und muss trotzdem 8 + 5 Punkte bringen.
-        $fast4Token = bin2hex(random_bytes(32));
+        // Zu schnelles 4×4 über den echten Zugpfad: Die Zeitprüfung pro Rätsel
+        // muss schon die Sofortgutschrift stoppen; die Runde endet mit 0 Punkten.
+        $fastStart = $client->api('/api/start-game.php', ['game_key' => 'connect-tracks', 'difficulty' => 'easy']);
+        $fastToken = (string)($fastStart['token'] ?? '');
+        check(($fastStart['ok'] ?? false) === true && $fastToken !== '',
+            'schnelle Easy-Runde startet', (string)($fastStart['error'] ?? ''));
+        if ($fastToken !== '') {
+            $fastSessionRow = db_row('SELECT state_json FROM game_sessions WHERE token = ?', [$fastToken]);
+            $fastMeta = json_decode((string)($fastSessionRow['state_json'] ?? ''), true);
+            $fastSeed = is_array($fastMeta) ? (int)($fastMeta['seed'] ?? 0) : 0;
+            $fastPuzzle = connect_tracks_puzzle_for_level($fastSeed, 'easy', 1);
+            check($fastPuzzle !== null && (int)($fastPuzzle['size'] ?? 0) === 4,
+                'Easy-Runde beginnt mit 4×4');
+            $fastLevel = $client->api('/api/connect-tracks-level.php', ['token' => $fastToken, 'level' => 1]);
+            check(($fastLevel['ok'] ?? false) === true, 'schnelles 4×4 lässt sich laden',
+                (string)($fastLevel['error'] ?? ''));
+            if ($fastPuzzle !== null) {
+                // Levelzeit in die Zukunft setzen, damit die Lösung garantiert
+                // unter der Mindestdauer bleibt (keine Racy-Grenze).
+                $fastRow = db_row('SELECT state_json FROM game_sessions WHERE token = ?', [$fastToken]);
+                $fastSaved = json_decode((string)($fastRow['state_json'] ?? ''), true);
+                $fastSaved['level_started_at'] = time() + 60;
+                $pdo->prepare('UPDATE game_sessions SET state_json = ? WHERE token = ?')
+                    ->execute([json_encode($fastSaved, JSON_UNESCAPED_UNICODE), $fastToken]);
+                $fastMove = $client->api('/api/connect-tracks-move.php', [
+                    'token' => $fastToken, 'level' => 1, 'action' => 'set',
+                    'cells' => solution_cells($fastPuzzle), 'req' => bin2hex(random_bytes(6)),
+                ]);
+                check(($fastMove['ok'] ?? false) === true && !empty($fastMove['solved'])
+                    && ($fastMove['award'] ?? null) === null
+                    && (int)($fastMove['points_total'] ?? -1) === 0
+                    && (int)($fastMove['summary']['plausible'] ?? -1) === 0,
+                    'zu schnelles 4×4 bringt über HTTP keine Punkte', json_encode($fastMove));
+                $fastSubmit = $client->api('/api/submit-score.php', ['token' => $fastToken, 'result' => []]);
+                check(($fastSubmit['ok'] ?? false) === true
+                    && (int)($fastSubmit['points'] ?? -1) === 0
+                    && (int)($fastSubmit['run_points'] ?? -1) === 0
+                    && (int)($fastSubmit['run_xp'] ?? -1) === 0
+                    && (int)($fastSubmit['score_value'] ?? -1) === 0
+                    && ($fastSubmit['won'] ?? true) === false,
+                    'Runde aus nur zu schnellen Rätseln bringt 0 Punkte, keinen Sieg und kein gelöstes Rätsel',
+                    json_encode($fastSubmit));
+            }
+            $pdo->prepare('DELETE FROM game_sessions WHERE token = ?')->execute([$fastToken]);
+        }
+
+        // Ohne globales 24h-Limit für Gleiswerk gilt weiter: Eine legitime,
+        // sehr alte Runde mit plausiblen Rätseln wird gewertet.
         $fast4State = connect_tracks_init_state(['seed' => 414141], 'easy');
         $fast4State['level'] = 2;
         $fast4State['solved'] = [[
-            'level' => 1, 'size' => 4, 'id' => 1, 'seconds' => 0,
+            'level' => 1, 'size' => 4, 'id' => 1, 'seconds' => 10,
             'mistakes' => 0, 'resets' => 0, 'points' => 13, 'plausible' => true,
         ]];
-        $pdo->prepare('INSERT INTO game_sessions (user_id, game_id, difficulty, token, state_json, started_at, status)
-                       VALUES (?, ?, "easy", ?, ?, NOW(), "active")')
-            ->execute([$userId, (int)($session['game_id'] ?? 0), $fast4Token, json_encode($fast4State, JSON_UNESCAPED_UNICODE)]);
-        $fast4Submit = $client->api('/api/submit-score.php', ['token' => $fast4Token, 'result' => []]);
-        check(($fast4Submit['ok'] ?? false) === true && (int)($fast4Submit['run_points'] ?? 0) === 13,
-            'schnelles fehlerfreies 4×4 bringt über HTTP 13 Punkte', json_encode($fast4Submit));
-        $pdo->prepare('DELETE FROM game_sessions WHERE token = ?')->execute([$fast4Token]);
-
-        // Kein Zeitlimit für Gleiswerk: Eine legitime, sehr alte Runde darf
-        // nicht am globalen 24h-Schutz anderer Spiele scheitern.
         $longToken = bin2hex(random_bytes(32));
         $pdo->prepare('INSERT INTO game_sessions (user_id, game_id, difficulty, token, state_json, started_at, status)
                        VALUES (?, ?, "easy", ?, ?, DATE_SUB(NOW(), INTERVAL 2 DAY), "active")')
@@ -369,8 +404,14 @@ function http_test(string $baseUrl, PDO $pdo): void
                        VALUES (?, ?, ?, ?, ?, DATE_SUB(NOW(), INTERVAL 60 SECOND), "active")')
             ->execute([$userId, (int)($session['game_id'] ?? 0), 'easy', $level60Token, json_encode($level60State, JSON_UNESCAPED_UNICODE)]);
         $level60Submit = $client->api('/api/submit-score.php', ['token' => $level60Token, 'result' => []]);
-        check(($level60Submit['ok'] ?? false) === true && (int)($level60Submit['run_points'] ?? 0) > 0,
-            'Level-60-Runde lässt sich abschließen', json_encode($level60Submit));
+        check(($level60Submit['ok'] ?? false) === true
+            && (int)($level60Submit['score_value'] ?? 0) === 60
+            && (int)($level60Submit['run_points'] ?? 0) === CONNECT_TRACKS_MAX_POINTS
+            && (int)($level60Submit['run_xp'] ?? 0) === (int)ceil(CONNECT_TRACKS_MAX_POINTS / 2)
+            && (int)($level60Submit['points'] ?? 0) === CONNECT_TRACKS_MAX_POINTS
+            && (int)($level60Submit['xp'] ?? 0) === (int)ceil(CONNECT_TRACKS_MAX_POINTS / 2),
+            'Level-60-Runde wird auf 450 Basispunkte gedeckelt und lässt sich abschließen',
+            json_encode($level60Submit));
         $statsBeforeRepeat = db_row('SELECT * FROM user_stats WHERE user_id = ?', [$userId]);
         $scoreStmt = $pdo->prepare('SELECT * FROM game_scores WHERE user_id = ? ORDER BY id');
         $scoreStmt->execute([$userId]);
@@ -412,6 +453,10 @@ function http_test(string $baseUrl, PDO $pdo): void
         check(($dailyStart['ok'] ?? false) === true && $dailyToken !== '', 'Tages-Challenge startet',
             (string)($dailyStart['error'] ?? ''));
         if ($dailyToken !== '') {
+            // Sessionstart zurückdatieren, damit die Serverzeit sicher größer 0
+            // ist: Der Test löst alle drei Rätsel schneller als eine Sekunde.
+            $pdo->prepare('UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL 30 SECOND) WHERE token = ?')
+                ->execute([$dailyToken]);
             $dailySession = db_row('SELECT difficulty, state_json FROM game_sessions WHERE token = ?', [$dailyToken]);
             $dailyState = json_decode((string)($dailySession['state_json'] ?? ''), true);
             $dailySeed = is_array($dailyState) ? (int)($dailyState['seed'] ?? 0) : 0;
@@ -433,8 +478,13 @@ function http_test(string $baseUrl, PDO $pdo): void
                 check($dailyPuzzle !== null, 'Daily-Rätsel ' . $no . ' liegt in der Bank');
                 if ($dailyPuzzle === null) break;
 
-                $wait = (int)($dailyLevel['elapsed'] ?? 0);
-                if ($wait < 5) sleep(5 - $wait);
+                // Mindestdauer dieses Rätsels abwarten (per Backdating, damit
+                // der Test nicht künstlich langsam wird).
+                $dailyRow = db_row('SELECT state_json FROM game_sessions WHERE token = ?', [$dailyToken]);
+                $dailySaved = json_decode((string)($dailyRow['state_json'] ?? ''), true);
+                $dailySaved['level_started_at'] = time() - connect_tracks_min_level_seconds((int)$dailyPuzzle['size']) - 1;
+                $pdo->prepare('UPDATE game_sessions SET state_json = ? WHERE token = ?')
+                    ->execute([json_encode($dailySaved, JSON_UNESCAPED_UNICODE), $dailyToken]);
                 $dailyMove = $client->api('/api/connect-tracks-move.php', [
                     'token' => $dailyToken, 'level' => $no, 'action' => 'set',
                     'cells' => solution_cells($dailyPuzzle),
@@ -492,7 +542,8 @@ function http_test(string $baseUrl, PDO $pdo): void
                     (string)($dailySubmit['run_points'] ?? ''));
                 check(($dailySubmit['daily_result']['value_format'] ?? '') === 'time'
                     && (int)($dailySubmit['daily_result']['score_value'] ?? 0) > 0,
-                    'Daily-Ergebnis enthält die Serverzeit');
+                    'Daily-Ergebnis enthält die Serverzeit',
+                    json_encode($dailySubmit['daily_result'] ?? null));
                 $statsBeforeDailyRepeat = db_row('SELECT * FROM user_stats WHERE user_id = ?', [$userId]);
                 $scoreStmt = $pdo->prepare('SELECT * FROM game_scores WHERE user_id = ? ORDER BY id');
                 $scoreStmt->execute([$userId]);
@@ -591,40 +642,51 @@ try {
         (string)($eval['points'] ?? '') . '/' . (string)($eval['already_points'] ?? ''));
     check((int)($eval['score_value'] ?? 0) === 1, 'Endwertung zählt das gelöste Rätsel');
 
-    echo "\nSofortige und schnelle Rätsel\n";
+    echo "\nZeitprüfung pro Rätsel\n";
     $fast4Puzzle = connect_tracks_pool(4)[0];
     $fast4 = connect_tracks_init_state(['seed' => 9], 'easy');
+    $fast4['level_started_at'] = time();
     $fast4['board'] = [];
     foreach ($fast4Puzzle['solution'] as $cell => $mask) {
         if (!isset($fast4Puzzle['givens'][$cell])) $fast4['board'][$cell] = $mask;
     }
-    connect_tracks_finalize_level($fast4, $fast4Puzzle, ['started_at' => date('Y-m-d H:i:s')]);
-    check((int)($fast4['solved'][0]['points'] ?? 0) === 13,
-        'ein schnelles fehlerfreies 4×4 bringt 8 + 5 Punkte',
-        (string)($fast4['solved'][0]['points'] ?? ''));
+    $fast4Final = connect_tracks_finalize_level($fast4, $fast4Puzzle, ['started_at' => date('Y-m-d H:i:s')]);
+    check((int)($fast4['solved'][0]['seconds'] ?? 99) < connect_tracks_min_level_seconds(4)
+        && empty($fast4['solved'][0]['plausible'])
+        && (int)($fast4['solved'][0]['points'] ?? -1) === 0
+        && (int)($fast4Final['summary']['points'] ?? -1) === 0
+        && empty($fast4Final['summary']['perfect']),
+        'ein zu schnelles fehlerfreies 4×4 bringt 0 Punkte und kein Perfect',
+        json_encode($fast4['solved'][0] ?? null));
 
     $reset4 = connect_tracks_init_state(['seed' => 11], 'easy');
+    $reset4['level_started_at'] = time() - 20;
     $reset4['level_resets'] = 1;
     $reset4['total_resets'] = 1;
     $reset4['board'] = [];
     foreach ($fast4Puzzle['solution'] as $cell => $mask) {
         if (!isset($fast4Puzzle['givens'][$cell])) $reset4['board'][$cell] = $mask;
     }
-    connect_tracks_finalize_level($reset4, $fast4Puzzle, ['started_at' => date('Y-m-d H:i:s')]);
-    check((int)($reset4['solved'][0]['points'] ?? 0) === 13,
-        'ein Reset ohne Fehler behält den +5-Bonus in der Rätselwertung',
+    connect_tracks_finalize_level($reset4, $fast4Puzzle, ['started_at' => date('Y-m-d H:i:s', time() - 20)]);
+    check(!empty($reset4['solved'][0]['plausible'])
+        && (int)($reset4['solved'][0]['points'] ?? 0) === 13,
+        'ein Reset ohne Fehler behält nach Mindestdauer den +5-Bonus',
         (string)($reset4['solved'][0]['points'] ?? ''));
 
     $fast = connect_tracks_init_state(['seed' => 9], 'medium');
     $fastPuzzle = connect_tracks_pool(5)[1];
+    $fast['level_started_at'] = time();
     $fast['board'] = [];
     foreach ($fastPuzzle['solution'] as $cell => $mask) {
         if (!isset($fastPuzzle['givens'][$cell])) $fast['board'][$cell] = $mask;
     }
-    connect_tracks_finalize_level($fast, $fastPuzzle, ['started_at' => date('Y-m-d H:i:s')]);
-    check((int)($fast['solved'][0]['points'] ?? 0) === 15,
-        'ein schnell gelöstes Rätsel zählt voll', (string)($fast['solved'][0]['points'] ?? ''));
-    $fast['level_started_at'] = time();
+    $fastFinal = connect_tracks_finalize_level($fast, $fastPuzzle, ['started_at' => date('Y-m-d H:i:s')]);
+    check(empty($fastFinal['summary']['plausible'])
+        && (int)($fastFinal['summary']['points'] ?? -1) === 0
+        && empty($fastFinal['summary']['perfect'])
+        && (int)($fast['level'] ?? 0) === 2,
+        'ein sofort gelöstes 5×5 bringt 0 Punkte und kein Perfect',
+        json_encode($fast['solved'][0] ?? null));
     $fastToken = bin2hex(random_bytes(32));
     $pdo->prepare('INSERT INTO game_sessions (user_id, game_id, difficulty, token, state_json, started_at, status)
                    VALUES (?, ?, ?, ?, ?, NOW(), "active")')
@@ -632,12 +694,198 @@ try {
     $fastSession = db_row('SELECT * FROM game_sessions WHERE token = ?', [$fastToken]);
     $before = db_row('SELECT total_points FROM user_stats WHERE user_id = ?', [$userId]);
     $fastAward = connect_tracks_award_progress($pdo, $fastSession, $fast, $userId);
-    check(is_array($fastAward) && (int)($fastAward['points'] ?? 0) === 15,
-        'ein sofort gelöstes 5×5-Rätsel wird voll gutgeschrieben',
-        (string)($fastAward['points'] ?? ''));
+    check($fastAward === null, 'ein zu schnelles Rätsel löst keine Sofortgutschrift aus',
+        json_encode($fastAward));
     $after = db_row('SELECT total_points FROM user_stats WHERE user_id = ?', [$userId]);
-    check((int)($after['total_points'] ?? 0) === (int)($before['total_points'] ?? 0) + 15,
-        'die Sofortgutschrift erhöht die Statistik');
+    check((int)($after['total_points'] ?? -1) === (int)($before['total_points'] ?? -2),
+        'die Statistik bleibt bei zu schnellem Rätsel unverändert');
+
+    // Ein späteres normales Rätsel in derselben Runde bleibt wertbar.
+    $fast['level_started_at'] = time() - 20;
+    $secondPuzzle = connect_tracks_pool(5)[0];
+    $fast['board'] = [];
+    foreach ($secondPuzzle['solution'] as $cell => $mask) {
+        if (!isset($secondPuzzle['givens'][$cell])) $fast['board'][$cell] = $mask;
+    }
+    connect_tracks_finalize_level($fast, $secondPuzzle, ['started_at' => date('Y-m-d H:i:s', time() - 20)]);
+    $mixedSummary = connect_tracks_summary($fast);
+    check((int)$mixedSummary['solved'] === 2 && (int)$mixedSummary['plausible'] === 1
+        && (int)$mixedSummary['points'] === 15,
+        'ein späteres normales Rätsel zählt nach einem zu schnellen',
+        json_encode($mixedSummary));
+    $mixedToken = bin2hex(random_bytes(32));
+    $pdo->prepare('INSERT INTO game_sessions (user_id, game_id, difficulty, token, state_json, started_at, status)
+                   VALUES (?, ?, ?, ?, ?, NOW(), "active")')
+        ->execute([$userId, (int)$game['id'], 'medium', $mixedToken, json_encode($fast, JSON_UNESCAPED_UNICODE)]);
+    $mixedSession = db_row('SELECT * FROM game_sessions WHERE token = ?', [$mixedToken]);
+    $mixedEval = score_connect_tracks($mixedSession, [], 30);
+    check((int)($mixedEval['score_value'] ?? -1) === 1
+        && (int)($mixedEval['detail']['levels'] ?? -1) === 2
+        && (int)($mixedEval['detail']['plausible'] ?? -1) === 1
+        && ($mixedEval['won'] ?? true) === false,
+        'gemischte Runde wertet nur das plausible Rätsel als score_value und nicht als Sieg',
+        json_encode([
+            'score_value' => $mixedEval['score_value'] ?? null,
+            'levels' => $mixedEval['detail']['levels'] ?? null,
+            'plausible' => $mixedEval['detail']['plausible'] ?? null,
+            'won' => $mixedEval['won'] ?? null,
+        ]));
+    $mixedAward = connect_tracks_award_progress($pdo, $fastSession, $fast, $userId);
+    check(is_array($mixedAward) && (int)($mixedAward['points'] ?? 0) === 15,
+        'die Sofortgutschrift zahlt nur das plausible Rätsel',
+        json_encode($mixedAward));
+    $afterMixed = db_row('SELECT total_points FROM user_stats WHERE user_id = ?', [$userId]);
+    check((int)($afterMixed['total_points'] ?? 0) === (int)($before['total_points'] ?? 0) + 15,
+        'die Sofortgutschrift erhöht die Statistik um die plausiblen Punkte');
+
+    // Runde ohne plausibles Rätsel: kein score_value, kein Perfect-Flag, kein
+    // Sieg, kein Mindestpunkt und kein Tages-/Serienbonus.
+    $fastOnlyState = connect_tracks_init_state(['seed' => 91], 'easy');
+    $fastOnlyState['level_started_at'] = time() + 60;
+    $fastOnlyState['board'] = [];
+    foreach ($fast4Puzzle['solution'] as $cell => $mask) {
+        if (!isset($fast4Puzzle['givens'][$cell])) $fastOnlyState['board'][$cell] = $mask;
+    }
+    connect_tracks_finalize_level($fastOnlyState, $fast4Puzzle, ['started_at' => date('Y-m-d H:i:s')]);
+    $fastOnlyToken = bin2hex(random_bytes(32));
+    $pdo->prepare('INSERT INTO game_sessions (user_id, game_id, difficulty, token, state_json, started_at, status)
+                   VALUES (?, ?, ?, ?, ?, NOW(), "active")')
+        ->execute([$userId, (int)$game['id'], 'easy', $fastOnlyToken, json_encode($fastOnlyState, JSON_UNESCAPED_UNICODE)]);
+    $fastOnlySession = db_row('SELECT * FROM game_sessions WHERE token = ?', [$fastOnlyToken]);
+    $fastOnlyEval = score_connect_tracks($fastOnlySession, [], 30);
+    check((int)($fastOnlyEval['score_value'] ?? -1) === 0
+        && (int)($fastOnlyEval['aux_value'] ?? -1) === 0
+        && ($fastOnlyEval['won'] ?? true) === false
+        && ($fastOnlyEval['outcome'] ?? '') === 'loss'
+        && ($fastOnlyEval['skip_daily_bonus'] ?? false) === true
+        && (int)($fastOnlyEval['minimum'] ?? -1) === 0,
+        'nur zu schnelle Rätsel zählen nicht als gelöst, perfekt oder gewonnen',
+        json_encode([
+            'score_value' => $fastOnlyEval['score_value'] ?? null,
+            'aux_value' => $fastOnlyEval['aux_value'] ?? null,
+            'won' => $fastOnlyEval['won'] ?? null,
+            'skip' => $fastOnlyEval['skip_daily_bonus'] ?? null,
+            'minimum' => $fastOnlyEval['minimum'] ?? null,
+        ]));
+
+    // Zu schnelle Daily: Bonus 0, Serienbonus 0 und die Serie bleibt unverändert.
+    $yesterday = (string)db_val('SELECT DATE_SUB(?, INTERVAL 1 DAY)', [daily_today()]);
+    $pdo->prepare('INSERT INTO user_daily_streaks (user_id, current_streak, longest_streak, last_date)
+                   VALUES (?, 2, 2, ?)')
+        ->execute([$userId, $yesterday]);
+    $dailyFastState = connect_tracks_init_state(['seed' => 92, 'daily' => daily_today(), 'daily_levels' => 3], 'medium');
+    $dailyFastState['level'] = 4;
+    $dailyFastState['level_started_at'] = time() + 60;
+    $dailyFastState['solved'] = [
+        ['level' => 1, 'size' => 5, 'id' => 1, 'seconds' => 0, 'mistakes' => 0, 'resets' => 0, 'points' => 0, 'plausible' => false],
+        ['level' => 2, 'size' => 5, 'id' => 2, 'seconds' => 0, 'mistakes' => 0, 'resets' => 0, 'points' => 0, 'plausible' => false],
+        ['level' => 3, 'size' => 6, 'id' => 3, 'seconds' => 0, 'mistakes' => 0, 'resets' => 0, 'points' => 0, 'plausible' => false],
+    ];
+    $dailyFastState['total_mistakes'] = 0;
+    $dailyFastState['total_resets'] = 0;
+    $dailyFastToken = bin2hex(random_bytes(32));
+    $pdo->prepare('INSERT INTO game_sessions (user_id, game_id, difficulty, token, state_json, started_at, status)
+                   VALUES (?, ?, ?, ?, ?, DATE_SUB(NOW(), INTERVAL 10 SECOND), "active")')
+        ->execute([$userId, (int)$game['id'], 'medium', $dailyFastToken, json_encode($dailyFastState, JSON_UNESCAPED_UNICODE)]);
+    $dailyFastSession = db_row(
+        'SELECT gs.*, g.game_key FROM game_sessions gs JOIN games g ON g.id = gs.game_id WHERE gs.token = ?',
+        [$dailyFastToken]
+    );
+    $pdo->prepare('INSERT INTO daily_attempts (challenge_date, game_key, user_id, session_id, started_at)
+                   VALUES (?, "connect-tracks", ?, ?, DATE_SUB(NOW(), INTERVAL 10 SECOND))')
+        ->execute([daily_today(), $userId, (int)$dailyFastSession['id']]);
+    $dailyFastEval = score_connect_tracks($dailyFastSession, [], 30);
+    check((int)($dailyFastEval['score_value'] ?? -1) === 0
+        && ($dailyFastEval['won'] ?? true) === false
+        && ($dailyFastEval['skip_daily_bonus'] ?? false) === true,
+        'zu schnelle Daily zählt nicht als Sieg und überspringt den Tagesbonus',
+        json_encode([
+            'score_value' => $dailyFastEval['score_value'] ?? null,
+            'won' => $dailyFastEval['won'] ?? null,
+            'skip' => $dailyFastEval['skip_daily_bonus'] ?? null,
+        ]));
+    $dailyFastBonus = daily_apply_bonus($pdo, $dailyFastSession, $dailyFastEval);
+    $streakAfter = db_row('SELECT current_streak, longest_streak, last_date FROM user_daily_streaks WHERE user_id = ?', [$userId]);
+    check((int)($dailyFastBonus['points'] ?? -1) === 0
+        && (int)($dailyFastBonus['xp'] ?? -1) === 0
+        && str_contains((string)($dailyFastBonus['reason'] ?? ''), 'Tages-Challenge +0')
+        && ($dailyFastBonus['detail']['daily']['skipped'] ?? false) === true
+        && (int)($dailyFastBonus['detail']['daily']['bonus'] ?? -1) === 0
+        && (int)($dailyFastBonus['detail']['daily']['streak_bonus'] ?? -1) === 0
+        && (int)($streakAfter['current_streak'] ?? -1) === 2
+        && (string)($streakAfter['last_date'] ?? '') === $yesterday,
+        'zu schnelle Daily gibt keinen Tages- oder Serienbonus und lässt die Serie unverändert',
+        json_encode(['eval' => $dailyFastBonus, 'streak' => $streakAfter]));
+
+    echo "\nRundendeckel 450\n";
+    $capPuzzle = connect_tracks_pool(12)[0];
+    $capState = connect_tracks_init_state(['seed' => 12], 'hard');
+    $capSession = $session;
+    $beforeCap = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userId]);
+    $afterEleven = null;
+    $lastCapAward = null;
+    for ($i = 0; $i < 12; $i++) {
+        $capState['level_started_at'] = time() - 30;
+        $capState['board'] = [];
+        connect_tracks_finalize_level($capState, $capPuzzle, ['started_at' => date('Y-m-d H:i:s', time() - 400)]);
+        if ($i === 10) {
+            $afterEleven = (int)(connect_tracks_summary($capState)['points'] ?? -1);
+        }
+        $lastCapAward = connect_tracks_award_progress($pdo, $capSession, $capState, $userId);
+    }
+    $capSummary = connect_tracks_summary($capState);
+    check($afterEleven === 440,
+        'nach elf fehlerfreien 12×12-Rätseln stehen 440 Punkte auf der Runde',
+        (string)$afterEleven);
+    check((int)$capSummary['solved'] === 12 && (int)$capSummary['plausible'] === 12
+        && (int)$capSummary['points'] === CONNECT_TRACKS_MAX_POINTS
+        && CONNECT_TRACKS_MAX_POINTS >= 400 && CONNECT_TRACKS_MAX_POINTS <= 500,
+        'Rundendeckel begrenzt zwölf fehlerfreie 12×12-Rätsel auf 450 Punkte',
+        json_encode($capSummary));
+    check(is_array($lastCapAward) && (int)($lastCapAward['points'] ?? 0) === 10
+        && (int)($capState['awarded_points'] ?? 0) === CONNECT_TRACKS_MAX_POINTS,
+        'die Sofortgutschrift zahlt am Deckel nur noch den Rest bis 450',
+        json_encode(['award' => $lastCapAward, 'awarded' => $capState['awarded_points'] ?? null]));
+    $afterCap = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$userId]);
+    check($afterCap === $beforeCap + CONNECT_TRACKS_MAX_POINTS,
+        'die Runde zahlt auch über mehrere Sofortgutschriften höchstens 450 Punkte',
+        ($afterCap - $beforeCap) . ' statt ' . CONNECT_TRACKS_MAX_POINTS);
+    $capSession['state_json'] = json_encode($capState, JSON_UNESCAPED_UNICODE);
+    $capEval = score_connect_tracks($capSession, [], 400);
+    check((int)($capEval['points'] ?? -1) === 0
+        && (int)($capEval['already_points'] ?? -1) === CONNECT_TRACKS_MAX_POINTS
+        && (int)($capEval['bonus_base'] ?? -1) === CONNECT_TRACKS_MAX_POINTS
+        && (int)($capEval['detail']['points'] ?? -1) === CONNECT_TRACKS_MAX_POINTS,
+        'die Endwertung zahlt keinen Rest und nennt 450 als Bonus-Basis',
+        json_encode([
+            'points' => $capEval['points'] ?? null,
+            'already' => $capEval['already_points'] ?? null,
+            'bonus_base' => $capEval['bonus_base'] ?? null,
+        ]));
+
+    // Ganze Level-60-Runde ohne Vorauszahlung: roh 780 Punkte → 450.
+    $capFinalState = connect_tracks_init_state(['seed' => 13], 'easy');
+    $capFinalState['level'] = CONNECT_TRACKS_MAX_LEVELS + 1;
+    $capFinalState['solved'] = [];
+    for ($i = 1; $i <= CONNECT_TRACKS_MAX_LEVELS; $i++) {
+        $capFinalState['solved'][] = [
+            'level' => $i, 'size' => 4, 'id' => $i, 'seconds' => 10,
+            'mistakes' => 0, 'resets' => 0, 'points' => 13, 'plausible' => true,
+        ];
+    }
+    $capFinalSession = $session;
+    $capFinalSession['state_json'] = json_encode($capFinalState, JSON_UNESCAPED_UNICODE);
+    $capFinalEval = score_connect_tracks($capFinalSession, [], 600);
+    check((int)($capFinalEval['points'] ?? -1) === CONNECT_TRACKS_MAX_POINTS
+        && (int)($capFinalEval['already_points'] ?? -1) === 0
+        && (int)($capFinalEval['bonus_base'] ?? -1) === CONNECT_TRACKS_MAX_POINTS
+        && (int)($capFinalEval['score_value'] ?? 0) === CONNECT_TRACKS_MAX_LEVELS,
+        'eine ganze Level-60-Runde wird in der Endwertung auf 450 Punkte gedeckelt',
+        json_encode([
+            'points' => $capFinalEval['points'] ?? null,
+            'bonus_base' => $capFinalEval['bonus_base'] ?? null,
+            'score_value' => $capFinalEval['score_value'] ?? null,
+        ]));
 
     $dailyState = connect_tracks_init_state(['seed' => 11, 'daily' => daily_today(), 'daily_levels' => 3], 'medium');
     $dailyState['solved'] = [

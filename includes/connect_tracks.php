@@ -18,6 +18,7 @@ if (!defined('CONNECT_TRACKS_W'))       define('CONNECT_TRACKS_W', 8);
 if (!defined('CONNECT_TRACKS_HEARTS'))  define('CONNECT_TRACKS_HEARTS', 3);
 if (!defined('CONNECT_TRACKS_CLEAR_LEVELS')) define('CONNECT_TRACKS_CLEAR_LEVELS', 10);
 if (!defined('CONNECT_TRACKS_MAX_LEVELS'))   define('CONNECT_TRACKS_MAX_LEVELS', 60);
+if (!defined('CONNECT_TRACKS_MAX_POINTS'))   define('CONNECT_TRACKS_MAX_POINTS', 450);
 
 /** Alle vier Himmelsrichtungen: Bit => [Zeilen-Delta, Spalten-Delta, Gegenbit]. */
 function connect_tracks_dirs(): array
@@ -339,6 +340,25 @@ function connect_tracks_board_solved(array $puzzle, array $board): bool
     return true;
 }
 
+/** Rundenpunkte, zentral auf CONNECT_TRACKS_MAX_POINTS (450) begrenzt. */
+function connect_tracks_round_points(int $points): int
+{
+    return max(0, min(CONNECT_TRACKS_MAX_POINTS, $points));
+}
+
+/**
+ * Mindestdauer pro Rätsel in Sekunden.
+ *
+ * Skaliert mit der Brettgröße (4×4: 2 s, 12×12: 12 s). Ein zu schnell
+ * gelöstes Rätsel gilt als unplausibel und bringt keine Punkte; spätere
+ * Rätsel bleiben weiterhin wertbar.
+ */
+function connect_tracks_min_level_seconds(int $size): int
+{
+    $size = max(4, min(12, $size));
+    return max(2, intdiv($size * $size, 12));
+}
+
 /** Punkte für ein gelöstes Rätsel. */
 function connect_tracks_level_points(int $size, int $mistakes): int
 {
@@ -460,10 +480,11 @@ function connect_tracks_finalize_level(array &$state, array $puzzle, array $sess
     $seconds = max(0, time() - $startedAt);
     $mistakes = (int)($state['level_mistakes'] ?? 0);
     $resets = (int)($state['level_resets'] ?? 0);
-    // Kein Zeitlimit im Plan: Auch ein schnell gelöstes Rätsel zählt voll.
-    // Die Rundendauer bleibt eine separate Plausibilitätsgrenze.
-    $plausible = true;
-    $points = connect_tracks_level_points($size, $mistakes);
+    // Zeitprüfung pro Rätsel: Zu schnelle Lösungen bringen keine Punkte,
+    // blockieren aber keine späteren Rätsel.
+    $minSeconds = connect_tracks_min_level_seconds($size);
+    $plausible = $seconds >= $minSeconds;
+    $points = $plausible ? connect_tracks_level_points($size, $mistakes) : 0;
 
     $entry = [
         'level'     => $level,
@@ -507,6 +528,7 @@ function connect_tracks_summary(array $state): array
             $points += (int)($entry['points'] ?? 0);
         }
     }
+    $points = connect_tracks_round_points($points);
     $mistakes = (int)($state['total_mistakes'] ?? 0);
     $resets = (int)($state['total_resets'] ?? 0);
     return [
@@ -515,7 +537,8 @@ function connect_tracks_summary(array $state): array
         'points'     => $points,
         'mistakes'   => $mistakes,
         'resets'     => $resets,
-        // „Perfect“ ist die Achievement-Bedingung: keine Fehler und kein Reset.
-        'perfect'    => $mistakes === 0 && $resets === 0,
+        // „Perfect“ ist die Achievement-Bedingung: mindestens ein plausibles
+        // Rätsel, keine Fehler und kein Reset.
+        'perfect'    => $plausible > 0 && $mistakes === 0 && $resets === 0,
     ];
 }

@@ -10,7 +10,7 @@ declare(strict_types=1);
  *   - die zweite Extra-Chance nach 60 Blöcken,
  *   - dieselbe Chance nach dem Rundenende „Turm zu schmal“,
  *   - die serverseitige Wertung einer fortgesetzten Runde (Blöcke, Chance),
- *   - einen normalen Hard-Rekordlauf mit ungedeckelter Belohnung im Hub,
+ *   - einen normalen Hard-Rekordlauf mit Rekordbonus auf Basis des 300er-Deckels,
  *   - einen 1000-Block-Lauf, der im Client am Blocklimit endet und vom
  *     Server vollständig verifiziert wird.
  *
@@ -540,14 +540,15 @@ JS;
         && (int)($scoreDetail['revives'] ?? 0) === 1
         && (string)($scoreDetail['verified'] ?? '') === 'server',
         json_encode(['row' => $scoreRow, 'detail' => $scoreDetail], JSON_UNESCAPED_UNICODE));
-    $expectedBossPoints = (int)round(((int)($scoreDetail['blocks'] ?? 0) * 6 + (int)($scoreDetail['perfect'] ?? 0) * 4) * stack_points_factor('boss'));
+    $expectedBossRaw = (int)round(((int)($scoreDetail['blocks'] ?? 0) * 6 + (int)($scoreDetail['perfect'] ?? 0) * 4) * stack_points_factor('boss'));
+    $expectedBossPoints = min(STACK_MAX_POINTS, $expectedBossRaw);
     $expectedBossXp = (int)ceil($expectedBossPoints / 2);
     sbb_check('Die gewertete Boss-Runde ergibt ' . $expectedBossPoints . ' Punkte und ' . $expectedBossXp . ' XP',
         $scoreRow !== null
         && (int)$scoreRow['points_earned'] === $expectedBossPoints
         && (int)$scoreRow['xp_earned'] === $expectedBossXp
-        && $expectedBossPoints > 200,
-        json_encode($scoreRow) . ' erwartet=' . $expectedBossPoints . '/' . $expectedBossXp);
+        && $expectedBossPoints <= STACK_MAX_POINTS,
+        json_encode($scoreRow) . ' erwartet=' . $expectedBossPoints . '/' . $expectedBossXp . ' roh=' . $expectedBossRaw);
 
     // Dritter Lauf: Auch an der 60er-Marke löst „Turm zu schmal“ die Chance aus.
     $run3 = $newBossRun('Dritter Lauf ist bereit');
@@ -640,9 +641,10 @@ JS;
         && !in_array('Weiter bei 25', (array)($reuseEnd['actions'] ?? []), true),
         json_encode($reuseEnd, JSON_UNESCAPED_UNICODE));
 
-    // Normaler Hard-Lauf mit einem alten Bestwert: Der Rekordbonus wird voll
-    // gutgeschrieben, einen Stack-Deckel gibt es nicht mehr. Der Ergebnis-Hub
-    // zeigt den vollen Rekordwert und keinen Deckel-Hinweis.
+    // Normaler Hard-Lauf mit einem alten Bestwert: Die Basis ist auf
+    // STACK_MAX_POINTS (300) begrenzt, der Rekordbonus rechnet darauf. Der
+    // Ergebnis-Hub zeigt den Rekordwert auf gedeckelter Basis und keinen
+    // separaten Deckel-Hinweis.
     dbq(
         'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, assisted, created_at)
          VALUES (?, ?, "hard", 1, 0, NOW())',
@@ -739,7 +741,8 @@ JS;
         [$userId, (int)$game['id']]
     );
     $normalDetail = json_decode((string)($normalScore['detail'] ?? ''), true);
-    $normalBase = (int)round(((int)($normalDetail['blocks'] ?? 0) * 6 + (int)($normalDetail['perfect'] ?? 0) * 4) * stack_points_factor('hard'));
+    $normalRaw = (int)round(((int)($normalDetail['blocks'] ?? 0) * 6 + (int)($normalDetail['perfect'] ?? 0) * 4) * stack_points_factor('hard'));
+    $normalBase = min(STACK_MAX_POINTS, $normalRaw);
     $normalPersonal = min(600, (int)round($normalBase * 2));
     $normalWorldBonus = !empty($normalDetail['record']['world']) ? WORLD_RECORD_BONUS : 0;
     $normalExpected = $normalPersonal + $normalWorldBonus;
@@ -748,23 +751,24 @@ JS;
         '(function(){var r=document.querySelector(".result-hub-reward");'
         . ' return r?r.innerText.replace(/\\s+/g," ").trim():null;})()'
     );
-    sbb_check('Rekord-Anzeige nennt den vollen Rekordwert',
-        is_string($normalReward) && $normalExpected > 200
+    sbb_check('Rekord-Anzeige nennt den Rekordwert auf gedeckelter Basis',
+        is_string($normalReward) && $normalBase <= STACK_MAX_POINTS && $normalExpected > 200
+        && (int)($normalDetail['record']['base_points'] ?? 0) === $normalBase
         && (int)($normalDetail['record']['record_points'] ?? 0) === $normalPersonal
         && (int)($normalDetail['record']['world_bonus'] ?? -1) === $normalWorldBonus
         && str_contains($normalReward, $normalPersonal . ' statt ' . $normalBase . ' Punkte')
         && str_contains($normalReward, '+' . $normalExpected . ' Punkte')
         && !str_contains($normalReward, 'Stack-Deckel')
         && !str_contains($normalReward, 'nominal'),
-        (string)$normalReward);
-    sbb_check('Rekordlauf speichert die vollen Punkte ohne Stack-Deckel',
+        (string)$normalReward . ' erwartet Basis=' . $normalBase . ' roh=' . $normalRaw);
+    sbb_check('Rekordlauf speichert die Werte auf gedeckelter Basis',
         $normalScore !== null
         && (string)($normalScore['difficulty'] ?? '') === 'hard'
         && (int)($normalScore['points_earned'] ?? 0) === $normalExpected
         && (int)($normalScore['xp_earned'] ?? 0) === $normalExpectedXp
         && $normalExpectedXp > 100,
-        json_encode($normalScore) . ' erwartet=' . $normalExpected . '/' . $normalExpectedXp);
-    sbb_check('Rekordlauf speichert keinen Stack-Deckel',
+        json_encode($normalScore) . ' erwartet=' . $normalExpected . '/' . $normalExpectedXp . ' basis=' . $normalBase . ' roh=' . $normalRaw);
+    sbb_check('Rekordlauf speichert keinen separaten stack_cap',
         !isset($normalDetail['stack_cap']), json_encode($normalDetail['stack_cap'] ?? null));
 
     // Sechster Lauf: Der Client spielt 1000 perfekte Boss-Blöcke und muss die
