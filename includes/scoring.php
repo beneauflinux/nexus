@@ -1112,11 +1112,15 @@ function meowdoku_award_progress(PDO $pdo, array $session, array &$state, int $u
 /**
  * Gleiswerk: Belohnung für den aktuellen Rundenstand sofort gutschreiben.
  *
- * Die Runde läuft weiter; der Rest wird beim Abschluss verrechnet. Das gilt
- * auch für Tages-Challenges, damit jedes gelöste Rätsel sofort zählt.
+ * Die normale Runde läuft weiter; der Rest wird beim Abschluss verrechnet.
+ * Tages-Challenges werden wie bei Kronendoku erst nach dem letzten Rätsel
+ * gewertet: Sonst wären bei einem unplausiblen Rätsel schon Punkte gebucht,
+ * bevor die Daily abgelehnt wird.
  */
 function connect_tracks_award_progress(PDO $pdo, array $session, array &$state, int $userId): ?array
 {
+    if (!empty($state['daily'])) return null;
+
     $summary = connect_tracks_summary($state);
     $solved = (int)($summary['solved'] ?? 0);
     if ($solved < 1) return null;
@@ -2066,8 +2070,11 @@ function connect_tracks_replay_award(array $session, array $user): ?array
  * Rätsel stehen im Session-State. Die Lösung wird ausschließlich serverseitig
  * gegen die Zugfolge geprüft.
  *
+ * Tages-Challenges müssen wie bei Kronendoku vollständig plausibel sein und
+ * werden erst nach dem letzten Rätsel bezahlt.
+ *
  * Flags (aux_value):
- *  1 = perfekte Runde (kein Fehler und kein Reset)
+ *  1 = perfekte Runde (alle Rätsel plausibel, kein Fehler und kein Reset)
  *  2 = mindestens 10 Rätsel in einer Runde
  */
 function score_connect_tracks(array $session, array $result, int $serverDuration): array
@@ -2081,15 +2088,21 @@ function score_connect_tracks(array $session, array $result, int $serverDuration
     $solved = (int)($summary['solved'] ?? 0);
     if ($solved < 1) json_error('Es wurde noch kein Rätsel gelöst.', 422);
 
+    $plausible = (int)($summary['plausible'] ?? 0);
     $isDaily = daily_session_date($session) !== null;
     $dailyLevels = max(1, (int)($state['daily_levels'] ?? 3));
     if ($isDaily && $solved !== $dailyLevels) {
         json_error('Die Tages-Challenge umfasst genau ' . $dailyLevels . ' Rätsel.', 422);
     }
+    // Wie bei Kronendoku muss der ganze Tageslauf plausibel sein: Ein zu
+    // schnelles Rätsel würde sonst mit Bonus und Ranglistenplatz durchgehen.
+    if ($isDaily && $plausible < $dailyLevels) {
+        json_error('Die Tages-Challenge enthält ein unplausibles Rätsel.', 422);
+    }
 
     // Rundenpunkte werden zentral auf CONNECT_TRACKS_MAX_POINTS (450)
     // begrenzt; Sofortgutschrift und Endwertung ziehen nur noch die bereits
-    // gezahlten Beträge ab.
+    // gezahlten Beträge ab. Tages-Challenges zahlen erst hier am Ende.
     $targetPoints = connect_tracks_round_points((int)$summary['points']);
     $targetXp = (int)ceil($targetPoints / 2);
     $paidPoints = max(0, (int)($state['awarded_points'] ?? 0));
@@ -2097,11 +2110,11 @@ function score_connect_tracks(array $session, array $result, int $serverDuration
     $points = max(0, $targetPoints - $paidPoints);
     $xp = max(0, $targetXp - $paidXp);
 
-    $plausible = (int)($summary['plausible'] ?? 0);
     $perfect = !empty($summary['perfect']);
     $cleared = $plausible >= CONNECT_TRACKS_CLEAR_LEVELS;
-    // Zu schnelle Rätsel zählen nicht als gelöst, perfekt oder gewonnen und
-    // lösen auch keinen Tages- oder Serienbonus aus.
+    // In normalen Runden zählen zu schnelle Rätsel nicht als gelöst, perfekt,
+    // gewonnen oder bonusfähig. Eine Daily mit einem zu schnellen Rätsel ist
+    // bereits oben abgelehnt.
     $won = $isDaily ? $plausible > 0 : $cleared;
     $flags = 0;
     if ($perfect) $flags |= 1;
@@ -2118,7 +2131,6 @@ function score_connect_tracks(array $session, array $result, int $serverDuration
         'score_value'    => $plausible,
         'aux_value'      => $flags,
         'won'            => $won,
-        'skip_daily_bonus' => $targetPoints <= 0,
         'reason'         => 'Gleiswerk: ' . $solved . ' Rätsel, ' . $plausible . ' plausibel'
             . ($isDaily ? ' (Daily)' : ''),
         'bonus_base'     => $targetPoints,

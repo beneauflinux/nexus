@@ -537,8 +537,9 @@ function connect_tracks_summary(array $state): array
         'points'     => $points,
         'mistakes'   => $mistakes,
         'resets'     => $resets,
-        // „Perfect“ ist die Achievement-Bedingung: mindestens ein plausibles
-        // Rätsel, keine Fehler und kein Reset.
-        'perfect'    => $plausible > 0 && $mistakes === 0 && $resets === 0,
+        // „Perfect“ ist die Achievement-Bedingung: alle gelösten Rätsel
+        // plausibel, kein Fehler und kein Reset.
+        'perfect'    => $plausible > 0 && $plausible === $count
+            && $mistakes === 0 && $resets === 0,
     ];
 }

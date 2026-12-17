@@ -2204,7 +2204,7 @@ JS
  *
  * @return array{error?:string,first?:array,second?:array,equal?:bool}|null
  */
-function smoke_connect_tracks_duplicate(string $baseUrl, bool $daily = false): ?array
+function smoke_connect_tracks_duplicate(string $baseUrl, bool $daily = false, bool $rejected = false): ?array
 {
     $chrome = smoke_chrome();
     if ($chrome === null) return null;
@@ -2235,11 +2235,17 @@ function smoke_connect_tracks_duplicate(string $baseUrl, bool $daily = false): ?
             $state['daily_levels'] = 3;
             $state['level'] = 4;
             foreach ([5 => 10, 6 => 12, 7 => 15] as $size => $points) {
-                $state['solved'][] = [
+                $entry = [
                     'level' => count($state['solved']) + 1, 'size' => $size, 'id' => $size,
                     'seconds' => 10, 'mistakes' => 0, 'resets' => 0,
                     'points' => $points, 'plausible' => true,
                 ];
+                if ($rejected && count($state['solved']) === 1) {
+                    $entry['seconds'] = 0;
+                    $entry['points'] = 0;
+                    $entry['plausible'] = false;
+                }
+                $state['solved'][] = $entry;
             }
         } else {
             $state['level'] = CONNECT_TRACKS_MAX_LEVELS + 1;
@@ -2371,6 +2377,38 @@ JS
 JS
         );
         if (!is_array($first)) throw new RuntimeException('Erster Ergebnisdialog fehlt.');
+
+        if ($rejected) {
+            $extra = $cdp->evaluate(<<<'JS'
+(() => {
+  const hub = document.querySelector('.result-hub');
+  return hub ? {
+    note: (document.querySelector('.result-hub-note') || {}).textContent || '',
+    actions: [...document.querySelectorAll('.result-hub-actions .btn')]
+      .map((el) => el.textContent.trim()),
+    hasClose: !!document.querySelector('.result-hub-close'),
+  } : null;
+})()
+JS
+            );
+            $sessionId = (int)db_val('SELECT id FROM game_sessions WHERE token = ?', [$token]);
+            $scores = (int)db_val('SELECT COUNT(*) FROM game_scores WHERE user_id = ?', [$userId]);
+            $stats = db_row('SELECT total_points, total_xp FROM user_stats WHERE user_id = ?', [$userId]);
+            $attempt = db_row(
+                'SELECT finished_at FROM daily_attempts
+                  WHERE user_id = ? AND game_key = "connect-tracks" AND challenge_date = ?',
+                [$userId, daily_today()]
+            );
+            return [
+                'rejected' => true,
+                'ui' => $first,
+                'extra' => $extra,
+                'scores' => $scores,
+                'stats' => $stats,
+                'attempt' => $attempt,
+                'session_status' => (string)db_val('SELECT status FROM game_sessions WHERE id = ?', [$sessionId]),
+            ];
+        }
 
         // Zweiter Abschluss: gleicher Token, Server antwortet mit dem
         // gespeicherten Duplicate-Award; die Anzeige muss identisch sein.
@@ -5575,6 +5613,29 @@ try {
         check('Gleiswerk: Daily-Ergebnis zeigt genau einen Tageswert',
             count($ctDailyTimeRows) === 1 && (string)($ctDailyTimeRows[0]['label'] ?? '') === 'Tageswert',
             json_encode($ctDailyStats));
+    }
+
+    echo "\nGleiswerk: Daily-Ablehnung im Browser\n";
+    $ctDailyRejected = smoke_connect_tracks_duplicate($baseUrl, true, true);
+    if ($ctDailyRejected === null) {
+        skip('Gleiswerk: unplausible Daily zeigt Ergebnisdialog mit normaler Runde',
+            'kein Chromium gefunden (SMOKE_CHROME setzen)');
+    } elseif (isset($ctDailyRejected['error'])) {
+        check('Gleiswerk: unplausible Daily zeigt Ergebnisdialog mit normaler Runde', false, (string)$ctDailyRejected['error']);
+    } else {
+        $ctRejectedActions = (array)($ctDailyRejected['extra']['actions'] ?? []);
+        check('Gleiswerk: unplausible Daily zeigt Ergebnisdialog mit normaler Runde',
+            ($ctDailyRejected['ui']['title'] ?? '') === 'Tages-Challenge nicht gewertet'
+            && str_contains((string)($ctDailyRejected['extra']['note'] ?? ''), 'zu schnelles Rätsel')
+            && ($ctDailyRejected['extra']['hasClose'] ?? true) === false
+            && in_array('Normale Runde', $ctRejectedActions, true)
+            && in_array('Spieleübersicht', $ctRejectedActions, true)
+            && ($ctDailyRejected['session_status'] ?? '') === 'active'
+            && ($ctDailyRejected['attempt']['finished_at'] ?? null) === null
+            && (int)($ctDailyRejected['scores'] ?? -1) === 0
+            && (int)($ctDailyRejected['stats']['total_points'] ?? -1) === 0
+            && (int)($ctDailyRejected['stats']['total_xp'] ?? -1) === 0,
+            json_encode($ctDailyRejected));
     }
 
     echo "\nGleiswerk: echter Drei-Rätsel-Daily-Durchlauf\n";

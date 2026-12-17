@@ -3,9 +3,10 @@
  * NEXUS Arcade – Belohnungs- und API-Test für Gleiswerk
  * ============================================================================
  * Prüft am echten Schema:
- *   - Sofortgutschrift pro gelöstem Rätsel
+ *   - Sofortgutschrift pro gelöstem Rätsel in normalen Runden
  *   - keine Doppelzahlung bei Wiederholung oder beim Abschluss
- *   - Tages-Challenge erst nach drei Rätseln
+ *   - Tages-Challenge: keine Sofortgutschrift, Wertung erst am Ende und
+ *     Ablehnung bei unplausiblen Rätseln
  *   - den vollständigen HTTP-Pfad (Start, Level, Zug, Idempotenz, Abschluss)
  *
  * Der direkte Teil läuft in einer Transaktion und wird zurückgerollt. Der
@@ -146,11 +147,109 @@ final class ConnectTracksHttpClient
     }
 }
 
+/**
+ * Ein Tageslauf mit unplausiblen Rätseln muss die Endwertung mit 422
+ * ablehnen: keine Punkte, kein Spieleintrag, Versuch bleibt offen und die
+ * Serie unverändert.
+ */
+function invalid_daily_http_case(string $baseUrl, PDO $pdo, array $solvedEntries, string $label): void
+{
+    $username = input_id('gw-baddaily');
+    $password = 'RewardTest123!';
+    $userId = 0;
+    try {
+        $pdo->prepare('INSERT INTO users (username, email, password_hash, birthdate, terms_accepted_at)
+                       VALUES (?, ?, ?, "1990-01-01", NOW())')
+            ->execute([$username, $username . '@example.test', password_hash($password, PASSWORD_DEFAULT)]);
+        $userId = (int)$pdo->lastInsertId();
+        $pdo->prepare('INSERT INTO user_stats (user_id) VALUES (?)')->execute([$userId]);
+        $yesterday = (string)db_val('SELECT DATE_SUB(?, INTERVAL 1 DAY)', [daily_today()]);
+        $pdo->prepare('INSERT INTO user_daily_streaks (user_id, current_streak, longest_streak, last_date)
+                       VALUES (?, 2, 2, ?)')
+            ->execute([$userId, $yesterday]);
+
+        $gameId = (int)db_val('SELECT id FROM games WHERE game_key = "connect-tracks"');
+        $state = connect_tracks_init_state([
+            'seed' => 939393,
+            'daily' => daily_today(),
+            'daily_levels' => 3,
+        ], 'medium');
+        $state['level'] = 4;
+        $state['solved'] = $solvedEntries;
+        $state['total_mistakes'] = 0;
+        $state['total_resets'] = 0;
+        $token = bin2hex(random_bytes(32));
+        $pdo->prepare('INSERT INTO game_sessions (user_id, game_id, difficulty, token, state_json, started_at, status)
+                       VALUES (?, ?, "medium", ?, ?, DATE_SUB(NOW(), INTERVAL 40 SECOND), "active")')
+            ->execute([$userId, $gameId, $token, json_encode($state, JSON_UNESCAPED_UNICODE)]);
+        $sessionId = (int)$pdo->lastInsertId();
+        $pdo->prepare('INSERT INTO daily_attempts (challenge_date, game_key, user_id, session_id, started_at)
+                       VALUES (?, "connect-tracks", ?, ?, DATE_SUB(NOW(), INTERVAL 40 SECOND))')
+            ->execute([daily_today(), $userId, $sessionId]);
+
+        $client = new ConnectTracksHttpClient($baseUrl);
+        check($client->login($username, $password), $label . ': Testkonto kann sich einloggen', $client->error());
+        $submit = $client->api('/api/submit-score.php', ['token' => $token, 'result' => []]);
+        check(($submit['ok'] ?? true) === false
+            && (int)($submit['__status'] ?? 0) === 422
+            && str_contains((string)($submit['error'] ?? ''), 'Die Tages-Challenge enthält ein unplausibles Rätsel.'),
+            $label . ': Endwertung lehnt den Tageslauf mit HTTP 422 ab',
+            json_encode($submit));
+
+        $stats = db_row('SELECT total_points, total_xp FROM user_stats WHERE user_id = ?', [$userId]);
+        check((int)($stats['total_points'] ?? -1) === 0 && (int)($stats['total_xp'] ?? -1) === 0,
+            $label . ': unplausibler Tageslauf vergibt weder Punkte noch XP',
+            json_encode($stats));
+        $scoreCount = (int)db_val('SELECT COUNT(*) FROM game_scores WHERE user_id = ?', [$userId]);
+        $ledgerCount = (int)db_val('SELECT COUNT(*) FROM point_transactions WHERE user_id = ?', [$userId]);
+        $sessionRow = db_row('SELECT status, finished_at FROM game_sessions WHERE id = ?', [$sessionId]);
+        $attempt = db_row(
+            'SELECT finished_at, points, assisted FROM daily_attempts
+              WHERE user_id = ? AND game_key = "connect-tracks" AND challenge_date = ?',
+            [$userId, daily_today()]
+        );
+        $streak = db_row('SELECT current_streak, longest_streak, last_date FROM user_daily_streaks WHERE user_id = ?', [$userId]);
+        check($scoreCount === 0 && $ledgerCount === 0
+            && (string)($sessionRow['status'] ?? '') === 'active'
+            && ($sessionRow['finished_at'] ?? null) === null
+            && $attempt !== null && $attempt['finished_at'] === null
+            && (int)($attempt['points'] ?? 0) === 0,
+            $label . ': kein Spieleintrag, keine Buchung, Session und Tagesversuch bleiben offen',
+            json_encode(['scores' => $scoreCount, 'ledger' => $ledgerCount, 'session' => $sessionRow, 'attempt' => $attempt]));
+        $dailyRank = $attempt !== null ? daily_rank('connect-tracks', daily_today(), $attempt) : -1;
+        $listedInDaily = false;
+        foreach (daily_leaderboard('connect-tracks', daily_today()) as $row) {
+            if ((int)($row['user_id'] ?? 0) === $userId) { $listedInDaily = true; break; }
+        }
+        check($dailyRank === null && !$listedInDaily,
+            $label . ': Tagesrangliste führt den abgelehnten Versuch nicht',
+            json_encode(['rank' => $dailyRank, 'listed' => $listedInDaily]));
+        check((int)($streak['current_streak'] ?? -1) === 2
+            && (int)($streak['longest_streak'] ?? -1) === 2
+            && (string)($streak['last_date'] ?? '') === $yesterday,
+            $label . ': Serie bleibt unverändert',
+            json_encode($streak));
+    } finally {
+        if ($userId > 0) $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$userId]);
+    }
+}
+
 /** HTTP-Pfad: Start, Level, falscher Zug, Lösung, Idempotenz, Abschluss, Daily. */
 function http_test(string $baseUrl, PDO $pdo): void
 {
+    invalid_daily_http_case($baseUrl, $pdo, [
+        ['level' => 1, 'size' => 5, 'id' => 1, 'seconds' => 10, 'mistakes' => 0, 'resets' => 0, 'points' => 15, 'plausible' => true],
+        ['level' => 2, 'size' => 5, 'id' => 2, 'seconds' => 0, 'mistakes' => 0, 'resets' => 0, 'points' => 0, 'plausible' => false],
+        ['level' => 3, 'size' => 6, 'id' => 3, 'seconds' => 10, 'mistakes' => 0, 'resets' => 0, 'points' => 18, 'plausible' => true],
+    ], 'Daily mit einem zu schnellen Rätsel');
+    invalid_daily_http_case($baseUrl, $pdo, [
+        ['level' => 1, 'size' => 5, 'id' => 1, 'seconds' => 0, 'mistakes' => 0, 'resets' => 0, 'points' => 0, 'plausible' => false],
+        ['level' => 2, 'size' => 5, 'id' => 2, 'seconds' => 0, 'mistakes' => 0, 'resets' => 0, 'points' => 0, 'plausible' => false],
+        ['level' => 3, 'size' => 6, 'id' => 3, 'seconds' => 0, 'mistakes' => 0, 'resets' => 0, 'points' => 0, 'plausible' => false],
+    ], 'Daily mit drei zu schnellen Rätseln');
+
     // Eine eigene Tagesrunde mit fast ausgeschöpftem Tageslimit: Die
-    // Sofortgutschrift und der Daily-/Serienbonus werden gedeckelt. Genau
+    // Tagesrunde und der Daily-/Serienbonus werden gedeckelt. Genau
     // dieser gedeckelte Betrag muss die Wiederholung unverändert liefern.
     $capUser = 0;
     try {
@@ -438,14 +537,15 @@ function http_test(string $baseUrl, PDO $pdo): void
             'Level-60-Wiederholung lässt game_scores unverändert');
         $pdo->prepare('DELETE FROM game_sessions WHERE token = ?')->execute([$level60Token]);
 
-        // Tages-Challenge: drei Rätsel, Sofortgutschrift je Rätsel, Abschluss danach.
-        // Eine Serie aus dem Vortag erzwingt den Serienbonus im Endstand.
+        // Tages-Challenge: drei Rätsel, keine Sofortgutschrift, volle Wertung
+        // erst beim Abschluss. Eine Serie aus dem Vortag erzwingt den
+        // Serienbonus im Endstand.
         $pdo->prepare('INSERT INTO user_daily_streaks (user_id, current_streak, longest_streak, last_date)
                        VALUES (?, 2, 2, DATE_SUB(CURDATE(), INTERVAL 1 DAY))
                        ON DUPLICATE KEY UPDATE current_streak = 2, longest_streak = 2,
                            last_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)')
             ->execute([$userId]);
-        $beforeDaily = db_row('SELECT total_points FROM user_stats WHERE user_id = ?', [$userId]);
+        $beforeDaily = db_row('SELECT total_points, total_xp FROM user_stats WHERE user_id = ?', [$userId]);
         $dailyStart = $client->api('/api/start-game.php', [
             'game_key' => 'connect-tracks', 'difficulty' => 'medium', 'daily' => true,
         ]);
@@ -464,7 +564,7 @@ function http_test(string $baseUrl, PDO $pdo): void
             $dailyLevels = is_array($dailyState) ? (int)($dailyState['daily_levels'] ?? 3) : 3;
             check($dailyLevels === 3, 'Daily besteht aus genau drei Rätseln', (string)$dailyLevels);
             $dailySolved = 0;
-            $dailyInstant = 0;
+            $dailyRoundPoints = 0;
 
             for ($no = 1; $no <= $dailyLevels; $no++) {
                 $dailyLevel = $client->api('/api/connect-tracks-level.php', [
@@ -492,18 +592,20 @@ function http_test(string $baseUrl, PDO $pdo): void
                 ]);
                 check(($dailyMove['ok'] ?? false) === true && !empty($dailyMove['solved']),
                     'Daily-Rätsel ' . $no . ' gilt als gelöst', (string)($dailyMove['error'] ?? ''));
-                $instantPoints = (int)($dailyMove['award']['points'] ?? 0);
-                check($instantPoints > 0,
-                    'Daily-Rätsel ' . $no . ' wird sofort gutgeschrieben',
+                check(($dailyMove['award'] ?? null) === null,
+                    'Daily-Rätsel ' . $no . ' wird nicht sofort gutgeschrieben',
                     json_encode($dailyMove['award'] ?? null));
                 if (empty($dailyMove['solved'])) break;
                 $dailySolved++;
-                $dailyInstant += $instantPoints;
+                $dailyRoundPoints = (int)($dailyMove['points_total'] ?? 0);
+                check($dailyRoundPoints > 0,
+                    'Daily-Rätsel ' . $no . ' erhöht den Rundenstand',
+                    (string)$dailyRoundPoints);
 
-                $afterLevel = db_row('SELECT total_points FROM user_stats WHERE user_id = ?', [$userId]);
-                check((int)($afterLevel['total_points'] ?? 0)
-                    === (int)($beforeDaily['total_points'] ?? 0) + $dailyInstant,
-                    'Daily-Rätsel ' . $no . ' erhöht die Punkte sofort');
+                $afterLevel = db_row('SELECT total_points, total_xp FROM user_stats WHERE user_id = ?', [$userId]);
+                check((int)($afterLevel['total_points'] ?? -1) === (int)($beforeDaily['total_points'] ?? -2)
+                    && (int)($afterLevel['total_xp'] ?? -1) === (int)($beforeDaily['total_xp'] ?? -2),
+                    'Daily-Rätsel ' . $no . ' lässt die Statistik bis zur Endwertung unverändert');
             }
 
             check($dailySolved === $dailyLevels, 'alle drei Daily-Rätsel sind gelöst', $dailySolved . '/' . $dailyLevels);
@@ -533,13 +635,64 @@ function http_test(string $baseUrl, PDO $pdo): void
                 $dailySubmit = $client->api('/api/submit-score.php', [
                     'token' => $dailyToken, 'result' => [],
                 ]);
+                $dailyBonusExpected = min(60, (int)floor($dailyRoundPoints * 0.2));
+                $dailyStreakExpected = 20; // Serie 2 vom Vortag → heute 3 → 10 × (3 − 1)
+                $dailyExpected = $dailyRoundPoints + $dailyBonusExpected + $dailyStreakExpected;
+                $dailyExpectedXp = (int)ceil($dailyRoundPoints / 2)
+                    + (int)ceil(($dailyBonusExpected + $dailyStreakExpected) / 2);
                 check(($dailySubmit['ok'] ?? false) === true, 'Tages-Challenge lässt sich abschließen',
                     (string)($dailySubmit['error'] ?? ''));
-                check((int)($dailySubmit['points'] ?? 0) > 0,
-                    'Daily wird nach dem letzten Rätsel gewertet', (string)($dailySubmit['points'] ?? ''));
-                check((int)($dailySubmit['run_points'] ?? 0) > 37,
-                    'Daily-Rundenpunkte enthalten den Serienbonus',
-                    (string)($dailySubmit['run_points'] ?? ''));
+                check((int)($dailySubmit['points'] ?? 0) === $dailyExpected
+                    && (int)($dailySubmit['run_points'] ?? 0) === $dailyExpected
+                    && (int)($dailySubmit['xp'] ?? 0) === $dailyExpectedXp
+                    && (int)($dailySubmit['run_xp'] ?? 0) === $dailyExpectedXp,
+                    'Daily wird nach dem letzten Rätsel vollständig mit Tages- und Serienbonus gewertet',
+                    json_encode([
+                        'expected' => $dailyExpected,
+                        'points' => $dailySubmit['points'] ?? null,
+                        'run_points' => $dailySubmit['run_points'] ?? null,
+                        'expected_xp' => $dailyExpectedXp,
+                        'xp' => $dailySubmit['xp'] ?? null,
+                    ]));
+                $dailyAchievementPoints = 0;
+                $dailyAchievementXp = 0;
+                foreach ((array)($dailySubmit['achievements'] ?? []) as $achievement) {
+                    if (!is_array($achievement)) continue;
+                    $dailyAchievementXp += (int)($achievement['xp'] ?? 0);
+                    $dailyAchievementPoints += (int)db_val(
+                        'SELECT points_reward FROM achievements WHERE ach_key = ?',
+                        [(string)($achievement['key'] ?? '')]
+                    );
+                }
+                $afterDailySubmit = db_row('SELECT total_points, total_xp FROM user_stats WHERE user_id = ?', [$userId]);
+                check((int)($afterDailySubmit['total_points'] ?? -1)
+                    === (int)($beforeDaily['total_points'] ?? 0) + $dailyExpected + $dailyAchievementPoints
+                    && (int)($afterDailySubmit['total_xp'] ?? -1)
+                    === (int)($beforeDaily['total_xp'] ?? 0) + $dailyExpectedXp + $dailyAchievementXp,
+                    'Daily-Endwertung erhöht Punkte und XP genau einmal um den vollen Betrag und Erfolgsboni',
+                    json_encode([
+                        'before' => $beforeDaily,
+                        'after' => $afterDailySubmit,
+                        'daily_points' => $dailyExpected,
+                        'achievement_points' => $dailyAchievementPoints,
+                        'daily_xp' => $dailyExpectedXp,
+                        'achievement_xp' => $dailyAchievementXp,
+                    ]));
+                $dailyScoreRow = db_row(
+                    'SELECT points_earned, xp_earned, detail FROM game_scores
+                      WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+                    [$userId, (int)($session['game_id'] ?? 0)]
+                );
+                $dailyScoreDetail = json_decode((string)($dailyScoreRow['detail'] ?? ''), true);
+                check((int)($dailyScoreRow['points_earned'] ?? -1) === $dailyExpected
+                    && (int)($dailyScoreRow['xp_earned'] ?? -1) === $dailyExpectedXp
+                    && (int)($dailyScoreDetail['daily']['daily_bonus'] ?? -1) === $dailyBonusExpected
+                    && (int)($dailyScoreDetail['daily']['streak_bonus'] ?? -1) === $dailyStreakExpected
+                    && (int)($dailyScoreDetail['daily']['streak'] ?? -1) === 3
+                    && (int)($dailyScoreDetail['daily']['bonus'] ?? -1) === $dailyBonusExpected + $dailyStreakExpected
+                    && (int)($dailyScoreDetail['awarded_points'] ?? -1) === 0,
+                    'Daily-Spieleintrag speichert volle Punkte, XP und Bonusaufteilung ohne Vorauszahlung',
+                    json_encode($dailyScoreRow));
                 check(($dailySubmit['daily_result']['value_format'] ?? '') === 'time'
                     && (int)($dailySubmit['daily_result']['score_value'] ?? 0) > 0,
                     'Daily-Ergebnis enthält die Serverzeit',
@@ -710,8 +863,9 @@ try {
     connect_tracks_finalize_level($fast, $secondPuzzle, ['started_at' => date('Y-m-d H:i:s', time() - 20)]);
     $mixedSummary = connect_tracks_summary($fast);
     check((int)$mixedSummary['solved'] === 2 && (int)$mixedSummary['plausible'] === 1
-        && (int)$mixedSummary['points'] === 15,
-        'ein späteres normales Rätsel zählt nach einem zu schnellen',
+        && (int)$mixedSummary['points'] === 15
+        && empty($mixedSummary['perfect']),
+        'ein späteres normales Rätsel zählt nach einem zu schnellen, die Runde ist aber nicht Perfect',
         json_encode($mixedSummary));
     $mixedToken = bin2hex(random_bytes(32));
     $pdo->prepare('INSERT INTO game_sessions (user_id, game_id, difficulty, token, state_json, started_at, status)
@@ -722,13 +876,17 @@ try {
     check((int)($mixedEval['score_value'] ?? -1) === 1
         && (int)($mixedEval['detail']['levels'] ?? -1) === 2
         && (int)($mixedEval['detail']['plausible'] ?? -1) === 1
-        && ($mixedEval['won'] ?? true) === false,
-        'gemischte Runde wertet nur das plausible Rätsel als score_value und nicht als Sieg',
+        && ($mixedEval['won'] ?? true) === false
+        && ($mixedEval['detail']['perfect'] ?? true) === false
+        && ((int)($mixedEval['aux_value'] ?? 0) & 1) === 0,
+        'gemischte Runde wertet nur das plausible Rätsel als score_value, nicht als Sieg und nicht als Perfect',
         json_encode([
             'score_value' => $mixedEval['score_value'] ?? null,
             'levels' => $mixedEval['detail']['levels'] ?? null,
             'plausible' => $mixedEval['detail']['plausible'] ?? null,
             'won' => $mixedEval['won'] ?? null,
+            'perfect' => $mixedEval['detail']['perfect'] ?? null,
+            'aux_value' => $mixedEval['aux_value'] ?? null,
         ]));
     $mixedAward = connect_tracks_award_progress($pdo, $fastSession, $fast, $userId);
     check(is_array($mixedAward) && (int)($mixedAward['points'] ?? 0) === 15,
@@ -757,65 +915,14 @@ try {
         && (int)($fastOnlyEval['aux_value'] ?? -1) === 0
         && ($fastOnlyEval['won'] ?? true) === false
         && ($fastOnlyEval['outcome'] ?? '') === 'loss'
-        && ($fastOnlyEval['skip_daily_bonus'] ?? false) === true
         && (int)($fastOnlyEval['minimum'] ?? -1) === 0,
         'nur zu schnelle Rätsel zählen nicht als gelöst, perfekt oder gewonnen',
         json_encode([
             'score_value' => $fastOnlyEval['score_value'] ?? null,
             'aux_value' => $fastOnlyEval['aux_value'] ?? null,
             'won' => $fastOnlyEval['won'] ?? null,
-            'skip' => $fastOnlyEval['skip_daily_bonus'] ?? null,
             'minimum' => $fastOnlyEval['minimum'] ?? null,
         ]));
-
-    // Zu schnelle Daily: Bonus 0, Serienbonus 0 und die Serie bleibt unverändert.
-    $yesterday = (string)db_val('SELECT DATE_SUB(?, INTERVAL 1 DAY)', [daily_today()]);
-    $pdo->prepare('INSERT INTO user_daily_streaks (user_id, current_streak, longest_streak, last_date)
-                   VALUES (?, 2, 2, ?)')
-        ->execute([$userId, $yesterday]);
-    $dailyFastState = connect_tracks_init_state(['seed' => 92, 'daily' => daily_today(), 'daily_levels' => 3], 'medium');
-    $dailyFastState['level'] = 4;
-    $dailyFastState['level_started_at'] = time() + 60;
-    $dailyFastState['solved'] = [
-        ['level' => 1, 'size' => 5, 'id' => 1, 'seconds' => 0, 'mistakes' => 0, 'resets' => 0, 'points' => 0, 'plausible' => false],
-        ['level' => 2, 'size' => 5, 'id' => 2, 'seconds' => 0, 'mistakes' => 0, 'resets' => 0, 'points' => 0, 'plausible' => false],
-        ['level' => 3, 'size' => 6, 'id' => 3, 'seconds' => 0, 'mistakes' => 0, 'resets' => 0, 'points' => 0, 'plausible' => false],
-    ];
-    $dailyFastState['total_mistakes'] = 0;
-    $dailyFastState['total_resets'] = 0;
-    $dailyFastToken = bin2hex(random_bytes(32));
-    $pdo->prepare('INSERT INTO game_sessions (user_id, game_id, difficulty, token, state_json, started_at, status)
-                   VALUES (?, ?, ?, ?, ?, DATE_SUB(NOW(), INTERVAL 10 SECOND), "active")')
-        ->execute([$userId, (int)$game['id'], 'medium', $dailyFastToken, json_encode($dailyFastState, JSON_UNESCAPED_UNICODE)]);
-    $dailyFastSession = db_row(
-        'SELECT gs.*, g.game_key FROM game_sessions gs JOIN games g ON g.id = gs.game_id WHERE gs.token = ?',
-        [$dailyFastToken]
-    );
-    $pdo->prepare('INSERT INTO daily_attempts (challenge_date, game_key, user_id, session_id, started_at)
-                   VALUES (?, "connect-tracks", ?, ?, DATE_SUB(NOW(), INTERVAL 10 SECOND))')
-        ->execute([daily_today(), $userId, (int)$dailyFastSession['id']]);
-    $dailyFastEval = score_connect_tracks($dailyFastSession, [], 30);
-    check((int)($dailyFastEval['score_value'] ?? -1) === 0
-        && ($dailyFastEval['won'] ?? true) === false
-        && ($dailyFastEval['skip_daily_bonus'] ?? false) === true,
-        'zu schnelle Daily zählt nicht als Sieg und überspringt den Tagesbonus',
-        json_encode([
-            'score_value' => $dailyFastEval['score_value'] ?? null,
-            'won' => $dailyFastEval['won'] ?? null,
-            'skip' => $dailyFastEval['skip_daily_bonus'] ?? null,
-        ]));
-    $dailyFastBonus = daily_apply_bonus($pdo, $dailyFastSession, $dailyFastEval);
-    $streakAfter = db_row('SELECT current_streak, longest_streak, last_date FROM user_daily_streaks WHERE user_id = ?', [$userId]);
-    check((int)($dailyFastBonus['points'] ?? -1) === 0
-        && (int)($dailyFastBonus['xp'] ?? -1) === 0
-        && str_contains((string)($dailyFastBonus['reason'] ?? ''), 'Tages-Challenge +0')
-        && ($dailyFastBonus['detail']['daily']['skipped'] ?? false) === true
-        && (int)($dailyFastBonus['detail']['daily']['bonus'] ?? -1) === 0
-        && (int)($dailyFastBonus['detail']['daily']['streak_bonus'] ?? -1) === 0
-        && (int)($streakAfter['current_streak'] ?? -1) === 2
-        && (string)($streakAfter['last_date'] ?? '') === $yesterday,
-        'zu schnelle Daily gibt keinen Tages- oder Serienbonus und lässt die Serie unverändert',
-        json_encode(['eval' => $dailyFastBonus, 'streak' => $streakAfter]));
 
     echo "\nRundendeckel 450\n";
     $capPuzzle = connect_tracks_pool(12)[0];
@@ -898,18 +1005,29 @@ try {
                    VALUES (?, ?, ?, ?, ?, DATE_SUB(NOW(), INTERVAL 40 SECOND), "active")')
         ->execute([$userId, (int)$game['id'], 'medium', $dailyToken, json_encode($dailyState, JSON_UNESCAPED_UNICODE)]);
     $dailySession = db_row('SELECT * FROM game_sessions WHERE token = ?', [$dailyToken]);
-    $beforeDaily = db_row('SELECT total_points FROM user_stats WHERE user_id = ?', [$userId]);
+    $beforeDaily = db_row('SELECT total_points, total_xp FROM user_stats WHERE user_id = ?', [$userId]);
     $dailyAward = connect_tracks_award_progress($pdo, $dailySession, $dailyState, $userId);
-    check(is_array($dailyAward) && (int)($dailyAward['points'] ?? 0) > 0,
-        'Daily wird sofort zwischengewertet', json_encode($dailyAward));
-    $afterDaily = db_row('SELECT total_points FROM user_stats WHERE user_id = ?', [$userId]);
-    check((int)($afterDaily['total_points'] ?? 0)
-        === (int)($beforeDaily['total_points'] ?? 0) + (int)($dailyAward['points'] ?? 0),
-        'Daily erhöht die Punkte sofort');
+    check($dailyAward === null, 'Daily wird nicht zwischengewertet', json_encode($dailyAward));
+    $afterDaily = db_row('SELECT total_points, total_xp FROM user_stats WHERE user_id = ?', [$userId]);
+    check((int)($afterDaily['total_points'] ?? -1) === (int)($beforeDaily['total_points'] ?? -2)
+        && (int)($afterDaily['total_xp'] ?? -1) === (int)($beforeDaily['total_xp'] ?? -2),
+        'Daily verändert Punkte und XP vor der Endwertung nicht');
+    check((int)($dailyState['awarded_points'] ?? -1) === 0
+        && (int)($dailyState['awarded_xp'] ?? -1) === 0,
+        'Daily merkt sich keine Vorauszahlung');
     $dailyEval = score_connect_tracks($dailySession, [], 40);
-    check((int)($dailyEval['score_value'] ?? 0) === 3 && (int)($dailyEval['points'] ?? 0) > 0,
-        'Daily wird nach drei Rätseln gewertet',
-        (string)($dailyEval['points'] ?? ''));
+    check((int)($dailyEval['score_value'] ?? 0) === 3
+        && (int)($dailyEval['points'] ?? 0) === 48
+        && (int)($dailyEval['already_points'] ?? -1) === 0
+        && (int)($dailyEval['bonus_base'] ?? -1) === 48
+        && ($dailyEval['won'] ?? false) === true
+        && ($dailyEval['detail']['perfect'] ?? false) === true,
+        'Daily wird nach drei Rätseln in der Endwertung vollständig gewertet',
+        json_encode([
+            'points' => $dailyEval['points'] ?? null,
+            'already' => $dailyEval['already_points'] ?? null,
+            'perfect' => $dailyEval['detail']['perfect'] ?? null,
+        ]));
 
     // Legacy-Session ohne settled_award: Der Fallback muss den zu dieser
     // Runde gehörenden game_scores-Eintrag lesen, nicht einen späteren Lauf.

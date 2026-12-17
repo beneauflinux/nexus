@@ -1108,9 +1108,38 @@
     if (epoch !== S.gen) return;
     S.pending = false;
     if (!awarded) {
+      const submitError = String(P.lastSubmitError || '');
+      // Wie bei Kronendoku: Eine Daily mit einem zu schnellen Rätsel ist
+      // endgültig nicht wertbar. Statt einer wiederholten Fehlermeldung gibt
+      // es einen Ergebnisdialog mit dem Weg in eine normale Runde.
+      if (S.daily && submitError.indexOf('unplausibles Rätsel') !== -1) {
+        S.finished = true;
+        S.token = null;
+        stopTimer();
+        updateHud();
+        P.clearSave(GAME_KEY).catch(function () {});
+        showDailyRejected();
+        return;
+      }
       S.finished = false;
       startTimer();
       updateHud();
+      if (Result) {
+        Result.show({
+          gameKey: GAME_KEY,
+          difficulty: S.difficulty,
+          tone: 'neutral',
+          kicker: 'Hinweis',
+          title: 'Wertung nicht gesendet',
+          subtitle: 'Die Runde ist noch offen.',
+          note: submitError || 'Die Verbindung zum Server war nicht verfügbar. Deine Runde ist noch offen.',
+          actions: [
+            { label: 'Erneut versuchen', variant: 'primary', onClick: finishRound },
+            { label: 'Spieleübersicht', href: P.url('games.php') },
+          ],
+          autoActions: false,
+        });
+      }
       return;
     }
     // Die Serverdauer ist bei der Wiederholung dieselbe wie beim ersten
@@ -1120,6 +1149,30 @@
     }
     showResult(awarded);
     P.clearSave(GAME_KEY).catch(function () {});
+  }
+
+  function showDailyRejected() {
+    const message = 'Die Tages-Challenge enthält ein zu schnelles Rätsel und wird nicht gewertet. Für heute ist kein Ranglistenplatz möglich. Du kannst eine normale Runde starten.';
+    if (!Result) {
+      setMessage(message);
+      return;
+    }
+    Result.show({
+      gameKey: GAME_KEY,
+      difficulty: S.difficulty,
+      daily: true,
+      tone: 'neutral',
+      kicker: 'Tages-Challenge',
+      title: 'Tages-Challenge nicht gewertet',
+      subtitle: 'Ein Rätsel war zu schnell · kein Tagesbonus',
+      note: message,
+      actions: [
+        { label: 'Normale Runde', variant: 'primary', onClick: function () { startRun('medium', false); } },
+        { label: 'Spieleübersicht', href: P.url('games.php') },
+      ],
+      autoActions: false,
+      dismissible: false,
+    });
   }
 
   function showResult(awarded) {

@@ -222,8 +222,9 @@ $secondPuzzle = connect_tracks_pool(5)[1];
 connect_tracks_finalize_level($fastState, $secondPuzzle, ['started_at' => date('Y-m-d H:i:s', time() - 20)]);
 $mixedSummary = connect_tracks_summary($fastState);
 check((int)$mixedSummary['solved'] === 2 && (int)$mixedSummary['plausible'] === 1
-    && (int)$mixedSummary['points'] === 15,
-    'späteres normales Rätsel zählt nach einem zu schnellen',
+    && (int)$mixedSummary['points'] === 15
+    && empty($mixedSummary['perfect']),
+    'späteres normales Rätsel zählt nach einem zu schnellen, die Runde ist aber nicht Perfect',
     json_encode($mixedSummary));
 
 // Dritter Fehler setzt nur das aktuelle Rätsel zurück.
@@ -304,6 +305,15 @@ $daily = score_connect_tracks(
 );
 check((int)$daily['score_value'] === 3, 'Daily wertet genau drei Rätsel');
 check((int)$daily['detail']['levels'] === 3, 'Daily-Detail enthält drei Level');
+check((int)$daily['points'] === 48 && (int)$daily['already_points'] === 0
+    && ($daily['won'] ?? false) === true
+    && ((int)$daily['aux_value'] & 1) === 1,
+    'Daily wird vollständig in der Endwertung gewertet und ist ohne Fehler perfekt',
+    json_encode([
+        'points' => $daily['points'] ?? null,
+        'already' => $daily['already_points'] ?? null,
+        'aux' => $daily['aux_value'] ?? null,
+    ]));
 
 // ------------------------------------------------------------------- Ergebnis
 echo "\n";

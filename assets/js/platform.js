@@ -365,10 +365,12 @@
 
   /** Ergebnis einreichen. Zeigt automatisch Toasts. Gibt awarded-Objekt oder null zurück. */
   Platform.submitResult = async function (token, result) {
+    Platform.lastSubmitError = '';
     if (!token) return null;
     const res = await api('/submit-score.php', { token: token, result: result });
     if (!res.ok) {
-      Platform.toast(res.error || 'Punkte konnten nicht gespeichert werden.', 'error');
+      Platform.lastSubmitError = res.error || 'Punkte konnten nicht gespeichert werden.';
+      Platform.toast(Platform.lastSubmitError, 'error');
       return null;
     }
     const a = res;
