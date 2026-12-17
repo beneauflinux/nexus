@@ -5,11 +5,11 @@ declare(strict_types=1);
  * NEXUS Arcade – Pong: Browser-Prüfung (Desktop und Mobil)
  * ============================================================================
  * Echter Chrome (headless, CDP):
- *   - Startmenü, Modus-/Stufenwahl, große zentrierte 16:9-Bühne ohne Überlauf,
+ *   - Modus-Tabs (Gegen Bot / Andere Spieler), Stufenwahl, 16:9-Bühne links mit Erklärung rechts,
  *   - echte Tastatur- und Pointer-Steuerung,
  *   - Pause friert die Ticks ein, Neustart beginnt dieselbe Session neu,
  *   - Finish über den Testhook mit echter Serverwertung und Ergebnisdialog,
- *   - „Neue Runde“ startet direkt dieselbe Stufe, „Hauptmenü“ zurück,
+ *   - „Neue Runde“ startet direkt dieselbe Stufe, „Beenden“ zurück,
  *   - Daily-Banner, Daily-Start und Tagesranglisten-Aktion,
  *   - mobiler Viewport mit Touch-Ziehen.
  *
@@ -120,11 +120,12 @@ function pb_layout(ChromeCdp $cdp): array
         '(function(){'
         . ' var stage = document.getElementById("pong-stage");'
         . ' var canvas = document.getElementById("pong-canvas");'
-        . ' var menu = document.getElementById("pong-menu");'
+        . ' var side = document.querySelector(".pong-side");'
+        . ' var tabs = document.getElementById("pong-modes");'
         . ' if (!stage || !canvas) return null;'
         . ' var sr = stage.getBoundingClientRect(), cr = canvas.getBoundingClientRect();'
-        . ' var panel = menu ? menu.querySelector(".pong-panel") : null;'
-        . ' var pr = panel ? panel.getBoundingClientRect() : null;'
+        . ' var sideR = side ? side.getBoundingClientRect() : null;'
+        . ' var tabsR = tabs ? tabs.getBoundingClientRect() : null;'
         . ' var start = document.getElementById("pong-start");'
         . ' var str = start ? start.getBoundingClientRect() : null;'
         . ' return {'
@@ -133,9 +134,9 @@ function pb_layout(ChromeCdp $cdp): array
         . '   scrollWidth: document.documentElement.scrollWidth,'
         . '   stage: { left: sr.left, right: sr.right, top: sr.top, bottom: sr.bottom, width: sr.width, height: sr.height },'
         . '   canvas: { left: cr.left, right: cr.right, top: cr.top, bottom: cr.bottom, width: cr.width, height: cr.height },'
-        . '   panel: pr ? { left: pr.left, right: pr.right, top: pr.top, bottom: pr.bottom, width: pr.width, height: pr.height } : null,'
-        . '   start: str ? { left: str.left, right: str.right, top: str.top, bottom: str.bottom, width: str.width, height: str.height } : null,'
-        . '   menuHidden: !!(menu && menu.hidden)'
+        . '   side: sideR ? { left: sideR.left, right: sideR.right, top: sideR.top, bottom: sideR.bottom, width: sideR.width, height: sideR.height } : null,'
+        . '   tabs: tabsR ? { left: tabsR.left, right: tabsR.right, top: tabsR.top, bottom: tabsR.bottom, width: tabsR.width, height: tabsR.height } : null,'
+        . '   start: str ? { left: str.left, right: str.right, top: str.top, bottom: str.bottom, width: str.width, height: str.height } : null'
         . ' }; })()'
     );
     return is_array($res) ? $res : [];
@@ -265,7 +266,7 @@ try {
     );
     pb_check('Browser ist als Testkonto angemeldet', $loggedIn);
 
-    echo "\nDesktop: Startmenü und Bühne\n";
+    echo "\nDesktop: Modus-Tabs, Bühne und Erklärung\n";
     $cdp->navigate($baseUrl . '/games/pong/?e2e=1&difficulty=medium', '/games/pong/');
     $gate = $cdp->evaluate(
         '(function(){ var r = document.getElementById("pong-root"); return r ? r.getAttribute("data-e2e") : null; })()'
@@ -274,7 +275,8 @@ try {
     $ready = chrome_test_wait(
         $cdp,
         '(function(){ return !!window.__pongE2E && !!document.getElementById("pong-start")'
-        . ' && !!document.getElementById("pong-canvas") && !!document.getElementById("pong-menu"); })()',
+        . ' && !!document.getElementById("pong-canvas") && !!document.getElementById("pong-modes")'
+        . ' && !document.getElementById("pong-menu"); })()',
         15,
         'Pong-Seite'
     );
@@ -287,8 +289,12 @@ try {
     pb_check('Bühne ist 16:9 und groß auf dem Desktop',
         abs($ratio - 16 / 9) < 0.02 && (float)($stage['width'] ?? 0) >= 700,
         json_encode($layout));
-    pb_check('Bühne ist horizontal zentriert',
-        abs((float)($stage['left'] ?? 0) - ((float)($layout['clientWidth'] ?? 0) - (float)($stage['right'] ?? 0))) <= 2,
+    $sideBox = $layout['side'] ?? [];
+    pb_check('Erklärung steht rechts neben der Bühne',
+        is_array($sideBox) && (float)($sideBox['width'] ?? 0) >= 260
+        && (float)($sideBox['left'] ?? 0) >= (float)($stage['right'] ?? 0) + 8
+        && abs((float)($sideBox['top'] ?? 0) - (float)($stage['top'] ?? 9999)) <= 4
+        && (float)($sideBox['right'] ?? 9999) <= (float)($layout['clientWidth'] ?? 0) + 1,
         json_encode($layout));
     pb_check('Canvas füllt die Bühne und die Seite läuft nicht über',
         abs((float)($canvas['width'] ?? 0) - (float)($stage['width'] ?? 0)) <= 2.5
@@ -298,29 +304,57 @@ try {
 
     $menuState = $cdp->evaluate(
         '(function(){'
-        . ' var modes = Array.prototype.slice.call(document.querySelectorAll("#pong-modes .pong-mode"));'
+        . ' var modes = Array.prototype.slice.call(document.querySelectorAll("#pong-modes .pong-mode-btn"));'
         . ' var diffs = Array.prototype.slice.call(document.querySelectorAll("#pong-diff button.diff-btn"));'
         . ' return {'
-        . '   modes: modes.map(function (b) { return { mode: b.getAttribute("data-mode"), disabled: b.disabled, active: b.classList.contains("active") }; }),'
+        . '   modes: modes.map(function (b) { return { id: b.id, active: b.classList.contains("active"), selected: b.getAttribute("aria-selected"), text: b.textContent.replace(/\\s+/g, " ").trim() }; }),'
         . '   diffs: diffs.map(function (b) { return { diff: b.getAttribute("data-diff"), tag: b.tagName, active: b.classList.contains("active"), disabled: b.disabled, text: b.textContent.trim() }; }),'
         . '   start: document.getElementById("pong-start") ? document.getElementById("pong-start").textContent.trim() : "",'
+        . '   startDisabled: document.getElementById("pong-start") ? document.getElementById("pong-start").disabled : true,'
+        . '   aiHidden: !!(document.getElementById("pong-mode-ai") && document.getElementById("pong-mode-ai").hidden),'
+        . '   vsHidden: !!(document.getElementById("pong-mode-vs") && document.getElementById("pong-mode-vs").hidden),'
         . '   bossLink: !!document.querySelector("#pong-diff a[href*=\\"shop.php?tab=boss\\"]")'
         . ' }; })()'
     );
     $modes = is_array($menuState['modes'] ?? null) ? $menuState['modes'] : [];
     $diffs = is_array($menuState['diffs'] ?? null) ? $menuState['diffs'] : [];
-    pb_check('Startmenü: KI aktiv, 2 Spieler lokal/online deaktiviert',
-        count($modes) === 3
-        && ($modes[0]['mode'] ?? '') === 'ai' && !empty($modes[0]['active']) && empty($modes[0]['disabled'])
-        && ($modes[1]['mode'] ?? '') === 'local' && !empty($modes[1]['disabled'])
-        && ($modes[2]['mode'] ?? '') === 'online' && !empty($modes[2]['disabled']),
+    pb_check('Modus-Tabs: Gegen Bot aktiv, Andere Spieler als Demnächst sichtbar',
+        count($modes) === 2
+        && ($modes[0]['id'] ?? '') === 'pong-tab-ai' && !empty($modes[0]['active']) && ($modes[0]['selected'] ?? '') === 'true'
+        && str_contains((string)($modes[0]['text'] ?? ''), 'Gegen Bot')
+        && ($modes[1]['id'] ?? '') === 'pong-tab-vs' && empty($modes[1]['active'])
+        && str_contains((string)($modes[1]['text'] ?? ''), 'Andere Spieler')
+        && str_contains((string)($modes[1]['text'] ?? ''), 'Demnächst')
+        && empty($menuState['aiHidden']) && !empty($menuState['vsHidden']),
         json_encode($menuState));
-    pb_check('Startmenü: Stufen Leicht/Mittel/Schwer, Boss gesperrt mit Shop-Link',
+    pb_check('Stufen Leicht/Mittel/Schwer, Boss gesperrt mit Shop-Link',
         count($diffs) === 3 && ($diffs[0]['diff'] ?? '') === 'easy' && ($diffs[1]['diff'] ?? '') === 'medium'
         && ($diffs[2]['diff'] ?? '') === 'hard' && !empty($diffs[1]['active'])
         && !empty($menuState['bossLink']),
         json_encode($menuState));
-    pb_check('Startknopf ist sichtbar', str_contains((string)($menuState['start'] ?? ''), 'Runde starten'));
+    pb_check('Startknopf ist sichtbar und aktiv', str_contains((string)($menuState['start'] ?? ''), 'Start') && empty($menuState['startDisabled']));
+
+    // Modus-Tab wechseln und zurück.
+    pb_click_selector($cdp, '#pong-tab-vs');
+    usleep(150000);
+    $vsView = $cdp->evaluate(
+        '(function(){ var ai = document.getElementById("pong-mode-ai"), vs = document.getElementById("pong-mode-vs");'
+        . ' return { view: window.__pongE2E.state().view, aiHidden: !!(ai && ai.hidden), vsHidden: !!(vs && vs.hidden),'
+        . '   tab: document.getElementById("pong-tab-vs").getAttribute("aria-selected") }; })()'
+    );
+    pb_check('Andere Spieler öffnet den Platzhalter mit Rückweg',
+        is_array($vsView) && ($vsView['view'] ?? '') === 'players' && !empty($vsView['aiHidden'])
+        && empty($vsView['vsHidden']) && ($vsView['tab'] ?? '') === 'true',
+        json_encode($vsView));
+    pb_click_selector($cdp, '#pong-vs-back');
+    usleep(150000);
+    $botBack = $cdp->evaluate(
+        '(function(){ var s = window.__pongE2E.state();'
+        . ' return { view: s.view, aiHidden: s.modeBotHidden, vsHidden: s.modePlayersHidden }; })()'
+    );
+    pb_check('Gegen Bot spielen führt zurück zum Bot-Modus',
+        is_array($botBack) && ($botBack['view'] ?? '') === 'bot' && empty($botBack['aiHidden']) && !empty($botBack['vsHidden']),
+        json_encode($botBack));
 
     // Stufenwahl per echtem Klick.
     pb_click_selector($cdp, '#pong-diff [data-diff="easy"]');
@@ -336,11 +370,11 @@ try {
     pb_click_selector($cdp, '#pong-start');
     $running = chrome_test_wait(
         $cdp,
-        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && s.menuHidden ? s : null; })()',
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && !s.resultOpen && s.startDisabled ? s : null; })()',
         15,
         'Rundenstart'
     );
-    pb_check('Runde startet per Klick und das Startmenü schließt', $running);
+    pb_check('Runde startet per Klick und der Startknopf ist gesperrt', $running);
     $startState = $cdp->evaluate('window.__pongE2E.state()');
     $startToken = (string)($startState['token'] ?? '');
     $startSeed = (int)($startState['seed'] ?? 0);
@@ -494,7 +528,7 @@ try {
     pb_check('Ergebnis-Hub zeigt Belohnung und Aktionen',
         str_contains((string)($hub['reward'] ?? ''), '+45 Punkte')
         && in_array('Neue Runde', (array)($hub['actions'] ?? []), true)
-        && in_array('Hauptmenü', (array)($hub['actions'] ?? []), true),
+        && in_array('Beenden', (array)($hub['actions'] ?? []), true),
         json_encode($hub));
     $scoreRow = db_row(
         'SELECT score_value, won, points_earned, xp_earned, detail FROM game_scores
@@ -513,12 +547,12 @@ try {
         ($sessionRow['status'] ?? '') === 'finished' && ($sessionRow['finished_at'] ?? null) !== null,
         json_encode($sessionRow));
 
-    echo "\nDesktop: Neue Runde und Hauptmenü\n";
+    echo "\nDesktop: Neue Runde und Beenden\n";
     $clickedNew = pb_click_hub_action($cdp, 'Neue Runde');
     pb_check('Neue-Runde-Knopf ist bedienbar', $clickedNew);
     $newRound = chrome_test_wait(
         $cdp,
-        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && s.menuHidden && !s.resultOpen ? s : null; })()',
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && !s.resultOpen && s.startDisabled ? s : null; })()',
         15,
         'Neue Runde'
     );
@@ -530,16 +564,48 @@ try {
         && (string)($newState['token'] ?? '') !== $restartToken,
         json_encode($newState));
 
+    // Tab-Wechsel während laufender Runde pausiert; P/Escape dürfen sie nicht unsichtbar fortsetzen.
+    pb_click_selector($cdp, '#pong-tab-vs');
+    usleep(150000);
+    $tabPause = $cdp->evaluate(
+        '(function(){ var s = window.__pongE2E.state();'
+        . ' return { phase: s.phase, view: s.view, botHidden: s.modeBotHidden, vsHidden: s.modePlayersHidden,'
+        . '   pauseHidden: s.pauseHidden, ticks: s.ticks }; })()'
+    );
+    pb_check('Wechsel zu Andere Spieler pausiert die laufende Runde',
+        is_array($tabPause) && ($tabPause['phase'] ?? '') === 'paused' && ($tabPause['view'] ?? '') === 'players'
+        && !empty($tabPause['botHidden']) && empty($tabPause['vsHidden']) && empty($tabPause['pauseHidden']),
+        json_encode($tabPause));
+    pb_key($cdp, 'p', 'KeyP', 80, 'keyDown');
+    pb_key($cdp, 'p', 'KeyP', 80, 'keyUp');
+    pb_key($cdp, 'Escape', 'Escape', 27, 'keyDown');
+    pb_key($cdp, 'Escape', 'Escape', 27, 'keyUp');
+    usleep(350000);
+    $tabStill = $cdp->evaluate('window.__pongE2E.state()');
+    pb_check('P und Escape setzen die verborgene Runde nicht fort',
+        ($tabStill['phase'] ?? '') === 'paused' && ($tabStill['view'] ?? '') === 'players'
+        && (int)($tabStill['ticks'] ?? -1) === (int)($tabPause['ticks'] ?? -2),
+        json_encode([$tabPause, $tabStill]));
+    pb_click_selector($cdp, '#pong-vs-back');
+    usleep(150000);
+    $backToBot = $cdp->evaluate('window.__pongE2E.state()');
+    pb_check('Zurück zu Gegen Bot zeigt die pausierte Runde weiter',
+        ($backToBot['view'] ?? '') === 'bot' && ($backToBot['phase'] ?? '') === 'paused'
+        && empty($backToBot['modeBotHidden']) && empty($backToBot['pauseHidden']),
+        json_encode($backToBot));
+    pb_click_selector($cdp, '#pong-resume');
+    chrome_test_wait($cdp, 'window.__pongE2E.state().phase === "running"', 5, 'Weiter nach Tab-Wechsel');
+
     pb_click_selector($cdp, '#pong-pause');
     chrome_test_wait($cdp, 'window.__pongE2E.state().phase === "paused"', 5, 'Pause');
     pb_click_selector($cdp, '#pong-pause-menu');
     $idle = chrome_test_wait(
         $cdp,
-        '(function(){ var s = window.__pongE2E.state(); return s.phase === "idle" && !s.menuHidden && !s.resultOpen ? s : null; })()',
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "idle" && !s.resultOpen && !s.startDisabled && !s.modeBotHidden && s.view === "bot" ? s : null; })()',
         5,
-        'Hauptmenü'
+        'Beenden'
     );
-    pb_check('Hauptmenü aus der Pause zeigt das Startmenü', $idle);
+    pb_check('Beenden aus der Pause führt zurück zur Auswahl mit Startknopf', $idle);
 
     echo "\nDesktop: Daily-Banner und Daily-Runde\n";
     $cdp->navigate($baseUrl . '/games/pong/?e2e=1&daily=1', '/games/pong/');
@@ -596,7 +662,7 @@ try {
         ($dailyHub['title'] ?? '') === 'Tages-Challenge beendet'
         && in_array('Tagesrangliste', (array)($dailyHub['actions'] ?? []), true)
         && in_array('Normale Runde', (array)($dailyHub['actions'] ?? []), true)
-        && in_array('Hauptmenü', (array)($dailyHub['actions'] ?? []), true),
+        && in_array('Beenden', (array)($dailyHub['actions'] ?? []), true),
         json_encode($dailyHub));
     $dailyAttempt = db_row(
         'SELECT finished_at, detail_json FROM daily_attempts
@@ -619,7 +685,7 @@ try {
     $bossReady = chrome_test_wait(
         $cdp,
         '(function(){ var s = window.__pongE2E && window.__pongE2E.state();'
-        . ' return !!s && s.difficulty === "boss" && !document.getElementById("pong-menu").hidden'
+        . ' return !!s && s.difficulty === "boss" && !s.modeBotHidden && !s.startDisabled'
         . ' && !!document.querySelector("#pong-diff button[data-diff=\\"boss\\"]"); })()',
         15,
         'Boss-Menü'
@@ -628,7 +694,7 @@ try {
     pb_click_selector($cdp, '#pong-start');
     $bossRunning = chrome_test_wait(
         $cdp,
-        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && s.difficulty === "boss" && s.menuHidden ? s : null; })()',
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && s.difficulty === "boss" && !s.resultOpen && s.startDisabled ? s : null; })()',
         15,
         'Boss-Start'
     );
@@ -662,7 +728,7 @@ try {
     pb_click_hub_action($cdp, 'Neue Runde');
     $bossLossRunning = chrome_test_wait(
         $cdp,
-        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && s.difficulty === "boss" && s.menuHidden ? s : null; })()',
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && s.difficulty === "boss" && !s.resultOpen && s.startDisabled ? s : null; })()',
         15,
         'Boss-Niederlage starten'
     );
@@ -691,13 +757,23 @@ try {
         && (int)($bossLossRow['won'] ?? 0) === 0,
         json_encode($bossLossRow));
 
+    $clickedEnd = pb_click_hub_action($cdp, 'Beenden');
+    pb_check('Beenden-Knopf im Ergebnis-Hub ist bedienbar', $clickedEnd);
+    $afterEnd = chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "idle" && !s.resultOpen && !s.startDisabled && !s.modeBotHidden ? s : null; })()',
+        5,
+        'Beenden'
+    );
+    pb_check('Beenden aus dem Ergebnis-Hub führt zurück zur Auswahl mit Startknopf', $afterEnd);
+
     echo "\nGastmodus\n";
     $cdp->call('Network.clearBrowserCookies');
     $cdp->navigate($baseUrl . '/games/pong/?e2e=1&difficulty=medium', '/games/pong/');
     $guestReady = chrome_test_wait(
         $cdp,
         '(function(){ return !!(window.Platform && Platform.isGuest) && !!window.__pongE2E'
-        . ' && !!document.getElementById("pong-menu") && !document.getElementById("pong-menu").hidden; })()',
+        . ' && !document.getElementById("pong-start").disabled && !document.getElementById("pong-mode-ai").hidden; })()',
         15,
         'Gastseite'
     );
@@ -710,7 +786,7 @@ try {
     pb_click_selector($cdp, '#pong-start');
     $guestRunning = chrome_test_wait(
         $cdp,
-        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && s.menuHidden ? s : null; })()',
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && !s.resultOpen && s.startDisabled ? s : null; })()',
         15,
         'Gast-Runde'
     );
@@ -731,7 +807,7 @@ try {
     pb_check('Gast speichert keine Punkte oder Bestwerte',
         ($guestBest['best'] ?? '') === '0' && empty($guestBest['keys']), json_encode($guestBest));
 
-    echo "\nMobil: 390 px, Startmenü und Touch-Steuerung\n";
+    echo "\nMobil: 390 px, Modus-Tabs, Bühne und Touch-Steuerung\n";
     $cdp->call('Emulation.setDeviceMetricsOverride', [
         'width' => 390, 'height' => 844, 'deviceScaleFactor' => 2, 'mobile' => true,
     ]);
@@ -739,7 +815,7 @@ try {
     $cdp->navigate($baseUrl . '/games/pong/?e2e=1&difficulty=easy', '/games/pong/');
     $mobileReady = chrome_test_wait(
         $cdp,
-        '!!window.__pongE2E && !!document.getElementById("pong-start") && !document.getElementById("pong-menu").hidden',
+        '!!window.__pongE2E && !!document.getElementById("pong-start") && !document.getElementById("pong-start").disabled && !document.getElementById("pong-mode-ai").hidden',
         15,
         'mobile Pong-Seite'
     );
@@ -747,29 +823,30 @@ try {
     $mobileLayout = pb_layout($cdp);
     $mStage = $mobileLayout['stage'] ?? [];
     $mCanvas = $mobileLayout['canvas'] ?? [];
-    $mPanel = $mobileLayout['panel'] ?? [];
+    $mSide = $mobileLayout['side'] ?? [];
+    $mTabs = $mobileLayout['tabs'] ?? [];
     $mRatio = ($mCanvas['height'] ?? 0) > 0 ? (float)$mCanvas['width'] / (float)$mCanvas['height'] : 0;
     pb_check('Mobile Bühne passt in die Breite, Canvas bleibt 16:9 und nichts läuft über',
         abs($mRatio - 16 / 9) < 0.03
         && (float)($mStage['left'] ?? -1) >= -1 && (float)($mStage['right'] ?? 9999) <= 391
         && (float)($mStage['width'] ?? 0) >= 340
-        && (float)($mStage['height'] ?? 0) >= 500
+        && (float)($mStage['height'] ?? 0) >= 180
         && (int)($mobileLayout['scrollWidth'] ?? 9999) <= 391,
         json_encode($mobileLayout));
     $mStart = $mobileLayout['start'] ?? [];
-    pb_check('Startmenü und Startknopf passen auf dem Handy in die Bühne',
-        is_array($mPanel) && (float)($mPanel['left'] ?? -1) >= 0 && (float)($mPanel['right'] ?? 9999) <= 390
-        && (float)($mPanel['width'] ?? 0) > 200
-        && (float)($mPanel['bottom'] ?? 9999) <= (float)($mStage['bottom'] ?? 0) + 1
-        && (float)($mStart['bottom'] ?? 9999) <= (float)($mStage['bottom'] ?? 0) + 1
-        && (float)($mStart['bottom'] ?? 9999) <= (float)($mobileLayout['vh'] ?? 0) + 1
-        && (float)($mStart['top'] ?? -1) >= (float)($mStage['top'] ?? 0) - 1,
+    pb_check('Modus-Tabs, Startknopf und Erklärung passen auf dem Handy in die Breite',
+        is_array($mTabs) && (float)($mTabs['left'] ?? -1) >= 0 && (float)($mTabs['right'] ?? 9999) <= 390
+        && (float)($mStart['left'] ?? -1) >= 0 && (float)($mStart['right'] ?? 9999) <= 390
+        && (float)($mStart['top'] ?? -1) >= (float)($mTabs['bottom'] ?? 9999) - 1
+        && is_array($mSide) && (float)($mSide['left'] ?? -1) >= 0 && (float)($mSide['right'] ?? 9999) <= 390
+        && (float)($mSide['top'] ?? 0) >= (float)($mStage['bottom'] ?? 9999) - 1
+        && (float)($mStart['bottom'] ?? 9999) <= (float)($mStage['top'] ?? 0) + 1,
         json_encode($mobileLayout));
 
     pb_click_selector($cdp, '#pong-start');
     $mobileRunning = chrome_test_wait(
         $cdp,
-        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && s.menuHidden ? s : null; })()',
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && !s.resultOpen && s.startDisabled ? s : null; })()',
         15,
         'mobile Runde'
     );

@@ -43,7 +43,6 @@
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  const menu = $('pong-menu');
   const pauseOverlay = $('pong-pause-overlay');
   const startBtn = $('pong-start');
   const pauseBtn = $('pong-pause');
@@ -51,7 +50,11 @@
   const fullBtn = $('pong-full');
   const fsExitBtn = $('pong-fs-exit');
   const diffGroup = $('pong-diff');
-  const modeGroup = $('pong-modes');
+  const tabBot = $('pong-tab-ai');
+  const tabPlayers = $('pong-tab-vs');
+  const modeBot = $('pong-mode-ai');
+  const modePlayers = $('pong-mode-vs');
+  const vsBackBtn = $('pong-vs-back');
 
   const serverBests = (function () {
     try {
@@ -90,6 +93,7 @@
     daily: params.get('daily') === '1' && !P.isGuest,
     dailyDifficulty: '',
     mode: 'ai',
+    view: 'bot',          // bot | players (Auswahl-Tab der Seite)
     cfg: Engine.config('medium', 'ai'),
     seed: 0,
     rng: null,
@@ -204,34 +208,15 @@
     const bossGoal = $('pong-boss-goal');
     if (bossGoal) bossGoal.hidden = S.difficulty !== 'boss';
 
-    const menuSub = $('pong-menu-sub');
-    if (menuSub) {
-      menuSub.textContent = S.daily
-        ? 'Heute für alle dieselbe KI-Stufe · ein Versuch pro Tag.'
-        : 'Wähle Modus und Stufe. Ziel: ' + targetFor(S.difficulty) + ' Punkte.';
-    }
-    const menuNote = $('pong-menu-note');
-    if (menuNote) {
-      const modeLabel = S.mode === 'ai' ? 'Gegen KI' : '2 Spieler';
-      menuNote.textContent = S.daily
+    const goalNote = $('pong-menu-note');
+    if (goalNote) {
+      goalNote.textContent = S.daily
         ? 'Tages-Challenge · ' + (DIFF_LABELS[S.dailyDifficulty || S.difficulty] || 'Mittel') + ' · ein Versuch'
-        : modeLabel + ' · Ziel ' + targetFor(S.difficulty) + ' Punkte';
+        : 'Gegen Bot · Ziel ' + targetFor(S.difficulty) + ' Punkte';
     }
     const startLabel = $('pong-start-label');
-    if (startLabel) startLabel.textContent = S.daily ? 'Tages-Challenge starten' : 'Runde starten';
-    if (startBtn) startBtn.disabled = S.phase === 'starting';
-
-    if (modeGroup) {
-      modeGroup.querySelectorAll('.pong-mode').forEach(function (btn) {
-        const mode = btn.getAttribute('data-mode');
-        const on = mode === S.mode;
-        btn.classList.toggle('active', on);
-        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-        // Lokal und Online sind vorbereitet, aber noch nicht spielbar.
-        btn.disabled = mode !== 'ai';
-        btn.setAttribute('aria-disabled', mode === 'ai' ? 'false' : 'true');
-      });
-    }
+    if (startLabel) startLabel.textContent = S.daily ? 'Tages-Challenge starten' : 'Start';
+    if (startBtn) startBtn.disabled = S.phase !== 'idle';
   }
 
   function updateHud() {
@@ -274,13 +259,23 @@
     updateHud();
   }
 
-  function showMenu() {
-    if (menu) menu.hidden = false;
-    if (stage) stage.classList.add('pong-menu-open');
-  }
-  function hideMenu() {
-    if (menu) menu.hidden = true;
-    if (stage) stage.classList.remove('pong-menu-open');
+  function setView(view) {
+    if (S.phase === 'starting') return;
+    const players = view === 'players';
+    // Eine laufende Runde wird pausiert, bevor ihre Bühne verborgen wird.
+    if (players && S.phase === 'running') setPaused(true);
+    S.view = players ? 'players' : 'bot';
+    [[tabBot, !players], [tabPlayers, players]].forEach(function (pair) {
+      const btn = pair[0];
+      const on = pair[1];
+      if (!btn) return;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      btn.tabIndex = on ? 0 : -1;
+    });
+    if (modeBot) modeBot.hidden = players;
+    if (modePlayers) modePlayers.hidden = !players;
+    if (!players) window.requestAnimationFrame(fitCanvas);
   }
   function showPauseOverlay() { if (pauseOverlay) pauseOverlay.hidden = false; }
   function hidePauseOverlay() { if (pauseOverlay) pauseOverlay.hidden = true; }
@@ -387,7 +382,6 @@
     S.phase = 'running';
     S.startedAt = Date.now();
     resetRound();
-    hideMenu();
     hidePauseOverlay();
     refreshUi();
     draw();
@@ -406,6 +400,8 @@
   }
 
   function setPaused(paused) {
+    // Solange die Bot-Bühne verborgen ist, darf keine Runde laufen oder weiterlaufen.
+    if (S.view !== 'bot') return;
     if (paused && S.phase === 'running') {
       S.phase = 'paused';
       S.acc = 0;
@@ -437,7 +433,6 @@
     hidePauseOverlay();
     hideDailyBanner();
     resetRound();
-    showMenu();
     refreshUi();
     draw();
   }
@@ -528,7 +523,7 @@
         onClick: startNewRound,
       });
     }
-    actions.push({ label: 'Hauptmenü', onClick: toIdle });
+    actions.push({ label: 'Beenden', onClick: toIdle });
 
     Result.show({
       mount: resultMount,
@@ -748,6 +743,7 @@
   document.addEventListener('keydown', function (ev) {
     const tag = ev.target && ev.target.tagName ? ev.target.tagName : '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (S.view !== 'bot') return;
 
     if (ev.key === 'p' || ev.key === 'P') {
       if (S.phase === 'running' || S.phase === 'paused') {
@@ -922,8 +918,8 @@
   if (resumeBtn) resumeBtn.addEventListener('click', function () { setPaused(false); });
   const pauseRestartBtn = $('pong-pause-restart');
   if (pauseRestartBtn) pauseRestartBtn.addEventListener('click', restartRun);
-  const pauseMenuBtn = $('pong-pause-menu');
-  if (pauseMenuBtn) pauseMenuBtn.addEventListener('click', toIdle);
+  const pauseEndBtn = $('pong-pause-menu');
+  if (pauseEndBtn) pauseEndBtn.addEventListener('click', toIdle);
 
   if (diffGroup) {
     diffGroup.addEventListener('click', function (ev) {
@@ -944,14 +940,16 @@
     });
   }
 
-  if (modeGroup) {
-    modeGroup.addEventListener('click', function (ev) {
-      const btn = ev.target.closest('.pong-mode');
-      if (!btn || btn.disabled) return;
-      // Nur der KI-Modus ist aktiv; 2 Spieler lokal/online sind vorbereitet.
-      if (btn.getAttribute('data-mode') !== 'ai') return;
-    });
+  function onTabClick(view) {
+    if (S.phase === 'starting') {
+      P.toast('Die Runde startet gerade – bitte kurz warten.', 'info');
+      return;
+    }
+    setView(view);
   }
+  if (tabBot) tabBot.addEventListener('click', function () { onTabClick('bot'); });
+  if (tabPlayers) tabPlayers.addEventListener('click', function () { onTabClick('players'); });
+  if (vsBackBtn) vsBackBtn.addEventListener('click', function () { setView('bot'); });
 
   window.addEventListener('resize', fitCanvas);
   if (document.fonts && document.fonts.ready) {
@@ -1006,7 +1004,10 @@
           ballX: s.ball_x || 0,
           ballY: s.ball_y || 0,
           target: S.target,
-          menuHidden: !!(menu && menu.hidden),
+          view: S.view,
+          modeBotHidden: !!(modeBot && modeBot.hidden),
+          modePlayersHidden: !!(modePlayers && modePlayers.hidden),
+          startDisabled: !!(startBtn && startBtn.disabled),
           pauseHidden: !!(pauseOverlay && pauseOverlay.hidden),
           resultOpen: !!(Result && typeof Result.isOpen === 'function' && Result.isOpen()),
         };
@@ -1022,6 +1023,7 @@
   resetRound();
   fitCanvas();
   refreshUi();
+  setView('bot');
   if (S.daily) loadDailyMeta();
   else hideDailyBanner();
   window.requestAnimationFrame(loop);

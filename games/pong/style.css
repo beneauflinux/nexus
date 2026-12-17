@@ -7,10 +7,12 @@
 .gp-pong {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   --pong-head: 360px;
 }
 
+.gp-pong > * { min-width: 0; }
 .gp-pong [hidden] { display: none !important; }
 .gp-pong .gb-short { display: none; }
 
@@ -18,6 +20,62 @@
   color: var(--text-muted, #9aa3b2);
   max-width: 64ch;
   margin: 6px 0 0;
+}
+
+/* --------------------------------------------------------- Modus-Tabs (Bot/Spieler) */
+
+.gp-pong .pong-modes {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 0 auto;
+  padding: 6px;
+  width: fit-content;
+  max-width: 100%;
+  background: rgba(255, 255, 255, .03);
+  border: 1px solid var(--border, rgba(255, 255, 255, .12));
+  border-radius: 999px;
+}
+
+.gp-pong .pong-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 20px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted, #9aa3b2);
+  font: inherit;
+  font-size: .92rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color .15s, background .15s;
+}
+
+.gp-pong .pong-mode-btn:hover { color: var(--text, #f1f5f9); }
+
+.gp-pong .pong-mode-btn.active {
+  background: #34d399;
+  color: #08130e;
+}
+
+.gp-pong .pong-soon {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .08);
+  color: #94a3b8;
+  font-size: .62rem;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+.gp-pong .pong-mode-view {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
 }
 
 .gp-pong .pong-toolbar {
@@ -34,7 +92,16 @@
 
 .gp-pong .pong-boss-goal strong { color: var(--text, #f1f5f9); }
 
-/* ------------------------------------------------------------------ Bühne */
+/* ------------------------------------------------------------------ Bühne + Erklärung */
+
+.gp-pong .pong-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.gp-pong .pong-main { min-width: 0; }
 
 .gp-pong .pong-stage {
   position: relative;
@@ -119,7 +186,7 @@
   color: #64748b;
 }
 
-/* Overlays: Startmenü und Pause */
+/* Pause-Overlay */
 .gp-pong .pong-overlay {
   position: absolute;
   inset: 0;
@@ -166,57 +233,10 @@
   font-size: .9rem;
 }
 
-.gp-pong .pong-field { margin-bottom: 14px; }
-
-.gp-pong .pong-field-label {
-  display: block;
-  margin-bottom: 6px;
-  font-size: .78rem;
-  font-weight: 700;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  color: #94a3b8;
-}
-
-.gp-pong .pong-modes {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.gp-pong .pong-mode {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 9px 10px;
-  border: 1px solid rgba(255, 255, 255, .14);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, .03);
-  color: #e2e8f0;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.gp-pong .pong-mode strong { font-size: .82rem; line-height: 1.2; }
-.gp-pong .pong-mode small { font-size: .7rem; color: #94a3b8; }
-
-.gp-pong .pong-mode.active {
-  border-color: #34d399;
-  background: rgba(52, 211, 153, .12);
-  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, .35);
-}
-
-.gp-pong .pong-mode:disabled {
-  opacity: .45;
-  cursor: not-allowed;
-}
-
 .gp-pong .pong-diff {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .gp-pong .pong-diff .diff-btn {
@@ -224,7 +244,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border: 1px solid rgba(255, 255, 255, .14);
   border-radius: 10px;
   background: rgba(255, 255, 255, .03);
@@ -266,6 +286,28 @@
 }
 
 .gp-pong .pong-pause-actions .btn { min-width: 110px; }
+
+/* Andere Spieler (Platzhalter, in Vorbereitung) */
+.gp-pong .pong-vs-panel {
+  max-width: 640px;
+  padding: 22px 24px;
+  border: 1px solid var(--border, rgba(255, 255, 255, .12));
+  border-radius: var(--radius-lg, 18px);
+  background: var(--surface, rgba(255, 255, 255, .03));
+  color: var(--text, #f1f5f9);
+}
+
+.gp-pong .pong-vs-panel h2 {
+  margin: 0 0 8px;
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+
+.gp-pong .pong-vs-panel p {
+  margin: 0 0 16px;
+  color: var(--text-muted, #9aa3b2);
+  font-size: .9rem;
+}
 
 /* Vollbild */
 .gp-pong .pong-stage:fullscreen {
@@ -365,6 +407,14 @@ html.pong-fs-open body {
   color: var(--text-muted, #9aa3b2);
 }
 
+/* Erklärung rechts neben der Bühne (wie Snake und Flattervogel). */
+@media (min-width: 900px) {
+  .gp-pong .pong-layout {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 22px;
+  }
+}
+
 /* ------------------------------------------------------------------ Handy */
 
 @media (max-width: 899px) {
@@ -394,23 +444,15 @@ html.pong-fs-open body {
   .gp-pong .hud-label { font-size: .62rem; }
   .gp-pong .hud-value { font-size: .9rem; }
 
+  .gp-pong .pong-modes { width: 100%; padding: 5px; gap: 6px; }
+  .gp-pong .pong-mode-btn { flex: 1 1 auto; justify-content: center; padding: 8px 12px; min-height: 44px; }
+
   .gp-pong .pong-toolbar { gap: 6px; }
   .gp-pong .pong-hint { font-size: .78rem; }
   .gp-pong .pong-stage {
     width: 100%;
     min-width: 0;
     border-radius: 12px;
-  }
-  /* Auf dem Handy ist die 16:9-Bühne zu niedrig für das Startmenü. Solange
-     das Menü offen ist, wächst die Bühne; der Canvas bleibt oben im 16:9-Format. */
-  .gp-pong .pong-stage.pong-menu-open {
-    aspect-ratio: auto;
-    min-height: max(560px, 72dvh);
-  }
-  .gp-pong .pong-stage.pong-menu-open .pong-canvas {
-    inset: 0 0 auto 0;
-    height: auto;
-    aspect-ratio: 16 / 9;
   }
   .gp-pong .pong-scoreboard { top: 6px; gap: 8px; padding: 4px 10px; }
   .gp-pong .pong-score-name { font-size: .62rem; }
@@ -419,13 +461,11 @@ html.pong-fs-open body {
   .gp-pong .pong-panel { padding: 12px 12px; border-radius: 12px; }
   .gp-pong .pong-panel h2 { font-size: 1.05rem; margin-bottom: 4px; }
   .gp-pong .pong-panel-sub { font-size: .78rem; margin-bottom: 8px; }
-  .gp-pong .pong-field { margin-bottom: 8px; }
-  .gp-pong .pong-field-label { margin-bottom: 4px; font-size: .72rem; }
-  .gp-pong .pong-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .gp-pong .pong-diff { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .gp-pong .pong-mode, .gp-pong .pong-diff .diff-btn { padding: 6px 8px; }
+  .gp-pong .pong-diff { flex: 1 1 100%; }
+  .gp-pong .pong-diff .diff-btn { flex: 1 1 0; min-width: 68px; padding: 6px 8px; }
   .gp-pong .pong-menu-actions { margin-top: 2px; gap: 8px; }
   .gp-pong .pong-menu-actions .btn { flex: 1 1 auto; }
+  .gp-pong .pong-vs-panel { padding: 16px; }
   .gp-pong .pong-side { padding: 14px 16px; }
 }
 

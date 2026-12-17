@@ -344,11 +344,15 @@ try {
         && str_contains($page, 'width="960" height="540"') && str_contains($page, 'id="pong-start"')
         && str_contains($page, 'games/pong/engine.js') && str_contains($page, 'games/pong/game.js')
         && str_contains($page, 'games/pong/style.css'));
-    pr_check('Startmenü zeigt KI aktiv und 2 Spieler deaktiviert als Demnächst',
-        str_contains($page, 'data-mode="ai"') && str_contains($page, 'data-mode="local"')
-        && str_contains($page, 'data-mode="online"') && str_contains($page, 'Demnächst')
-        && preg_match('/data-mode="local"[^>]*disabled/', $page) === 1
-        && preg_match('/data-mode="online"[^>]*disabled/', $page) === 1);
+    pr_check('Modus-Tabs zeigen Gegen Bot aktiv und Andere Spieler als Demnächst',
+        str_contains($page, 'role="tablist"') && str_contains($page, 'id="pong-tab-ai"')
+        && str_contains($page, 'id="pong-tab-vs"') && str_contains($page, 'Gegen Bot')
+        && str_contains($page, 'Andere Spieler') && str_contains($page, 'Demnächst')
+        && !str_contains($page, 'id="pong-menu"'));
+    pr_check('Bühne links, Erklärung rechts, ohne Startmenü-Overlay',
+        str_contains($page, 'class="pong-layout"') && str_contains($page, 'class="pong-side"')
+        && str_contains($page, 'id="pong-mode-ai"') && str_contains($page, 'id="pong-mode-vs"')
+        && !str_contains($page, 'pong-menu-open'));
     pr_check('Stufen Leicht/Mittel/Schwer und Boss-Sperre stehen auf der Seite',
         str_contains($page, 'data-diff="easy"') && str_contains($page, 'data-diff="medium"')
         && str_contains($page, 'data-diff="hard"') && str_contains($page, 'shop.php?tab=boss')
