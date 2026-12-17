@@ -92,11 +92,21 @@ try {
         && pong_config('medium', 'local')['mode'] === 'local'
         && pong_config('medium', 'online')['mode'] === 'online'
         && pong_config('medium', 'quatsch')['mode'] === 'ai');
-    pong_check('Punkte: Sieg 30/45/65/100, Niederlage 5/8/12/15',
+    pong_check('Punkte: Sieg 30/45/65/140, Niederlage 5/8/12/10',
         pong_points('easy', true) === 30 && pong_points('medium', true) === 45
-        && pong_points('hard', true) === 65 && pong_points('boss', true) === 100
+        && pong_points('hard', true) === 65 && pong_points('boss', true) === 140
         && pong_points('easy', false) === 5 && pong_points('medium', false) === 8
-        && pong_points('hard', false) === 12 && pong_points('boss', false) === 15);
+        && pong_points('hard', false) === 12 && pong_points('boss', false) === 10);
+    $bossWinPoints = pong_points('boss', true);
+    $bossLossPoints = pong_points('boss', false);
+    pong_check('Boss-Punkte liegen in den Korridoren 130–150 (Sieg) und 8–10 (Niederlage)',
+        $bossWinPoints >= 130 && $bossWinPoints <= 150
+        && $bossLossPoints >= 8 && $bossLossPoints <= 10,
+        $bossWinPoints . '/' . $bossLossPoints);
+    pong_check('Boss-Sieg bringt mindestens doppelt so viel wie Schwer, Boss-Niederlage höchstens ein Zehntel davon',
+        $bossWinPoints >= 2 * pong_points('hard', true)
+        && $bossWinPoints >= 10 * $bossLossPoints,
+        $bossWinPoints . '/' . $bossLossPoints);
     pong_check('Schläger bleibt im Feld', pong_clamp_paddle(-500) === 48000
         && pong_clamp_paddle(270000) === 270000 && pong_clamp_paddle(999999) === 492000);
     pong_check('Ballvorhersage gerade und mit Wandreflexion',

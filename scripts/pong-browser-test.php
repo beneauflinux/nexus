@@ -643,8 +643,9 @@ try {
     $bossHubReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 20, 'Boss-Ergebnis');
     pb_check('Boss-Ergebnis-Hub wird angezeigt', $bossHubReady);
     $bossHub = pb_hub($cdp);
-    pb_check('Boss-Sieg zeigt Boss-Meister und Meister ohne Gegentor Ja',
+    pb_check('Boss-Sieg zeigt Boss-Meister, Meister ohne Gegentor Ja und +140 Punkte',
         ($bossHub['title'] ?? '') === 'Boss-Meister'
+        && str_contains((string)($bossHub['reward'] ?? ''), '+140 Punkte')
         && ($bossHub['stats']['Meister ohne Gegentor'] ?? '') === 'Ja'
         && ($bossHub['stats']['Boss-Ziel'] ?? '') === '11'
         && ($bossHub['stats']['Du'] ?? '') === '11' && ($bossHub['stats']['KI'] ?? '') === '0',
@@ -653,8 +654,8 @@ try {
         'SELECT score_value, aux_value, won FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
         [$userId, $pongGameId]
     );
-    pb_check('Boss-Sieg speichert 100 Punkte und Flag 2',
-        (int)($bossRow['score_value'] ?? 0) === 100 && ((int)($bossRow['aux_value'] ?? 0) & 2) === 2
+    pb_check('Boss-Sieg speichert 140 Punkte und Flag 2',
+        (int)($bossRow['score_value'] ?? 0) === 140 && ((int)($bossRow['aux_value'] ?? 0) & 2) === 2
         && (int)($bossRow['won'] ?? 0) === 1,
         json_encode($bossRow));
 
@@ -676,16 +677,17 @@ try {
     $bossLossHubReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 20, 'Boss-Niederlage');
     pb_check('Boss-Niederlage zeigt Ergebnis-Hub', $bossLossHubReady);
     $bossLossHub = pb_hub($cdp);
-    pb_check('Boss-Niederlage zeigt Meister ohne Gegentor –',
+    pb_check('Boss-Niederlage zeigt Meister ohne Gegentor – und +10 Punkte',
         ($bossLossHub['title'] ?? '') === 'Boss-Runde beendet'
+        && str_contains((string)($bossLossHub['reward'] ?? ''), '+10 Punkte')
         && ($bossLossHub['stats']['Meister ohne Gegentor'] ?? '') === '–',
         json_encode($bossLossHub));
     $bossLossRow = db_row(
         'SELECT score_value, aux_value, won FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
         [$userId, $pongGameId]
     );
-    pb_check('Boss-Niederlage speichert 15 Punkte ohne Flag 2',
-        (int)($bossLossRow['score_value'] ?? 0) === 15 && ((int)($bossLossRow['aux_value'] ?? 0) & 2) === 0
+    pb_check('Boss-Niederlage speichert 10 Punkte ohne Flag 2',
+        (int)($bossLossRow['score_value'] ?? 0) === 10 && ((int)($bossLossRow['aux_value'] ?? 0) & 2) === 0
         && (int)($bossLossRow['won'] ?? 0) === 0,
         json_encode($bossLossRow));
 

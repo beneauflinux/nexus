@@ -128,7 +128,7 @@ function pong_points(string $difficulty, bool $won): int
         'easy' => ['win' => 30, 'loss' => 5],
         'medium' => ['win' => 45, 'loss' => 8],
         'hard' => ['win' => 65, 'loss' => 12],
-        'boss' => ['win' => 100, 'loss' => 15],
+        'boss' => ['win' => 140, 'loss' => 10],
     ];
     return (int)($table[$difficulty][$won ? 'win' : 'loss'] ?? $table['medium'][$won ? 'win' : 'loss']);
 }

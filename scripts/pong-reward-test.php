@@ -551,9 +551,9 @@ try {
         && (int)($bossStart['config']['boss_elite'] ?? 0) === 1
         && (int)($bossStart['config']['target_goals'] ?? 0) === 11,
         json_encode($bossStart));
-    pr_check('Boss-Autopilot gewinnt 11:0 und wird mit 100 Punkten gewertet',
+    pr_check('Boss-Autopilot gewinnt 11:0 und wird mit 140 Punkten gewertet',
         !empty($bossSubmit['ok']) && ($bossSubmit['won'] ?? false) === true
-        && (int)($bossSubmit['points'] ?? 0) === 100 && (int)($bossSubmit['xp'] ?? 0) === 100
+        && (int)($bossSubmit['points'] ?? 0) === 140 && (int)($bossSubmit['xp'] ?? 0) === 140
         && (int)($bossReplay['score_left'] ?? 0) === 11 && (int)($bossReplay['score_right'] ?? -1) === 0
         && (int)($bossReplay['flags'] ?? 0) === 3,
         json_encode($bossSubmit));
@@ -564,7 +564,7 @@ try {
     );
     $bossDetail = json_decode((string)($bossRow['detail'] ?? ''), true) ?: [];
     pr_check('Boss-Eintrag speichert Stufe, Flags und Boss-Detail',
-        (string)($bossRow['difficulty'] ?? '') === 'boss' && (int)($bossRow['score_value'] ?? 0) === 100
+        (string)($bossRow['difficulty'] ?? '') === 'boss' && (int)($bossRow['score_value'] ?? 0) === 140
         && (int)($bossRow['won'] ?? 0) === 1 && (int)($bossRow['aux_value'] ?? 0) === 3
         && !empty($bossDetail['boss']) && (int)($bossDetail['boss_target'] ?? 0) === 11
         && (int)($bossDetail['flags'] ?? 0) === 3,
@@ -584,7 +584,26 @@ try {
         && $rallyUnlocked,
         json_encode($bossKeys));
     pr_check('Boss-Bestwert steht in den Bestwerten',
-        (int)($bossSubmit['bests']['boss'] ?? -1) === 100, json_encode($bossSubmit['bests'] ?? null));
+        (int)($bossSubmit['bests']['boss'] ?? -1) === 140, json_encode($bossSubmit['bests'] ?? null));
+
+    $bossLossRun = pr_play($client, 'boss', false, 'lose');
+    $bossLossSubmit = (array)($bossLossRun['submit'] ?? []);
+    $bossLossReplay = (array)($bossLossRun['replay'] ?? []);
+    $bossLossRow = db_row(
+        'SELECT score_value, won, aux_value FROM game_scores
+          WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+        [$userId, $gameId]
+    );
+    pr_check('Boss-Niederlage wird mit 10 Punkten gewertet und lässt den Bestwert unverändert',
+        !empty($bossLossSubmit['ok']) && ($bossLossSubmit['won'] ?? true) === false
+        && (int)($bossLossSubmit['points'] ?? 0) === 10 && (int)($bossLossSubmit['xp'] ?? 0) === 10
+        && (int)($bossLossSubmit['score_value'] ?? 0) === 10
+        && empty($bossLossReplay['won']) && (int)($bossLossReplay['score_right'] ?? 0) === 11
+        && (((int)($bossLossSubmit['flags'] ?? 0)) & 2) === 0
+        && (int)($bossLossSubmit['bests']['boss'] ?? -1) === 140
+        && (int)($bossLossRow['score_value'] ?? 0) === 10 && (int)($bossLossRow['won'] ?? 1) === 0
+        && (((int)($bossLossRow['aux_value'] ?? 0)) & 2) === 0,
+        json_encode([$bossLossSubmit, $bossLossRow]));
 
     echo "\nErfolge, Looks und Titel\n";
     $rewardKeys = dbq('SELECT item_key FROM user_entitlements WHERE user_id = ?', [$userId])->fetchAll(PDO::FETCH_COLUMN);
@@ -617,7 +636,7 @@ try {
         json_encode($rewardKeys2));
     $bestsAfter = pong_personal_bests($userId);
     pr_check('Bestwerte bleiben je Stufe getrennt',
-        (int)$bestsAfter['medium'] === 100 && (int)$bestsAfter['boss'] === 100
+        (int)$bestsAfter['medium'] === 100 && (int)$bestsAfter['boss'] === 140
         && (int)$bestsAfter['easy'] === 100 && (int)$bestsAfter['hard'] === 100,
         json_encode($bestsAfter));
 
