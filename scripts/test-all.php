@@ -5,7 +5,7 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 38 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
+ * Der Lauf umfasst 42 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
  * die Quest-Rotation, Minesweeper, die Spiele-Einstellungen und die Replay-Tests
  * der Extra-Chancen, danach die Ablauftests:
  *
@@ -17,6 +17,7 @@
  *   - Block Blast: Formen, Drehungen und Gleichstand mit dem Client,
  *   - Snake-Simulation und Snake-E2E,
  *   - eine echte Snake-Runde im Browser mit Hub-/Server-Abgleich,
+ *   - Pong-Simulation, JS/PHP-Parität, Belohnungen, Daily und Browser-E2E,
  *   - der Stack-Tower-Boss mit beiden Extra-Chancen, vollem Neustart,
  *     gewerteter Fortsetzung, normalem Rekordlauf mit Rekordanzeige und
  *     1000-Block-Limit,
@@ -205,11 +206,13 @@ $tests = [
     ['Quest-Rotation',      'scripts/quests-test.php'],
     ['Minesweeper',         'scripts/minesweeper-test.php'],
     ['Spiele-Einstellungen (JS)', 'scripts/game-settings-js-selftest.mjs'],
+    ['Pong (JS)',           'scripts/pong-js-selftest.mjs'],
     ['Extra-Chancen-Replay', 'scripts/revive-replay-selftest.php'],
     ['Smoke (Kernabläufe)', 'scripts/smoke.php'],
     ['Schnellstart (Browser)', 'scripts/quick-start-browser-test.php'],
     ['Snake (E2E)',         'scripts/snake-e2e-test.php'],
     ['Snake (Browser)',     'scripts/snake-browser-test.php'],
+    ['Pong (Browser)',      'scripts/pong-browser-test.php'],
     ['Stack-Boss + 1000-Block-Limit (Browser)', 'scripts/stack-boss-browser-test.php'],
     ['Reversi 1v1',         'scripts/reversi-vs-test.php'],
     ['Kontakt',             'scripts/contact-test.php'],
@@ -232,7 +235,9 @@ $tests = [
     ['Kronendoku-Belohnungen', 'scripts/meowdoku-reward-test.php'],
     ['Gleiswerk',           'scripts/connect-tracks-selftest.php'],
     ['Gleiswerk-Belohnungen', 'scripts/connect-tracks-reward-test.php'],
+    ['Pong-Belohnungen',    'scripts/pong-reward-test.php'],
     ['Snake-Simulation',    'scripts/snake-selftest.php'],
+    ['Pong-Simulation',     'scripts/pong-selftest.php'],
     ['Rekord-Multiplier',   'scripts/record-test.php'],
     ['Rekord-Vertrag (E2E)', 'scripts/record-e2e-test.php'],
     ['Boss-Modi & Erfolge', 'scripts/boss-test.php'],

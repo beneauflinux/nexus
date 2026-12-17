@@ -232,6 +232,18 @@
   background: var(--look-mine, #f87171);
 }
 
+/* -------------------------------------------------------------------- Pong */
+/* Canvas liest die Palette direkt aus data-looks; die Variablen halten den
+   Bühnenrahmen passend zum Spielfeld. */
+.gp-pong {
+  --pong-board: var(--look-board-bg, #0b1220);
+  --pong-edge: var(--look-board-edge, #334155);
+}
+.gp-pong .pong-stage {
+  background: var(--pong-board);
+  border-color: var(--pong-edge);
+}
+
 /* ----------------------------------------------------------------- Wörtle */
 .gp-wordle {
   --wd-g: var(--look-wd-g, #22c55e);

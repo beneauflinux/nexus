@@ -28,6 +28,7 @@ require_once __DIR__ . '/wordle.php';
 require_once __DIR__ . '/flappy.php';
 require_once __DIR__ . '/stack.php';
 require_once __DIR__ . '/snake.php';
+require_once __DIR__ . '/pong.php';
 require_once __DIR__ . '/daily.php';
 
 // Zusatz-Tageslimit: pro Klick 500 Punkte, höchstens 5.000 pro Tag.
@@ -309,6 +310,7 @@ function evaluate_and_award(string $token, array $result): array
             case 'flappy':      $eval = score_flappy($session, $result, $serverDuration); break;
             case 'stack':       $eval = score_stack($session, $result, $serverDuration); break;
             case 'snake':       $eval = score_snake($session, $result, $serverDuration); break;
+            case 'pong':        $eval = score_pong($session, $result, $serverDuration); break;
             case 'wordle':      $eval = score_wordle($session, $result, $serverDuration); break;
             case 'blockblast':  $eval = score_blockblast($session, $result, $serverDuration); break;
             default:
@@ -460,6 +462,10 @@ function evaluate_and_award(string $token, array $result): array
             $response['bests'] = stack_personal_bests((int)$user['id']);
         } elseif ($session['game_key'] === 'snake') {
             $response['bests'] = snake_personal_bests_all((int)$user['id']);
+        } elseif ($session['game_key'] === 'pong') {
+            $response['bests'] = pong_personal_bests((int)$user['id']);
+            $response['flags'] = (int)($eval['aux_value'] ?? 0);
+            $response['elapsed'] = $serverDuration;
         } elseif ($session['game_key'] === 'minesweeper') {
             $response['bests'] = minesweeper_personal_bests((int)$user['id']);
         } elseif ($session['game_key'] === 'g2048' || $session['game_key'] === 'blockblast') {
@@ -2635,6 +2641,105 @@ function score_snake(array $session, array $result, int $serverDuration): array
         'outcome'     => $won ? 'win' : 'loss',
         'personal_best' => $personalBest,
         'variant'     => $variant,
+    ];
+}
+
+/**
+ * Pong: Ball, Schläger, KI und Punkte werden vollständig nachgespielt.
+ *
+ * Der Client sendet nur seine Schlägerziele {tick, y}. Der Server prüft
+ * Seed (inklusive Daily-Seed), Eingaben, Dauer und Matchende über
+ * pong_replay() und vergibt feste Punkte je Stufe und Ausgang.
+ *
+ * Flags (aux_value):
+ *  1 = mindestens 15 Schlägertreffer in einer Rallye
+ *  2 = Boss-Sieg ohne Gegentor
+ */
+function score_pong(array $session, array $result, int $serverDuration): array
+{
+    $state = null;
+    if (!empty($session['state_json'])) {
+        $decoded = json_decode((string)$session['state_json'], true);
+        if (is_array($decoded) && isset($decoded['seed'])) $state = $decoded;
+    }
+    if ($state === null) {
+        json_error('Diese Runde wurde nicht serverseitig gestartet. Bitte starte eine neue Runde.', 409);
+    }
+
+    $seed = validate_int($state['seed'] ?? null, 0, 4294967295, 'Seed');
+    $difficulty = (string)($session['difficulty'] ?? 'medium');
+    if ($difficulty !== 'boss' && !valid_difficulty($difficulty)) $difficulty = 'medium';
+    $mode = (string)($state['mode'] ?? 'ai');
+    if ($mode !== 'ai') {
+        json_error('Diese Wertung gilt nur für Einzelspieler-Runden gegen die KI.', 409);
+    }
+    $cfg = pong_config($difficulty);
+    $isDaily = daily_session_date($session) !== null;
+
+    if ($isDaily) {
+        $challenge = daily_challenge('pong');
+        if (!$challenge || (int)$challenge['seed'] !== $seed) {
+            json_error('Der Seed gehört nicht zur Tages-Challenge.', 422);
+        }
+    }
+
+    $rawInputs = $result['inputs'] ?? null;
+    $check = pong_validate_inputs($rawInputs, $cfg);
+    if (!$check['ok']) {
+        json_error($check['error'], 422);
+    }
+    if ($serverDuration < 3) {
+        json_error('Ergebnis zu schnell eingereicht.', 422);
+    }
+
+    $replay = pong_replay($seed, $check['inputs'], $difficulty, 'ai');
+    if (empty($replay['ok'])) {
+        json_error('Ergebnis nicht nachvollziehbar: ' . (string)($replay['error'] ?? 'Replay fehlgeschlagen') . '.', 422);
+    }
+
+    $ticks = (int)$replay['ticks'];
+    if ($ticks > ($serverDuration + 5) * PONG_TICK_RATE) {
+        json_error('Spieldauer unplausibel.', 422);
+    }
+
+    $won = !empty($replay['won']);
+    $scoreLeft = (int)$replay['score_left'];
+    $scoreRight = (int)$replay['score_right'];
+    $isBoss = $difficulty === 'boss';
+    $bossTarget = $isBoss ? max(1, (int)($cfg['boss_target'] ?? 1)) : 0;
+    $bossElite = $isBoss ? max(0, (int)($cfg['boss_elite'] ?? 0)) : 0;
+    $points = pong_points($difficulty, $won);
+    $flags = (int)$replay['flags'];
+
+    return [
+        'points'      => $points,
+        'xp'          => $points,
+        'score_value' => $points,
+        'aux_value'   => $flags,
+        'won'         => $won,
+        'reason'      => 'Pong: ' . ($won ? 'Sieg' : 'Niederlage') . ' '
+                          . $scoreLeft . ':' . $scoreRight
+                          . ' (' . difficulty_label($difficulty) . ')' . ($isBoss ? ' (Boss)' : ''),
+        'detail'      => [
+            'outcome' => $won ? 'win' : 'loss',
+            'score_left' => $scoreLeft,
+            'score_right' => $scoreRight,
+            'max_rally' => (int)$replay['max_rally'],
+            'hits' => (int)$replay['hits'],
+            'ticks' => $ticks,
+            'duration' => (int)$replay['duration'],
+            'seed' => $seed,
+            'difficulty' => $difficulty,
+            'mode' => 'ai',
+            'boss' => $isBoss,
+            'boss_target' => $bossTarget,
+            'boss_elite' => $bossElite,
+            'daily' => $isDaily,
+            'flags' => $flags,
+            'verified' => 'server',
+        ],
+        'outcome'     => $won ? 'win' : 'loss',
+        'personal_best' => false,
     ];
 }
 

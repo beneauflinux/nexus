@@ -156,6 +156,67 @@ foreach ($pairs as [$label, $foregroundSpec, $backgroundSpec, $minimum]) {
     lc_check($label, $foreground, $background, $minimum);
 }
 
+// Pong: Schläger und Ball müssen vor jedem Spielfeld lesbar sein, die
+// Kanten müssen sich von Schläger und Ball abheben. Geprüft werden alle
+// Kombinationen aus Standard- und Look-Paletten.
+echo "\nPong-Looks\n";
+$pongDefault = game_cosmetic_default_palette('pong');
+$pongPalette = static function (string $key) use ($items, $pongDefault): array {
+    $palette = $pongDefault;
+    if ($key !== '' && isset($items[$key]['palette'])) {
+        $palette = array_merge($palette, (array)$items[$key]['palette']);
+    }
+    return $palette;
+};
+$pongBoards = ['' => 'Standard', 'pong_board_court' => 'Court', 'pong_board_slate' => 'Schiefer', 'pong_board_master' => 'Meister'];
+$pongPaddles = ['' => 'Standard', 'pong_paddles_amber' => 'Bernstein', 'pong_paddles_ice' => 'Eis', 'pong_paddles_boss' => 'Boss'];
+$pongBalls = ['' => 'Standard', 'pong_ball_ember' => 'Glut', 'pong_ball_cyan' => 'Cyan', 'pong_ball_gold' => 'Gold', 'pong_ball_ace' => 'Ass'];
+foreach ($pongBoards as $key => $label) {
+    $palette = $pongPalette($key);
+    lc_check("Pong {$label}: Spielfeldlinie", $palette['board_line'] ?? null, $palette['board_bg'] ?? null, 1.5);
+    lc_check("Pong {$label}: Spielfeldrand", $palette['board_edge'] ?? null, $palette['board_bg'] ?? null, 1.5);
+}
+foreach ($pongPaddles as $key => $label) {
+    $palette = $pongPalette($key);
+    lc_check("Pong {$label}: linker Schläger vor dem Feld", $palette['paddle_left'] ?? null, $pongDefault['board_bg'] ?? null, 3.0);
+    lc_check("Pong {$label}: rechter Schläger vor dem Feld", $palette['paddle_right'] ?? null, $pongDefault['board_bg'] ?? null, 3.0);
+    lc_check("Pong {$label}: linke Schlägerkante", $palette['paddle_edge'] ?? null, $palette['paddle_left'] ?? null, 3.0);
+    lc_check("Pong {$label}: rechte Schlägerkante", $palette['paddle_edge'] ?? null, $palette['paddle_right'] ?? null, 3.0);
+}
+foreach ($pongBalls as $key => $label) {
+    $palette = $pongPalette($key);
+    lc_check("Pong {$label}: Ball vor dem Feld", $palette['ball'] ?? null, $pongDefault['board_bg'] ?? null, 3.0);
+    lc_check("Pong {$label}: Ballkante", $palette['ball_edge'] ?? null, $palette['ball'] ?? null, 3.0);
+}
+$pongMixFailures = [];
+foreach ($pongBoards as $boardKey => $boardLabel) {
+    foreach ($pongPaddles as $paddleKey => $paddleLabel) {
+        foreach ($pongBalls as $ballKey => $ballLabel) {
+            $palette = array_merge(
+                $pongPalette($boardKey),
+                (array)($items[$paddleKey]['palette'] ?? []),
+                (array)($items[$ballKey]['palette'] ?? [])
+            );
+            $bg = (string)($palette['board_bg'] ?? '');
+            $pairsToCheck = [
+                'linker Schläger' => [(string)($palette['paddle_left'] ?? ''), $bg],
+                'rechter Schläger' => [(string)($palette['paddle_right'] ?? ''), $bg],
+                'Ball' => [(string)($palette['ball'] ?? ''), $bg],
+                'linke Kante' => [(string)($palette['paddle_edge'] ?? ''), (string)($palette['paddle_left'] ?? '')],
+                'rechte Kante' => [(string)($palette['paddle_edge'] ?? ''), (string)($palette['paddle_right'] ?? '')],
+                'Ballkante' => [(string)($palette['ball_edge'] ?? ''), (string)($palette['ball'] ?? '')],
+            ];
+            foreach ($pairsToCheck as $part => [$fg, $back]) {
+                if ($fg === '' || $back === '' || lc_ratio($fg, $back) < 3.0) {
+                    $pongMixFailures[] = "{$boardLabel}/{$paddleLabel}/{$ballLabel}: {$part}";
+                }
+            }
+        }
+    }
+}
+lc_assert('Pong: alle Kombinationen aus Feld, Schlägern und Ball halten 3:1',
+    $pongMixFailures === [], implode(', ', array_slice($pongMixFailures, 0, 6)));
+
 // Die PHP-Standardfarben müssen zu den LOOKS im Spielskript passen. Sonst
 // prüft der Schutz eine andere Basis als der Browser zeichnet.
 echo "\nFlattervogel-Standard\n";

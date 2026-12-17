@@ -407,6 +407,13 @@ function store_global_cosmetic_catalog(): array
             'is_active' => false, 'earned_only' => true,
             'reward_hint' => 'Boss-Meister: Minesweeper',
         ],
+        'title_pong_boss' => [
+            'key' => 'title_pong_boss', 'kind' => 'cosmetic', 'slot' => 'title',
+            'name' => 'Pong-Boss', 'description' => 'Belohnung für den Boss-Sieg in Pong ohne Gegentor.',
+            'price' => 1500, 'min_level' => 1, 'title_text' => 'Pong-Boss', 'icon' => '🏓',
+            'is_active' => false, 'earned_only' => true,
+            'reward_hint' => 'Boss-Meister: Pong ohne Gegentor gewinnen',
+        ],
         'frame_flappy_boss' => [
             'key' => 'frame_flappy_boss', 'kind' => 'cosmetic', 'slot' => 'avatar_frame',
             'name' => 'Röhren-Pilot', 'description' => 'Belohnung für den Sieg im Flattervogel-Boss.',
@@ -1048,7 +1055,7 @@ function store_game_item_key(array $game, bool $boss = false): string
  */
 function store_game_supports_boss(array $game): bool
 {
-    return in_array((string)($game['game_key'] ?? ''), ['sudoku', 'flappy', 'stack', 'snake', 'minesweeper'], true);
+    return in_array((string)($game['game_key'] ?? ''), ['sudoku', 'flappy', 'stack', 'snake', 'minesweeper', 'pong'], true);
 }
 
 /** Shop-Item aus einem games-Datensatz bauen. */

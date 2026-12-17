@@ -340,16 +340,16 @@ try {
         && str_contains($gamesPage, 'gs.won = 1')
         && str_contains($gamesPage, "['sudoku', 'minesweeper']"));
     $readme = (string)file_get_contents(APP_ROOT . '/README.md');
-    ms_check('README nennt 17 Spiele, 116 Erfolge und die Migration',
-        str_contains($readme, 'Siebzehn Spiele')
-        && str_contains($readme, '116 Achievements')
+    ms_check('README nennt 18 Spiele, 125 Erfolge und die Migration',
+        str_contains($readme, 'Achtzehn Spiele')
+        && str_contains($readme, '125 Achievements')
         && str_contains($readme, 'migrate-store_100-minesweeper.sql'));
     $manifest = json_decode((string)file_get_contents(APP_ROOT . '/manifest.json'), true);
-    ms_check('Manifest nennt siebzehn Spiele',
-        is_array($manifest) && str_contains((string)($manifest['description'] ?? ''), 'Siebzehn Spiele'));
+    ms_check('Manifest nennt achtzehn Spiele',
+        is_array($manifest) && str_contains((string)($manifest['description'] ?? ''), 'Achtzehn Spiele'));
     $authAside = (string)file_get_contents(APP_ROOT . '/includes/ui.php');
-    ms_check('Anmeldeseite nennt siebzehn Spiele',
-        str_contains($authAside, 'Siebzehn Spiele. Ein Konto.'));
+    ms_check('Anmeldeseite nennt achtzehn Spiele',
+        str_contains($authAside, 'Achtzehn Spiele. Ein Konto.'));
     $gamePage = (string)file_get_contents(APP_ROOT . '/games/minesweeper/index.php');
     $gameJs = (string)file_get_contents(APP_ROOT . '/games/minesweeper/game.js');
     ms_check('Steuerung ist neben den Looks umstellbar und gilt sofort',

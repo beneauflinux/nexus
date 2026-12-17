@@ -402,6 +402,7 @@ function game_icon(string $coverKey): string
         'connect-four' => '🔴',
         'reversi'     => '⚫',
         'minesweeper' => '💣',
+        'pong'        => '🏓',
         'default'     => '🎮',
     ];
     return $map[$coverKey] ?? $map['default'];

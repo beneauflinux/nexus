@@ -92,7 +92,7 @@ page_header([
                 <p class="hero-eyebrow">Browser-Gaming-Plattform</p>
                 <h1>Spiele im Browser. Behalte deinen Fortschritt.</h1>
                 <p class="lead">
-                    Sudoku, Schach, 2048 und zwölf weitere Spiele – mit einem Konto,
+                    Sudoku, Schach, 2048 und fünfzehn weitere Spiele – mit einem Konto,
                     Bestwerten, täglichen Challenges und Ranglisten. Ohne Download,
                     ohne Installation.
                 </p>

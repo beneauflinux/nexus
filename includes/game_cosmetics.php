@@ -6,9 +6,10 @@
  * Server; Formulare und Spielseiten liefern nur Item-Schlüssel. Jedes Item
  * gehört über game_key und slot zu genau einer Spielfläche.
  *
- * Flattervogel hat die drei sichtbaren Teile Vogel, Röhren und Himmel. Die
- * übrigen Spiele haben zwei bis vier passende Looks; Flattervogel bündelt
- * vier Sets, Stack Tower, Sudoku und Schlange je zwei. Sets bündeln nur
+ * Flattervogel hat die drei sichtbaren Teile Vogel, Röhren und Himmel, Pong
+ * Spielfeld, Schläger und Ball. Die übrigen Spiele haben zwei bis vier
+ * passende Looks; Flattervogel bündelt vier Sets, Stack Tower, Sudoku,
+ * Schlange und Pong je zwei. Sets bündeln nur
  * kaufbare Teile desselben Spiels. Verdiente Looks tragen earned_only und nennen den
  * Erfolg in unlock_achievement; sie sind nie käuflich.
  *
@@ -104,6 +105,11 @@ function game_cosmetic_games(): array
             'name' => 'Wörtle', 'cover_key' => 'wordle', 'icon' => '🅰️',
             'description' => 'Kacheln und Tastatur für das Worträtsel.',
             'slots' => ['tiles' => 'Kacheln', 'keyboard' => 'Tastatur'],
+        ],
+        'pong' => [
+            'name' => 'Pong', 'cover_key' => 'pong', 'icon' => '🏓',
+            'description' => 'Spielfeld, Schläger und Ball für deine Partie.',
+            'slots' => ['board' => 'Spielfeld', 'paddles' => 'Schläger', 'ball' => 'Ball'],
         ],
     ];
 }
@@ -801,6 +807,76 @@ function game_cosmetic_items(): array
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'wordle_one', 'reward_hint' => 'Erfolg „Direkttreffer“: Wörtle im ersten Versuch lösen',
         ],
+
+        // -------------------------------------------------------------------- Pong
+        'pong_board_court' => [
+            'key' => 'pong_board_court', 'kind' => 'cosmetic', 'game_key' => 'pong', 'slot' => 'board',
+            'name' => 'Court-Feld', 'description' => 'Dunkelgrünes Spielfeld mit klaren Linien.',
+            'price' => 250, 'min_level' => 5, 'icon' => '🟩',
+            'palette' => ['board_bg' => '#0b1f17', 'board_line' => '#1f4d3a', 'board_edge' => '#3f8f6b'],
+        ],
+        'pong_board_slate' => [
+            'key' => 'pong_board_slate', 'kind' => 'cosmetic', 'game_key' => 'pong', 'slot' => 'board',
+            'name' => 'Schieferfeld', 'description' => 'Ruhiges Schiefergrau mit kühlen Linien.',
+            'price' => 300, 'min_level' => 7, 'icon' => '🪨',
+            'palette' => ['board_bg' => '#111827', 'board_line' => '#334155', 'board_edge' => '#64748b'],
+        ],
+        'pong_paddles_amber' => [
+            'key' => 'pong_paddles_amber', 'kind' => 'cosmetic', 'game_key' => 'pong', 'slot' => 'paddles',
+            'name' => 'Bernstein-Schläger', 'description' => 'Warme bernsteinfarbene Schläger mit dunkler Kante.',
+            'price' => 250, 'min_level' => 5, 'icon' => '🟠',
+            'palette' => ['paddle_left' => '#fbbf24', 'paddle_right' => '#fb923c', 'paddle_edge' => '#1c1917'],
+        ],
+        'pong_paddles_ice' => [
+            'key' => 'pong_paddles_ice', 'kind' => 'cosmetic', 'game_key' => 'pong', 'slot' => 'paddles',
+            'name' => 'Eis-Schläger', 'description' => 'Helle eisblaue Schläger mit tiefer Kante.',
+            'price' => 300, 'min_level' => 7, 'icon' => '🧊',
+            'palette' => ['paddle_left' => '#7dd3fc', 'paddle_right' => '#38bdf8', 'paddle_edge' => '#082f49'],
+        ],
+        'pong_ball_ember' => [
+            'key' => 'pong_ball_ember', 'kind' => 'cosmetic', 'game_key' => 'pong', 'slot' => 'ball',
+            'name' => 'Glut-Ball', 'description' => 'Warmer oranger Ball mit dunkler Kante.',
+            'price' => 200, 'min_level' => 4, 'icon' => '🔥',
+            'palette' => ['ball' => '#fb923c', 'ball_edge' => '#7c2d12'],
+        ],
+        'pong_ball_cyan' => [
+            'key' => 'pong_ball_cyan', 'kind' => 'cosmetic', 'game_key' => 'pong', 'slot' => 'ball',
+            'name' => 'Cyan-Ball', 'description' => 'Klarer cyanfarbener Ball mit dunkler Kante.',
+            'price' => 250, 'min_level' => 6, 'icon' => '🔵',
+            'palette' => ['ball' => '#67e8f9', 'ball_edge' => '#164e63'],
+        ],
+        'pong_ball_gold' => [
+            'key' => 'pong_ball_gold', 'kind' => 'cosmetic', 'game_key' => 'pong', 'slot' => 'ball',
+            'name' => 'Gold-Ball', 'description' => 'Goldener Ball für 50 Siege in Pong.',
+            'price' => 1000, 'min_level' => 1, 'icon' => '🏆',
+            'palette' => ['ball' => '#fde047', 'ball_edge' => '#713f12'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'pong_50', 'reward_hint' => 'Erfolg „Pong-Veteran“: 50 Partien gewinnen',
+        ],
+        'pong_board_master' => [
+            'key' => 'pong_board_master', 'kind' => 'cosmetic', 'game_key' => 'pong', 'slot' => 'board',
+            'name' => 'Meister-Feld', 'description' => 'Dunkles Feld mit goldenen Linien für Siege auf allen Stufen.',
+            'price' => 1200, 'min_level' => 1, 'icon' => '👑',
+            'palette' => ['board_bg' => '#0b1026', 'board_line' => '#3b4a6b', 'board_edge' => '#fbbf24'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'pong_all', 'reward_hint' => 'Erfolg „Alle Stufen“: auf Leicht, Mittel und Schwer gewinnen',
+        ],
+        'pong_ball_ace' => [
+            'key' => 'pong_ball_ace', 'kind' => 'cosmetic', 'game_key' => 'pong', 'slot' => 'ball',
+            'name' => 'Ass-Ball', 'description' => 'Leuchtender limettengrüner Ball für eine lange Rallye.',
+            'price' => 900, 'min_level' => 1, 'icon' => '⚡',
+            'palette' => ['ball' => '#bef264', 'ball_edge' => '#365314'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'pong_rally', 'reward_hint' => 'Erfolg „Lange Rallye“: 15 Ballwechsel in einer Rallye',
+        ],
+        'pong_paddles_boss' => [
+            'key' => 'pong_paddles_boss', 'kind' => 'cosmetic', 'game_key' => 'pong', 'slot' => 'paddles',
+            'name' => 'Boss-Schläger', 'description' => 'Rote und goldene Schläger für den Boss-Sieg.',
+            'price' => 1200, 'min_level' => 1, 'icon' => '👹',
+            'palette' => ['paddle_left' => '#f87171', 'paddle_right' => '#fbbf24', 'paddle_edge' => '#450a0a'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss_pong', 'reward_hint' => 'Boss: Pong besiegen',
+        ],
     ];
 }
 
@@ -818,6 +894,11 @@ function game_cosmetic_default_palette(string $gameKey): array
             'ground' => '#14301f', 'ground_edge' => '#1d4a2f',
             'bird_body' => '#fde047', 'bird_belly' => '#f59e0b',
             'bird_eye' => '#0b1026', 'bird_beak' => '#fb923c',
+        ],
+        'pong' => [
+            'board_bg' => '#0b1220', 'board_line' => '#2a3b55', 'board_edge' => '#334155',
+            'paddle_left' => '#34d399', 'paddle_right' => '#fbbf24', 'paddle_edge' => '#0b1220',
+            'ball' => '#f8fafc', 'ball_edge' => '#0b1220',
         ],
         default => [],
     };
@@ -1076,6 +1157,18 @@ function game_cosmetic_sets(): array
             'discount' => 80, 'icon' => '🌙',
             'items' => ['wordle_tiles_night', 'wordle_keyboard_cream'],
         ],
+        'set_pong_court' => [
+            'key' => 'set_pong_court', 'kind' => 'set', 'game_key' => 'pong',
+            'name' => 'Court-Set', 'description' => 'Court-Feld, Bernstein-Schläger und Cyan-Ball.',
+            'discount' => 120, 'icon' => '🟩',
+            'items' => ['pong_board_court', 'pong_paddles_amber', 'pong_ball_cyan'],
+        ],
+        'set_pong_slate' => [
+            'key' => 'set_pong_slate', 'kind' => 'set', 'game_key' => 'pong',
+            'name' => 'Schiefer-Set', 'description' => 'Schieferfeld, Eis-Schläger und Glut-Ball.',
+            'discount' => 140, 'icon' => '🪨',
+            'items' => ['pong_board_slate', 'pong_paddles_ice', 'pong_ball_ember'],
+        ],
     ];
 }
 
@@ -1280,6 +1373,9 @@ function game_cosmetic_link(string $gameKey, string $extra = ''): string
 function game_cosmetic_preview_type(array $item): string
 {
     $slot = (string)($item['slot'] ?? '');
+    // Pong-Felder haben die Reihenfolge Fläche, Linie, Rand statt Fläche,
+    // Fläche, Linie wie das Sudoku-Gitter.
+    if (($item['game_key'] ?? '') === 'pong' && $slot === 'board') return 'pong-board';
     return match ($slot) {
         'bird' => 'bird', 'pipes' => 'pipes', 'sky' => 'sky',
         'skin' => 'snake', 'food' => 'food',
@@ -1288,6 +1384,7 @@ function game_cosmetic_preview_type(array $item): string
         'crowns' => 'crowns', 'tracks' => 'tracks', 'pieces' => 'pieces',
         'tokens' => 'tokens', 'discs' => 'discs', 'cards' => 'cards',
         'marks' => 'marks', 'keyboard' => 'keyboard', 'flags' => 'flags',
+        'paddles' => 'paddles', 'ball' => 'ball',
         default => 'board',
     };
 }

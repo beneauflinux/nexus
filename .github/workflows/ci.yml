@@ -110,6 +110,9 @@ jobs:
       - name: Minesweeper Steuerung (Browserlogik)
         run: bun scripts/minesweeper-js-selftest.mjs
 
+      - name: Pong JS/PHP-Parität
+        run: bun scripts/pong-js-selftest.mjs
+
       - name: Spiele-Einstellungen (Browserlogik)
         run: bun scripts/game-settings-js-selftest.mjs
 

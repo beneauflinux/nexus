@@ -635,7 +635,8 @@ INSERT INTO games (game_key, name, description, category, cover_key, score_label
 ('meowdoku', 'Kronendoku', 'Setze genau eine Krone in jede Reihe, jede Spalte und jede Farbregion – ohne dass sich zwei Kronen berühren, auch nicht diagonal. Drei Herzen pro Rätsel, frische Rätsel und eine tägliche Challenge.', 'Logik & Denken', 'meowdoku', 'Gelöste Rätsel', 'best', 'desc', 14),
 ('connect-tracks', 'Gleiswerk', 'Verbinde A und B mit einem einzigen Gleisweg – ohne Abzweigung, Kreuzung oder loses Ende. Die Zahlen am Rand zeigen, wie viele Gleisfelder jede Reihe und Spalte enthält. Drei Herzen pro Rätsel, sechs Gleisformen und eine tägliche Challenge.', 'Logik & Denken', 'connect-tracks', 'Gelöste Rätsel', 'best', 'desc', 15),
 ('snake', 'Schlange', 'Steuere die Schlange zu einem Futter nach dem anderen. Jeder Bissen macht sie länger – Wand, eigener Körper oder Hindernis beenden die Runde. Jede Runde wird serverseitig nachgespielt.', 'Arcade', 'snake', 'Futter', 'best', 'desc', 16),
-('minesweeper', 'Minesweeper', 'Räume das Minenfeld, ohne eine Mine aufzudecken. Leicht, Mittel, Schwer und der Boss-Modus mit 30×16-Feld und 99 Minen. Jede Runde wird serverseitig geprüft.', 'Logik & Denken', 'minesweeper', 'Bestzeit', 'best', 'asc', 17);
+('minesweeper', 'Minesweeper', 'Räume das Minenfeld, ohne eine Mine aufzudecken. Leicht, Mittel, Schwer und der Boss-Modus mit 30×16-Feld und 99 Minen. Jede Runde wird serverseitig geprüft.', 'Logik & Denken', 'minesweeper', 'Bestzeit', 'best', 'asc', 17),
+('pong', 'Pong', 'Klassisches Pong gegen die KI: Bewege deinen Schläger, schlage den Ball zurück und spiele ihn am Gegner vorbei. Der Ball wird mit jedem Treffer schneller – vier Stufen inklusive Boss.', 'Arcade', 'pong', 'Punkte', 'sum', 'desc', 18);
 
 -- Flattervogel ist das erste Premium-Spiel: ab Level 5 für 1.000 Punkte.
 UPDATE games SET is_premium = 1, unlock_price = 1000, unlock_min_level = 5 WHERE game_key = 'flappy';
@@ -644,7 +645,7 @@ UPDATE games SET is_premium = 1, unlock_price = 1000, unlock_min_level = 5 WHERE
 -- vollständig spielbar. Der Preis ist eine Einmal-Freischaltung; die Admin-Seite
 -- kann ihn ändern.
 UPDATE games SET boss_enabled = 1, boss_price = 500, boss_min_level = 5
- WHERE game_key IN ('sudoku', 'flappy', 'stack', 'snake', 'minesweeper');
+ WHERE game_key IN ('sudoku', 'flappy', 'stack', 'snake', 'minesweeper', 'pong');
 
 -- Achievements
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
@@ -768,6 +769,21 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('minesweeper_all', 'Alle Stufen', 'Gewinne auf Leicht, Mittel und Schwer.', '🏆', 'difficultyall:minesweeper', 3, 200, 200, 106),
 ('boss_minesweeper', 'Boss: Minesweeper', 'Bezwinge den Boss-Modus von Minesweeper.', '👹', 'boss:minesweeper', 1, 150, 150, 107),
 ('boss_minesweeper_elite', 'Boss-Meister: Minesweeper', 'Räume das Boss-Feld in unter 10 Minuten.', '👑', 'flagcount:minesweeper:8', 1, 300, 300, 108)
+ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description),
+  icon = VALUES(icon), condition_type = VALUES(condition_type), condition_value = VALUES(condition_value),
+  points_reward = VALUES(points_reward), xp_reward = VALUES(xp_reward), sort_order = VALUES(sort_order);
+
+-- Pong-Erfolge (9): insgesamt 125 Achievements.
+INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
+('pong_first', 'Erster Aufschlag', 'Spiele deine erste Runde Pong.', '🏓', 'gameplays:pong', 1, 30, 30, 109),
+('pong_win', 'Erster Satz', 'Gewinne deine erste Partie Pong.', '🎯', 'gamecount:pong', 1, 40, 40, 110),
+('pong_10', 'Ballkünstler', 'Gewinne 10 Partien Pong.', '🏅', 'gamecount:pong', 10, 120, 120, 111),
+('pong_50', 'Pong-Veteran', 'Gewinne 50 Partien Pong.', '🏆', 'gamecount:pong', 50, 250, 250, 112),
+('pong_hard', 'Zu schnell', 'Gewinne eine Partie Pong auf Schwer.', '🧠', 'gamecount_hard:pong', 1, 150, 150, 113),
+('pong_all', 'Alle Stufen', 'Gewinne auf Leicht, Mittel und Schwer.', '🏆', 'difficultyall:pong', 3, 200, 200, 114),
+('pong_rally', 'Lange Rallye', 'Schlage den Ball in einer Rallye 15-mal zurück.', '⚡', 'flagcount:pong:1', 1, 100, 100, 115),
+('boss_pong', 'Boss: Pong', 'Bezwinge den Boss-Modus von Pong.', '👹', 'boss:pong', 1, 150, 150, 116),
+('boss_pong_elite', 'Boss-Meister: Pong', 'Gewinne den Boss-Modus von Pong ohne Gegentor.', '👑', 'flagcount:pong:2', 1, 300, 300, 117)
 ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description),
   icon = VALUES(icon), condition_type = VALUES(condition_type), condition_value = VALUES(condition_value),
   points_reward = VALUES(points_reward), xp_reward = VALUES(xp_reward), sort_order = VALUES(sort_order);

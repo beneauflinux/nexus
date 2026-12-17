@@ -270,6 +270,15 @@ function game_art(string $coverKey): string
                 . '<path d="M112 34h15l-4 6 4 6h-15z" class="ga-secondary"/>';
             break;
 
+        case 'pong':
+            $art = '<rect x="30" y="14" width="100" height="72" rx="4" class="ga-fill"/>'
+                . '<path d="M80 18v64" class="ga-line-soft" stroke-dasharray="4 5"/>'
+                . '<rect x="38" y="38" width="6" height="24" rx="2" class="ga-primary"/>'
+                . '<rect x="116" y="28" width="6" height="24" rx="2" class="ga-secondary"/>'
+                . '<circle cx="72" cy="58" r="4" class="ga-amber"/>'
+                . '<rect x="30" y="14" width="100" height="72" rx="4" class="ga-line"/>';
+            break;
+
         case 'snake':
             $art = '<rect x="38" y="10" width="84" height="80" rx="5" class="ga-fill"/>'
                 . $grid(38, 10, 84, 80, 6, 6, 'ga-line-soft')
@@ -303,7 +312,7 @@ function auth_aside(): string
             <span class="brand-name">NEXUS <em>ARCADE</em></span>
         </a>
         <div>
-            <h2>Siebzehn Spiele. Ein Konto.</h2>
+            <h2>Achtzehn Spiele. Ein Konto.</h2>
             <p>Bestwerte, Spielstände und Ranglisten bleiben bei dir – auf jedem Gerät.</p>
         </div>
         <ul class="auth-points">

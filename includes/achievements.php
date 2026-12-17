@@ -242,6 +242,7 @@ function achievement_reward_items(): array
         'boss_stack'  => 'frame_stack_boss',
         'boss_snake'  => 'effect_snake_boss',
         'boss_minesweeper_elite' => 'title_minesweeper_boss',
+        'boss_pong_elite' => 'title_pong_boss',
         'boss_all'    => 'title_boss',
     ];
 }
