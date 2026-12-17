@@ -6,11 +6,15 @@ declare(strict_types=1);
  * ============================================================================
  * Echter Chrome (headless, CDP):
  *   - Modus-Tabs (Gegen Bot / Andere Spieler), Stufenwahl, 16:9-Bühne links mit Erklärung rechts,
- *   - echte Tastatur- und Pointer-Steuerung,
+ *   - echte Tastatur-, Pointer-, Mausrad- und Mausbewegungs-Steuerung,
+ *   - Steuerungswahl im Einstellungsmenü (Tastatur/Mausrad/Mausbewegung) samt localStorage,
  *   - Pause friert die Ticks ein, Neustart beginnt dieselbe Session neu,
+ *   - manuelles Beenden über Toolbar und Pause, Pause-Timeout mit Countdown und Auto-Einreichung,
+ *   - Auto-Einreichung beim Verlassen der Seite (pagehide, keepalive),
+ *   - endloses Spiel über die Siegmarke hinaus, „Neue Runde“, „Beenden“ zurück,
  *   - Finish über den Testhook mit echter Serverwertung und Ergebnisdialog,
- *   - „Neue Runde“ startet direkt dieselbe Stufe, „Beenden“ zurück,
- *   - Daily-Banner, Daily-Start und Tagesranglisten-Aktion,
+ *   - Daily-Banner, Daily-Start (festes Match bis 7) und Tagesranglisten-Aktion,
+ *   - Boss 20:0 (Boss-Sieg), Boss-Meister 100:0, Boss-Niederlage,
  *   - mobiler Viewport mit Touch-Ziehen.
  *
  * Aufruf:
@@ -155,11 +159,40 @@ function pb_pixel(ChromeCdp $cdp, float $x, float $y): array
     return is_array($res) ? array_map('intval', $res) : [];
 }
 
-/** Setzt started_at der Session (und des Daily-Versuchs) auf Replay-Dauer + 10 s. */
-function pb_backdate_session(string $token, int $seed, string $difficulty, bool $daily, string $strategy = 'win'): int
+/** Klickt das Textfeld-Label einer Steuerungswahl im Einstellungs-Popover. */
+function pb_click_control_mode(ChromeCdp $cdp, string $mode): bool
 {
-    $inputs = pong_autopilot_inputs($seed, $difficulty, $strategy);
-    $replay = pong_replay($seed, $inputs, $difficulty);
+    $point = $cdp->evaluate(
+        '(function(){ var input = document.querySelector(\'input[name="pong-control"][value="' . $mode . '"]\');'
+        . ' if (!input) return null; var el = input.closest("label") || input;'
+        . ' el.scrollIntoView({block:"center", inline:"center", behavior:"instant"});'
+        . ' var r = el.getBoundingClientRect();'
+        . ' if (r.width <= 0 || r.height <= 0) return null;'
+        . ' var x = r.left + Math.min(r.width - 8, 24), y = r.top + r.height / 2;'
+        . ' var hit = document.elementFromPoint(x, y);'
+        . ' if (!hit || (hit !== el && !el.contains(hit))) return null;'
+        . ' return { x: x, y: y }; })()'
+    );
+    if (!is_array($point)) return false;
+    $x = (float)$point['x'];
+    $y = (float)$point['y'];
+    $cdp->call('Input.dispatchMouseEvent', [
+        'type' => 'mousePressed', 'x' => $x, 'y' => $y,
+        'button' => 'left', 'buttons' => 1, 'clickCount' => 1,
+    ]);
+    $cdp->call('Input.dispatchMouseEvent', [
+        'type' => 'mouseReleased', 'x' => $x, 'y' => $y,
+        'button' => 'left', 'buttons' => 0, 'clickCount' => 1,
+    ]);
+    return true;
+}
+
+/** Setzt started_at der Session (und des Daily-Versuchs) auf Replay-Dauer + 10 s. */
+function pb_backdate_session(string $token, int $seed, string $difficulty, bool $daily, string $strategy = 'win', array $autoOptions = []): int
+{
+    if ($daily) $autoOptions['end_at_target'] = true;
+    $auto = pong_autopilot_run($seed, $difficulty, $strategy, $autoOptions);
+    $replay = pong_replay($seed, $auto['inputs'], $difficulty, 'ai', [], (int)$auto['end_tick'], $daily);
     if (empty($replay['ok'])) return 0;
     $seconds = (int)$replay['duration'] + 10;
     dbq(
@@ -177,6 +210,30 @@ function pb_backdate_session(string $token, int $seed, string $difficulty, bool 
     return (int)$replay['duration'];
 }
 
+/** Wartet auf eine neue Zeile in game_scores (max. 6 s). */
+function pb_wait_score_count(int $userId, int $previous, float $seconds = 6.0): int
+{
+    $deadline = microtime(true) + $seconds;
+    while (microtime(true) < $deadline) {
+        $count = (int)db_val('SELECT COUNT(*) FROM game_scores WHERE user_id = ?', [$userId]);
+        if ($count > $previous) return $count;
+        usleep(120000);
+    }
+    return (int)db_val('SELECT COUNT(*) FROM game_scores WHERE user_id = ?', [$userId]);
+}
+
+/** Wartet auf den Status einer Session (max. 6 s). */
+function pb_wait_session_finished(string $token, float $seconds = 6.0): bool
+{
+    $deadline = microtime(true) + $seconds;
+    while (microtime(true) < $deadline) {
+        $row = db_row('SELECT status, finished_at FROM game_sessions WHERE token = ?', [$token]);
+        if (($row['status'] ?? '') === 'finished' && ($row['finished_at'] ?? null) !== null) return true;
+        usleep(120000);
+    }
+    return false;
+}
+
 /** Liest den Ergebnis-Hub aus. */
 function pb_hub(ChromeCdp $cdp): array
 {
@@ -188,10 +245,11 @@ function pb_hub(ChromeCdp $cdp): array
         . '   if (label && value) stats[label.textContent.trim()] = value.textContent.trim();'
         . ' });'
         . ' var title = h.querySelector("#result-hub-title");'
+        . ' var sub = h.querySelector("#result-hub-sub");'
         . ' var reward = h.querySelector(".result-hub-reward");'
         . ' var note = h.querySelector(".result-hub-note");'
         . ' var actions = Array.prototype.slice.call(h.querySelectorAll("button, a.btn")).map(function (b) { return b.textContent.trim(); });'
-        . ' return { title: title ? title.textContent.trim() : "", stats: stats,'
+        . ' return { title: title ? title.textContent.trim() : "", subtitle: sub ? sub.textContent.trim() : "", stats: stats,'
         . '   reward: reward && !reward.hidden ? reward.textContent.trim() : "",'
         . '   note: note && !note.hidden ? note.textContent.trim() : "", actions: actions }; })()'
     );
@@ -334,6 +392,26 @@ try {
         json_encode($menuState));
     pb_check('Startknopf ist sichtbar und aktiv', str_contains((string)($menuState['start'] ?? ''), 'Start') && empty($menuState['startDisabled']));
 
+    $controlUi = $cdp->evaluate(
+        '(function(){'
+        . ' var radios = Array.prototype.slice.call(document.querySelectorAll(\'input[name="pong-control"]\'));'
+        . ' var finish = document.getElementById("pong-finish");'
+        . ' var hint = document.getElementById("pong-control-hint");'
+        . ' return { radios: radios.map(function (r) { return { value: r.value, checked: r.checked }; }),'
+        . '   finishText: finish ? finish.textContent.trim() : "", finishDisabled: finish ? finish.disabled : true,'
+        . '   hint: hint ? hint.textContent.trim() : "" }; })()'
+    );
+    $radioList = is_array($controlUi['radios'] ?? null) ? $controlUi['radios'] : [];
+    pb_check('Einstellungsmenü bietet Tastatur/Mausrad/Mausbewegung, Standard Tastatur',
+        count($radioList) === 3 && ($radioList[0]['value'] ?? '') === 'keyboard' && !empty($radioList[0]['checked'])
+        && ($radioList[1]['value'] ?? '') === 'wheel' && empty($radioList[1]['checked'])
+        && ($radioList[2]['value'] ?? '') === 'mouse' && empty($radioList[2]['checked'])
+        && str_contains((string)($controlUi['hint'] ?? ''), 'Steuerung: Tastatur'),
+        json_encode($controlUi));
+    pb_check('Runde-beenden-Knopf ist vorhanden und im Idle deaktiviert',
+        str_contains((string)($controlUi['finishText'] ?? ''), 'Runde beenden') && !empty($controlUi['finishDisabled']),
+        json_encode($controlUi));
+
     // Modus-Tab wechseln und zurück.
     pb_click_selector($cdp, '#pong-tab-vs');
     usleep(150000);
@@ -455,6 +533,14 @@ try {
         'Pause'
     );
     pb_check('Pause-Knopf öffnet das Pause-Overlay', $paused);
+    $pauseInfo = $cdp->evaluate(
+        '(function(){ var s = window.__pongE2E.state(); var el = document.getElementById("pong-pause-countdown");'
+        . ' return { text: el ? el.textContent.trim() : "", hidden: !!(el && el.hidden), phase: s.phase, pauseHidden: s.pauseHidden }; })()'
+    );
+    pb_check('Pause zeigt den Countdown für das automatische Rundenende',
+        is_array($pauseInfo) && empty($pauseInfo['hidden']) && ($pauseInfo['phase'] ?? '') === 'paused'
+        && preg_match('/endet automatisch in \d+ s\./', (string)($pauseInfo['text'] ?? '')) === 1,
+        json_encode($pauseInfo));
     $ticksPaused = (int)($cdp->evaluate('window.__pongE2E.state().ticks') ?? 0);
     usleep(350000);
     $ticksStill = (int)($cdp->evaluate('window.__pongE2E.state().ticks') ?? 0);
@@ -522,9 +608,11 @@ try {
     $hubReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 20, 'Ergebnis-Hub');
     pb_check('Ergebnis-Hub wird angezeigt', $hubReady);
     $hub = pb_hub($cdp);
+    $finishedState = $cdp->evaluate('window.__pongE2E.state()');
     pb_check('Ergebnis-Hub zeigt Sieg und 7:0',
-        ($hub['title'] ?? '') === 'Sieg' && ($hub['stats']['Du'] ?? '') === '7' && ($hub['stats']['KI'] ?? '') === '0',
-        json_encode($hub));
+        ($hub['title'] ?? '') === 'Sieg' && ($hub['stats']['Du'] ?? '') === '7' && ($hub['stats']['KI'] ?? '') === '0'
+        && ($finishedState['endReason'] ?? '') === 'manual',
+        json_encode([$hub, $finishedState]));
     pb_check('Ergebnis-Hub zeigt Belohnung und Aktionen',
         str_contains((string)($hub['reward'] ?? ''), '+45 Punkte')
         && in_array('Neue Runde', (array)($hub['actions'] ?? []), true)
@@ -536,12 +624,14 @@ try {
         [$userId, $pongGameId]
     );
     $scoreDetail = json_decode((string)($scoreRow['detail'] ?? ''), true) ?: [];
-    pb_check('Server speichert die echte Wertung (45 Punkte, Sieg 7:0)',
-        (int)($scoreRow['score_value'] ?? 0) === 45 && (int)($scoreRow['won'] ?? 0) === 1
+    pb_check('Server speichert die echte Wertung (45 Punkte, Bestwert 7, Sieg 7:0, end_tick)',
+        (int)($scoreRow['score_value'] ?? 0) === 7 && (int)($scoreRow['won'] ?? 0) === 1
         && (int)($scoreRow['points_earned'] ?? 0) === 45 && (int)($scoreRow['xp_earned'] ?? 0) === 45
         && ($scoreDetail['outcome'] ?? '') === 'win' && (int)($scoreDetail['score_left'] ?? 0) === 7
-        && (int)($scoreDetail['score_right'] ?? -1) === 0 && ($scoreDetail['verified'] ?? '') === 'server',
-        json_encode([$scoreRow, $scoreDetail]));
+        && (int)($scoreDetail['score_right'] ?? -1) === 0 && ($scoreDetail['verified'] ?? '') === 'server'
+        && (int)($scoreDetail['end_tick'] ?? 0) === (int)($finishedState['ticks'] ?? -1)
+        && ($scoreDetail['win_achieved'] ?? false) === true && ($scoreDetail['elite_achieved'] ?? true) === false,
+        json_encode([$scoreRow, $scoreDetail, $finishedState]));
     $sessionRow = db_row('SELECT status, finished_at FROM game_sessions WHERE token = ?', [$restartToken]);
     pb_check('Session ist serverseitig abgerechnet',
         ($sessionRow['status'] ?? '') === 'finished' && ($sessionRow['finished_at'] ?? null) !== null,
@@ -596,16 +686,425 @@ try {
     pb_click_selector($cdp, '#pong-resume');
     chrome_test_wait($cdp, 'window.__pongE2E.state().phase === "running"', 5, 'Weiter nach Tab-Wechsel');
 
+    echo "\nDesktop: Manuelles Rundenende über Toolbar\n";
+    $manualBefore = $cdp->evaluate('window.__pongE2E.state()');
+    $manualToken = (string)($manualBefore['token'] ?? '');
+    pb_check('Runde-beenden-Knopf ist während der Runde aktiv',
+        empty($manualBefore['finishDisabled']) && empty($manualBefore['finishHidden']),
+        json_encode($manualBefore));
+    sleep(3);
+    $manualTicks = (int)($cdp->evaluate('window.__pongE2E.state().ticks') ?? 0);
+    pb_click_selector($cdp, '#pong-finish');
+    $manualHubReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 10, 'manuelles Rundenende');
+    $manualHub = pb_hub($cdp);
+    pb_check('Runde beenden (Toolbar) öffnet den Ergebnis-Hub als „Runde beendet“',
+        $manualHubReady && ($manualHub['title'] ?? '') === 'Runde beendet'
+        && str_contains((string)($manualHub['subtitle'] ?? ''), 'Mittel')
+        && in_array('Neue Runde', (array)($manualHub['actions'] ?? []), true)
+        && in_array('Beenden', (array)($manualHub['actions'] ?? []), true),
+        json_encode($manualHub));
+    $manualRow = db_row(
+        'SELECT score_value, won, points_earned, detail FROM game_scores
+          WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+        [$userId, $pongGameId]
+    );
+    $manualDetail = json_decode((string)($manualRow['detail'] ?? ''), true) ?: [];
+    $manualDone = pb_wait_session_finished($manualToken);
+    pb_check('Manuelles Ende wird serverseitig mit end_tick und Trostpunkten gewertet',
+        $manualDone && (int)($manualDetail['end_tick'] ?? 0) >= $manualTicks && (int)($manualDetail['end_tick'] ?? 0) > 0
+        && (int)($manualRow['won'] ?? 1) === 0 && (int)($manualRow['points_earned'] ?? 0) === 8
+        && (int)($manualRow['score_value'] ?? -1) === (int)($manualDetail['score_left'] ?? -2)
+        && (int)($manualDetail['score_left'] ?? 7) < 7,
+        json_encode([$manualRow, $manualDetail, 'ticks' => $manualTicks]));
+
+    echo "\nDesktop: Runde beenden aus der Pause\n";
+    pb_click_hub_action($cdp, 'Neue Runde');
+    chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && !s.resultOpen && s.startDisabled ? s : null; })()',
+        15,
+        'Neue Runde nach manuellem Ende'
+    );
+    sleep(3);
+    $pauseEndToken = (string)($cdp->evaluate('window.__pongE2E.state().token') ?? '');
     pb_click_selector($cdp, '#pong-pause');
     chrome_test_wait($cdp, 'window.__pongE2E.state().phase === "paused"', 5, 'Pause');
+    $pauseEndText = trim((string)$cdp->evaluate('document.getElementById("pong-pause-menu").textContent'));
+    pb_check('Pause-Overlay bietet „Runde beenden“ statt Verwerfen', $pauseEndText === 'Runde beenden', $pauseEndText);
     pb_click_selector($cdp, '#pong-pause-menu');
-    $idle = chrome_test_wait(
+    $pauseEndHubReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 10, 'Runde beenden aus Pause');
+    $pauseEndHub = pb_hub($cdp);
+    pb_check('Runde beenden aus der Pause zeigt Ergebnis-Hub und reicht die Runde ein',
+        $pauseEndHubReady && ($pauseEndHub['title'] ?? '') === 'Runde beendet'
+        && pb_wait_session_finished($pauseEndToken),
+        json_encode($pauseEndHub));
+    pb_click_hub_action($cdp, 'Beenden');
+    chrome_test_wait(
         $cdp,
-        '(function(){ var s = window.__pongE2E.state(); return s.phase === "idle" && !s.resultOpen && !s.startDisabled && !s.modeBotHidden && s.view === "bot" ? s : null; })()',
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "idle" && !s.resultOpen && !s.startDisabled && !s.modeBotHidden ? s : null; })()',
         5,
-        'Beenden'
+        'Beenden aus dem Ergebnis-Hub'
     );
-    pb_check('Beenden aus der Pause führt zurück zur Auswahl mit Startknopf', $idle);
+
+    echo "\nDesktop: Endlosspiel über die Siegmarke hinaus\n";
+    pb_click_selector($cdp, '#pong-start');
+    chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && s.startDisabled ? s : null; })()',
+        15,
+        'Start für Endlosspiel'
+    );
+    sleep(3);
+    $endlessBefore = $cdp->evaluate('window.__pongE2E.state()');
+    $endlessToken = (string)($endlessBefore['token'] ?? '');
+    $endlessSeed = (int)($endlessBefore['seed'] ?? 0);
+    $endlessBackdated = pb_backdate_session($endlessToken, $endlessSeed, 'medium', false, 'win', ['stop_points' => 9]);
+    pb_check('Session für die 9:0-Endlosrunde zurückdatiert', $endlessBackdated > 0, (string)$endlessBackdated);
+    $endlessPlay = $cdp->evaluate('window.__pongE2E.autopilotPlay("win", { stop_points: 9 })');
+    usleep(200000);
+    $afterNine = $cdp->evaluate('window.__pongE2E.state()');
+    pb_check('Runde läuft nach dem 7. Punkt weiter (9:0, Siegmarke gesetzt, kein Hub)',
+        is_array($endlessPlay) && ($afterNine['phase'] ?? '') === 'running'
+        && (int)($afterNine['scoreLeft'] ?? 0) === 9 && (int)($afterNine['scoreRight'] ?? -1) === 0
+        && !empty($afterNine['winAchieved']) && empty($afterNine['resultOpen']),
+        json_encode([$endlessPlay, $afterNine]));
+    pb_click_selector($cdp, '#pong-finish');
+    $endlessHubReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 10, 'Endlos-Runde beenden');
+    $endlessHub = pb_hub($cdp);
+    $endlessRow = db_row(
+        'SELECT score_value, won, points_earned, detail FROM game_scores
+          WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+        [$userId, $pongGameId]
+    );
+    $endlessDetail = json_decode((string)($endlessRow['detail'] ?? ''), true) ?: [];
+    pb_check('Manuelles Ende nach 9:0 wird als Sieg mit 45 Punkten und Bestwert 9 gewertet',
+        $endlessHubReady && ($endlessHub['title'] ?? '') === 'Sieg'
+        && ($endlessHub['stats']['Du'] ?? '') === '9' && ($endlessHub['stats']['KI'] ?? '') === '0'
+        && str_contains((string)($endlessHub['reward'] ?? ''), '+45 Punkte')
+        && (int)($endlessRow['score_value'] ?? 0) === 9 && (int)($endlessRow['won'] ?? 0) === 1
+        && (int)($endlessRow['points_earned'] ?? 0) === 45
+        && ($endlessDetail['win_achieved'] ?? false) === true
+        && (int)($endlessDetail['score_left'] ?? 0) === 9 && (int)($endlessDetail['score_right'] ?? -1) === 0
+        && pb_wait_session_finished($endlessToken),
+        json_encode([$endlessHub, $endlessRow, $endlessDetail]));
+    pb_click_hub_action($cdp, 'Beenden');
+    chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "idle" && !s.resultOpen && !s.startDisabled && !s.modeBotHidden ? s : null; })()',
+        5,
+        'Beenden nach Endlosrunde'
+    );
+
+    echo "\nDesktop: Pause-Timeout mit Auto-Einreichung\n";
+    pb_click_selector($cdp, '#pong-start');
+    chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && s.startDisabled ? s : null; })()',
+        15,
+        'Start für Pause-Timeout'
+    );
+    sleep(3);
+    $timeoutToken = (string)($cdp->evaluate('window.__pongE2E.state().token') ?? '');
+    $timeoutTicks = (int)($cdp->evaluate('window.__pongE2E.state().ticks') ?? 0);
+    $timeoutSet = $cdp->evaluate('window.__pongE2E.setPauseTimeout(350)');
+    pb_click_selector($cdp, '#pong-pause');
+    $timeoutPausedReady = chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "paused" && !s.pauseCountdownHidden && /endet automatisch/.test(s.pauseCountdown) ? s : null; })()',
+        5,
+        'Pause mit Countdown'
+    );
+    $timeoutPaused = $cdp->evaluate('window.__pongE2E.state()');
+    pb_check('Pause-Countdown ist sichtbar, verkürzter Test-Timeout ist gesetzt',
+        $timeoutPausedReady && is_array($timeoutPaused) && ($timeoutPaused['phase'] ?? '') === 'paused'
+        && empty($timeoutPaused['pauseCountdownHidden']) && (int)($timeoutPaused['pauseTimeoutMs'] ?? 0) === 350
+        && str_contains((string)($timeoutPaused['pauseCountdown'] ?? ''), 'endet automatisch'),
+        json_encode([$timeoutSet, $timeoutPaused]));
+    $timeoutHubReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 10, 'Pause-Timeout');
+    $timeoutState = $cdp->evaluate('window.__pongE2E.state()');
+    $timeoutHub = pb_hub($cdp);
+    $timeoutRow = db_row(
+        'SELECT detail FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+        [$userId, $pongGameId]
+    );
+    $timeoutDetail = json_decode((string)($timeoutRow['detail'] ?? ''), true) ?: [];
+    pb_check('Pause-Timeout beendet die Runde automatisch und reicht sie ein',
+        $timeoutHubReady && ($timeoutState['phase'] ?? '') === 'over'
+        && ($timeoutState['endReason'] ?? '') === 'pause_timeout'
+        && ($timeoutHub['title'] ?? '') === 'Runde beendet'
+        && str_contains((string)($timeoutHub['note'] ?? ''), 'Pause zu lange')
+        && pb_wait_session_finished($timeoutToken)
+        && (int)($timeoutDetail['end_tick'] ?? 0) >= $timeoutTicks && (int)($timeoutDetail['end_tick'] ?? 0) > 0,
+        json_encode([$timeoutState, $timeoutHub, $timeoutDetail, 'ticks' => $timeoutTicks]));
+    usleep(900000);
+    $timeoutStillOpen = $cdp->evaluate(
+        '(function(){ var s = window.__pongE2E.state(); return { phase: s.phase, resultOpen: s.resultOpen, startDisabled: s.startDisabled }; })()'
+    );
+    pb_check('Nach Pause-Timeout startet kein Schnellstart im Hintergrund',
+        ($timeoutStillOpen['phase'] ?? '') === 'over' && !empty($timeoutStillOpen['resultOpen']) && !empty($timeoutStillOpen['startDisabled']),
+        json_encode($timeoutStillOpen));
+    pb_click_hub_action($cdp, 'Beenden');
+    chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "idle" && !s.resultOpen && !s.startDisabled ? s : null; })()',
+        5,
+        'Beenden nach Pause-Timeout'
+    );
+
+    echo "\nDesktop: Seite verlassen reicht die Runde automatisch ein\n";
+    pb_click_selector($cdp, '#pong-start');
+    chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && s.startDisabled ? s : null; })()',
+        15,
+        'Start für Seite verlassen'
+    );
+    $leaveBefore = $cdp->evaluate('window.__pongE2E.state()');
+    $leaveToken = (string)($leaveBefore['token'] ?? '');
+    $leaveSeed = (int)($leaveBefore['seed'] ?? 0);
+    $scoreCountBeforeLeave = (int)db_val('SELECT COUNT(*) FROM game_scores WHERE user_id = ?', [$userId]);
+
+    // BFCache: pagehide mit persisted lässt die Runde am Leben und reicht nichts ein.
+    $cdp->evaluate(
+        'window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));'
+        . ' window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })); true'
+    );
+    usleep(300000);
+    $bfcacheState = $cdp->evaluate('window.__pongE2E.state()');
+    $bfcacheSession = db_row('SELECT status, finished_at FROM game_sessions WHERE token = ?', [$leaveToken]);
+    pb_check('BFCache (pagehide persisted) reicht die Runde nicht ein und lässt sie weiterlaufen',
+        ($bfcacheState['phase'] ?? '') === 'running' && ($bfcacheState['endReason'] ?? '') === ''
+        && (string)($bfcacheSession['status'] ?? '') === 'active' && $bfcacheSession['finished_at'] === null
+        && (int)db_val('SELECT COUNT(*) FROM game_scores WHERE user_id = ?', [$userId]) === $scoreCountBeforeLeave,
+        json_encode([$bfcacheState, $bfcacheSession]));
+
+    // Mindestspielzeit des Clients (3 echte Sekunden) abwarten, bevor die Runde verlassen wird.
+    sleep(3);
+    // 3000 Eingaben: rohes JSON > 64 KiB, kompakte keepalive-Nutzlast deutlich darunter.
+    $leaveInputs = [];
+    for ($t = 0; $t < 3000; $t++) {
+        $leaveInputs[] = ['tick' => $t, 'y' => ($t % 2 === 0) ? 0 : 540000];
+    }
+    $leaveRawBytes = strlen((string)json_encode(['inputs' => $leaveInputs, 'end_tick' => 3000]));
+    $leavePackBytes = strlen(pong_pack_inputs($leaveInputs));
+    $leaveBaseReplay = pong_replay($leaveSeed, $leaveInputs, 'medium', 'ai', [], 3000, false);
+    $leaveBackdate = (int)($leaveBaseReplay['duration'] ?? 0) + 10;
+    dbq(
+        'UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL ' . $leaveBackdate . ' SECOND) WHERE token = ?',
+        [$leaveToken]
+    );
+    $leaveLoaded = $cdp->evaluate(
+        'window.__pongE2E.loadInputs(Array.from({ length: 3000 }, function (_, i) { return { tick: i, y: i % 2 === 0 ? 0 : 540000 }; }), 3000)'
+    );
+    usleep(250000);
+    $leaveBefore = $cdp->evaluate('window.__pongE2E.state()');
+    $leaveTicks = (int)($leaveBefore['ticks'] ?? 0);
+    $cdp->evaluate('window.dispatchEvent(new PageTransitionEvent("pagehide")); true');
+    $leaveFinished = pb_wait_session_finished($leaveToken, 8.0);
+    $leaveScoreCount = pb_wait_score_count($userId, $scoreCountBeforeLeave, 8.0);
+    usleep(500000);
+    $leaveState = $cdp->evaluate('window.__pongE2E.state()');
+    $leaveRow = db_row(
+        'SELECT score_value, won, detail FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+        [$userId, $pongGameId]
+    );
+    $leaveDetail = json_decode((string)($leaveRow['detail'] ?? ''), true) ?: [];
+    $leaveEndTick = (int)($leaveDetail['end_tick'] ?? 0);
+    $leaveReplay = pong_replay($leaveSeed, $leaveInputs, 'medium', 'ai', [], $leaveEndTick, false);
+    $leaveScoreCountAfterWait = (int)db_val('SELECT COUNT(*) FROM game_scores WHERE user_id = ?', [$userId]);
+    pb_check('Seite verlassen reicht 3000 Eingaben (> 64 KiB roh) kompakt per keepalive ein',
+        $leaveLoaded === 3000 && $leaveRawBytes > 65536 && $leavePackBytes < 30000
+        && $leaveFinished && $leaveScoreCount === $scoreCountBeforeLeave + 1
+        && $leaveScoreCountAfterWait === $leaveScoreCount
+        && ($leaveState['phase'] ?? '') === 'over' && ($leaveState['endReason'] ?? '') === 'pagehide'
+        && $leaveEndTick >= $leaveTicks && $leaveEndTick <= $leaveTicks + 120
+        && !empty($leaveReplay['ok'])
+        && (int)($leaveDetail['score_left'] ?? -1) === (int)($leaveReplay['score_left'] ?? -2)
+        && (int)($leaveDetail['score_right'] ?? -1) === (int)($leaveReplay['score_right'] ?? -2)
+        && (int)($leaveDetail['hits'] ?? -1) === (int)($leaveReplay['hits'] ?? -2)
+        && (int)($leaveRow['score_value'] ?? -1) === (int)($leaveDetail['score_left'] ?? -2)
+        && ($leaveDetail['verified'] ?? '') === 'server',
+        json_encode([$leaveState, $leaveRow, $leaveDetail, 'raw' => $leaveRawBytes, 'pack' => $leavePackBytes, 'ticks' => $leaveTicks]));
+
+    echo "\nDesktop: Steuerung im Einstellungsmenü (Mausrad, Mausbewegung)\n";
+    $cdp->navigate($baseUrl . '/games/pong/?e2e=1&difficulty=medium', '/games/pong/');
+    $controlsReady = chrome_test_wait(
+        $cdp,
+        '(function(){ return !!window.__pongE2E && !document.getElementById("pong-start").disabled && window.__pongE2E.state().phase === "idle"; })()',
+        15,
+        'Pong-Seite für Steuerungstests'
+    );
+    pb_check('Pong-Seite für Steuerungstests ist bereit', $controlsReady);
+    $controlsDefault = $cdp->evaluate(
+        '(function(){ var s = window.__pongE2E.state(); var saved = null; try { saved = localStorage.getItem("nexus_pong_controls"); } catch (e) {}'
+        . ' return { mode: s.controlMode, saved: saved, hint: document.getElementById("pong-control-hint").textContent.trim() }; })()'
+    );
+    pb_check('Standardsteuerung ist Tastatur',
+        ($controlsDefault['mode'] ?? '') === 'keyboard' && str_contains((string)($controlsDefault['hint'] ?? ''), 'Tastatur'),
+        json_encode($controlsDefault));
+
+    pb_click_selector($cdp, '#pong-start');
+    chrome_test_wait($cdp, 'window.__pongE2E.state().phase === "running"', 15, 'Runde für Steuerungstests');
+    pb_click_selector($cdp, '.game-settings-btn');
+    usleep(150000);
+    $settingsOpen = $cdp->evaluate(
+        '(function(){ var p = document.querySelector(".game-settings-panel"); return p ? !p.hidden : false; })()'
+    );
+    $settingsLabels = $cdp->evaluate(
+        'Array.prototype.slice.call(document.querySelectorAll(\'input[name="pong-control"]\')).map(function (i) { var l = i.closest("label"); return l ? l.textContent.replace(/\\s+/g, " ").trim() : ""; })'
+    );
+    pb_check('Einstellungs-Popover öffnet die Steuerungsauswahl mit drei Optionen',
+        $settingsOpen === true && is_array($settingsLabels) && count($settingsLabels) === 3
+        && str_contains((string)($settingsLabels[0] ?? ''), 'Tastatur')
+        && str_contains((string)($settingsLabels[1] ?? ''), 'Mausrad')
+        && str_contains((string)($settingsLabels[2] ?? ''), 'Mausbewegung'),
+        json_encode([$settingsOpen, $settingsLabels]));
+    $clickedWheel = pb_click_control_mode($cdp, 'wheel');
+    usleep(200000);
+    $wheelMode = $cdp->evaluate(
+        '(function(){ var s = window.__pongE2E.state(); var saved = null; try { saved = localStorage.getItem("nexus_pong_controls"); } catch (e) {}'
+        . ' var input = document.querySelector(\'input[name="pong-control"][value="wheel"]\');'
+        . ' return { mode: s.controlMode, saved: saved, hint: document.getElementById("pong-control-hint").textContent.trim(), checked: !!(input && input.checked) }; })()'
+    );
+    pb_check('Mausrad im Einstellungsmenü wird sofort aktiv und gespeichert',
+        $clickedWheel && ($wheelMode['mode'] ?? '') === 'wheel' && ($wheelMode['saved'] ?? '') === 'wheel'
+        && !empty($wheelMode['checked']) && str_contains((string)($wheelMode['hint'] ?? ''), 'Mausrad'),
+        json_encode($wheelMode));
+    pb_click_selector($cdp, '.game-settings-btn');
+    usleep(150000);
+
+    $canvasRect = $cdp->evaluate(
+        '(function(){ var r = document.getElementById("pong-canvas").getBoundingClientRect();'
+        . ' return { left: r.left, top: r.top, width: r.width, height: r.height }; })()'
+    );
+    $cx = (float)$canvasRect['left'] + (float)$canvasRect['width'] / 2;
+    $cy = (float)$canvasRect['top'] + (float)$canvasRect['height'] / 2;
+    $cdp->call('Input.dispatchMouseEvent', [
+        'type' => 'mouseMoved', 'x' => $cx, 'y' => $cy, 'button' => 'none', 'buttons' => 0,
+    ]);
+    usleep(150000);
+    $beforeWheel = $cdp->evaluate('window.__pongE2E.state()');
+    $scrollBefore = $cdp->evaluate('window.scrollY');
+    $cdp->call('Input.dispatchMouseEvent', [
+        'type' => 'mouseWheel', 'x' => $cx, 'y' => $cy, 'deltaX' => 0, 'deltaY' => 120,
+    ]);
+    usleep(350000);
+    $afterWheelDown = $cdp->evaluate('window.__pongE2E.state()');
+    $scrollAfter = $cdp->evaluate('window.scrollY');
+    pb_check('Mausrad nach unten bewegt den Schläger fein nach unten',
+        (int)($afterWheelDown['target'] ?? 0) > (int)($beforeWheel['target'] ?? 0)
+        && (int)($afterWheelDown['leftY'] ?? 0) > (int)($beforeWheel['leftY'] ?? 0)
+        && (int)($afterWheelDown['inputs'] ?? 0) > (int)($beforeWheel['inputs'] ?? 0),
+        json_encode([$beforeWheel, $afterWheelDown]));
+    pb_check('Mausrad über dem Spielfeld scrollt die Seite nicht',
+        $scrollBefore === $scrollAfter, $scrollBefore . ' → ' . $scrollAfter);
+    $cdp->call('Input.dispatchMouseEvent', [
+        'type' => 'mouseWheel', 'x' => $cx, 'y' => $cy, 'deltaX' => 0, 'deltaY' => -120,
+    ]);
+    usleep(350000);
+    $afterWheelUp = $cdp->evaluate('window.__pongE2E.state()');
+    pb_check('Mausrad nach oben bewegt den Schläger nach oben',
+        (int)($afterWheelUp['target'] ?? 0) < (int)($afterWheelDown['target'] ?? 0),
+        json_encode([$afterWheelDown, $afterWheelUp]));
+
+    // Mausrad bleibt nach dem Neuladen erhalten.
+    $cdp->navigate($baseUrl . '/games/pong/?e2e=1&difficulty=medium', '/games/pong/');
+    $reloadReady = chrome_test_wait(
+        $cdp,
+        '(function(){ return !!window.__pongE2E && !document.getElementById("pong-start").disabled && window.__pongE2E.state().phase === "idle"; })()',
+        15,
+        'Neuladen nach Steuerungswahl'
+    );
+    $wheelPersist = $cdp->evaluate(
+        '(function(){ var s = window.__pongE2E.state(); var input = document.querySelector(\'input[name="pong-control"][value="wheel"]\');'
+        . ' return { mode: s.controlMode, checked: !!(input && input.checked), hint: document.getElementById("pong-control-hint").textContent.trim() }; })()'
+    );
+    pb_check('Mausrad-Steuerung bleibt nach Neuladen erhalten',
+        $reloadReady && ($wheelPersist['mode'] ?? '') === 'wheel' && !empty($wheelPersist['checked'])
+        && str_contains((string)($wheelPersist['hint'] ?? ''), 'Mausrad'),
+        json_encode($wheelPersist));
+
+    // Mausbewegung: Schläger folgt dem Zeiger ohne Klicken; Wechsel zurück zur Tastatur mitten in der Runde.
+    pb_click_selector($cdp, '#pong-start');
+    chrome_test_wait($cdp, 'window.__pongE2E.state().phase === "running"', 15, 'Runde für Mausbewegung');
+    pb_click_selector($cdp, '.game-settings-btn');
+    usleep(150000);
+    $clickedMouse = pb_click_control_mode($cdp, 'mouse');
+    usleep(200000);
+    $mouseMode = $cdp->evaluate(
+        '(function(){ var s = window.__pongE2E.state(); var saved = null; try { saved = localStorage.getItem("nexus_pong_controls"); } catch (e) {}'
+        . ' return { mode: s.controlMode, saved: saved, hint: document.getElementById("pong-control-hint").textContent.trim() }; })()'
+    );
+    pb_check('Mausbewegung im Einstellungsmenü wird sofort aktiv',
+        $clickedMouse && ($mouseMode['mode'] ?? '') === 'mouse' && ($mouseMode['saved'] ?? '') === 'mouse'
+        && str_contains((string)($mouseMode['hint'] ?? ''), 'Mausbewegung'),
+        json_encode($mouseMode));
+    pb_click_selector($cdp, '.game-settings-btn');
+    usleep(150000);
+    // Canvas mittig in den Viewport holen, damit auch die untere Zeigerposition im Spielfeld liegt.
+    $cdp->evaluate('document.getElementById("pong-canvas").scrollIntoView({block:"center", inline:"center", behavior:"instant"})');
+    usleep(250000);
+
+    $canvasRect = $cdp->evaluate(
+        '(function(){ var r = document.getElementById("pong-canvas").getBoundingClientRect();'
+        . ' return { left: r.left, top: r.top, width: r.width, height: r.height }; })()'
+    );
+    $cx = (float)$canvasRect['left'] + (float)$canvasRect['width'] / 2;
+    $topY = (float)$canvasRect['top'] + (float)$canvasRect['height'] * 0.15;
+    $bottomY = (float)$canvasRect['top'] + (float)$canvasRect['height'] * 0.85;
+    $cdp->call('Input.dispatchMouseEvent', [
+        'type' => 'mouseMoved', 'x' => $cx, 'y' => $cy, 'button' => 'none', 'buttons' => 0,
+    ]);
+    usleep(200000);
+    $beforeHover = $cdp->evaluate('window.__pongE2E.state()');
+    $cdp->call('Input.dispatchMouseEvent', [
+        'type' => 'mouseMoved', 'x' => $cx, 'y' => $topY, 'button' => 'none', 'buttons' => 0,
+    ]);
+    usleep(350000);
+    $afterHoverTop = $cdp->evaluate('window.__pongE2E.state()');
+    $cdp->call('Input.dispatchMouseEvent', [
+        'type' => 'mouseMoved', 'x' => $cx, 'y' => $bottomY, 'button' => 'none', 'buttons' => 0,
+    ]);
+    usleep(350000);
+    $afterHoverBottom = $cdp->evaluate('window.__pongE2E.state()');
+    pb_check('Mausbewegung bewegt den Schläger ohne Klicken nach oben und unten',
+        (int)($afterHoverTop['leftY'] ?? 0) < (int)($beforeHover['leftY'] ?? 0)
+        && (int)($afterHoverBottom['leftY'] ?? 0) > (int)($afterHoverTop['leftY'] ?? 0)
+        && (int)($afterHoverBottom['inputs'] ?? 0) > (int)($beforeHover['inputs'] ?? 0),
+        json_encode([$beforeHover, $afterHoverTop, $afterHoverBottom]));
+
+    pb_click_selector($cdp, '.game-settings-btn');
+    usleep(150000);
+    $clickedKeyboard = pb_click_control_mode($cdp, 'keyboard');
+    usleep(200000);
+    $keyboardMode = $cdp->evaluate(
+        '(function(){ var s = window.__pongE2E.state(); var saved = null; try { saved = localStorage.getItem("nexus_pong_controls"); } catch (e) {}'
+        . ' return { mode: s.controlMode, saved: saved, hint: document.getElementById("pong-control-hint").textContent.trim() }; })()'
+    );
+    pb_check('Wechsel zurück zur Tastatur mitten in der Runde wird sofort aktiv',
+        $clickedKeyboard && ($keyboardMode['mode'] ?? '') === 'keyboard' && ($keyboardMode['saved'] ?? '') === 'keyboard'
+        && str_contains((string)($keyboardMode['hint'] ?? ''), 'Tastatur'),
+        json_encode($keyboardMode));
+    pb_click_selector($cdp, '.game-settings-btn');
+    usleep(150000);
+    $beforeNoWheel = $cdp->evaluate('window.__pongE2E.state()');
+    $cdp->call('Input.dispatchMouseEvent', [
+        'type' => 'mouseWheel', 'x' => $cx, 'y' => $cy, 'deltaX' => 0, 'deltaY' => 120,
+    ]);
+    usleep(250000);
+    $afterNoWheel = $cdp->evaluate('window.__pongE2E.state()');
+    pb_check('Tastaturmodus ignoriert das Mausrad',
+        (int)($afterNoWheel['target'] ?? -1) === (int)($beforeNoWheel['target'] ?? -2),
+        json_encode([$beforeNoWheel, $afterNoWheel]));
+    $beforeKeyAgain = $cdp->evaluate('window.__pongE2E.state()');
+    pb_key($cdp, 'ArrowDown', 'ArrowDown', 40, 'keyDown');
+    usleep(300000);
+    pb_key($cdp, 'ArrowDown', 'ArrowDown', 40, 'keyUp');
+    usleep(100000);
+    $afterKeyAgain = $cdp->evaluate('window.__pongE2E.state()');
+    pb_check('Tastatur bewegt den Schläger nach dem Zurückwechseln wieder',
+        (int)($afterKeyAgain['leftY'] ?? 0) > (int)($beforeKeyAgain['leftY'] ?? 0),
+        json_encode([$beforeKeyAgain, $afterKeyAgain]));
 
     echo "\nDesktop: Daily-Banner und Daily-Runde\n";
     $cdp->navigate($baseUrl . '/games/pong/?e2e=1&daily=1', '/games/pong/');
@@ -650,6 +1149,9 @@ try {
         && $dailySeed === (int)($challenge['seed'] ?? -1)
         && $dailyDifficulty === (string)($challenge['difficulty'] ?? ''),
         json_encode([$dailyState, $challenge]));
+    pb_check('Daily ist ein festes Match bis 7 ohne Runde-beenden-Knopf',
+        ($dailyState['endAtTarget'] ?? false) === true && !empty($dailyState['finishHidden']),
+        json_encode($dailyState));
     $dailyReplayDuration = pb_backdate_session($dailyToken, $dailySeed, $dailyDifficulty, true);
     pb_check('Daily-Session für die Wertung zurückdatiert', $dailyReplayDuration > 0, (string)$dailyReplayDuration);
     sleep(4);
@@ -675,7 +1177,7 @@ try {
         && ($dailyDetail['outcome'] ?? '') === 'win' && !empty($dailyDetail['daily']),
         json_encode([$dailyAttempt, $dailyDetail]));
 
-    echo "\nDesktop: Boss-Ergebnis\n";
+    echo "\nDesktop: Boss-Ergebnis (20:0, Meister 100:0, Niederlage)\n";
     dbq(
         'INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at)
          SELECT ?, CONCAT("boss:", id), "boss", 0, NOW() FROM games WHERE game_key = "pong"',
@@ -685,12 +1187,19 @@ try {
     $bossReady = chrome_test_wait(
         $cdp,
         '(function(){ var s = window.__pongE2E && window.__pongE2E.state();'
+        . ' var goal = document.getElementById("pong-boss-goal");'
         . ' return !!s && s.difficulty === "boss" && !s.modeBotHidden && !s.startDisabled'
-        . ' && !!document.querySelector("#pong-diff button[data-diff=\\"boss\\"]"); })()',
+        . ' && s.bossTarget === 20 && s.bossEliteRequired === 100'
+        . ' && !!goal && !goal.hidden && /20/.test(goal.textContent) && /100/.test(goal.textContent)'
+        . ' && !!document.querySelector("#pong-diff button[data-diff=boss]"); })()',
         15,
         'Boss-Menü'
     );
-    pb_check('Boss-Stufe ist nach Freischaltung wählbar', $bossReady);
+    $bossGoalText = trim((string)$cdp->evaluate('document.getElementById("pong-boss-goal").textContent.replace(/\\s+/g, " ")'));
+    pb_check('Boss-Stufe ist wählbar und nennt 20:0 sowie Meister 100 mit max. 10 Gegentoren',
+        $bossReady && str_contains($bossGoalText, '20 Punkte ohne Gegentor')
+        && str_contains($bossGoalText, '100 Punkte mit höchstens 10 Gegentoren'),
+        $bossGoalText);
     pb_click_selector($cdp, '#pong-start');
     $bossRunning = chrome_test_wait(
         $cdp,
@@ -705,26 +1214,80 @@ try {
     pb_backdate_session($bossToken, $bossSeed, 'boss', false, 'win');
     sleep(4);
     $bossFinish = $cdp->evaluate('window.__pongE2E.autopilotFinish("win")');
-    pb_check('Boss-Sieg wird über den Testhook beendet', $bossFinish === true);
+    pb_check('Boss-Sieg 20:0 wird über den Testhook beendet', $bossFinish === true);
     $bossHubReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 20, 'Boss-Ergebnis');
     pb_check('Boss-Ergebnis-Hub wird angezeigt', $bossHubReady);
     $bossHub = pb_hub($cdp);
-    pb_check('Boss-Sieg zeigt Boss-Meister, Meister ohne Gegentor Ja und +140 Punkte',
-        ($bossHub['title'] ?? '') === 'Boss-Meister'
+    pb_check('Boss 20:0 zeigt „Boss bezwungen“ (noch nicht Meister) und +140 Punkte',
+        ($bossHub['title'] ?? '') === 'Boss bezwungen'
         && str_contains((string)($bossHub['reward'] ?? ''), '+140 Punkte')
-        && ($bossHub['stats']['Meister ohne Gegentor'] ?? '') === 'Ja'
-        && ($bossHub['stats']['Boss-Ziel'] ?? '') === '11'
-        && ($bossHub['stats']['Du'] ?? '') === '11' && ($bossHub['stats']['KI'] ?? '') === '0',
+        && ($bossHub['stats']['Meister erreicht'] ?? '') === '–'
+        && ($bossHub['stats']['Boss-Ziel'] ?? '') === '20'
+        && ($bossHub['stats']['Meister-Ziel'] ?? '') === '100'
+        && ($bossHub['stats']['Du'] ?? '') === '20' && ($bossHub['stats']['KI'] ?? '') === '0',
         json_encode($bossHub));
     $bossRow = db_row(
-        'SELECT score_value, aux_value, won FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+        'SELECT score_value, aux_value, won, detail FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
         [$userId, $pongGameId]
     );
-    pb_check('Boss-Sieg speichert 140 Punkte und Flag 2',
-        (int)($bossRow['score_value'] ?? 0) === 140 && ((int)($bossRow['aux_value'] ?? 0) & 2) === 2
-        && (int)($bossRow['won'] ?? 0) === 1,
-        json_encode($bossRow));
+    $bossRowDetail = json_decode((string)($bossRow['detail'] ?? ''), true) ?: [];
+    $bossEliteAch = (int)db_val(
+        'SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id WHERE ua.user_id = ? AND a.ach_key = "boss_pong_elite"',
+        [$userId]
+    );
+    pb_check('Boss 20:0 speichert 20 eigene Punkte, Boss-Sieg ohne Meister-Flag',
+        (int)($bossRow['score_value'] ?? 0) === 20 && ((int)($bossRow['aux_value'] ?? 0) & 2) === 0
+        && ((int)($bossRow['aux_value'] ?? 0) & 1) === 1 && (int)($bossRow['won'] ?? 0) === 1
+        && ($bossRowDetail['win_achieved'] ?? false) === true && ($bossRowDetail['elite_achieved'] ?? true) === false
+        && $bossEliteAch === 0,
+        json_encode([$bossRow, $bossRowDetail, 'elite_ach' => $bossEliteAch]));
 
+    // Boss-Meister: 100:0.
+    pb_click_hub_action($cdp, 'Neue Runde');
+    $masterRunning = chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && s.difficulty === "boss" && !s.resultOpen && s.startDisabled ? s : null; })()',
+        15,
+        'Boss-Meister starten'
+    );
+    pb_check('Neue Runde startet direkt wieder den Boss', $masterRunning);
+    $masterState = $cdp->evaluate('window.__pongE2E.state()');
+    $masterToken = (string)($masterState['token'] ?? '');
+    $masterSeed = (int)($masterState['seed'] ?? 0);
+    $masterBackdated = pb_backdate_session($masterToken, $masterSeed, 'boss', false, 'win', ['stop_points' => 100]);
+    pb_check('Meister-Session für 100 Punkte ausreichend zurückdatiert', $masterBackdated > 0, (string)$masterBackdated);
+    sleep(4);
+    $masterFinish = $cdp->evaluate('window.__pongE2E.autopilotFinish("win", { stop_points: 100 })');
+    pb_check('Boss-Meister 100:0 wird über den Testhook beendet', $masterFinish === true);
+    $masterHubReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 30, 'Boss-Meister-Ergebnis');
+    pb_check('Boss-Meister-Ergebnis-Hub wird angezeigt', $masterHubReady);
+    $masterHub = pb_hub($cdp);
+    pb_check('Boss 100:0 zeigt Boss-Meister, Meister erreicht Ja und +140 Punkte',
+        ($masterHub['title'] ?? '') === 'Boss-Meister'
+        && str_contains((string)($masterHub['reward'] ?? ''), '+140 Punkte')
+        && ($masterHub['stats']['Meister erreicht'] ?? '') === 'Ja'
+        && ($masterHub['stats']['Boss-Ziel'] ?? '') === '20'
+        && ($masterHub['stats']['Meister-Ziel'] ?? '') === '100'
+        && ($masterHub['stats']['Du'] ?? '') === '100' && ($masterHub['stats']['KI'] ?? '') === '0',
+        json_encode($masterHub));
+    $masterRow = db_row(
+        'SELECT score_value, aux_value, won, detail FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+        [$userId, $pongGameId]
+    );
+    $masterRowDetail = json_decode((string)($masterRow['detail'] ?? ''), true) ?: [];
+    $eliteAchAfter = (int)db_val(
+        'SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id WHERE ua.user_id = ? AND a.ach_key = "boss_pong_elite"',
+        [$userId]
+    );
+    $titleOwned = (int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key = "title_pong_boss"', [$userId]);
+    pb_check('Boss 100:0 speichert 100 Punkte, Meister-Flag, Erfolg und Titel',
+        (int)($masterRow['score_value'] ?? 0) === 100 && ((int)($masterRow['aux_value'] ?? 0) & 2) === 2
+        && (int)($masterRow['won'] ?? 0) === 1
+        && ($masterRowDetail['win_achieved'] ?? false) === true && ($masterRowDetail['elite_achieved'] ?? false) === true
+        && $eliteAchAfter === 1 && $titleOwned === 1,
+        json_encode([$masterRow, $masterRowDetail, 'elite_ach' => $eliteAchAfter, 'title' => $titleOwned]));
+
+    // Boss-Niederlage.
     pb_click_hub_action($cdp, 'Neue Runde');
     $bossLossRunning = chrome_test_wait(
         $cdp,
@@ -743,19 +1306,22 @@ try {
     $bossLossHubReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 20, 'Boss-Niederlage');
     pb_check('Boss-Niederlage zeigt Ergebnis-Hub', $bossLossHubReady);
     $bossLossHub = pb_hub($cdp);
-    pb_check('Boss-Niederlage zeigt Meister ohne Gegentor – und +10 Punkte',
+    pb_check('Boss-Niederlage zeigt „Boss-Runde beendet“, Meister – und +10 Punkte',
         ($bossLossHub['title'] ?? '') === 'Boss-Runde beendet'
         && str_contains((string)($bossLossHub['reward'] ?? ''), '+10 Punkte')
-        && ($bossLossHub['stats']['Meister ohne Gegentor'] ?? '') === '–',
+        && ($bossLossHub['stats']['Meister erreicht'] ?? '') === '–'
+        && ($bossLossHub['stats']['Boss-Ziel'] ?? '') === '20',
         json_encode($bossLossHub));
     $bossLossRow = db_row(
-        'SELECT score_value, aux_value, won FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+        'SELECT score_value, aux_value, won, detail FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
         [$userId, $pongGameId]
     );
-    pb_check('Boss-Niederlage speichert 10 Punkte ohne Flag 2',
-        (int)($bossLossRow['score_value'] ?? 0) === 10 && ((int)($bossLossRow['aux_value'] ?? 0) & 2) === 0
-        && (int)($bossLossRow['won'] ?? 0) === 0,
-        json_encode($bossLossRow));
+    $bossLossDetail = json_decode((string)($bossLossRow['detail'] ?? ''), true) ?: [];
+    pb_check('Boss-Niederlage speichert eigene Punkte, 10 Punkte und kein Flag 2',
+        ((int)($bossLossRow['aux_value'] ?? 0) & 2) === 0 && (int)($bossLossRow['won'] ?? 1) === 0
+        && (int)($bossLossRow['score_value'] ?? -1) === (int)($bossLossDetail['score_left'] ?? -2)
+        && (int)($bossLossDetail['score_left'] ?? 99) < 20 && (int)($bossLossDetail['score_right'] ?? 0) === 20,
+        json_encode([$bossLossRow, $bossLossDetail]));
 
     $clickedEnd = pb_click_hub_action($cdp, 'Beenden');
     pb_check('Beenden-Knopf im Ergebnis-Hub ist bedienbar', $clickedEnd);
@@ -783,6 +1349,19 @@ try {
     );
     pb_check('Gast-Banner wird angezeigt', is_string($guestBanner) && str_contains($guestBanner, 'Gastmodus'), (string)$guestBanner);
     pb_check('Gast-Bestwert ist 0', trim((string)$cdp->evaluate('document.getElementById("pong-best").textContent')) === '0');
+    pb_click_selector($cdp, '.game-settings-btn');
+    usleep(150000);
+    $guestWheelClicked = pb_click_control_mode($cdp, 'wheel');
+    usleep(200000);
+    $guestControl = $cdp->evaluate(
+        '(function(){ var s = window.__pongE2E.state(); var saved = null; try { saved = localStorage.getItem("nexus_pong_controls"); } catch (e) {}'
+        . ' return { mode: s.controlMode, saved: saved }; })()'
+    );
+    pb_check('Gast kann die Steuerung im Einstellungsmenü wechseln (localStorage)',
+        $guestWheelClicked && ($guestControl['mode'] ?? '') === 'wheel' && ($guestControl['saved'] ?? '') === 'wheel',
+        json_encode($guestControl));
+    pb_click_selector($cdp, '.game-settings-btn');
+    usleep(150000);
     pb_click_selector($cdp, '#pong-start');
     $guestRunning = chrome_test_wait(
         $cdp,
@@ -879,10 +1458,12 @@ try {
     usleep(300000);
     $afterTouchBottom = $cdp->evaluate('window.__pongE2E.state()');
     $cdp->call('Input.dispatchTouchEvent', ['type' => 'touchEnd', 'touchPoints' => []]);
-    pb_check('Touch-Ziehen bewegt den Schläger auf dem Handy',
-        (int)($afterTouchTop['leftY'] ?? 0) < (int)($beforeTouch['leftY'] ?? 0)
+    $mobileControlMode = (string)($cdp->evaluate('window.__pongE2E.state().controlMode') ?? '');
+    pb_check('Touch-Ziehen bewegt den Schläger auf dem Handy (auch im gespeicherten Mausrad-Modus)',
+        $mobileControlMode === 'wheel'
+        && (int)($afterTouchTop['leftY'] ?? 0) < (int)($beforeTouch['leftY'] ?? 0)
         && (int)($afterTouchBottom['leftY'] ?? 0) > (int)($afterTouchTop['leftY'] ?? 0),
-        json_encode([$beforeTouch, $afterTouchTop, $afterTouchBottom]));
+        json_encode([$mobileControlMode, $beforeTouch, $afterTouchTop, $afterTouchBottom]));
     $mobileAfter = pb_layout($cdp);
     pb_check('Mobile Seite bleibt während der Runde ohne horizontalen Überlauf',
         (int)($mobileAfter['scrollWidth'] ?? 9999) <= 391, json_encode($mobileAfter));

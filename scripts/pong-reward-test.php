@@ -152,8 +152,11 @@ final class PongRewardClient
     }
 }
 
-/** Startet eine Runde, spielt sie mit dem Autopiloten und reicht sie ein. */
-function pr_play(PongRewardClient $client, string $difficulty, bool $daily = false, string $strategy = 'win'): array
+/**
+ * Startet eine Runde, spielt sie mit dem Autopiloten und reicht sie ein.
+ * Optionen: stop_points, concede (siehe pong_autopilot_run).
+ */
+function pr_play(PongRewardClient $client, string $difficulty, bool $daily = false, string $strategy = 'win', array $autoOptions = []): array
 {
     $start = $client->api('/api/pong-start.php', [
         'difficulty' => $difficulty,
@@ -165,8 +168,11 @@ function pr_play(PongRewardClient $client, string $difficulty, bool $daily = fal
 
     $seed = (int)$start['seed'];
     $runDifficulty = (string)($start['difficulty'] ?? $difficulty);
-    $inputs = pong_autopilot_inputs($seed, $runDifficulty, $strategy);
-    $replay = pong_replay($seed, $inputs, $runDifficulty);
+    if ($daily) $autoOptions['end_at_target'] = true;
+    $auto = pong_autopilot_run($seed, $runDifficulty, $strategy, $autoOptions);
+    $inputs = $auto['inputs'];
+    $endTick = (int)$auto['end_tick'];
+    $replay = pong_replay($seed, $inputs, $runDifficulty, 'ai', [], $endTick, $daily);
     if (empty($replay['ok'])) {
         return ['start' => $start, 'error' => 'Autopilot-Replay fehlgeschlagen: ' . (string)($replay['error'] ?? '')];
     }
@@ -187,10 +193,10 @@ function pr_play(PongRewardClient $client, string $difficulty, bool $daily = fal
 
     $submit = $client->api('/api/submit-score.php', [
         'token' => (string)$start['token'],
-        'result' => ['inputs' => $inputs],
+        'result' => ['inputs' => $inputs, 'end_tick' => $endTick],
     ]);
 
-    return ['start' => $start, 'inputs' => $inputs, 'replay' => $replay, 'submit' => $submit];
+    return ['start' => $start, 'inputs' => $inputs, 'end_tick' => $endTick, 'replay' => $replay, 'submit' => $submit];
 }
 
 /** Punkte der in einer Antwort freigeschalteten Erfolge. */
@@ -230,10 +236,18 @@ try {
 
     echo "Migration und Katalog\n";
     $migration = 'migrate-store_101-pong.sql';
-    pr_check('Pong-Migration ist vorhanden', is_file(APP_ROOT . '/database/' . $migration));
+    $endlessMigration = 'migrate-store_102-pong-endless.sql';
+    pr_check('Pong-Migrationen sind vorhanden',
+        is_file(APP_ROOT . '/database/' . $migration) && is_file(APP_ROOT . '/database/' . $endlessMigration));
     $run1 = migration_run_file($migration);
     $run2 = migration_run_file($migration);
-    pr_check('Migration läuft zweimal ohne Fehler', $run1 > 0 && $run2 > 0, $run1 . '/' . $run2);
+    $run3 = migration_run_file($endlessMigration);
+    $run4 = migration_run_file($endlessMigration);
+    pr_check('Migrationen laufen zweimal ohne Fehler',
+        $run1 > 0 && $run2 > 0 && $run3 > 0 && $run4 > 0, $run1 . '/' . $run2 . '/' . $run3 . '/' . $run4);
+    pr_check('Endlos-Migration setzt die Meister-Beschreibung idempotent',
+        (string)db_val('SELECT description FROM achievements WHERE ach_key = "boss_pong_elite"')
+        === 'Erreiche 100 Punkte im Boss-Modus mit höchstens 10 Gegentoren.');
 
     $game = db_row('SELECT * FROM games WHERE game_key = "pong"');
     pr_check('Pong ist als 18. Arcade-Spiel registriert',
@@ -357,10 +371,23 @@ try {
         str_contains($page, 'data-diff="easy"') && str_contains($page, 'data-diff="medium"')
         && str_contains($page, 'data-diff="hard"') && str_contains($page, 'shop.php?tab=boss')
         && !str_contains($page, 'data-diff="boss"')
-        && str_contains($page, 'data-boss-target="11"') && str_contains($page, 'data-boss-elite="1"'));
-    pr_check('Daily-Banner und Ergebnis-Mount sind vorbereitet',
+        && str_contains($page, 'data-boss-target="20"') && str_contains($page, 'data-boss-max-against="0"')
+        && str_contains($page, 'data-boss-elite="100"') && str_contains($page, 'data-boss-elite-max-against="10"'));
+    pr_check('Daily-Banner, Rundenende, Pause-Countdown und Ergebnis-Mount sind vorbereitet',
         str_contains($page, 'id="pong-daily-banner"') && str_contains($page, 'id="pong-stage"')
-        && str_contains($page, 'id="pong-pause-overlay"') && str_contains($page, 'id="pong-full"'));
+        && str_contains($page, 'id="pong-pause-overlay"') && str_contains($page, 'id="pong-pause-countdown"')
+        && str_contains($page, 'id="pong-finish"') && str_contains($page, 'id="pong-full"')
+        && str_contains($page, 'Runde beenden'));
+    pr_check('Steuerungs-Radios stehen im Einstellungs-Popover',
+        str_contains($page, 'data-game-settings') && str_contains($page, 'name="pong-control" value="keyboard" checked')
+        && str_contains($page, 'name="pong-control" value="wheel"')
+        && str_contains($page, 'name="pong-control" value="mouse"')
+        && str_contains($page, '<strong>Tastatur</strong>') && str_contains($page, '<strong>Mausrad</strong>')
+        && str_contains($page, '<strong>Mausbewegung</strong>'));
+    pr_check('Seitentexte erklären Endlosmodus und neue Boss-Ziele',
+        str_contains($page, '20 Punkte ohne Gegentor') && str_contains($page, '100 Punkte mit höchstens 10 Gegentoren')
+        && str_contains($page, 'Runde beenden') && str_contains($page, '60 Sekunden Pause')
+        && !str_contains($page, 'Boss-Ziel: <strong>11</strong>'));
 
     $start = $client->api('/api/pong-start.php', ['difficulty' => 'medium']);
     $token = (string)($start['token'] ?? '');
@@ -369,6 +396,9 @@ try {
         && is_int($start['seed'] ?? null) && ($start['difficulty'] ?? '') === 'medium'
         && ($start['daily'] ?? true) === false
         && (int)($start['config']['target_goals'] ?? 0) === 7
+        && ($start['config']['end_at_target'] ?? true) === false
+        && (int)($start['config']['max_ticks'] ?? 0) === 864000
+        && (int)($start['config']['max_inputs'] ?? 0) === 300000
         && (int)($start['config']['tick_rate'] ?? 0) === 120,
         json_encode($start));
     $session = db_row('SELECT state_json, difficulty FROM game_sessions WHERE token = ?', [$token]);
@@ -384,13 +414,14 @@ try {
     $normal = pr_play($client, 'medium');
     $normalSubmit = (array)($normal['submit'] ?? []);
     $normalReplay = (array)($normal['replay'] ?? []);
-    pr_check('Normale Runde wird gewertet',
+    pr_check('Normale Runde wird gewertet (7:0, 45 Punkte, Bestwert = eigene Punkte)',
         !empty($normalSubmit['ok']) && ($normalSubmit['won'] ?? false) === true
         && (int)($normalSubmit['points'] ?? 0) === 45 && (int)($normalSubmit['xp'] ?? 0) === 45
-        && (int)($normalSubmit['score_value'] ?? 0) === 45,
+        && (int)($normalSubmit['score_value'] ?? 0) === 7
+        && (int)($normalSubmit['flags'] ?? 0) === 0,
         json_encode($normalSubmit));
     pr_check('Bestwerte werden je Stufe zurückgegeben',
-        (int)($normalSubmit['bests']['medium'] ?? -1) === 45
+        (int)($normalSubmit['bests']['medium'] ?? -1) === 7
         && (int)($normalSubmit['bests']['easy'] ?? -1) === 0,
         json_encode($normalSubmit['bests'] ?? null));
     $normalKeys = array_column((array)($normalSubmit['achievements'] ?? []), 'key');
@@ -403,12 +434,16 @@ try {
         [$userId, $gameId]
     );
     $detail = json_decode((string)($scoreRow['detail'] ?? ''), true) ?: [];
-    pr_check('Spieleintrag speichert Ergebnis, Dauer und Serverprüfung',
-        (string)($scoreRow['difficulty'] ?? '') === 'medium' && (int)($scoreRow['score_value'] ?? 0) === 45
+    pr_check('Spieleintrag speichert Ergebnis, end_tick, Dauer und Serverprüfung',
+        (string)($scoreRow['difficulty'] ?? '') === 'medium' && (int)($scoreRow['score_value'] ?? 0) === 7
         && (int)($scoreRow['won'] ?? 0) === 1 && (int)($scoreRow['points_earned'] ?? 0) === 45
         && (int)($scoreRow['xp_earned'] ?? 0) === 45
         && ($detail['outcome'] ?? '') === 'win' && (int)($detail['score_left'] ?? 0) === 7
+        && (int)($detail['score_right'] ?? -1) === 0
         && (int)($detail['duration'] ?? 0) === (int)($normalReplay['duration'] ?? -1)
+        && (int)($detail['end_tick'] ?? 0) === (int)($normalReplay['ticks'] ?? -1)
+        && (int)($detail['end_tick'] ?? 0) === (int)($normal['end_tick'] ?? -1)
+        && ($detail['win_achieved'] ?? false) === true && ($detail['elite_achieved'] ?? true) === false
         && ($detail['verified'] ?? '') === 'server' && ($detail['mode'] ?? '') === 'ai',
         json_encode([$scoreRow, $detail]));
     $stats = db_row('SELECT total_points, total_xp FROM user_stats WHERE user_id = ?', [$userId]);
@@ -418,7 +453,7 @@ try {
         json_encode([$stats, 'expected' => $expectedStats]));
     $repeat = $client->api('/api/submit-score.php', [
         'token' => (string)$normal['start']['token'],
-        'result' => ['inputs' => $normal['inputs']],
+        'result' => ['inputs' => $normal['inputs'], 'end_tick' => (int)$normal['end_tick']],
     ]);
     $statsAfter = db_row('SELECT total_points, total_xp FROM user_stats WHERE user_id = ?', [$userId]);
     $scoreCount = (int)db_val('SELECT COUNT(*) FROM game_scores WHERE user_id = ?', [$userId]);
@@ -431,38 +466,68 @@ try {
     $badStart = $client->api('/api/pong-start.php', ['difficulty' => 'medium']);
     $badSubmit = $client->api('/api/submit-score.php', [
         'token' => (string)$badStart['token'],
-        'result' => ['inputs' => [['tick' => 0, 'y' => 999999]]],
+        'result' => ['inputs' => [['tick' => 0, 'y' => 999999]], 'end_tick' => 120],
     ]);
     pr_check('Ungültige Eingaben werden mit 422 abgelehnt',
         ($badSubmit['ok'] ?? true) === false && (int)($badSubmit['__status'] ?? 0) === 422,
         json_encode($badSubmit));
 
+    // Fehlendes Rundenende
+    $noEndStart = $client->api('/api/pong-start.php', ['difficulty' => 'medium']);
+    $noEndRun = pong_autopilot_run((int)$noEndStart['seed'], 'medium', 'win');
+    dbq('UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL 120 SECOND) WHERE token = ?', [(string)$noEndStart['token']]);
+    $noEndSubmit = $client->api('/api/submit-score.php', [
+        'token' => (string)$noEndStart['token'],
+        'result' => ['inputs' => $noEndRun['inputs']],
+    ]);
+    pr_check('Fehlendes end_tick wird mit 422 abgelehnt',
+        ($noEndSubmit['ok'] ?? true) === false && (int)($noEndSubmit['__status'] ?? 0) === 422
+        && str_contains((string)($noEndSubmit['error'] ?? ''), 'Rundenende'),
+        json_encode($noEndSubmit));
+
     // Zu kurze Runde
     $shortStart = $client->api('/api/pong-start.php', ['difficulty' => 'medium']);
-    $shortInputs = pong_autopilot_inputs((int)$shortStart['seed'], 'medium', 'win');
+    $shortRun = pong_autopilot_run((int)$shortStart['seed'], 'medium', 'win');
     $shortSubmit = $client->api('/api/submit-score.php', [
         'token' => (string)$shortStart['token'],
-        'result' => ['inputs' => $shortInputs],
+        'result' => ['inputs' => $shortRun['inputs'], 'end_tick' => $shortRun['end_tick']],
     ]);
     pr_check('Zu kurze Runde wird mit 422 abgelehnt',
         ($shortSubmit['ok'] ?? true) === false && (int)($shortSubmit['__status'] ?? 0) === 422
         && str_contains((string)($shortSubmit['error'] ?? ''), 'zu schnell'),
         json_encode($shortSubmit));
 
-    // Manipulierte Eingaben: gültige Gewinn-Eingaben, aber ein Eintrag nach Matchende
+    // Manipulierte Eingaben: gültige Gewinn-Eingaben, aber ein Eintrag am Rundenende
     $manipStart = $client->api('/api/pong-start.php', ['difficulty' => 'medium']);
     $manipSeed = (int)$manipStart['seed'];
-    $manipInputs = pong_autopilot_inputs($manipSeed, 'medium', 'win');
-    $manipReplay = pong_replay($manipSeed, $manipInputs, 'medium');
+    $manipRun = pong_autopilot_run($manipSeed, 'medium', 'win');
+    $manipInputs = $manipRun['inputs'];
+    $manipReplay = pong_replay($manipSeed, $manipInputs, 'medium', 'ai', [], (int)$manipRun['end_tick']);
     $manipInputs[] = ['tick' => (int)$manipReplay['ticks'], 'y' => 270000];
     dbq('UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL 120 SECOND) WHERE token = ?', [(string)$manipStart['token']]);
     $manipSubmit = $client->api('/api/submit-score.php', [
         'token' => (string)$manipStart['token'],
-        'result' => ['inputs' => $manipInputs],
+        'result' => ['inputs' => $manipInputs, 'end_tick' => (int)$manipRun['end_tick']],
     ]);
-    pr_check('Manipulierte Eingaben nach Matchende werden mit 422 abgelehnt',
-        ($manipSubmit['ok'] ?? true) === false && (int)($manipSubmit['__status'] ?? 0) === 422,
+    pr_check('Eingaben ab end_tick werden mit 422 abgelehnt',
+        ($manipSubmit['ok'] ?? true) === false && (int)($manipSubmit['__status'] ?? 0) === 422
+        && str_contains((string)($manipSubmit['error'] ?? ''), 'Rundenende'),
         json_encode($manipSubmit));
+
+    // Manipulierte Dauer: end_tick liegt vor den Eingaben
+    $earlyStart = $client->api('/api/pong-start.php', ['difficulty' => 'medium']);
+    $earlyRun = pong_autopilot_run((int)$earlyStart['seed'], 'medium', 'win');
+    $firstGoalTick = (int)$earlyRun['end_tick'];
+    $earlyEnd = max(1, (int)($earlyRun['inputs'][count($earlyRun['inputs']) - 1]['tick'] ?? 1));
+    dbq('UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL 120 SECOND) WHERE token = ?', [(string)$earlyStart['token']]);
+    $earlySubmit = $client->api('/api/submit-score.php', [
+        'token' => (string)$earlyStart['token'],
+        'result' => ['inputs' => $earlyRun['inputs'], 'end_tick' => $earlyEnd],
+    ]);
+    pr_check('end_tick vor der letzten Eingabe wird mit 422 abgelehnt',
+        ($earlySubmit['ok'] ?? true) === false && (int)($earlySubmit['__status'] ?? 0) === 422
+        && str_contains((string)($earlySubmit['error'] ?? ''), 'Rundenende'),
+        json_encode([$earlySubmit, $earlyEnd, $firstGoalTick]));
 
     // 409: Session ohne serverseitigen Seed
     $noSeedToken = bin2hex(random_bytes(32));
@@ -473,13 +538,34 @@ try {
     );
     $noSeedSubmit = $client->api('/api/submit-score.php', [
         'token' => $noSeedToken,
-        'result' => ['inputs' => []],
+        'result' => ['inputs' => [], 'end_tick' => 60],
     ]);
     pr_check('Session ohne Seed wird mit 409 abgelehnt',
         ($noSeedSubmit['ok'] ?? true) === false && (int)($noSeedSubmit['__status'] ?? 0) === 409,
         json_encode($noSeedSubmit));
     $scoreCountAfterBad = (int)db_val('SELECT COUNT(*) FROM game_scores WHERE user_id = ?', [$userId]);
     pr_check('Abgelehnte Runden erzeugen keine Spieleinträge', $scoreCountAfterBad === 1, (string)$scoreCountAfterBad);
+
+    // Endlos: Die Runde läuft nach der Siegmarke weiter und wird mit 9:0 gewertet.
+    $longRun = pr_play($client, 'medium', false, 'win', ['stop_points' => 9]);
+    $longSubmit = (array)($longRun['submit'] ?? []);
+    $longReplay = (array)($longRun['replay'] ?? []);
+    pr_check('Endlosrunde mit 9:0 bleibt Sieg und erhöht den Bestwert auf 9',
+        !empty($longSubmit['ok']) && ($longSubmit['won'] ?? false) === true
+        && (int)($longSubmit['points'] ?? 0) === 45 && (int)($longSubmit['score_value'] ?? 0) === 9
+        && (int)($longSubmit['bests']['medium'] ?? -1) === 9
+        && (int)($longReplay['score_left'] ?? 0) === 9 && (int)($longReplay['score_right'] ?? -1) === 0
+        && !empty($longReplay['win_achieved']) && (int)($longReplay['end_tick'] ?? 0) === (int)($longRun['end_tick'] ?? -1),
+        json_encode([$longSubmit, $longReplay]));
+    $longRow = db_row(
+        'SELECT score_value, detail FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+        [$userId, $gameId]
+    );
+    $longDetail = json_decode((string)($longRow['detail'] ?? ''), true) ?: [];
+    pr_check('Endlos-Eintrag speichert 9 eigene Punkte und end_tick',
+        (int)($longRow['score_value'] ?? 0) === 9
+        && (int)($longDetail['score_left'] ?? 0) === 9 && (int)($longDetail['end_tick'] ?? 0) === (int)($longRun['end_tick'] ?? -1),
+        json_encode([$longRow, $longDetail]));
 
     // Tageslimit mit eigenem Konto
     $capUser = pr_user('pong_cap');
@@ -508,7 +594,7 @@ try {
         json_encode([$capStats, 'expected' => $capExpected, 'pong_deltas' => $capPongDeltas]));
     $capRepeat = $capClient->api('/api/submit-score.php', [
         'token' => (string)$capRun['start']['token'],
-        'result' => ['inputs' => $capRun['inputs']],
+        'result' => ['inputs' => $capRun['inputs'], 'end_tick' => (int)($capRun['end_tick'] ?? 0)],
     ]);
     $capStatsAfter = db_row('SELECT total_points, total_xp FROM user_stats WHERE user_id = ?', [$capUser]);
     pr_check('Wiederholung am Tageslimit wird mit 409 abgelehnt und ändert nichts',
@@ -549,17 +635,24 @@ try {
     $bossStart = (array)($bossRun['start'] ?? []);
     $bossSubmit = (array)($bossRun['submit'] ?? []);
     $bossReplay = (array)($bossRun['replay'] ?? []);
-    pr_check('Boss-Start liefert Boss-Konfiguration (Ziel 11, Meister ohne Gegentor)',
+    pr_check('Boss-Start liefert Boss-Konfiguration (20 ohne Gegentor, Meister 100 mit max. 10 Gegentoren)',
         !empty($bossStart['ok']) && ($bossStart['difficulty'] ?? '') === 'boss'
-        && (int)($bossStart['config']['boss_target'] ?? 0) === 11
-        && (int)($bossStart['config']['boss_elite'] ?? 0) === 1
-        && (int)($bossStart['config']['target_goals'] ?? 0) === 11,
+        && (int)($bossStart['config']['boss_target'] ?? 0) === 20
+        && (int)($bossStart['config']['boss_max_against'] ?? -1) === 0
+        && (int)($bossStart['config']['boss_elite'] ?? 0) === 100
+        && (int)($bossStart['config']['boss_elite_max_against'] ?? 0) === 10
+        && (int)($bossStart['config']['target_goals'] ?? 0) === 20
+        && ($bossStart['config']['end_at_target'] ?? true) === false,
         json_encode($bossStart));
-    pr_check('Boss-Autopilot gewinnt 11:0 und wird mit 140 Punkten gewertet',
+    pr_check('Boss-Autopilot gewinnt 20:0 und wird mit 140 Punkten gewertet (noch ohne Meister-Flag)',
         !empty($bossSubmit['ok']) && ($bossSubmit['won'] ?? false) === true
         && (int)($bossSubmit['points'] ?? 0) === 140 && (int)($bossSubmit['xp'] ?? 0) === 140
-        && (int)($bossReplay['score_left'] ?? 0) === 11 && (int)($bossReplay['score_right'] ?? -1) === 0
-        && (int)($bossReplay['flags'] ?? 0) === 3,
+        && (int)($bossSubmit['score_value'] ?? 0) === 20
+        && (int)($bossSubmit['bests']['boss'] ?? -1) === 20
+        && (int)($bossReplay['score_left'] ?? 0) === 20 && (int)($bossReplay['score_right'] ?? -1) === 0
+        && !empty($bossReplay['win_achieved']) && empty($bossReplay['elite_achieved'])
+        && (((int)($bossReplay['flags'] ?? 0)) & 2) === 0
+        && (((int)($bossReplay['flags'] ?? 0)) & 1) === 1,
         json_encode($bossSubmit));
     $bossRow = db_row(
         'SELECT difficulty, score_value, won, aux_value, detail FROM game_scores
@@ -567,11 +660,17 @@ try {
         [$userId, $gameId]
     );
     $bossDetail = json_decode((string)($bossRow['detail'] ?? ''), true) ?: [];
-    pr_check('Boss-Eintrag speichert Stufe, Flags und Boss-Detail',
-        (string)($bossRow['difficulty'] ?? '') === 'boss' && (int)($bossRow['score_value'] ?? 0) === 140
-        && (int)($bossRow['won'] ?? 0) === 1 && (int)($bossRow['aux_value'] ?? 0) === 3
-        && !empty($bossDetail['boss']) && (int)($bossDetail['boss_target'] ?? 0) === 11
-        && (int)($bossDetail['flags'] ?? 0) === 3,
+    pr_check('Boss-Eintrag speichert Stufe, eigene Punkte, Flags und Boss-Detail',
+        (string)($bossRow['difficulty'] ?? '') === 'boss' && (int)($bossRow['score_value'] ?? 0) === 20
+        && (int)($bossRow['won'] ?? 0) === 1 && ((int)($bossRow['aux_value'] ?? 0) & 2) === 0
+        && ((int)($bossRow['aux_value'] ?? 0) & 1) === 1
+        && !empty($bossDetail['boss']) && (int)($bossDetail['boss_target'] ?? 0) === 20
+        && (int)($bossDetail['boss_max_against'] ?? -1) === 0
+        && (int)($bossDetail['boss_elite'] ?? 0) === 100
+        && (int)($bossDetail['boss_elite_max_against'] ?? 0) === 10
+        && ($bossDetail['win_achieved'] ?? false) === true && ($bossDetail['elite_achieved'] ?? true) === false
+        && (int)($bossDetail['end_tick'] ?? 0) === (int)($bossRun['end_tick'] ?? -1)
+        && (int)($bossDetail['flags'] ?? 0) === (int)($bossReplay['flags'] ?? -1),
         json_encode([$bossRow, $bossDetail]));
     $bossKeys = array_column((array)($bossSubmit['achievements'] ?? []), 'key');
     // Die lange Rallye kann schon in der normalen Runde vorher gefallen sein;
@@ -583,12 +682,14 @@ try {
               WHERE ua.user_id = ? AND a.ach_key = "pong_rally"',
             [$userId]
         ) === 1;
-    pr_check('Boss-Sieg schaltet boss_pong und boss_pong_elite frei, Rallye-Erfolg ist vorhanden',
-        in_array('boss_pong', $bossKeys, true) && in_array('boss_pong_elite', $bossKeys, true)
+    pr_check('Boss-Sieg 20:0 schaltet boss_pong frei, der Meister-Erfolg fehlt noch',
+        in_array('boss_pong', $bossKeys, true) && !in_array('boss_pong_elite', $bossKeys, true)
         && $rallyUnlocked,
         json_encode($bossKeys));
-    pr_check('Boss-Bestwert steht in den Bestwerten',
-        (int)($bossSubmit['bests']['boss'] ?? -1) === 140, json_encode($bossSubmit['bests'] ?? null));
+    pr_check('Boss-Bestwert ist 20 und der Meister-Titel noch nicht verdient',
+        (int)($bossSubmit['bests']['boss'] ?? -1) === 20
+        && (int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key = "title_pong_boss"', [$userId]) === 0,
+        json_encode($bossSubmit['bests'] ?? null));
 
     $bossLossRun = pr_play($client, 'boss', false, 'lose');
     $bossLossSubmit = (array)($bossLossRun['submit'] ?? []);
@@ -601,13 +702,79 @@ try {
     pr_check('Boss-Niederlage wird mit 10 Punkten gewertet und lässt den Bestwert unverändert',
         !empty($bossLossSubmit['ok']) && ($bossLossSubmit['won'] ?? true) === false
         && (int)($bossLossSubmit['points'] ?? 0) === 10 && (int)($bossLossSubmit['xp'] ?? 0) === 10
-        && (int)($bossLossSubmit['score_value'] ?? 0) === 10
-        && empty($bossLossReplay['won']) && (int)($bossLossReplay['score_right'] ?? 0) === 11
+        && (int)($bossLossSubmit['score_value'] ?? -1) === (int)($bossLossReplay['score_left'] ?? -2)
+        && empty($bossLossReplay['won']) && (int)($bossLossReplay['score_right'] ?? 0) === 20
+        && ((int)($bossLossReplay['score_left'] ?? 0)) < 20
         && (((int)($bossLossSubmit['flags'] ?? 0)) & 2) === 0
-        && (int)($bossLossSubmit['bests']['boss'] ?? -1) === 140
-        && (int)($bossLossRow['score_value'] ?? 0) === 10 && (int)($bossLossRow['won'] ?? 1) === 0
+        && (int)($bossLossSubmit['bests']['boss'] ?? -1) === 20
+        && (int)($bossLossRow['score_value'] ?? -2) === (int)($bossLossReplay['score_left'] ?? -3)
+        && (int)($bossLossRow['won'] ?? 1) === 0
         && (((int)($bossLossRow['aux_value'] ?? 0)) & 2) === 0,
-        json_encode([$bossLossSubmit, $bossLossRow]));
+        json_encode([$bossLossSubmit, $bossLossRow, $bossLossReplay]));
+
+    // Meister: 100 eigene Punkte mit hoechstens 10 Gegentoren.
+    $masterRun = pr_play($client, 'boss', false, 'win', ['stop_points' => 100]);
+    $masterSubmit = (array)($masterRun['submit'] ?? []);
+    $masterReplay = (array)($masterRun['replay'] ?? []);
+    $masterKeys = array_column((array)($masterSubmit['achievements'] ?? []), 'key');
+    pr_check('Boss-Meister: 100:0 wird mit 140 Punkten gewertet und setzt das Meister-Flag',
+        !empty($masterSubmit['ok']) && ($masterSubmit['won'] ?? false) === true
+        && (int)($masterSubmit['points'] ?? 0) === 140 && (int)($masterSubmit['score_value'] ?? 0) === 100
+        && (int)($masterSubmit['bests']['boss'] ?? -1) === 100
+        && (int)($masterReplay['score_left'] ?? 0) === 100 && (int)($masterReplay['score_right'] ?? -1) === 0
+        && !empty($masterReplay['win_achieved']) && !empty($masterReplay['elite_achieved'])
+        && (((int)($masterReplay['flags'] ?? 0)) & 2) === 2
+        && in_array('boss_pong_elite', $masterKeys, true),
+        json_encode([$masterSubmit, $masterReplay]));
+    $masterRow = db_row(
+        'SELECT score_value, won, aux_value, detail FROM game_scores
+          WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+        [$userId, $gameId]
+    );
+    $masterDetail = json_decode((string)($masterRow['detail'] ?? ''), true) ?: [];
+    pr_check('Meister-Eintrag speichert 100 Punkte, Flag 2 und end_tick',
+        (int)($masterRow['score_value'] ?? 0) === 100 && (int)($masterRow['won'] ?? 0) === 1
+        && (((int)($masterRow['aux_value'] ?? 0)) & 2) === 2
+        && ($masterDetail['elite_achieved'] ?? false) === true
+        && ($masterDetail['win_achieved'] ?? false) === true
+        && (int)($masterDetail['end_tick'] ?? 0) === (int)($masterRun['end_tick'] ?? -1),
+        json_encode([$masterRow, $masterDetail]));
+
+    // Gegenproben über den echten HTTP-Pfad.
+    $masterTenRun = pr_play($client, 'boss', false, 'win', ['stop_points' => 100, 'concede' => 10]);
+    $masterTenSubmit = (array)($masterTenRun['submit'] ?? []);
+    $masterTenReplay = (array)($masterTenRun['replay'] ?? []);
+    pr_check('Boss-Regel: 100:10 zählt als Meister und Boss-Sieg',
+        !empty($masterTenSubmit['ok']) && ($masterTenSubmit['won'] ?? false) === true
+        && (int)($masterTenSubmit['points'] ?? 0) === 140
+        && (int)($masterTenReplay['score_left'] ?? 0) === 100 && (int)($masterTenReplay['score_right'] ?? -1) === 10
+        && empty($masterTenReplay['win_achieved']) && !empty($masterTenReplay['elite_achieved'])
+        && (((int)($masterTenReplay['flags'] ?? 0)) & 2) === 2,
+        json_encode([$masterTenSubmit, $masterTenReplay]));
+
+    $twentyOneRun = pr_play($client, 'boss', false, 'win', ['stop_points' => 20, 'concede' => 1]);
+    $twentyOneSubmit = (array)($twentyOneRun['submit'] ?? []);
+    $twentyOneReplay = (array)($twentyOneRun['replay'] ?? []);
+    pr_check('Boss-Regel: 20:1 ist kein Boss-Sieg und bringt 10 Punkte',
+        !empty($twentyOneSubmit['ok']) && ($twentyOneSubmit['won'] ?? true) === false
+        && (int)($twentyOneSubmit['points'] ?? 0) === 10
+        && (int)($twentyOneSubmit['bests']['boss'] ?? -1) === 100
+        && (int)($twentyOneReplay['score_left'] ?? 0) === 20 && (int)($twentyOneReplay['score_right'] ?? -1) === 1
+        && empty($twentyOneReplay['win_achieved']) && empty($twentyOneReplay['elite_achieved'])
+        && (((int)($twentyOneReplay['flags'] ?? 0)) & 2) === 0,
+        json_encode([$twentyOneSubmit, $twentyOneReplay]));
+
+    $elevenRun = pr_play($client, 'boss', false, 'win', ['stop_points' => 100, 'concede' => 11]);
+    $elevenSubmit = (array)($elevenRun['submit'] ?? []);
+    $elevenReplay = (array)($elevenRun['replay'] ?? []);
+    pr_check('Boss-Regel: 100:11 verfehlt den Meister-Erfolg und bringt 10 Punkte',
+        !empty($elevenSubmit['ok']) && ($elevenSubmit['won'] ?? true) === false
+        && (int)($elevenSubmit['points'] ?? 0) === 10
+        && (int)($elevenSubmit['bests']['boss'] ?? -1) === 100
+        && (int)($elevenReplay['score_left'] ?? 0) === 100 && (int)($elevenReplay['score_right'] ?? -1) === 11
+        && empty($elevenReplay['elite_achieved'])
+        && (((int)($elevenReplay['flags'] ?? 0)) & 2) === 0,
+        json_encode([$elevenSubmit, $elevenReplay]));
 
     echo "\nErfolge, Looks und Titel\n";
     $rewardKeys = dbq('SELECT item_key FROM user_entitlements WHERE user_id = ?', [$userId])->fetchAll(PDO::FETCH_COLUMN);
@@ -638,11 +805,24 @@ try {
     pr_check('50 Siege und alle Stufen schalten Gold-Ball und Meister-Feld frei',
         in_array('pong_ball_gold', $rewardKeys2, true) && in_array('pong_board_master', $rewardKeys2, true),
         json_encode($rewardKeys2));
+    // Alte Zeile vor dem Endlosmodus: score_value war 140 (Belohnung), eigene Punkte 11.
+    dbq(
+        'INSERT INTO game_scores (user_id, game_id, difficulty, variant, score_value, won, assisted, points_earned, xp_earned, detail, created_at)
+         VALUES (?, ?, "boss", "default", 140, 1, 0, 140, 140, ?, NOW())',
+        [$userId, $gameId, json_encode(['outcome' => 'win', 'score_left' => 11, 'score_right' => 0])]
+    );
+    $legacyScoreId = (int)db()->lastInsertId();
+    $bestsLegacy = pong_personal_bests($userId);
+    pr_check('Alte Bestwerte zählen die eigenen Punkte, nicht die frühere Belohnung',
+        (int)$bestsLegacy['boss'] === 100, json_encode($bestsLegacy));
+    $backfillRuns = migration_run_file($endlessMigration);
+    $legacyScore = (int)db_val('SELECT score_value FROM game_scores WHERE id = ?', [$legacyScoreId]);
     $bestsAfter = pong_personal_bests($userId);
-    pr_check('Bestwerte bleiben je Stufe getrennt',
-        (int)$bestsAfter['medium'] === 100 && (int)$bestsAfter['boss'] === 140
+    pr_check('Migration 102 schreibt alte Bestwerte auf eigene Punkte um (idempotent)',
+        $backfillRuns > 0 && $legacyScore === 11
+        && (int)$bestsAfter['medium'] === 100 && (int)$bestsAfter['boss'] === 100
         && (int)$bestsAfter['easy'] === 100 && (int)$bestsAfter['hard'] === 100,
-        json_encode($bestsAfter));
+        json_encode([$backfillRuns, $legacyScore, $bestsAfter]));
 
     echo "\nTages-Challenge\n";
     $dailyRun = pr_play($client, 'medium', true);
@@ -654,7 +834,9 @@ try {
         !empty($dailyStart['ok']) && !empty($dailyStart['daily'])
         && in_array((string)($dailyStart['difficulty'] ?? ''), ['easy', 'medium', 'hard'], true)
         && (int)($dailyStart['seed'] ?? -1) === (int)($challenge['seed'] ?? -2)
-        && (string)($dailyStart['difficulty'] ?? '') === (string)($challenge['difficulty'] ?? ''),
+        && (string)($dailyStart['difficulty'] ?? '') === (string)($challenge['difficulty'] ?? '')
+        && ($dailyStart['config']['end_at_target'] ?? false) === true
+        && (int)($dailyStart['config']['target_goals'] ?? 0) === 7,
         json_encode([$dailyStart, $challenge]));
     pr_check('Daily wird gewertet und liefert Ergebnisformat mit Bonuspunkten',
         !empty($dailySubmit['ok']) && ($dailySubmit['daily_result']['value_format'] ?? '') === 'result'
@@ -734,6 +916,67 @@ try {
         && in_array((string)($apiEntry['difficulty'] ?? ''), ['easy', 'medium', 'hard'], true)
         && array_column($apiBoard, 'username') === [$fastName, $username, $slowName, $lossName],
         json_encode([$apiEntry, array_column($apiBoard, 'username')]));
+
+    echo "\nKompakte keepalive-Eingaben und Mindestspielzeit\n";
+    $packInputs = [];
+    for ($t = 0; $t < 3000; $t++) {
+        $packInputs[] = ['tick' => $t, 'y' => ($t % 2 === 0) ? 0 : 540000];
+    }
+    $packEnd = 3000;
+    $packRaw = (string)json_encode(['inputs' => $packInputs, 'end_tick' => $packEnd]);
+    $packToken = pong_pack_inputs($packInputs);
+    $packStart = $client->api('/api/pong-start.php', ['difficulty' => 'medium']);
+    $packSeed = (int)($packStart['seed'] ?? 0);
+    $packReplay = pong_replay($packSeed, $packInputs, 'medium', 'ai', [], $packEnd, false);
+    $packBack = (int)($packReplay['duration'] ?? 0) + 10;
+    dbq(
+        'UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL ' . $packBack . ' SECOND) WHERE token = ?',
+        [(string)($packStart['token'] ?? '')]
+    );
+    $packSubmit = $client->api('/api/submit-score.php', [
+        'token' => (string)($packStart['token'] ?? ''),
+        'result' => ['inputs_pack' => $packToken, 'end_tick' => $packEnd],
+    ]);
+    $packRow = db_row(
+        'SELECT score_value, won, points_earned, detail FROM game_scores
+          WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
+        [$userId, $gameId]
+    );
+    $packDetail = json_decode((string)($packRow['detail'] ?? ''), true) ?: [];
+    pr_check('Kompakte Eingaben über 64 KiB werden per HTTP angenommen und gewertet',
+        strlen($packRaw) > 65536 && strlen($packToken) < 30000 && !empty($packStart['ok']) && !empty($packReplay['ok'])
+        && ($packSubmit['ok'] ?? false) === true
+        && (int)($packSubmit['score_value'] ?? -1) === (int)($packReplay['score_left'] ?? -2)
+        && (int)($packRow['score_value'] ?? -1) === (int)($packReplay['score_left'] ?? -3)
+        && (int)($packDetail['end_tick'] ?? 0) === $packEnd
+        && (int)($packDetail['score_left'] ?? -1) === (int)($packReplay['score_left'] ?? -2),
+        json_encode([$packSubmit, $packRow, 'raw' => strlen($packRaw), 'pack' => strlen($packToken)]));
+    $badPackStart = $client->api('/api/pong-start.php', ['difficulty' => 'medium']);
+    dbq(
+        'UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL 120 SECOND) WHERE token = ?',
+        [(string)($badPackStart['token'] ?? '')]
+    );
+    $badPackSubmit = $client->api('/api/submit-score.php', [
+        'token' => (string)($badPackStart['token'] ?? ''),
+        'result' => ['inputs_pack' => 'p1:!!!', 'end_tick' => 600],
+    ]);
+    pr_check('Ungültige kompakte Eingaben werden mit 422 abgelehnt',
+        ($badPackSubmit['ok'] ?? true) === false && (int)($badPackSubmit['__status'] ?? 0) === 422,
+        json_encode($badPackSubmit));
+    $pauseStart = $client->api('/api/pong-start.php', ['difficulty' => 'medium']);
+    $pauseRun = pong_autopilot_run((int)($pauseStart['seed'] ?? 0), 'medium', 'win', ['end_tick' => 240]);
+    dbq(
+        'UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL 120 SECOND) WHERE token = ?',
+        [(string)($pauseStart['token'] ?? '')]
+    );
+    $pauseSubmit = $client->api('/api/submit-score.php', [
+        'token' => (string)($pauseStart['token'] ?? ''),
+        'result' => ['inputs' => $pauseRun['inputs'], 'end_tick' => (int)$pauseRun['end_tick']],
+    ]);
+    pr_check('Runde unter 3 gespielten Sekunden wird auch nach langer Pause abgelehnt (422)',
+        ($pauseSubmit['ok'] ?? true) === false && (int)($pauseSubmit['__status'] ?? 0) === 422
+        && (int)($pauseRun['end_tick'] ?? 0) === 240,
+        json_encode([$pauseSubmit, $pauseRun['end_tick'] ?? null]));
 } catch (Throwable $e) {
     pr_check('Pong-Reward-Test ohne Ausnahme', false, $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
 } finally {

@@ -285,6 +285,13 @@
   font-size: .82rem;
 }
 
+.gp-pong .pong-pause-note {
+  margin: -6px 0 14px;
+  color: #fcd34d;
+  font-size: .84rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .gp-pong .pong-pause-actions .btn { min-width: 110px; }
 
 /* Andere Spieler (Platzhalter, in Vorbereitung) */

@@ -2,13 +2,19 @@
 /**
  * Pong – deterministische Server-Simulation.
  * ============================================================================
- * Der Client sendet beim Abschluss nur seine Schlägerziele als {tick, y}.
- * Ball, Schläger, Kollisionen, Punkte, KI und Matchende entstehen
- * ausschließlich aus dem Seed der Session und diesen Eingaben. Der Server
- * spielt die Partie mit derselben Simulation wie games/pong/engine.js nach.
+ * Der Client sendet beim Abschluss seine Schlägerziele als {tick, y} und das
+ * Rundenende als end_tick. Ball, Schläger, Kollisionen, Punkte, KI und
+ * Siegmarken entstehen ausschließlich aus dem Seed der Session und diesen
+ * Eingaben. Der Server spielt die Partie mit derselben Simulation wie
+ * games/pong/engine.js nach.
  *
  * Einheiten: 1/1000 logisches Pixel, 120 feste Ticks pro Sekunde.
  * Das Spielfeld ist 960 × 540 logische Pixel (16:9).
+ *
+ * Endlos: Leicht, Mittel, Schwer und Boss enden nicht automatisch. Der Client
+ * beendet die Runde (Knopf, Pause-Timeout oder Seite verlassen) und schickt
+ * end_tick. Nur die Tages-Challenge (end_at_target) endet beim Erreichen des
+ * Matchziels. Siegmarken werden beim Erreichen geprüft und bleiben erhalten.
  *
  * Zwei-Spieler-Vorbereitung: pong_replay() nimmt Eingaben für beide Seiten
  * entgegen. mode='ai' steuert die rechte Seite per KI; mode='local' und
@@ -32,9 +38,14 @@ const PONG_RIGHT_FACE = 923000; // linke Kante des rechten Schlägers
 const PONG_PADDLE_MIN_Y = 48000;
 const PONG_PADDLE_MAX_Y = 492000;
 const PONG_PLAYER_SPEED = 7200;
-const PONG_MAX_TICKS = 43200;   // 6 Minuten bei 120 Hz
-const PONG_MAX_INPUTS = 50000;
+const PONG_MAX_TICKS = 864000;  // Sicherheitsgrenze: 2 Stunden bei 120 Hz
+const PONG_MAX_INPUTS = 300000;
 const PONG_RALLY_FLAG = 15;     // 15 Schlägertreffer in einer Rallye
+const PONG_NORMAL_TARGET = 7;   // Siegmarke auf Leicht/Mittel/Schwer
+const PONG_BOSS_TARGET = 20;
+const PONG_BOSS_MAX_AGAINST = 0;
+const PONG_BOSS_ELITE = 100;
+const PONG_BOSS_ELITE_MAX_AGAINST = 10;
 
 /** Vier Stufen inklusive Boss. */
 function pong_difficulties(): array
@@ -47,7 +58,11 @@ function pong_difficulties(): array
             'ai_error' => 160000,
             'ai_predict' => false,
             'base_speed' => 3600,
-            'target_goals' => 7,
+            'target_goals' => PONG_NORMAL_TARGET,
+            'boss_target' => 0,
+            'boss_max_against' => 0,
+            'boss_elite' => 0,
+            'boss_elite_max_against' => 0,
         ],
         'medium' => [
             'label' => 'Mittel',
@@ -56,7 +71,11 @@ function pong_difficulties(): array
             'ai_error' => 110000,
             'ai_predict' => true,
             'base_speed' => 4200,
-            'target_goals' => 7,
+            'target_goals' => PONG_NORMAL_TARGET,
+            'boss_target' => 0,
+            'boss_max_against' => 0,
+            'boss_elite' => 0,
+            'boss_elite_max_against' => 0,
         ],
         'hard' => [
             'label' => 'Schwer',
@@ -65,7 +84,11 @@ function pong_difficulties(): array
             'ai_error' => 85000,
             'ai_predict' => true,
             'base_speed' => 4800,
-            'target_goals' => 7,
+            'target_goals' => PONG_NORMAL_TARGET,
+            'boss_target' => 0,
+            'boss_max_against' => 0,
+            'boss_elite' => 0,
+            'boss_elite_max_against' => 0,
         ],
         'boss' => [
             'label' => 'Boss',
@@ -74,13 +97,17 @@ function pong_difficulties(): array
             'ai_error' => 65000,
             'ai_predict' => true,
             'base_speed' => 5400,
-            'target_goals' => 11,
+            'target_goals' => PONG_BOSS_TARGET,
+            'boss_target' => PONG_BOSS_TARGET,
+            'boss_max_against' => PONG_BOSS_MAX_AGAINST,
+            'boss_elite' => PONG_BOSS_ELITE,
+            'boss_elite_max_against' => PONG_BOSS_ELITE_MAX_AGAINST,
         ],
     ];
 }
 
 /** Konfiguration für Client und Replay. */
-function pong_config(?string $difficulty = null, string $mode = 'ai'): array
+function pong_config(?string $difficulty = null, string $mode = 'ai', bool $endAtTarget = false): array
 {
     $grades = pong_difficulties();
     $d = ($difficulty !== null && isset($grades[$difficulty])) ? $difficulty : 'medium';
@@ -112,11 +139,14 @@ function pong_config(?string $difficulty = null, string $mode = 'ai'): array
         'point_step' => 120,
         'max_speed' => 9000,
         'target_goals' => (int)$g['target_goals'],
+        'end_at_target' => $endAtTarget && !$isBoss,
         'max_ticks' => PONG_MAX_TICKS,
         'max_inputs' => PONG_MAX_INPUTS,
         'boss' => $isBoss,
-        'boss_target' => $isBoss ? (int)$g['target_goals'] : 0,
-        'boss_elite' => $isBoss ? 1 : 0,
+        'boss_target' => $isBoss ? (int)$g['boss_target'] : 0,
+        'boss_max_against' => $isBoss ? (int)$g['boss_max_against'] : 0,
+        'boss_elite' => $isBoss ? (int)$g['boss_elite'] : 0,
+        'boss_elite_max_against' => $isBoss ? (int)$g['boss_elite_max_against'] : 0,
         'rally_flag' => PONG_RALLY_FLAG,
     ];
 }
@@ -133,14 +163,23 @@ function pong_points(string $difficulty, bool $won): int
     return (int)($table[$difficulty][$won ? 'win' : 'loss'] ?? $table['medium'][$won ? 'win' : 'loss']);
 }
 
-/** Persönliche Bestwerte je Stufe aus serverseitig geprüften Runden. */
+/**
+ * Persönliche Bestwerte je Stufe aus serverseitig geprüften Runden (eigene Punkte).
+ * Vor dem Endlosmodus war score_value die Belohnung; alte Zeilen tragen die
+ * eigenen Punkte in detail.score_left, daher gilt dieser Wert vorrangig.
+ */
 function pong_personal_bests(int $userId): array
 {
     $bests = ['easy' => 0, 'medium' => 0, 'hard' => 0, 'boss' => 0];
     if ($userId <= 0) return $bests;
 
     $rows = dbq(
-        "SELECT gs.difficulty, MAX(gs.score_value) AS best
+        "SELECT gs.difficulty,
+                MAX(CASE
+                      WHEN JSON_VALID(gs.detail) AND JSON_EXTRACT(gs.detail, '$.score_left') IS NOT NULL
+                      THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(gs.detail, '$.score_left')) AS UNSIGNED)
+                      ELSE gs.score_value
+                    END) AS best
            FROM game_scores gs
            JOIN games g ON g.id = gs.game_id
           WHERE gs.user_id = ? AND g.game_key = 'pong'
@@ -212,6 +251,92 @@ function pong_validate_inputs($raw, array $cfg): array
         }
         $inputs[] = ['tick' => $tick, 'y' => $y];
         $prev = $tick;
+    }
+    return ['ok' => true, 'error' => '', 'inputs' => $inputs];
+}
+
+/**
+ * Eingaben kompakt für keepalive-Anfragen beim Verlassen der Seite kodieren.
+ * Format: "p1:" + base64url ohne Padding über fortlaufende Varints
+ * (Tick-Delta, Zickzack-Y-Delta), Begin bei Tick 0 und Y 0. Passt deutlich
+ * mehr als die 64-KiB-Grenze des Browsers in eine Anfrage.
+ *
+ * @param array<int,array{tick:int,y:int}> $inputs
+ */
+function pong_pack_inputs(array $inputs): string
+{
+    $out = '';
+    $prevTick = 0;
+    $prevY = 0;
+    foreach ($inputs as $item) {
+        $tick = (int)($item['tick'] ?? 0);
+        $y = (int)($item['y'] ?? 0);
+        $dt = max(0, $tick - $prevTick);
+        $dy = $y - $prevY;
+        $zz = $dy >= 0 ? $dy * 2 : (-$dy) * 2 - 1;
+        foreach ([$dt, $zz] as $value) {
+            $v = $value;
+            while ($v >= 0x80) {
+                $out .= chr(($v & 0x7F) | 0x80);
+                $v = intdiv($v, 128);
+            }
+            $out .= chr($v & 0x7F);
+        }
+        $prevTick = $tick;
+        $prevY = $y;
+    }
+    return 'p1:' . rtrim(strtr(base64_encode($out), '+/', '-_'), '=');
+}
+
+/**
+ * Kompakte Eingaben dekodieren; die eigentliche Prüfung folgt in
+ * pong_validate_inputs().
+ *
+ * @return array{ok:bool,error:string,inputs:array<int,array{tick:int,y:int}>}
+ */
+function pong_unpack_inputs($pack, int $maxInputs = PONG_MAX_INPUTS): array
+{
+    $fail = ['ok' => false, 'error' => 'Ungültige Eingaben.', 'inputs' => []];
+    if (!is_string($pack) || !str_starts_with($pack, 'p1:')) return $fail;
+    $b64 = substr($pack, 3);
+    if ($b64 === '') return ['ok' => true, 'error' => '', 'inputs' => []];
+    if (preg_match('/^[A-Za-z0-9_-]+$/', $b64) !== 1) return $fail;
+    $rem = strlen($b64) % 4;
+    if ($rem === 1) return $fail;
+    if ($rem > 0) $b64 .= str_repeat('=', 4 - $rem);
+    $raw = base64_decode(strtr($b64, '-_', '+/'), true);
+    if ($raw === false) return $fail;
+
+    $len = strlen($raw);
+    $pos = 0;
+    $readVarint = static function () use ($raw, $len, &$pos): ?int {
+        $value = 0;
+        $shift = 0;
+        for ($n = 0; $n < 5; $n++) {
+            if ($pos >= $len) return null;
+            $byte = ord($raw[$pos++]);
+            $value |= ($byte & 0x7F) << $shift;
+            if (($byte & 0x80) === 0) return $value;
+            $shift += 7;
+        }
+        return null;
+    };
+
+    $inputs = [];
+    $prevTick = 0;
+    $prevY = 0;
+    while ($pos < $len) {
+        if (count($inputs) >= $maxInputs) return ['ok' => false, 'error' => 'Zu viele Eingaben.', 'inputs' => []];
+        $dt = $readVarint();
+        if ($dt === null) return $fail;
+        $zz = $readVarint();
+        if ($zz === null) return $fail;
+        $dy = ($zz & 1) === 1 ? -intdiv($zz + 1, 2) : intdiv($zz, 2);
+        $tick = $prevTick + $dt;
+        $y = $prevY + $dy;
+        $inputs[] = ['tick' => $tick, 'y' => $y];
+        $prevTick = $tick;
+        $prevY = $y;
     }
     return ['ok' => true, 'error' => '', 'inputs' => $inputs];
 }
@@ -327,9 +452,36 @@ function pong_init_state(int &$rng, array $cfg): array
         'serve_count' => 0,
         'done' => false,
         'winner' => null,
+        'win_achieved' => false,
+        'elite_achieved' => false,
     ];
     pong_serve($s, $rng, $cfg);
     return $s;
+}
+
+/**
+ * Siegmarken nach einem eigenen Punkt prüfen. Im Endlosmodus gibt es kein
+ * Matchende; die Marken werden in dem Moment geprüft, in dem sie erreicht
+ * werden, und bleiben danach erhalten.
+ */
+function pong_update_milestones(array &$s, array $cfg): void
+{
+    if (!empty($cfg['end_at_target'])) return;
+    if (!empty($cfg['boss'])) {
+        $against = (int)$s['score_right'];
+        if (empty($s['win_achieved'])
+            && (int)$s['score_left'] >= (int)$cfg['boss_target']
+            && $against <= (int)$cfg['boss_max_against']) {
+            $s['win_achieved'] = true;
+        }
+        if (empty($s['elite_achieved'])
+            && (int)$s['score_left'] >= (int)$cfg['boss_elite']
+            && $against <= (int)$cfg['boss_elite_max_against']) {
+            $s['elite_achieved'] = true;
+        }
+    } elseif (empty($s['win_achieved']) && (int)$s['score_left'] >= (int)$cfg['target_goals']) {
+        $s['win_achieved'] = true;
+    }
 }
 
 /** Einen Tick simulieren. */
@@ -393,11 +545,11 @@ function pong_step(array &$s, int &$rng, array $cfg, string $mode): void
         $s['vy'] = -(int)$s['vy'];
     }
 
-    // Punkt oder Matchende
+    $endAtTarget = !empty($cfg['end_at_target']);
     if ((int)$s['ball_x'] + PONG_BALL_R < 0) {
         $s['score_right'] = (int)$s['score_right'] + 1;
         $s['total_points'] = (int)$s['total_points'] + 1;
-        if ((int)$s['score_right'] >= (int)$cfg['target_goals']) {
+        if ($endAtTarget && (int)$s['score_right'] >= (int)$cfg['target_goals']) {
             $s['done'] = true;
             $s['winner'] = 'right';
         } else {
@@ -406,7 +558,8 @@ function pong_step(array &$s, int &$rng, array $cfg, string $mode): void
     } elseif ((int)$s['ball_x'] - PONG_BALL_R > PONG_WIDTH) {
         $s['score_left'] = (int)$s['score_left'] + 1;
         $s['total_points'] = (int)$s['total_points'] + 1;
-        if ((int)$s['score_left'] >= (int)$cfg['target_goals']) {
+        pong_update_milestones($s, $cfg);
+        if ($endAtTarget && (int)$s['score_left'] >= (int)$cfg['target_goals']) {
             $s['done'] = true;
             $s['winner'] = 'left';
         } else {
@@ -416,28 +569,45 @@ function pong_step(array &$s, int &$rng, array $cfg, string $mode): void
 }
 
 /**
- * Partie aus Seed und Eingaben nachspielen.
+ * Partie aus Seed und Eingaben bis end_tick nachspielen.
  *
  * @param array<int,array{tick:int,y:int}> $inputs linke Seite
  * @param array<int,array{tick:int,y:int}> $rightInputs rechte Seite (nur lokal/online)
  * @return array<string,mixed>
  */
-function pong_replay(int $seed, array $inputs, string $difficulty = 'medium', string $mode = 'ai', array $rightInputs = []): array
-{
+function pong_replay(
+    int $seed,
+    array $inputs,
+    string $difficulty = 'medium',
+    string $mode = 'ai',
+    array $rightInputs = [],
+    int $endTick = 0,
+    bool $endAtTarget = false
+): array {
     $grades = pong_difficulties();
     if (!isset($grades[$difficulty])) $difficulty = 'medium';
     if (!in_array($mode, ['ai', 'local', 'online'], true)) $mode = 'ai';
-    $cfg = pong_config($difficulty);
+    $cfg = pong_config($difficulty, $mode, $endAtTarget);
+
+    if ($endTick < 1 || $endTick > (int)$cfg['max_ticks']) {
+        return ['ok' => false, 'error' => 'Rundenende fehlt oder liegt außerhalb der Runde.'];
+    }
 
     $leftCheck = pong_validate_inputs($inputs, $cfg);
     if (!$leftCheck['ok']) return ['ok' => false, 'error' => $leftCheck['error']];
     $inputs = $leftCheck['inputs'];
+    if ($inputs && (int)$inputs[count($inputs) - 1]['tick'] >= $endTick) {
+        return ['ok' => false, 'error' => 'Eingaben nach Rundenende.'];
+    }
 
     $rightInputsNorm = [];
     if ($mode !== 'ai') {
         $rightCheck = pong_validate_inputs($rightInputs, $cfg);
         if (!$rightCheck['ok']) return ['ok' => false, 'error' => $rightCheck['error']];
         $rightInputsNorm = $rightCheck['inputs'];
+        if ($rightInputsNorm && (int)$rightInputsNorm[count($rightInputsNorm) - 1]['tick'] >= $endTick) {
+            return ['ok' => false, 'error' => 'Eingaben nach Rundenende.'];
+        }
     }
 
     $rng = $seed & 0xFFFFFFFF;
@@ -447,9 +617,8 @@ function pong_replay(int $seed, array $inputs, string $difficulty = 'medium', st
     $leftCount = count($inputs);
     $rightCount = count($rightInputsNorm);
     $ticks = 0;
-    $maxTicks = (int)$cfg['max_ticks'];
 
-    while (empty($s['done']) && $ticks < $maxTicks) {
+    while ($ticks < $endTick && empty($s['done'])) {
         while ($li < $leftCount && $inputs[$li]['tick'] === $ticks) {
             $s['left_target'] = pong_clamp_paddle((int)$inputs[$li]['y']);
             $li++;
@@ -464,17 +633,25 @@ function pong_replay(int $seed, array $inputs, string $difficulty = 'medium', st
         $ticks++;
     }
 
-    if (empty($s['done'])) {
-        return ['ok' => false, 'error' => 'Rundenlimit erreicht – Partie nicht beendet.'];
-    }
-    if ($li < $leftCount || $ri < $rightCount) {
+    if (!empty($cfg['end_at_target']) && !empty($s['done']) && $ticks !== $endTick) {
         return ['ok' => false, 'error' => 'Eingaben nach Matchende.'];
     }
+    if ($li < $leftCount || $ri < $rightCount) {
+        return ['ok' => false, 'error' => 'Eingaben nach Rundenende.'];
+    }
 
-    $won = $s['winner'] === 'left';
+    if (!empty($cfg['end_at_target'])) {
+        $won = !empty($s['done']) && $s['winner'] === 'left';
+    } elseif ($difficulty === 'boss') {
+        $won = !empty($s['win_achieved']) || !empty($s['elite_achieved']);
+    } else {
+        $won = !empty($s['win_achieved']);
+    }
+    $winner = $won ? 'left' : (!empty($s['winner']) ? (string)$s['winner'] : null);
+
     $flags = 0;
     if ((int)$s['max_rally'] >= PONG_RALLY_FLAG) $flags |= 1;
-    if ($difficulty === 'boss' && $won && (int)$s['score_right'] === 0) $flags |= 2;
+    if ($difficulty === 'boss' && !empty($s['elite_achieved'])) $flags |= 2;
 
     return [
         'ok' => true,
@@ -482,12 +659,15 @@ function pong_replay(int $seed, array $inputs, string $difficulty = 'medium', st
         'seed' => $seed,
         'difficulty' => $difficulty,
         'mode' => $mode,
+        'end_tick' => $ticks,
         'ticks' => $ticks,
         'duration' => (int)ceil($ticks / PONG_TICK_RATE),
         'score_left' => (int)$s['score_left'],
         'score_right' => (int)$s['score_right'],
-        'winner' => (string)$s['winner'],
+        'winner' => $winner,
         'won' => $won,
+        'win_achieved' => !empty($s['win_achieved']),
+        'elite_achieved' => !empty($s['elite_achieved']),
         'max_rally' => (int)$s['max_rally'],
         'rally_hits' => (int)$s['rally_hits'],
         'hits' => (int)$s['hits'],
@@ -514,25 +694,38 @@ function pong_replay(int $seed, array $inputs, string $difficulty = 'medium', st
 }
 
 /**
- * Autopilot für Tests und Wertungsprüfungen: erzeugt gültige linke Eingaben.
- * strategy='win' verfolgt den Ball perfekt, 'lose' bleibt oben stehen.
+ * Autopilot für Tests und Wertungsprüfungen: erzeugt gültige linke Eingaben
+ * und das passende Rundenende.
  *
- * @return array<int,array{tick:int,y:int}>
+ * Optionen:
+ *   end_at_target (bool)  Tages-Challenge bis zum natürlichen Matchende
+ *   end_tick (int)        genau so viele Ticks spielen
+ *   stop_points (int)     beenden, sobald links so viele Punkte hat
+ *   concede (int)         zuerst so viele Gegentore zulassen, dann gewinnen
+ *
+ * Ohne Optionen endet 'win' an der Siegmarke, 'lose' am gegnerischen Ziel.
+ *
+ * @return array{inputs:array<int,array{tick:int,y:int}>,end_tick:int,difficulty:string}
  */
-function pong_autopilot_inputs(int $seed, string $difficulty = 'medium', string $strategy = 'win'): array
+function pong_autopilot_run(int $seed, string $difficulty = 'medium', string $strategy = 'win', array $options = []): array
 {
     $grades = pong_difficulties();
     if (!isset($grades[$difficulty])) $difficulty = 'medium';
-    $cfg = pong_config($difficulty);
+    $endAtTarget = !empty($options['end_at_target']);
+    $endTick = max(0, (int)($options['end_tick'] ?? 0));
+    $stopPoints = max(0, (int)($options['stop_points'] ?? 0));
+    $concede = max(0, (int)($options['concede'] ?? 0));
+    $cfg = pong_config($difficulty, 'ai', $endAtTarget);
     $rng = $seed & 0xFFFFFFFF;
     $s = pong_init_state($rng, $cfg);
     $inputs = [];
     $lastTarget = intdiv(PONG_HEIGHT, 2);
     $ticks = 0;
     $maxTicks = (int)$cfg['max_ticks'];
+    $stop = false;
 
-    while (empty($s['done']) && $ticks < $maxTicks) {
-        if ($strategy === 'lose') {
+    while (!$stop && $ticks < $maxTicks) {
+        if ($strategy === 'lose' || ($concede > 0 && (int)$s['score_right'] < $concede)) {
             $target = PONG_PADDLE_MIN_Y;
         } elseif ((int)$s['vx'] < 0) {
             $dist = ((int)$s['ball_x'] - PONG_BALL_R) - PONG_LEFT_FACE;
@@ -550,7 +743,21 @@ function pong_autopilot_inputs(int $seed, string $difficulty = 'medium', string 
         $s['left_target'] = $target;
         pong_step($s, $rng, $cfg, 'ai');
         $ticks++;
+
+        if (!empty($s['done'])) {
+            $stop = true;
+        } elseif ($endAtTarget) {
+            continue;
+        } elseif ($endTick > 0) {
+            if ($ticks >= $endTick) $stop = true;
+        } elseif ($stopPoints > 0) {
+            if ((int)$s['score_left'] >= $stopPoints) $stop = true;
+        } elseif ($strategy === 'lose') {
+            if ((int)$s['score_right'] >= (int)$cfg['target_goals']) $stop = true;
+        } elseif (!empty($s['win_achieved']) || !empty($s['elite_achieved'])) {
+            $stop = true;
+        }
     }
 
-    return $inputs;
+    return ['inputs' => $inputs, 'end_tick' => $ticks, 'difficulty' => $difficulty];
 }

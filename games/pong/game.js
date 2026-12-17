@@ -33,6 +33,12 @@
   const SCALE = 1000;
   const TICK_MS = 1000 / 120;
   const MIN_SCORED_SECONDS = 3;
+  const MIN_SCORED_TICKS = MIN_SCORED_SECONDS * 120;
+  const PAUSE_TIMEOUT_MS = 60000;
+  const LS_CONTROLS = 'nexus_pong_controls';
+  const CONTROL_MODES = ['keyboard', 'wheel', 'mouse'];
+  const CONTROL_LABELS = { keyboard: 'Tastatur', wheel: 'Mausrad', mouse: 'Mausbewegung' };
+  const WHEEL_STEP = 18000;
   const DIFF_LABELS = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer', boss: 'Boss' };
   const MODES = ['ai', 'local', 'online'];
 
@@ -44,9 +50,14 @@
   if (!ctx) return;
 
   const pauseOverlay = $('pong-pause-overlay');
+  const pauseCountdown = $('pong-pause-countdown');
+  const pauseEndBtn = $('pong-pause-menu');
   const startBtn = $('pong-start');
   const pauseBtn = $('pong-pause');
   const restartBtn = $('pong-restart');
+  const finishBtn = $('pong-finish');
+  const controlHint = $('pong-control-hint');
+  const controlInputs = root.querySelectorAll('input[name="pong-control"]');
   const fullBtn = $('pong-full');
   const fsExitBtn = $('pong-fs-exit');
   const diffGroup = $('pong-diff');
@@ -76,8 +87,10 @@
 
   const params = new URLSearchParams(window.location.search);
   const bossOwned = root.getAttribute('data-boss-owned') === '1';
-  const bossTarget = Math.max(0, parseInt(root.getAttribute('data-boss-target') || '11', 10) || 11);
-  const bossEliteRequired = Math.max(0, parseInt(root.getAttribute('data-boss-elite') || '1', 10) || 1);
+  const bossTarget = Math.max(0, parseInt(root.getAttribute('data-boss-target') || '20', 10) || 20);
+  const bossMaxAgainst = Math.max(0, parseInt(root.getAttribute('data-boss-max-against') || '0', 10) || 0);
+  const bossEliteRequired = Math.max(0, parseInt(root.getAttribute('data-boss-elite') || '100', 10) || 100);
+  const bossEliteMaxAgainst = Math.max(0, parseInt(root.getAttribute('data-boss-elite-max-against') || '10', 10) || 10);
 
   function initialDifficulty() {
     const fromUrl = params.get('difficulty');
@@ -109,9 +122,20 @@
     last: 0,
     dpr: 1,
     finishing: false,
+    endReason: '',
+    pausedAt: 0,
+    pauseTimer: null,
+    pauseTicker: null,
+    pauseTimeoutMs: PAUSE_TIMEOUT_MS,
+    winNoticeShown: false,
+    eliteNoticeShown: false,
+    leaveSubmitted: false,
+    controlMode: 'keyboard',
     bests: Object.assign({ easy: 0, medium: 0, hard: 0, boss: 0 }, serverBests),
     bossTarget: bossTarget,
+    bossMaxAgainst: bossMaxAgainst,
     bossEliteRequired: bossEliteRequired,
+    bossEliteMaxAgainst: bossEliteMaxAgainst,
     bossOwned: bossOwned,
     pointerActive: false,
     pointerId: null,
@@ -158,9 +182,53 @@
     try { canvas.focus({ preventScroll: true }); } catch (e) { /* egal */ }
   }
 
+  // ---------------------------------------------------------------- Steuerung
+
+  function loadControls() {
+    try {
+      const saved = localStorage.getItem(LS_CONTROLS);
+      if (saved && CONTROL_MODES.indexOf(saved) !== -1) S.controlMode = saved;
+    } catch (e) { S.controlMode = 'keyboard'; }
+  }
+
+  function storeControls() {
+    try { localStorage.setItem(LS_CONTROLS, S.controlMode); } catch (e) { /* egal */ }
+  }
+
+  function applyControls() {
+    controlInputs.forEach(function (input) {
+      input.checked = input.value === S.controlMode;
+    });
+    if (controlHint) {
+      controlHint.textContent = 'Steuerung: ' + (CONTROL_LABELS[S.controlMode] || 'Tastatur') + ' · P = Pause';
+    }
+    clearKeys();
+    S.pointerActive = false;
+    S.pointerId = null;
+  }
+
+  function localWon() {
+    const s = S.state;
+    if (!s) return false;
+    if (S.cfg && S.cfg.end_at_target) return s.done === true && s.winner === 'left';
+    if (S.difficulty === 'boss') return !!(s.win_achieved || s.elite_achieved);
+    return !!s.win_achieved;
+  }
+
+  function localFlags() {
+    const s = S.state || {};
+    let flags = 0;
+    if (Number(s.max_rally) >= Number((S.cfg && S.cfg.rally_flag) || 15)) flags |= 1;
+    if (S.difficulty === 'boss' && s.elite_achieved) flags |= 2;
+    return flags;
+  }
+
   // ---------------------------------------------------------------- Zustand
 
   function resetRound() {
+    clearPauseTimers();
+    S.pausedAt = 0;
+    if (pauseCountdown) pauseCountdown.hidden = true;
     S.rng = Engine.createRng(S.seed | 0);
     S.state = Engine.initState(S.rng, S.cfg);
     S.inputs = [];
@@ -171,6 +239,10 @@
     S.acc = 0;
     S.last = 0;
     S.finishing = false;
+    S.endReason = '';
+    S.winNoticeShown = false;
+    S.eliteNoticeShown = false;
+    S.leaveSubmitted = false;
     S.pointerActive = false;
     S.pointerId = null;
     S.keys.up = false;
@@ -212,7 +284,9 @@
     if (goalNote) {
       goalNote.textContent = S.daily
         ? 'Tages-Challenge · ' + (DIFF_LABELS[S.dailyDifficulty || S.difficulty] || 'Mittel') + ' · ein Versuch'
-        : 'Gegen Bot · Ziel ' + targetFor(S.difficulty) + ' Punkte';
+        : (S.difficulty === 'boss'
+          ? 'Boss · endlos · ' + S.bossTarget + ' Punkte ohne Gegentor · Meister ' + S.bossEliteRequired + ' mit max. ' + S.bossEliteMaxAgainst + ' Gegentoren'
+          : 'Gegen Bot · endlos · ' + targetFor(S.difficulty) + ' Punkte sichern den Sieg');
     }
     const startLabel = $('pong-start-label');
     if (startLabel) startLabel.textContent = S.daily ? 'Tages-Challenge starten' : 'Start';
@@ -252,6 +326,11 @@
       pauseBtn.setAttribute('aria-pressed', S.phase === 'paused' ? 'true' : 'false');
     }
     if (restartBtn) restartBtn.disabled = !(S.phase === 'running' || S.phase === 'paused');
+    if (finishBtn) {
+      finishBtn.hidden = S.daily;
+      finishBtn.disabled = S.daily || !(S.phase === 'running' || S.phase === 'paused');
+    }
+    if (pauseEndBtn) pauseEndBtn.hidden = S.daily;
   }
 
   function refreshUi() {
@@ -279,6 +358,72 @@
   }
   function showPauseOverlay() { if (pauseOverlay) pauseOverlay.hidden = false; }
   function hidePauseOverlay() { if (pauseOverlay) pauseOverlay.hidden = true; }
+
+  function clearPauseTimers() {
+    if (S.pauseTimer) { window.clearTimeout(S.pauseTimer); S.pauseTimer = null; }
+    if (S.pauseTicker) { window.clearInterval(S.pauseTicker); S.pauseTicker = null; }
+  }
+
+  function updatePauseCountdown() {
+    if (!pauseCountdown) return;
+    if (S.phase !== 'paused' || !S.pausedAt) {
+      pauseCountdown.hidden = true;
+      return;
+    }
+    pauseCountdown.hidden = false;
+    const left = Math.max(0, Math.ceil((S.pauseTimeoutMs - (Date.now() - S.pausedAt)) / 1000));
+    pauseCountdown.textContent = 'Runde endet automatisch in ' + left + ' s.';
+  }
+
+  function schedulePauseTimeout() {
+    if (S.pauseTimer) { window.clearTimeout(S.pauseTimer); S.pauseTimer = null; }
+    if (S.phase !== 'paused' || !S.pausedAt) return;
+    const remaining = Math.max(0, S.pauseTimeoutMs - (Date.now() - S.pausedAt));
+    S.pauseTimer = window.setTimeout(function () {
+      S.pauseTimer = null;
+      checkPauseTimeout();
+    }, remaining + 20);
+  }
+
+  function checkPauseTimeout() {
+    if (S.phase !== 'paused' || !S.pausedAt) return;
+    if (Date.now() - S.pausedAt >= S.pauseTimeoutMs) {
+      endRun('pause_timeout');
+    } else {
+      schedulePauseTimeout();
+    }
+  }
+
+  function pauseRound() {
+    if (S.view !== 'bot' || S.phase !== 'running') return false;
+    S.phase = 'paused';
+    S.acc = 0;
+    S.last = 0;
+    clearKeys();
+    S.pointerActive = false;
+    S.pointerId = null;
+    S.pausedAt = Date.now();
+    showPauseOverlay();
+    updatePauseCountdown();
+    schedulePauseTimeout();
+    if (!S.pauseTicker) {
+      S.pauseTicker = window.setInterval(updatePauseCountdown, 250);
+    }
+    return true;
+  }
+
+  function resumeRound() {
+    if (S.phase !== 'paused') return false;
+    clearPauseTimers();
+    S.pausedAt = 0;
+    if (pauseCountdown) pauseCountdown.hidden = true;
+    S.phase = 'running';
+    S.acc = 0;
+    S.last = 0;
+    hidePauseOverlay();
+    focusCanvas();
+    return true;
+  }
 
   function hideDailyBanner() {
     const banner = $('pong-daily-banner');
@@ -309,7 +454,7 @@
       S.dailyDifficulty = entry.difficulty;
       if (S.phase === 'idle') {
         S.difficulty = entry.difficulty;
-        S.cfg = Engine.config(S.difficulty, S.mode);
+        S.cfg = Engine.config(S.difficulty, S.mode, S.daily);
         resetRound();
         refreshUi();
         draw();
@@ -328,7 +473,7 @@
 
     let token = null;
     let seed = 0;
-    let cfg = Engine.config(S.difficulty, S.mode);
+    let cfg = Engine.config(S.difficulty, S.mode, S.daily);
 
     if (!P.isGuest) {
       try {
@@ -344,7 +489,9 @@
           if (res.difficulty && DIFF_LABELS[res.difficulty]) S.difficulty = res.difficulty;
           S.daily = !!res.daily;
           if (Number(cfg.boss_target) > 0) S.bossTarget = Number(cfg.boss_target);
+          if (cfg.boss_max_against !== undefined) S.bossMaxAgainst = Math.max(0, Number(cfg.boss_max_against) || 0);
           if (Number(cfg.boss_elite) > 0) S.bossEliteRequired = Number(cfg.boss_elite);
+          if (cfg.boss_elite_max_against !== undefined) S.bossEliteMaxAgainst = Math.max(0, Number(cfg.boss_elite_max_against) || 0);
           applyBests(res.bests);
           if (S.daily) loadDailyMeta();
           else hideDailyBanner();
@@ -372,11 +519,12 @@
     }
     if (!token) {
       seed = (Math.random() * 4294967296) >>> 0;
-      cfg = Engine.config(S.difficulty, S.mode);
+      cfg = Engine.config(S.difficulty, S.mode, false);
       S.daily = false;
     }
 
     S.cfg = cfg;
+    S.cfg.end_at_target = !!cfg.end_at_target;
     S.seed = seed;
     S.token = token;
     S.phase = 'running';
@@ -402,30 +550,39 @@
   function setPaused(paused) {
     // Solange die Bot-Bühne verborgen ist, darf keine Runde laufen oder weiterlaufen.
     if (S.view !== 'bot') return;
-    if (paused && S.phase === 'running') {
-      S.phase = 'paused';
-      S.acc = 0;
-      S.last = 0;
-      S.keys.up = false;
-      S.keys.down = false;
-      S.pointerActive = false;
-      S.pointerId = null;
-      showPauseOverlay();
-    } else if (!paused && S.phase === 'paused') {
-      S.phase = 'running';
-      S.acc = 0;
-      S.last = 0;
-      hidePauseOverlay();
-      focusCanvas();
+    if (paused) {
+      if (!pauseRound()) return;
     } else {
-      return;
+      if (!resumeRound()) return;
     }
     refreshUi();
     draw();
   }
 
+  function endRun(reason) {
+    if (S.phase !== 'running' && S.phase !== 'paused') return;
+    if (S.finishing) return;
+    clearPauseTimers();
+    S.pausedAt = 0;
+    if (pauseCountdown) pauseCountdown.hidden = true;
+    S.endReason = reason || 'manual';
+    S.phase = 'over';
+    S.acc = 0;
+    S.last = 0;
+    clearKeys();
+    S.pointerActive = false;
+    S.pointerId = null;
+    hidePauseOverlay();
+    refreshUi();
+    draw();
+    finishRun();
+  }
+
   function toIdle() {
-    if (S.phase === 'running' || S.phase === 'starting') return;
+    if (S.phase === 'running' || S.phase === 'starting' || S.phase === 'paused') return;
+    clearPauseTimers();
+    S.pausedAt = 0;
+    if (pauseCountdown) pauseCountdown.hidden = true;
     S.phase = 'idle';
     S.token = null;
     S.daily = false;
@@ -439,6 +596,7 @@
 
   function startNewRound() {
     if (S.phase !== 'over') return;
+    clearPauseTimers();
     S.phase = 'idle';
     S.token = null;
     if (Result && typeof Result.hide === 'function') Result.hide();
@@ -451,27 +609,34 @@
   async function finishRun() {
     if (S.finishing) return;
     S.finishing = true;
+    clearPauseTimers();
 
     const elapsed = (Date.now() - S.startedAt) / 1000;
-    const won = S.state.winner === 'left';
+    const reason = S.endReason || (S.cfg.end_at_target ? 'natural' : 'manual');
+    if (reason === 'pagehide') return;
     let awarded = null;
     let note = '';
+    const token = S.token;
+    const endTick = Math.max(0, S.ticks | 0);
 
     if (P.isGuest) {
       note = 'Gastmodus – Punkte, Bestwerte und Rangliste werden nicht gespeichert.';
       updateHud();
-    } else if (!S.token) {
+    } else if (!token) {
       note = 'Diese Runde lief ohne Serverprüfung – keine Punkte.';
-    } else if (elapsed < MIN_SCORED_SECONDS) {
+    } else if (endTick < MIN_SCORED_TICKS || elapsed < MIN_SCORED_SECONDS) {
       note = 'Runde unter ' + MIN_SCORED_SECONDS + ' Sekunden – nicht gewertet.';
     } else {
-      awarded = await P.submitResult(S.token, { inputs: S.inputs });
       S.token = null;
+      awarded = await P.submitResult(token, { inputs: S.inputs, end_tick: endTick });
       if (awarded) applyBests(awarded.bests);
       else note = 'Die Wertung konnte nicht gespeichert werden.';
     }
 
     if (S.phase !== 'over') return;
+    if (S.endReason === 'pause_timeout' && !note) {
+      note = 'Pause zu lange – die Runde wurde automatisch beendet.';
+    }
     showResult(awarded, note);
   }
 
@@ -480,12 +645,12 @@
     const s = S.state;
     const boss = S.difficulty === 'boss';
     const names = sideNames();
-    const won = awarded && typeof awarded.won === 'boolean' ? awarded.won : s.winner === 'left';
-    // Der Server liefert die geprüften Flags (Bit 2 = Boss-Sieg ohne Gegentor).
+    const won = awarded && typeof awarded.won === 'boolean' ? awarded.won : localWon();
+    // Bit 1 = lange Rallye, Bit 2 = Boss-Meister (100 Punkte, max. 10 Gegentore).
     const flags = awarded && awarded.flags !== undefined && awarded.flags !== null
       ? Number(awarded.flags) || 0
-      : (Number(s.flags) || 0);
-    const bossEliteWon = boss && won && ((flags & 2) !== 0 || (awarded && awarded.flags === undefined && s.score_right === 0));
+      : localFlags();
+    const bossEliteWon = boss && won && ((flags & 2) !== 0);
     const durationSeconds = awarded && Number.isFinite(Number(awarded.elapsed))
       ? Number(awarded.elapsed)
       : S.ticks / 120;
@@ -493,8 +658,9 @@
       ? 'Tages-Challenge beendet'
       : (boss
         ? (won ? (bossEliteWon ? 'Boss-Meister' : 'Boss bezwungen') : 'Boss-Runde beendet')
-        : (won ? 'Sieg' : 'Niederlage'));
-    const tone = boss ? (won ? 'win' : 'neutral') : (won ? 'win' : 'loss');
+        : (won ? 'Sieg' : 'Runde beendet'));
+    const tone = boss ? (won ? 'win' : 'neutral') : (won ? 'win' : (S.daily ? 'loss' : 'neutral'));
+    const autoEnded = S.endReason === 'pause_timeout' || S.endReason === 'pagehide';
 
     const stats = [
       { label: names.left, value: s.score_left },
@@ -505,7 +671,8 @@
     ];
     if (boss) {
       stats.push({ label: 'Boss-Ziel', value: S.bossTarget });
-      stats.push({ label: 'Meister ohne Gegentor', value: bossEliteWon ? 'Ja' : '–' });
+      stats.push({ label: 'Meister-Ziel', value: S.bossEliteRequired });
+      stats.push({ label: 'Meister erreicht', value: bossEliteWon ? 'Ja' : '–' });
     }
     stats.push({ label: 'Bestwert · ' + (DIFF_LABELS[S.difficulty] || 'Mittel'), value: bestFor(S.difficulty) });
 
@@ -537,7 +704,7 @@
       stats: stats,
       rewardHtml: typeof Result.rewardHtml === 'function' ? Result.rewardHtml(awarded) : '',
       note: note,
-      quickStart: !S.daily && (P.isGuest || !!awarded),
+      quickStart: !S.daily && !autoEnded && (P.isGuest || !!awarded),
       quickStartDelay: 350,
       quickStartReducedDelay: 90,
       actions: actions,
@@ -581,7 +748,7 @@
   function tickOnce() {
     if (S.phase !== 'running') return;
 
-    if (!S.pointerActive) {
+    if (S.controlMode === 'keyboard' && !S.pointerActive) {
       let next = S.target;
       if (S.keys.up && !S.keys.down) next -= S.cfg.player_speed;
       else if (S.keys.down && !S.keys.up) next += S.cfg.player_speed;
@@ -597,14 +764,27 @@
     Engine.step(S.state, S.rng, S.cfg, S.mode);
     S.ticks++;
 
-    if (S.state.done) {
-      S.phase = 'over';
-      S.acc = 0;
-      S.last = 0;
-      refreshUi();
-      draw();
-      finishRun();
+    // Nur die Tages-Challenge endet automatisch (festes Match bis 7 Punkte).
+    if (S.cfg.end_at_target && S.state.done) {
+      endRun('natural');
       return;
+    }
+
+    // Endlos: Siegmarken melden, aber die Runde läuft weiter.
+    if (!S.cfg.end_at_target) {
+      if (S.difficulty === 'boss') {
+        if (S.state.win_achieved && !S.winNoticeShown) {
+          S.winNoticeShown = true;
+          P.toast('Boss besiegt – weiterspielen für den Meister-Titel.', 'success');
+        }
+        if (S.state.elite_achieved && !S.eliteNoticeShown) {
+          S.eliteNoticeShown = true;
+          P.toast('Boss-Meister erreicht – die Runde läuft weiter.', 'success');
+        }
+      } else if (S.state.win_achieved && !S.winNoticeShown) {
+        S.winNoticeShown = true;
+        P.toast('Sieg gesichert – weiterspielen oder Runde beenden.', 'success');
+      }
     }
     updateHud();
   }
@@ -765,6 +945,7 @@
 
     const dir = keyDir(ev.key);
     if (!dir) return;
+    if (S.controlMode !== 'keyboard') return;
     if (S.phase === 'running') {
       ev.preventDefault();
       S.keys[dir] = true;
@@ -791,8 +972,79 @@
       if (S.phase === 'running') setPaused(true);
     } else {
       fitCanvas();
+      if (S.phase === 'paused') checkPauseTimeout();
     }
   });
+
+  /**
+   * Verlässt der Spieler die Seite, wird die laufende Runde einmal per
+   * keepalive-Anfrage eingereicht. Zu kurze Runden (< 3 s) werden wie beim
+   * normalen Abschluss nicht gewertet. Die Tages-Challenge zählt als Versuch
+   * (Teilnahme vor dem Matchende = Niederlage).
+   */
+  function submitOnLeave(ev) {
+    // BFCache: Die Seite bleibt am Leben und wird beim Zurücknavigieren
+    // wiederhergestellt; dann wird die Runde nicht eingereicht.
+    if (ev && ev.persisted) return;
+    if (S.leaveSubmitted) return;
+    if (S.phase !== 'running' && S.phase !== 'paused') return;
+    if (P.isGuest || !S.token) return;
+    const endTick = Math.max(0, S.ticks | 0);
+    const elapsed = (Date.now() - S.startedAt) / 1000;
+    if (endTick < MIN_SCORED_TICKS || elapsed < MIN_SCORED_SECONDS) return;
+    const token = S.token;
+    S.leaveSubmitted = true;
+    S.token = null;
+    clearPauseTimers();
+    S.pausedAt = 0;
+    S.endReason = 'pagehide';
+    S.phase = 'over';
+    S.finishing = true;
+    const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+    const csrf = csrfMeta ? (csrfMeta.getAttribute('content') || '') : '';
+    const base = P.apiBase || '/api';
+    // Kompaktes Eingabeformat: hält den keepalive-Rumpf unter der
+    // 64-KiB-Grenze der Browser, auch bei vielen Mausbewegungen.
+    let payload;
+    try {
+      payload = { inputs_pack: Engine.packInputs(S.inputs), end_tick: endTick };
+    } catch (e) {
+      payload = { inputs: S.inputs, end_tick: endTick };
+    }
+    try {
+      fetch(base + '/submit-score.php', {
+        method: 'POST',
+        keepalive: true,
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+          'X-CSRF-Token': csrf,
+        },
+        body: JSON.stringify({
+          token: token,
+          result: payload,
+        }),
+      }).catch(function () {});
+    } catch (e) { /* egal */ }
+  }
+  window.addEventListener('pagehide', submitOnLeave);
+  window.addEventListener('beforeunload', submitOnLeave);
+  window.addEventListener('pageshow', function (ev) {
+    if (!ev.persisted) return;
+    fitCanvas();
+    if (S.phase === 'paused') checkPauseTimeout();
+  });
+
+  canvas.addEventListener('wheel', function (ev) {
+    if (S.phase !== 'running' || S.view !== 'bot' || S.controlMode !== 'wheel') return;
+    ev.preventDefault();
+    let delta = Number(ev.deltaY) || 0;
+    if (ev.deltaMode === 1) delta *= 33;
+    else if (ev.deltaMode === 2) delta *= 540;
+    if (!delta) return;
+    S.target = Engine.clampPaddle(Math.round(S.target + (delta / 100) * WHEEL_STEP));
+  }, { passive: false });
 
   canvas.addEventListener('pointerdown', function (ev) {
     if (S.phase !== 'running') return;
@@ -805,8 +1057,14 @@
   });
 
   canvas.addEventListener('pointermove', function (ev) {
+    if (S.phase !== 'running' || S.view !== 'bot') return;
+    // Mausbewegung: Der Schläger folgt dem Zeiger ohne Klicken oder Ziehen.
+    if (S.controlMode === 'mouse' && ev.pointerType !== 'touch') {
+      ev.preventDefault();
+      updatePointerTarget(ev);
+      return;
+    }
     if (!S.pointerActive || ev.pointerId !== S.pointerId) return;
-    if (S.phase !== 'running') return;
     ev.preventDefault();
     updatePointerTarget(ev);
   });
@@ -913,13 +1171,25 @@
     });
   }
   if (restartBtn) restartBtn.addEventListener('click', restartRun);
+  if (finishBtn) finishBtn.addEventListener('click', function () { endRun('manual'); });
 
   const resumeBtn = $('pong-resume');
   if (resumeBtn) resumeBtn.addEventListener('click', function () { setPaused(false); });
   const pauseRestartBtn = $('pong-pause-restart');
   if (pauseRestartBtn) pauseRestartBtn.addEventListener('click', restartRun);
-  const pauseEndBtn = $('pong-pause-menu');
-  if (pauseEndBtn) pauseEndBtn.addEventListener('click', toIdle);
+  if (pauseEndBtn) pauseEndBtn.addEventListener('click', function () { endRun('manual'); });
+
+  if (controlInputs.length) {
+    root.addEventListener('change', function (ev) {
+      const input = ev.target;
+      if (!input || input.name !== 'pong-control') return;
+      if (CONTROL_MODES.indexOf(input.value) === -1) return;
+      S.controlMode = input.value;
+      storeControls();
+      applyControls();
+      refreshUi();
+    });
+  }
 
   if (diffGroup) {
     diffGroup.addEventListener('click', function (ev) {
@@ -933,7 +1203,7 @@
       const key = btn.getAttribute('data-diff');
       if (!key || !DIFF_LABELS[key]) return;
       S.difficulty = key;
-      S.cfg = Engine.config(key, S.mode);
+      S.cfg = Engine.config(key, S.mode, S.daily);
       resetRound();
       refreshUi();
       draw();
@@ -958,24 +1228,40 @@
 
   // ---------------------------------------------------------------- E2E-Hook
 
-  function e2eAutopilotFinish(strategy) {
-    if (S.phase !== 'running' && S.phase !== 'paused') return false;
-    const inputs = Engine.autopilotInputs(S.seed, S.difficulty, strategy === 'lose' ? 'lose' : 'win');
+  function e2eApplyInputs(inputs, endTick) {
+    const list = Array.isArray(inputs) ? inputs : [];
     resetRound();
     let li = 0;
     let ticks = 0;
-    while (!S.state.done && ticks < S.cfg.max_ticks) {
-      while (li < inputs.length && inputs[li].tick === ticks) {
-        S.state.left_target = Engine.clampPaddle(inputs[li].y);
+    const limit = Math.max(1, Math.min(Number(endTick) || 1, Number(S.cfg.max_ticks) || 864000));
+    while (ticks < limit && !S.state.done) {
+      while (li < list.length && Number(list[li].tick) === ticks) {
+        S.state.left_target = Engine.clampPaddle(Number(list[li].y));
         li++;
       }
       Engine.step(S.state, S.rng, S.cfg, S.mode);
       ticks++;
     }
-    S.inputs = inputs;
+    S.inputs = list.map(function (inp) {
+      return { tick: Math.trunc(Number(inp.tick) || 0), y: Math.trunc(Number(inp.y) || 0) };
+    });
     S.ticks = ticks;
     S.target = S.state.left_target;
     S.lastRecordedTarget = S.state.left_target;
+    return ticks;
+  }
+
+  function e2eAutopilotRun(strategy, options) {
+    const opts = Object.assign({}, options || {});
+    if (S.cfg.end_at_target) opts.end_at_target = true;
+    return Engine.autopilotRun(S.seed, S.difficulty, strategy === 'lose' ? 'lose' : 'win', opts);
+  }
+
+  function e2eAutopilotFinish(strategy, options) {
+    if (S.phase !== 'running' && S.phase !== 'paused') return false;
+    const run = e2eAutopilotRun(strategy, options);
+    e2eApplyInputs(run.inputs, run.end_tick);
+    S.endReason = S.cfg.end_at_target ? 'natural' : 'manual';
     S.phase = 'over';
     S.acc = 0;
     S.last = 0;
@@ -983,6 +1269,46 @@
     draw();
     finishRun();
     return true;
+  }
+
+  /** E2E: Autopilot-Züge in die laufende Runde übernehmen, ohne sie zu beenden. */
+  function e2eAutopilotPlay(strategy, options) {
+    if (S.phase !== 'running' && S.phase !== 'paused') return false;
+    const run = e2eAutopilotRun(strategy, options);
+    const ticks = e2eApplyInputs(run.inputs, run.end_tick);
+    S.acc = 0;
+    S.last = 0;
+    refreshUi();
+    draw();
+    return {
+      ticks: ticks,
+      scoreLeft: S.state.score_left,
+      scoreRight: S.state.score_right,
+      winAchieved: !!S.state.win_achieved,
+      eliteAchieved: !!S.state.elite_achieved,
+    };
+  }
+
+  /** E2E: beliebige gültige Eingaben in die laufende Runde übernehmen (z. B. für keepalive-Tests). */
+  function e2eLoadInputs(inputs, endTick) {
+    if (S.phase !== 'running' && S.phase !== 'paused') return false;
+    const ticks = e2eApplyInputs(inputs, endTick);
+    S.acc = 0;
+    S.last = 0;
+    refreshUi();
+    draw();
+    return ticks;
+  }
+
+  function e2eSetPauseTimeout(ms) {
+    const value = Math.max(100, Number(ms) || PAUSE_TIMEOUT_MS);
+    S.pauseTimeoutMs = value;
+    if (S.phase === 'paused' && S.pausedAt) {
+      S.pausedAt = Date.now();
+      updatePauseCountdown();
+      schedulePauseTimeout();
+    }
+    return value;
   }
 
   if (root.getAttribute('data-e2e') === '1' && params.get('e2e') === '1') {
@@ -1005,24 +1331,44 @@
           ballY: s.ball_y || 0,
           target: S.target,
           view: S.view,
+          winAchieved: !!s.win_achieved,
+          eliteAchieved: !!s.elite_achieved,
+          done: !!s.done,
+          winner: s.winner || null,
+          controlMode: S.controlMode,
+          endReason: S.endReason,
+          endAtTarget: !!S.cfg.end_at_target,
+          pauseTimeoutMs: S.pauseTimeoutMs,
+          pauseCountdown: pauseCountdown ? pauseCountdown.textContent.trim() : '',
+          pauseCountdownHidden: !!(pauseCountdown && pauseCountdown.hidden),
+          bossTarget: S.bossTarget,
+          bossEliteRequired: S.bossEliteRequired,
           modeBotHidden: !!(modeBot && modeBot.hidden),
           modePlayersHidden: !!(modePlayers && modePlayers.hidden),
           startDisabled: !!(startBtn && startBtn.disabled),
+          finishHidden: !!(finishBtn && finishBtn.hidden),
+          finishDisabled: !!(finishBtn && finishBtn.disabled),
           pauseHidden: !!(pauseOverlay && pauseOverlay.hidden),
           resultOpen: !!(Result && typeof Result.isOpen === 'function' && Result.isOpen()),
         };
       },
       autopilotFinish: e2eAutopilotFinish,
+      autopilotPlay: e2eAutopilotPlay,
+      loadInputs: e2eLoadInputs,
+      setPauseTimeout: e2eSetPauseTimeout,
+      endRun: function () { endRun('manual'); return true; },
     };
   }
 
   // ---------------------------------------------------------------- Init
 
-  S.cfg = Engine.config(S.difficulty, S.mode);
+  loadControls();
+  S.cfg = Engine.config(S.difficulty, S.mode, S.daily);
   S.seed = 0;
   resetRound();
   fitCanvas();
   refreshUi();
+  applyControls();
   setView('bot');
   if (S.daily) loadDailyMeta();
   else hideDailyBanner();

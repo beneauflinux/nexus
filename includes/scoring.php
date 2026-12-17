@@ -2661,7 +2661,7 @@ function score_snake(array $session, array $result, int $serverDuration): array
  *
  * Flags (aux_value):
  *  1 = mindestens 15 Schlägertreffer in einer Rallye
- *  2 = Boss-Sieg ohne Gegentor
+ *  2 = Boss-Meister (100 eigene Punkte mit höchstens 10 Gegentoren)
  */
 function score_pong(array $session, array $result, int $serverDuration): array
 {
@@ -2681,8 +2681,8 @@ function score_pong(array $session, array $result, int $serverDuration): array
     if ($mode !== 'ai') {
         json_error('Diese Wertung gilt nur für Einzelspieler-Runden gegen die KI.', 409);
     }
-    $cfg = pong_config($difficulty);
     $isDaily = daily_session_date($session) !== null;
+    $cfg = pong_config($difficulty, 'ai', $isDaily);
 
     if ($isDaily) {
         $challenge = daily_challenge('pong');
@@ -2691,7 +2691,20 @@ function score_pong(array $session, array $result, int $serverDuration): array
         }
     }
 
-    $rawInputs = $result['inputs'] ?? null;
+    $endTick = pong_int_value($result['end_tick'] ?? null);
+    if ($endTick === null || $endTick < 1 || $endTick > (int)$cfg['max_ticks']) {
+        json_error('Rundenende fehlt oder liegt außerhalb der Runde.', 422);
+    }
+
+    if (array_key_exists('inputs', $result) && $result['inputs'] !== null) {
+        $rawInputs = $result['inputs'];
+    } elseif (array_key_exists('inputs_pack', $result)) {
+        $unpacked = pong_unpack_inputs($result['inputs_pack'], (int)$cfg['max_inputs']);
+        if (!$unpacked['ok']) json_error($unpacked['error'], 422);
+        $rawInputs = $unpacked['inputs'];
+    } else {
+        $rawInputs = null;
+    }
     $check = pong_validate_inputs($rawInputs, $cfg);
     if (!$check['ok']) {
         json_error($check['error'], 422);
@@ -2700,12 +2713,15 @@ function score_pong(array $session, array $result, int $serverDuration): array
         json_error('Ergebnis zu schnell eingereicht.', 422);
     }
 
-    $replay = pong_replay($seed, $check['inputs'], $difficulty, 'ai');
+    $replay = pong_replay($seed, $check['inputs'], $difficulty, 'ai', [], $endTick, $isDaily);
     if (empty($replay['ok'])) {
         json_error('Ergebnis nicht nachvollziehbar: ' . (string)($replay['error'] ?? 'Replay fehlgeschlagen') . '.', 422);
     }
 
     $ticks = (int)$replay['ticks'];
+    if ($ticks < 3 * PONG_TICK_RATE) {
+        json_error('Ergebnis zu schnell eingereicht.', 422);
+    }
     if ($ticks > ($serverDuration + 5) * PONG_TICK_RATE) {
         json_error('Spieldauer unplausibel.', 422);
     }
@@ -2715,14 +2731,16 @@ function score_pong(array $session, array $result, int $serverDuration): array
     $scoreRight = (int)$replay['score_right'];
     $isBoss = $difficulty === 'boss';
     $bossTarget = $isBoss ? max(1, (int)($cfg['boss_target'] ?? 1)) : 0;
+    $bossMaxAgainst = $isBoss ? max(0, (int)($cfg['boss_max_against'] ?? 0)) : 0;
     $bossElite = $isBoss ? max(0, (int)($cfg['boss_elite'] ?? 0)) : 0;
+    $bossEliteMaxAgainst = $isBoss ? max(0, (int)($cfg['boss_elite_max_against'] ?? 0)) : 0;
     $points = pong_points($difficulty, $won);
     $flags = (int)$replay['flags'];
 
     return [
         'points'      => $points,
         'xp'          => $points,
-        'score_value' => $points,
+        'score_value' => $scoreLeft,
         'aux_value'   => $flags,
         'won'         => $won,
         'reason'      => 'Pong: ' . ($won ? 'Sieg' : 'Niederlage') . ' '
@@ -2735,13 +2753,18 @@ function score_pong(array $session, array $result, int $serverDuration): array
             'max_rally' => (int)$replay['max_rally'],
             'hits' => (int)$replay['hits'],
             'ticks' => $ticks,
+            'end_tick' => $ticks,
             'duration' => (int)$replay['duration'],
             'seed' => $seed,
             'difficulty' => $difficulty,
             'mode' => 'ai',
             'boss' => $isBoss,
             'boss_target' => $bossTarget,
+            'boss_max_against' => $bossMaxAgainst,
             'boss_elite' => $bossElite,
+            'boss_elite_max_against' => $bossEliteMaxAgainst,
+            'win_achieved' => !empty($replay['win_achieved']),
+            'elite_achieved' => !empty($replay['elite_achieved']),
             'daily' => $isDaily,
             'flags' => $flags,
             'verified' => 'server',

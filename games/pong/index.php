@@ -8,8 +8,11 @@ store_require_game_access($game);
 
 $pongUser = current_user();
 $pongBossOwned = $pongUser && store_boss_unlocked((int)$pongUser['id'], $game);
-$pongBossTarget = (int)(pong_config('boss')['boss_target'] ?? 11);
-$pongBossElite = (int)(pong_config('boss')['boss_elite'] ?? 1);
+$pongBossCfg = pong_config('boss');
+$pongBossTarget = (int)($pongBossCfg['boss_target'] ?? 20);
+$pongBossMaxAgainst = (int)($pongBossCfg['boss_max_against'] ?? 0);
+$pongBossElite = (int)($pongBossCfg['boss_elite'] ?? 100);
+$pongBossEliteMaxAgainst = (int)($pongBossCfg['boss_elite_max_against'] ?? 10);
 $pongBests = pong_personal_bests($pongUser ? (int)$pongUser['id'] : 0);
 $pongE2E = getenv('NEXUS_E2E') === '1' ? '1' : '0';
 $pongInitialDifficulty = (string)($_GET['difficulty'] ?? 'medium');
@@ -17,6 +20,19 @@ if (!in_array($pongInitialDifficulty, ['easy', 'medium', 'hard'], true)
     && !($pongInitialDifficulty === 'boss' && $pongBossOwned && ($_GET['boss'] ?? '') === '1')) {
     $pongInitialDifficulty = 'medium';
 }
+
+// Steuerungswahl im gemeinsamen Einstellungs-Popover (wie bei Minesweeper).
+// Die Wahl liegt im Browser und wird von game.js sofort angewendet.
+$pongSettingsHtml = '<p class="game-settings-title">Steuerung</p>'
+    . '<div role="radiogroup" aria-label="Steuerung">'
+    . '<label class="game-setting-option"><input type="radio" name="pong-control" value="keyboard" checked>'
+    . '<span class="game-setting-text"><strong>Tastatur</strong><small>Pfeiltasten oder WASD bewegen den Schläger.</small></span></label>'
+    . '<label class="game-setting-option"><input type="radio" name="pong-control" value="wheel">'
+    . '<span class="game-setting-text"><strong>Mausrad</strong><small>Mausrad über dem Spielfeld bewegt den Schläger fein nach oben und unten.</small></span></label>'
+    . '<label class="game-setting-option"><input type="radio" name="pong-control" value="mouse">'
+    . '<span class="game-setting-text"><strong>Mausbewegung</strong><small>Der Schläger folgt dem Mauszeiger über dem Spielfeld – ohne Klicken.</small></span></label>'
+    . '</div>'
+    . '<p class="game-settings-hint">Gilt sofort – auch mitten in einer Runde. Touch-Ziehen bleibt auf dem Handy aktiv.</p>';
 
 page_header([
     'title' => $game['name'] . ' – Nexus Arcade',
@@ -31,10 +47,12 @@ page_header([
        data-e2e="<?= $pongE2E ?>"
        data-bests="<?= e(json_encode($pongBests, JSON_UNESCAPED_UNICODE)) ?>"
        data-boss-target="<?= $pongBossTarget ?>"
+       data-boss-max-against="<?= $pongBossMaxAgainst ?>"
        data-boss-elite="<?= $pongBossElite ?>"
+       data-boss-elite-max-against="<?= $pongBossEliteMaxAgainst ?>"
        data-boss-owned="<?= $pongBossOwned ? '1' : '0' ?>"
        <?= game_cosmetic_attrs($gameKey) ?>>
-    <?= game_tools_bar($gameKey) ?>
+    <?= game_tools_bar($gameKey, $pongSettingsHtml) ?>
 
     <?php if (!current_user()): ?>
     <div class="guest-banner"><?= icon("user", 14) ?> <strong>Gastmodus:</strong>
@@ -60,7 +78,7 @@ page_header([
     <div class="game-topbar">
       <div>
         <h1><span class="game-title-art" aria-hidden="true"><?= game_art("pong") ?></span> <?= e($game['name']) ?></h1>
-        <p class="pong-sub">Schlage den Ball zurück und spiele ihn am Gegner vorbei. Mit jedem Treffer wird der Ball schneller.</p>
+        <p class="pong-sub">Schlage den Ball zurück und spiele ihn am Gegner vorbei. Mit jedem Treffer wird der Ball schneller. Spiele endlos und beende die Runde selbst.</p>
       </div>
       <div class="hud">
         <div class="hud-item"><span class="hud-label">Rallye</span><span class="hud-value" id="pong-rally">0</span></div>
@@ -82,6 +100,7 @@ page_header([
         <button type="button" class="btn btn-primary btn-sm" id="pong-start"><?= icon("play", 12) ?> <span id="pong-start-label">Start</span></button>
         <button type="button" class="btn btn-ghost btn-sm" id="pong-pause" disabled>Pause</button>
         <button type="button" class="btn btn-ghost btn-sm" id="pong-restart" disabled>Neustart</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="pong-finish" disabled>Runde beenden</button>
         <button type="button" class="btn btn-ghost btn-sm" id="pong-full" aria-pressed="false" hidden>⛶ Vollbild</button>
         <div class="pong-diff" id="pong-diff" role="group" aria-label="Schwierigkeit">
           <button type="button" class="diff-btn<?= $pongInitialDifficulty === 'easy' ? ' active' : '' ?>" data-diff="easy" aria-pressed="<?= $pongInitialDifficulty === 'easy' ? 'true' : 'false' ?>">
@@ -105,9 +124,9 @@ page_header([
             <?php endif; ?>
           <?php endif; ?>
         </div>
-        <span class="pong-hint">Pfeiltasten/WASD, Maus oder Finger ziehen · P = Pause</span>
-        <span class="pong-hint pong-boss-goal" id="pong-boss-goal" hidden>Boss-Ziel: <strong><?= $pongBossTarget ?></strong> Punkte · Meister ohne Gegentor</span>
-        <span class="pong-menu-note" id="pong-menu-note">Gegen Bot · Ziel 7 Punkte</span>
+        <span class="pong-hint" id="pong-control-hint">Steuerung: Tastatur · P = Pause</span>
+        <span class="pong-hint pong-boss-goal" id="pong-boss-goal" hidden>Boss-Ziel: <strong><?= $pongBossTarget ?></strong> Punkte ohne Gegentor · Meister: <strong><?= $pongBossElite ?></strong> Punkte mit höchstens <strong><?= $pongBossEliteMaxAgainst ?></strong> Gegentoren</span>
+        <span class="pong-menu-note" id="pong-menu-note">Gegen Bot · endlos · 7 Punkte sichern den Sieg</span>
       </div>
 
       <div class="pong-layout">
@@ -125,7 +144,7 @@ page_header([
               </div>
             </div>
             <canvas id="pong-canvas" class="pong-canvas" width="960" height="540" tabindex="0"
-                    aria-label="Pong: Spielfeld mit zwei Schlägern und Ball. Bewege den linken Schläger mit Pfeiltasten, WASD, Maus oder Finger."></canvas>
+                    aria-label="Pong: Spielfeld mit zwei Schlägern und Ball. Steuere den linken Schläger per Tastatur, Mausrad oder Mausbewegung. Touch-Ziehen funktioniert immer. Die Steuerung wählst du in den Einstellungen."></canvas>
 
             <button type="button" class="game-fs-exit" id="pong-fs-exit" data-result-keep-active>🗗 Vollbild beenden</button>
 
@@ -134,10 +153,11 @@ page_header([
                 <span class="pong-kicker">Pause</span>
                 <h2>Spiel pausiert</h2>
                 <p class="pong-panel-sub">Der Ball wartet. Deine Eingaben bleiben erhalten.</p>
+                <p class="pong-pause-note" id="pong-pause-countdown" role="timer" aria-live="off">Runde endet automatisch in 60 s.</p>
                 <div class="pong-menu-actions pong-pause-actions">
                   <button type="button" class="btn btn-primary" id="pong-resume">Weiter</button>
                   <button type="button" class="btn btn-ghost" id="pong-pause-restart">Neustart</button>
-                  <button type="button" class="btn btn-ghost" id="pong-pause-menu">Beenden</button>
+                  <button type="button" class="btn btn-ghost" id="pong-pause-menu">Runde beenden</button>
                 </div>
               </div>
             </div>
@@ -147,13 +167,13 @@ page_header([
         <aside class="pong-side">
           <h2 class="pong-side-title">So funktioniert's</h2>
           <ul class="pong-rules">
-            <li><span>Bewege deinen <strong>linken Schläger</strong> mit Pfeiltasten, WASD, Maus oder Finger über das Feld.</span></li>
+            <li><span>Bewege deinen <strong>linken Schläger</strong> mit Pfeiltasten/WASD, Mausrad oder Mausbewegung. Die Steuerung wählst du in den <strong>Einstellungen</strong>; Touch-Ziehen funktioniert auf dem Handy immer.</span></li>
             <li><span>Triff den Ball mit dem Schläger. Je weiter außen du triffst, desto steiler fliegt er zurück.</span></li>
             <li><span>Geht der Ball hinter dem gegnerischen Schläger vorbei, bekommst du einen Punkt. Hinter deinem Schläger punktet die KI.</span></li>
             <li><span>Der Ball wird mit jedem Schlägertreffer und mit jedem Punkt schneller – bis zu einem festen Limit.</span></li>
-            <li><span><strong>Leicht, Mittel, Schwer:</strong> 7 Punkte bis zum Sieg. <strong>Boss:</strong> 11 Punkte, schnellere KI. Ein Boss-Sieg ohne Gegentor bringt den Meister-Erfolg.</span></li>
-            <li><span><strong>Pause</strong> hält die Simulation an (auch automatisch im Hintergrund). <strong>Neustart</strong> beginnt dieselbe Runde mit demselben Seed neu.</span></li>
-            <li><span><strong>Tages-Challenge:</strong> gleiche KI-Stufe für alle, ein Versuch pro Tag. Gewertet werden Sieg und schnellste Siegzeit.</span></li>
+            <li><span><strong>Endlos:</strong> Leicht, Mittel, Schwer und Boss laufen weiter, bis du <strong>Runde beenden</strong> wählst. <strong>Leicht, Mittel, Schwer:</strong> 7 Punkte sichern den Sieg. <strong>Boss:</strong> 20 Punkte ohne Gegentor = Boss-Sieg; 100 Punkte mit höchstens 10 Gegentoren = Meister. Die Marken zählen in dem Moment, in dem du sie erreichst.</span></li>
+            <li><span><strong>Pause</strong> hält die Simulation an (auch automatisch im Hintergrund). Nach <strong>60 Sekunden Pause</strong> endet die Runde automatisch. <strong>Runde beenden</strong> reicht die Runde ein; beim Verlassen der Seite wird sie automatisch eingereicht. <strong>Neustart</strong> beginnt dieselbe Runde mit demselben Seed neu.</span></li>
+            <li><span><strong>Tages-Challenge:</strong> gleiche KI-Stufe für alle, ein Versuch pro Tag, festes Match bis 7 Punkte. Gewertet werden Sieg und schnellste Siegzeit.</span></li>
           </ul>
           <p class="pong-tip"><?= icon("info", 13) ?> Jede Runde wird serverseitig aus dem Seed und deinen Schlägerzielen nachgespielt – Punkte lassen sich nicht fälschen. Zwei Spieler an einem Gerät oder online sind technisch vorbereitet und folgen später.</p>
         </aside>

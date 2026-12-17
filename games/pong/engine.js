@@ -5,6 +5,10 @@
  * Einheiten: 1/1000 logisches Pixel, 120 feste Ticks pro Sekunde.
  * Spielfeld 960 × 540 logische Pixel (16:9).
  *
+ * Endlos: Leicht, Mittel, Schwer und Boss enden nicht automatisch. Der Client
+ * beendet die Runde mit end_tick. Nur end_at_target (Tages-Challenge) endet
+ * beim Erreichen des Matchziels. Siegmarken werden beim Erreichen geprüft.
+ *
  * Zwei-Spieler-Vorbereitung: replay() nimmt Eingaben für beide Seiten
  * entgegen. mode='ai' steuert rechts per KI; mode='local'/'online' nutzen
  * rechte Eingaben. Die aktuelle Oberfläche nutzt mode='ai'.
@@ -32,26 +36,36 @@
   const PADDLE_MIN_Y = 48000;
   const PADDLE_MAX_Y = 492000;
   const PLAYER_SPEED = 7200;
-  const MAX_TICKS = 43200;
-  const MAX_INPUTS = 50000;
+  const MAX_TICKS = 864000;
+  const MAX_INPUTS = 300000;
   const RALLY_FLAG = 15;
+  const NORMAL_TARGET = 7;
+  const BOSS_TARGET = 20;
+  const BOSS_MAX_AGAINST = 0;
+  const BOSS_ELITE = 100;
+  const BOSS_ELITE_MAX_AGAINST = 10;
 
   const DIFFICULTIES = {
     easy: {
       label: 'Leicht', ai_speed: 3600, ai_reaction: 24, ai_error: 160000,
-      ai_predict: false, base_speed: 3600, target_goals: 7,
+      ai_predict: false, base_speed: 3600, target_goals: NORMAL_TARGET,
+      boss_target: 0, boss_max_against: 0, boss_elite: 0, boss_elite_max_against: 0,
     },
     medium: {
       label: 'Mittel', ai_speed: 4600, ai_reaction: 16, ai_error: 110000,
-      ai_predict: true, base_speed: 4200, target_goals: 7,
+      ai_predict: true, base_speed: 4200, target_goals: NORMAL_TARGET,
+      boss_target: 0, boss_max_against: 0, boss_elite: 0, boss_elite_max_against: 0,
     },
     hard: {
       label: 'Schwer', ai_speed: 5600, ai_reaction: 10, ai_error: 85000,
-      ai_predict: true, base_speed: 4800, target_goals: 7,
+      ai_predict: true, base_speed: 4800, target_goals: NORMAL_TARGET,
+      boss_target: 0, boss_max_against: 0, boss_elite: 0, boss_elite_max_against: 0,
     },
     boss: {
       label: 'Boss', ai_speed: 6600, ai_reaction: 6, ai_error: 65000,
-      ai_predict: true, base_speed: 5400, target_goals: 11,
+      ai_predict: true, base_speed: 5400, target_goals: BOSS_TARGET,
+      boss_target: BOSS_TARGET, boss_max_against: BOSS_MAX_AGAINST,
+      boss_elite: BOSS_ELITE, boss_elite_max_against: BOSS_ELITE_MAX_AGAINST,
     },
   };
 
@@ -63,7 +77,7 @@
     [866, 500, 1],
   ];
 
-  function config(difficulty, mode) {
+  function config(difficulty, mode, endAtTarget) {
     const d = difficulty && DIFFICULTIES[difficulty] ? difficulty : 'medium';
     const m = (mode === 'local' || mode === 'online') ? mode : 'ai';
     const g = DIFFICULTIES[d];
@@ -92,11 +106,14 @@
       point_step: 120,
       max_speed: 9000,
       target_goals: g.target_goals,
+      end_at_target: !!endAtTarget && !isBoss,
       max_ticks: MAX_TICKS,
       max_inputs: MAX_INPUTS,
       boss: isBoss,
-      boss_target: isBoss ? g.target_goals : 0,
-      boss_elite: isBoss ? 1 : 0,
+      boss_target: isBoss ? g.boss_target : 0,
+      boss_max_against: isBoss ? g.boss_max_against : 0,
+      boss_elite: isBoss ? g.boss_elite : 0,
+      boss_elite_max_against: isBoss ? g.boss_elite_max_against : 0,
       rally_flag: RALLY_FLAG,
     };
   }
@@ -207,9 +224,25 @@
       ai_error: 0, ai_timer: 0,
       serve_count: 0,
       done: false, winner: null,
+      win_achieved: false, elite_achieved: false,
     };
     serve(s, rng, cfg);
     return s;
+  }
+
+  function updateMilestones(s, cfg) {
+    if (cfg.end_at_target) return;
+    if (cfg.boss) {
+      const against = s.score_right;
+      if (!s.win_achieved && s.score_left >= cfg.boss_target && against <= cfg.boss_max_against) {
+        s.win_achieved = true;
+      }
+      if (!s.elite_achieved && s.score_left >= cfg.boss_elite && against <= cfg.boss_elite_max_against) {
+        s.elite_achieved = true;
+      }
+    } else if (!s.win_achieved && s.score_left >= cfg.target_goals) {
+      s.win_achieved = true;
+    }
   }
 
   function step(s, rng, cfg, mode) {
@@ -267,10 +300,11 @@
       s.vy = -s.vy;
     }
 
+    const endAtTarget = !!cfg.end_at_target;
     if (s.ball_x + BALL_R < 0) {
       s.score_right += 1;
       s.total_points += 1;
-      if (s.score_right >= cfg.target_goals) {
+      if (endAtTarget && s.score_right >= cfg.target_goals) {
         s.done = true;
         s.winner = 'right';
       } else {
@@ -279,7 +313,8 @@
     } else if (s.ball_x - BALL_R > WIDTH) {
       s.score_left += 1;
       s.total_points += 1;
-      if (s.score_left >= cfg.target_goals) {
+      updateMilestones(s, cfg);
+      if (endAtTarget && s.score_left >= cfg.target_goals) {
         s.done = true;
         s.winner = 'left';
       } else {
@@ -316,24 +351,34 @@
     return { ok: true, error: '', inputs: inputs };
   }
 
-  function replay(seed, inputs, difficulty, mode, rightInputs) {
+  function replay(seed, inputs, difficulty, mode, rightInputs, endTick, endAtTarget) {
     const d = difficulty && DIFFICULTIES[difficulty] ? difficulty : 'medium';
     const m = (mode === 'local' || mode === 'online') ? mode : 'ai';
-    const cfg = config(d, m);
+    const cfg = config(d, m, endAtTarget);
+    const end = intValue(endTick);
+    if (end === null || end < 1 || end > cfg.max_ticks) {
+      return { ok: false, error: 'Rundenende fehlt oder liegt außerhalb der Runde.' };
+    }
     const leftCheck = validateInputs(inputs, cfg);
     if (!leftCheck.ok) return { ok: false, error: leftCheck.error };
     const left = leftCheck.inputs;
+    if (left.length && left[left.length - 1].tick >= end) {
+      return { ok: false, error: 'Eingaben nach Rundenende.' };
+    }
     let right = [];
     if (m !== 'ai') {
       const rightCheck = validateInputs(rightInputs || [], cfg);
       if (!rightCheck.ok) return { ok: false, error: rightCheck.error };
       right = rightCheck.inputs;
+      if (right.length && right[right.length - 1].tick >= end) {
+        return { ok: false, error: 'Eingaben nach Rundenende.' };
+      }
     }
 
     const rng = createRng((seed | 0));
     const s = initState(rng, cfg);
     let li = 0, ri = 0, ticks = 0;
-    while (!s.done && ticks < cfg.max_ticks) {
+    while (ticks < end && !s.done) {
       while (li < left.length && left[li].tick === ticks) {
         s.left_target = clampPaddle(left[li].y);
         li++;
@@ -347,13 +392,20 @@
       step(s, rng, cfg, m);
       ticks++;
     }
-    if (!s.done) return { ok: false, error: 'Rundenlimit erreicht – Partie nicht beendet.' };
-    if (li < left.length || ri < right.length) return { ok: false, error: 'Eingaben nach Matchende.' };
+    if (cfg.end_at_target && s.done && ticks !== end) {
+      return { ok: false, error: 'Eingaben nach Matchende.' };
+    }
+    if (li < left.length || ri < right.length) return { ok: false, error: 'Eingaben nach Rundenende.' };
 
-    const won = s.winner === 'left';
+    let won;
+    if (cfg.end_at_target) won = !!(s.done && s.winner === 'left');
+    else if (d === 'boss') won = !!(s.win_achieved || s.elite_achieved);
+    else won = !!s.win_achieved;
+    const winner = won ? 'left' : (s.winner || null);
+
     let flags = 0;
     if (s.max_rally >= RALLY_FLAG) flags |= 1;
-    if (d === 'boss' && won && s.score_right === 0) flags |= 2;
+    if (d === 'boss' && s.elite_achieved) flags |= 2;
 
     return {
       ok: true,
@@ -361,12 +413,15 @@
       seed: seed,
       difficulty: d,
       mode: m,
+      end_tick: ticks,
       ticks: ticks,
       duration: Math.ceil(ticks / TICK_RATE),
       score_left: s.score_left,
       score_right: s.score_right,
-      winner: s.winner,
+      winner: winner,
       won: won,
+      win_achieved: !!s.win_achieved,
+      elite_achieved: !!s.elite_achieved,
       max_rally: s.max_rally,
       rally_hits: s.rally_hits,
       hits: s.hits,
@@ -392,17 +447,23 @@
     };
   }
 
-  function autopilotInputs(seed, difficulty, strategy) {
+  function autopilotRun(seed, difficulty, strategy, options) {
     const d = difficulty && DIFFICULTIES[difficulty] ? difficulty : 'medium';
-    const cfg = config(d);
+    const opts = options || {};
+    const endAtTarget = !!opts.end_at_target;
+    const endTick = Math.max(0, parseInt(opts.end_tick || 0, 10) || 0);
+    const stopPoints = Math.max(0, parseInt(opts.stop_points || 0, 10) || 0);
+    const concede = Math.max(0, parseInt(opts.concede || 0, 10) || 0);
+    const cfg = config(d, 'ai', endAtTarget);
     const rng = createRng((seed | 0));
     const s = initState(rng, cfg);
     const inputs = [];
     let lastTarget = Math.trunc(HEIGHT / 2);
     let ticks = 0;
-    while (!s.done && ticks < cfg.max_ticks) {
+    let stop = false;
+    while (!stop && ticks < cfg.max_ticks) {
       let target;
-      if (strategy === 'lose') {
+      if (strategy === 'lose' || (concede > 0 && s.score_right < concede)) {
         target = PADDLE_MIN_Y;
       } else if (s.vx < 0) {
         const dist = (s.ball_x - BALL_R) - LEFT_FACE;
@@ -419,8 +480,47 @@
       s.left_target = target;
       step(s, rng, cfg, 'ai');
       ticks++;
+      if (s.done) stop = true;
+      else if (endAtTarget) continue;
+      else if (endTick > 0) { if (ticks >= endTick) stop = true; }
+      else if (stopPoints > 0) { if (s.score_left >= stopPoints) stop = true; }
+      else if (strategy === 'lose') { if (s.score_right >= cfg.target_goals) stop = true; }
+      else if (s.win_achieved || s.elite_achieved) stop = true;
     }
-    return inputs;
+    return { inputs: inputs, end_tick: ticks, difficulty: d };
+  }
+
+  /** Eingaben kompakt für keepalive-Anfragen kodieren (Format wie pong_pack_inputs in PHP). */
+  function packInputs(inputs) {
+    const list = Array.isArray(inputs) ? inputs : [];
+    const bytes = [];
+    const pushVarint = function (value) {
+      let v = Math.max(0, Math.floor(Number(value) || 0));
+      while (v >= 128) {
+        bytes.push((v & 127) | 128);
+        v = Math.floor(v / 128);
+      }
+      bytes.push(v & 127);
+    };
+    let prevTick = 0;
+    let prevY = 0;
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i] || {};
+      const tick = Math.trunc(Number(item.tick) || 0);
+      const y = Math.trunc(Number(item.y) || 0);
+      const dt = Math.max(0, tick - prevTick);
+      const dy = y - prevY;
+      pushVarint(dt);
+      pushVarint(dy >= 0 ? dy * 2 : (-dy) * 2 - 1);
+      prevTick = tick;
+      prevY = y;
+    }
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.slice(i, i + 0x8000));
+    }
+    const b64 = typeof btoa === 'function' ? btoa(binary) : '';
+    return 'p1:' + b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
 
   return {
@@ -449,6 +549,7 @@
     initState: initState,
     step: step,
     replay: replay,
-    autopilotInputs: autopilotInputs,
+    autopilotRun: autopilotRun,
+    packInputs: packInputs,
   };
 });

@@ -783,7 +783,7 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('pong_all', 'Alle Stufen', 'Gewinne auf Leicht, Mittel und Schwer.', '🏆', 'difficultyall:pong', 3, 200, 200, 114),
 ('pong_rally', 'Lange Rallye', 'Schlage den Ball in einer Rallye 15-mal zurück.', '⚡', 'flagcount:pong:1', 1, 100, 100, 115),
 ('boss_pong', 'Boss: Pong', 'Bezwinge den Boss-Modus von Pong.', '👹', 'boss:pong', 1, 150, 150, 116),
-('boss_pong_elite', 'Boss-Meister: Pong', 'Gewinne den Boss-Modus von Pong ohne Gegentor.', '👑', 'flagcount:pong:2', 1, 300, 300, 117)
+('boss_pong_elite', 'Boss-Meister: Pong', 'Erreiche 100 Punkte im Boss-Modus mit höchstens 10 Gegentoren.', '👑', 'flagcount:pong:2', 1, 300, 300, 117)
 ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description),
   icon = VALUES(icon), condition_type = VALUES(condition_type), condition_value = VALUES(condition_value),
   points_reward = VALUES(points_reward), xp_reward = VALUES(xp_reward), sort_order = VALUES(sort_order);

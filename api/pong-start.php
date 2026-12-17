@@ -45,7 +45,7 @@ json_out([
     'ok'         => true,
     'token'      => $token,
     'seed'       => $seed,
-    'config'     => pong_config($difficulty, 'ai'),
+    'config'     => pong_config($difficulty, 'ai', $daily),
     'difficulty' => $difficulty,
     'daily'      => $daily,
     'bests'      => $user ? pong_personal_bests((int)$user['id']) : [],
