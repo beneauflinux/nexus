@@ -1875,6 +1875,8 @@ select.input { cursor: pointer; }
   justify-content: center;
   padding: 20px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
   background: rgba(6, 7, 9, 0.84);
 }
 .result-hub-backdrop[hidden] { display: none !important; }
@@ -1964,7 +1966,17 @@ select.input { cursor: pointer; }
 .result-hub-stat span { display: block; margin-top: 2px; color: var(--muted); font-size: .68rem; }
 .result-hub-reward { margin: 0 0 14px; text-align: left; }
 .result-hub-note { margin: 0 0 14px; color: var(--text-dim); font-size: .82rem; line-height: 1.5; }
-.result-hub-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+.result-hub-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+  background: var(--surface);
+}
 .result-hub-actions .btn { flex: 0 1 auto; }
 
 /* Schnellstart: kurzer Hinweis statt des Dialogs, ohne die Seite zu sperren. */
@@ -2016,17 +2028,72 @@ select.input { cursor: pointer; }
 }
 
 @media (max-width: 560px) {
-  .result-hub-backdrop { padding: 12px; }
-  .result-hub { padding: 22px 18px; }
-  .result-hub-stats { grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 6px; }
-  .result-hub-stat { padding: 8px 6px; }
-  .result-hub-stat span { font-size: .64rem; }
-  .result-hub-actions .btn { flex: 1 1 100%; }
+  .result-hub-backdrop { padding: 10px; }
+  .result-hub { padding: 16px 14px 0; }
+  .result-hub-icon { width: 42px; height: 42px; margin-bottom: 8px; }
+  .result-hub-icon svg { width: 24px; height: 24px; }
+  .result-hub h2 { margin-bottom: 4px; }
+  .result-hub-sub { margin-bottom: 10px; font-size: .84rem; }
+  .result-hub-stats { grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 6px; margin-bottom: 10px; }
+  .result-hub-stat { padding: 6px 5px; }
+  .result-hub-stat strong { font-size: 1.05rem; }
+  .result-hub-stat span { font-size: .62rem; }
+  .result-hub-reward { margin-bottom: 10px; padding: 8px 10px; font-size: .8rem; }
+  .result-hub-note { margin-bottom: 10px; font-size: .78rem; line-height: 1.4; }
+  /* Zwei Knöpfe pro Zeile statt sechs untereinander: So bleiben die
+     Aktionen auch im Hochformat ohne Scrollen erreichbar. */
+  .result-hub-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 6px 0 14px;
+    box-shadow: 0 -10px 14px -10px rgba(0, 0, 0, .55);
+  }
+  .result-hub-actions .btn { flex: none; width: 100%; padding: 8px 10px; font-size: .82rem; }
+  /* Bei ungerader Knopfzahl den letzten Knopf über die ganze Zeile ziehen. */
+  .result-hub-actions .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
 @media (max-width: 360px) {
-  /* Vier Kennzahlen werden bei sehr schmalen Geräten als 2×2 gesetzt. */
+  /* Vier Kennzahlen werden bei sehr schmalen Geräten als 2×2 gesetzt,
+     fünf und mehr als 3×2, damit der Hub nicht zu hoch wird. */
   .result-hub-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .result-hub-stats:has(> :nth-child(5)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .result-hub-icon { display: none; }
+}
+
+/* Querformat auf dem Handy und sehr kurze Fenster: Der Hub nutzt die Breite,
+   damit Kennzahlen und Aktionen ohne Scrollen sichtbar bleiben. */
+@media (max-height: 560px) {
+  .result-hub-backdrop { padding: 6px; }
+  .result-hub {
+    width: min(760px, 100%);
+    padding: 10px 16px 0;
+  }
+  .result-hub-icon { display: none; }
+  .result-hub-kicker { margin-bottom: 2px; }
+  .result-hub h2 { margin-bottom: 4px; font-size: 1.25rem; }
+  .result-hub-sub { margin-bottom: 8px; font-size: .8rem; }
+  .result-hub-stats {
+    grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .result-hub-stat { padding: 5px 8px; }
+  .result-hub-stat strong { font-size: 1rem; }
+  .result-hub-stat span { font-size: .62rem; }
+  .result-hub-reward { margin-bottom: 6px; padding: 7px 10px; font-size: .78rem; }
+  .result-hub-note { margin-bottom: 6px; font-size: .76rem; line-height: 1.35; }
+  .result-hub-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 2px;
+    padding: 6px 0 12px;
+    box-shadow: 0 -10px 14px -10px rgba(0, 0, 0, .55);
+  }
+  .result-hub-actions .btn { flex: 0 1 auto; width: auto; padding: 6px 6px; font-size: .77rem; }
+  .result-hub-close { top: 4px; right: 4px; width: 34px; height: 34px; }
 }
 
 /* ------------------------------------------------------------------ Game shell */

@@ -234,6 +234,36 @@ function pb_wait_session_finished(string $token, float $seconds = 6.0): bool
     return false;
 }
 
+/** Prüft, ob der Ergebnis-Hub mit allen Aktionen in den Viewport passt. */
+function pb_hub_fit(ChromeCdp $cdp): array
+{
+    $res = $cdp->evaluate(
+        '(function(){'
+        . ' var b = document.querySelector(".result-hub-backdrop"); var d = document.querySelector(".result-hub");'
+        . ' if (!b || !d) return null;'
+        . ' var dr = d.getBoundingClientRect();'
+        . ' var btns = Array.prototype.slice.call(d.querySelectorAll(".result-hub-actions .btn"));'
+        . ' var list = btns.map(function(x){'
+        . '   var r = x.getBoundingClientRect();'
+        . '   var hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);'
+        . '   return { text: x.textContent.trim(), left: Math.round(r.left), right: Math.round(r.right),'
+        . '     top: Math.round(r.top), bottom: Math.round(r.bottom),'
+        . '     inView: r.left >= -1 && r.right <= window.innerWidth + 1 && r.top >= -1 && r.bottom <= window.innerHeight + 1,'
+        . '     hit: !!hit && (hit === x || x.contains(hit)) };'
+        . ' });'
+        . ' return { vw: window.innerWidth, vh: window.innerHeight,'
+        . '   scrollHeight: b.scrollHeight, clientHeight: b.clientHeight, scrollTop: b.scrollTop,'
+        . '   noScroll: b.scrollHeight <= b.clientHeight + 1,'
+        . '   dialog: { left: Math.round(dr.left), right: Math.round(dr.right), top: Math.round(dr.top), bottom: Math.round(dr.bottom) },'
+        . '   dialogInView: dr.left >= -1 && dr.right <= window.innerWidth + 1 && dr.top >= -1 && dr.bottom <= window.innerHeight + 1,'
+        . '   buttons: list,'
+        . '   allButtonsInView: list.length > 0 && list.every(function(x){ return x.inView; }),'
+        . '   allButtonsHit: list.length > 0 && list.every(function(x){ return x.hit; }) };'
+        . '})()'
+    );
+    return is_array($res) ? $res : [];
+}
+
 /** Liest den Ergebnis-Hub aus. */
 function pb_hub(ChromeCdp $cdp): array
 {
@@ -1515,6 +1545,61 @@ try {
         && !str_contains((string)($hubFsExit['fullText'] ?? ''), 'beenden'),
         json_encode($hubFsExit));
 
+    echo "\nMobil (angemeldet): Ergebnis-Hub im Hochformat\n";
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 390, 'height' => 844, 'deviceScaleFactor' => 2, 'mobile' => true,
+    ]);
+    $cdp->navigate($baseUrl . '/games/pong/?e2e=1&difficulty=medium', '/games/pong/');
+    $loggedMobileReady = chrome_test_wait(
+        $cdp,
+        '!!window.__pongE2E && !!document.getElementById("pong-start") && !document.getElementById("pong-start").disabled',
+        15,
+        'angemeldete Pong-Seite im Hochformat'
+    );
+    $cdp->evaluate('(function(){ var c = document.getElementById("cookie-notice"); if (c) c.remove(); return true; })()');
+    pb_click_selector($cdp, '#pong-start');
+    $loggedMobileRunning = chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "running" && s.startDisabled ? s : null; })()',
+        15,
+        'angemeldete Runde im Hochformat'
+    );
+    $loggedMobileState = $cdp->evaluate('window.__pongE2E.state()');
+    $loggedMobileToken = (string)($loggedMobileState['token'] ?? '');
+    $loggedMobileSeed = (int)($loggedMobileState['seed'] ?? 0);
+    $loggedMobileBackdated = pb_backdate_session($loggedMobileToken, $loggedMobileSeed, 'medium', false);
+    pb_check('Session für den angemeldeten Hochformat-Hub zurückdatiert', $loggedMobileBackdated > 0, (string)$loggedMobileBackdated);
+    sleep(4);
+    $loggedMobileFinish = $cdp->evaluate('window.__pongE2E.autopilotFinish("win")');
+    $loggedMobileHubReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 20, 'angemeldeter Hochformat-Hub');
+    $loggedMobileHub = pb_hub($cdp);
+    $loggedMobileFit = pb_hub_fit($cdp);
+    $loggedMobileOdd = $cdp->evaluate(
+        '(function(){ var d = document.querySelector(".result-hub"); if (!d) return null;'
+        . ' var row = d.querySelector(".result-hub-actions"); var btns = Array.prototype.slice.call(row.querySelectorAll(".btn"));'
+        . ' if (btns.length % 2 === 0) return { odd: false, count: btns.length };'
+        . ' var rr = row.getBoundingClientRect(); var last = btns[btns.length - 1].getBoundingClientRect();'
+        . ' return { odd: true, count: btns.length, fullWidth: last.left <= rr.left + 2 && last.right >= rr.right - 2 }; })()'
+    );
+    pb_check('Angemeldeter Ergebnis-Hub im Hochformat zeigt fünf Aktionen ohne Scrollen, die letzte über die volle Breite',
+        $loggedMobileReady && $loggedMobileRunning && $loggedMobileFinish === true && $loggedMobileHubReady
+        && is_array($loggedMobileOdd) && ($loggedMobileOdd['count'] ?? 0) === 5
+        && !empty($loggedMobileOdd['odd']) && !empty($loggedMobileOdd['fullWidth'])
+        && !empty($loggedMobileFit['allButtonsInView']) && !empty($loggedMobileFit['allButtonsHit'])
+        && !empty($loggedMobileFit['noScroll']) && !empty($loggedMobileFit['dialogInView']),
+        json_encode([$loggedMobileHub, $loggedMobileFit, $loggedMobileOdd]));
+    $loggedMobileEnd = pb_click_hub_action($cdp, 'Beenden');
+    $loggedMobileIdle = chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "idle" && !s.resultOpen ? s : null; })()',
+        5,
+        'Beenden im angemeldeten Hochformat-Hub'
+    );
+    pb_check('Beenden im angemeldeten Hochformat-Hub führt zurück zur Auswahl', $loggedMobileEnd && $loggedMobileIdle);
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 1280, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+
     echo "\nGastmodus\n";
     $cdp->call('Network.clearBrowserCookies');
     $cdp->navigate($baseUrl . '/games/pong/?e2e=1&difficulty=medium', '/games/pong/');
@@ -1681,6 +1766,107 @@ try {
     $mobileAfter = pb_layout($cdp);
     pb_check('Mobile Seite bleibt während der Runde ohne horizontalen Überlauf',
         (int)($mobileAfter['scrollWidth'] ?? 9999) <= 391, json_encode($mobileAfter));
+
+    echo "\nMobil: Ergebnis-Hub im Hoch- und Querformat\n";
+    $portraitFinish = $cdp->evaluate('window.__pongE2E.autopilotFinish("win")');
+    $portraitHubReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 20, 'Ergebnis-Hub im Hochformat');
+    $portraitFit = pb_hub_fit($cdp);
+    pb_check('Ergebnis-Hub im Hochformat zeigt alle Knöpfe ohne Scrollen',
+        $portraitFinish === true && $portraitHubReady
+        && !empty($portraitFit['allButtonsInView']) && !empty($portraitFit['allButtonsHit'])
+        && !empty($portraitFit['noScroll']) && !empty($portraitFit['dialogInView']),
+        json_encode($portraitFit));
+    $portraitEnd = pb_click_hub_action($cdp, 'Beenden');
+    $portraitIdle = chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "idle" && !s.resultOpen ? s : null; })()',
+        5,
+        'Beenden im Hochformat-Hub'
+    );
+    pb_check('Beenden im Hochformat-Hub führt zurück zur Auswahl', $portraitEnd && $portraitIdle);
+
+    // Querformat wie am Handy üblich (844×390), im Vollbild-Fallback.
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 844, 'height' => 390, 'deviceScaleFactor' => 2, 'mobile' => true,
+    ]);
+    $cdp->navigate($baseUrl . '/games/pong/?e2e=1&difficulty=easy', '/games/pong/');
+    $landscapeReady = chrome_test_wait(
+        $cdp,
+        '!!window.__pongE2E && !!document.getElementById("pong-start") && !document.getElementById("pong-start").disabled',
+        15,
+        'Pong im Querformat'
+    );
+    // Der Cookie-Hinweis liegt im kurzen Querformat über der Werkzeugleiste.
+    $cdp->evaluate('(function(){ var c = document.getElementById("cookie-notice"); if (c) c.remove(); return true; })()');
+    // Fallback wie auf dem Handy ohne Element-Vollbild erzwingen.
+    $cdp->evaluate(
+        '(function(){ Object.defineProperty(document, "fullscreenEnabled", { configurable: true, get: function(){ return false; } });'
+        . ' var r = document.getElementById("pong-root"); r.requestFullscreen = null; return true; })()'
+    );
+    pb_click_selector($cdp, '#pong-full');
+    usleep(250000);
+    pb_click_selector($cdp, '#pong-start');
+    $landscapeRunning = chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); var r = document.getElementById("pong-root");'
+        . ' return s.phase === "running" && r.classList.contains("pong-fs") ? s : null; })()',
+        15,
+        'Start im Querformat-Vollbild'
+    );
+    $landscapeFinish = $landscapeRunning ? $cdp->evaluate('window.__pongE2E.autopilotFinish("win")') : false;
+    $landscapeHubReady = chrome_test_wait($cdp, '!!document.querySelector(".result-hub")', 20, 'Ergebnis-Hub im Querformat');
+    $landscapeFit = pb_hub_fit($cdp);
+    pb_check('Ergebnis-Hub im Querformat (844×390) zeigt alle Knöpfe ohne Scrollen',
+        $landscapeReady && $landscapeRunning && $landscapeFinish === true && $landscapeHubReady
+        && !empty($landscapeFit['allButtonsInView']) && !empty($landscapeFit['allButtonsHit'])
+        && !empty($landscapeFit['noScroll']) && !empty($landscapeFit['dialogInView'])
+        && (int)($landscapeFit['vw'] ?? 0) === 844 && (int)($landscapeFit['vh'] ?? 0) === 390,
+        json_encode($landscapeFit));
+
+    // Mit langer Belohnung (wie bei gewerteter Runde) müssen die Knöpfe
+    // trotzdem sichtbar bleiben; auf sehr kleinen Querformat-Höhen haften sie.
+    $cdp->evaluate(
+        '(function(){ var r = document.querySelector(".result-hub-reward");'
+        . ' r.innerHTML = "<strong>+120 Punkte</strong> · +30 XP<br>Rekord (Mittel): 7 Punkte statt 5 · ×1,50 (90 statt 60 Punkte)<br>Allzeit-Rekord (Mittel): +25 Punkte (bisher 6 Punkte)<br>Tageslimit 200: 120 → 120 Punkte.";'
+        . ' r.hidden = false; return true; })()'
+    );
+    usleep(200000);
+    $landscapeRewardFit = pb_hub_fit($cdp);
+    pb_check('Ergebnis-Hub im Querformat zeigt alle Knöpfe auch mit langer Belohnung',
+        !empty($landscapeRewardFit['allButtonsInView']) && !empty($landscapeRewardFit['allButtonsHit'])
+        && !empty($landscapeRewardFit['noScroll']),
+        json_encode($landscapeRewardFit));
+
+    // Noch schmaler (640×360): Der Hub passt weiterhin ohne Scrollen.
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 640, 'height' => 360, 'deviceScaleFactor' => 2, 'mobile' => true,
+    ]);
+    usleep(300000);
+    $smallFit = pb_hub_fit($cdp);
+    pb_check('Ergebnis-Hub im Querformat (640×360) zeigt alle Knöpfe ohne Scrollen',
+        !empty($smallFit['allButtonsInView']) && !empty($smallFit['allButtonsHit'])
+        && !empty($smallFit['noScroll']) && !empty($smallFit['dialogInView']),
+        json_encode($smallFit));
+
+    // Sehr niedrig (568×320): Der Inhalt darf scrollen, die Knöpfe bleiben
+    // durch die haftende Aktionsleiste sichtbar und bedienbar.
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 568, 'height' => 320, 'deviceScaleFactor' => 2, 'mobile' => true,
+    ]);
+    usleep(300000);
+    $tinyFit = pb_hub_fit($cdp);
+    pb_check('Ergebnis-Hub im sehr niedrigen Querformat (568×320) hält die Knöpfe sichtbar',
+        !empty($tinyFit['allButtonsInView']) && !empty($tinyFit['allButtonsHit']),
+        json_encode($tinyFit));
+
+    $landscapeEnd = pb_click_hub_action($cdp, 'Beenden');
+    $landscapeIdle = chrome_test_wait(
+        $cdp,
+        '(function(){ var s = window.__pongE2E.state(); return s.phase === "idle" && !s.resultOpen ? s : null; })()',
+        5,
+        'Beenden im Querformat-Hub'
+    );
+    pb_check('Beenden im Querformat-Hub ist bedienbar und führt zurück zur Auswahl', $landscapeEnd && $landscapeIdle);
 } catch (Throwable $e) {
     pb_check('Pong-Browser-Test ohne Ausnahme', false, $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
 } finally {
