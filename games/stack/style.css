@@ -50,6 +50,20 @@
   cursor: not-allowed;
 }
 
+.gp-stack .stack-diff .diff-btn[data-locked] {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+.gp-stack .stack-expert-hint {
+  color: var(--text-muted, #9aa3b2);
+  font-size: 0.78rem;
+}
+
+.gp-stack .stack-expert-hint a {
+  color: var(--blue, #58a6ff);
+}
+
 /* ------------------------------------------------------------------ Bühne */
 
 /* Bühne in jeder Breite höhenbegrenzt: Höhe = Viewport minus Kopfbereich

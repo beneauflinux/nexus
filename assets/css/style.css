@@ -542,6 +542,7 @@ select.input { cursor: pointer; }
 .badge-easy { background: var(--green-soft); border-color: rgba(54, 211, 153, 0.3); color: var(--green); }
 .badge-medium { background: var(--amber-soft); border-color: rgba(240, 180, 91, 0.3); color: var(--amber); }
 .badge-hard { background: var(--red-soft); border-color: rgba(248, 113, 113, 0.3); color: #fca5a5; }
+.badge-expert { background: rgba(167, 139, 250, 0.16); border-color: rgba(167, 139, 250, 0.38); color: #c4b5fd; }
 .badge-cat { background: var(--blue-soft); border-color: rgba(88, 166, 255, 0.28); color: var(--blue); }
 .badge-level { background: var(--surface-2); border-color: var(--border-strong); color: var(--text-dim); }
 .badge-ach { background: var(--green-soft); border-color: rgba(54, 211, 153, 0.28); color: var(--green); }

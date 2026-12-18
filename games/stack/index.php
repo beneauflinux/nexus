@@ -12,7 +12,10 @@ $stackBossTarget = (int)(stack_config('boss')['boss_target'] ?? 0);
 $stackBossElite = (int)(stack_config('boss')['boss_elite'] ?? 0);
 $stackBests = $stackUser
     ? stack_personal_bests((int)$stackUser['id'])
-    : ['easy' => 0, 'medium' => 0, 'hard' => 0, 'boss' => 0];
+    : ['easy' => 0, 'medium' => 0, 'hard' => 0, 'expert' => 0, 'boss' => 0];
+$stackExpertUnlocked = $stackUser && stack_difficulty_unlocked((int)$stackUser['id'], 'expert');
+$stackExpertRequirement = STACK_EXPERT_UNLOCK_HARD;
+$stackHardBest = (int)($stackBests['hard'] ?? 0);
 
 page_header([
     'title' => $game['name'] . ' – Nexus Arcade',
@@ -28,6 +31,8 @@ page_header([
        data-bests="<?= e(json_encode($stackBests, JSON_UNESCAPED_UNICODE)) ?>"
        data-boss-target="<?= $stackBossTarget ?>"
        data-boss-elite="<?= $stackBossElite ?>"
+       data-expert-unlocked="<?= $stackExpertUnlocked ? '1' : '0' ?>"
+       data-expert-requirement="<?= $stackExpertRequirement ?>"
        <?= game_cosmetic_attrs($gameKey) ?>>
     <?= game_tools_bar($gameKey) ?>
 
@@ -70,6 +75,11 @@ page_header([
         <button type="button" class="diff-btn" data-diff="easy">Leicht</button>
         <button type="button" class="diff-btn active" data-diff="medium" aria-pressed="true">Mittel</button>
         <button type="button" class="diff-btn" data-diff="hard">Schwer</button>
+        <?php if ($stackExpertUnlocked): ?>
+        <button type="button" class="diff-btn" data-diff="expert">Experte</button>
+        <?php else: ?>
+        <button type="button" class="diff-btn" data-locked="1" disabled aria-label="Experte – ab <?= $stackExpertRequirement ?> Blöcken auf Schwer freigeschaltet" title="Ab <?= $stackExpertRequirement ?> Blöcken auf Schwer freigeschaltet"><?= icon("lock", 11) ?> Experte</button>
+        <?php endif; ?>
         <?php if (!empty($game['boss_enabled']) || $stackBossOwned): ?>
           <?php if ($stackBossOwned): ?>
           <button type="button" class="diff-btn" data-diff="boss">Boss</button>
@@ -80,6 +90,13 @@ page_header([
       </div>
       <button type="button" class="btn btn-ghost btn-sm" id="stack-full" aria-pressed="false" hidden>⛶ Vollbild</button>
       <span class="stack-hint">Tippen, klicken oder Leertaste setzt den Block.</span>
+      <?php if (!$stackExpertUnlocked): ?>
+      <span class="stack-expert-hint" id="stack-expert-hint"><?php if ($stackUser): ?>
+        Experte ab <?= $stackExpertRequirement ?> Blöcken auf Schwer (Bestwert: <strong id="stack-expert-best"><?= nf($stackHardBest) ?></strong>/<?= $stackExpertRequirement ?>)
+      <?php else: ?>
+        <a href="<?= url('login.php') ?>">Anmelden</a> und <?= $stackExpertRequirement ?> Blöcke auf Schwer schaffen, um Experte zu spielen
+      <?php endif; ?></span>
+      <?php endif; ?>
       <span class="stack-hint stack-boss-goal" id="stack-boss-goal" hidden>Boss-Ziel: <strong id="stack-boss-target"><?= $stackBossTarget ?></strong> Blöcke · Meister ab <strong id="stack-boss-elite"><?= $stackBossElite ?></strong></span>
     </div>
 
@@ -99,6 +116,7 @@ page_header([
         <li><span><strong>Drei perfekte Treffer in Folge</strong> lassen die Plattform wieder wachsen (bis zur Startbreite).</span></li>
         <li><span>Verfehlt der Block den Turm oder wird er zu schmal, ist die Runde vorbei. Jeder Block zählt einen Punkt.</span></li>
         <li><span><strong>Schwer</strong> läuft schneller und bringt 25 % mehr Punkte, <strong>Leicht</strong> 25 % weniger – die Bestwerte werden je Stufe getrennt geführt.</span></li>
+        <li><span><strong>Experte</strong> liegt zwischen Schwer und Boss und wird ab <strong>500 Blöcken auf Schwer</strong> freigeschaltet. Dort liegt das Blocklimit bei <strong>10.000</strong> statt 1.000, und es gibt 35 % mehr Punkte.</span></li>
         <li><span><strong>Boss:</strong> deutlich schnellerer Block, schmalere Todesschwelle und endlos spielbar. Ab 20 Blöcken ist der Boss bezwungen, ab 100 gibt es den Meister-Erfolg.</span></li>
       </ul>
       <p class="stack-tip"><?= icon("info", 13) ?> Jede Runde wird serverseitig aus dem Seed und deinen Tipps nachgespielt – der Punktewert lässt sich also nicht fälschen.</p>

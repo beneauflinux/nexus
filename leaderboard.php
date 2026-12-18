@@ -22,6 +22,8 @@ if ($board === 'game' && !$game) {
     $game = db_row('SELECT * FROM games WHERE is_active = 1 ORDER BY sort_order LIMIT 1');
     $gameKey = $game['game_key'] ?? '';
 }
+// Stack Tower hat mit Experte eine fünfte Stufe, die nur dort spielbar ist.
+$allowExpert = ($game['game_key'] ?? '') === 'stack';
 if (($game['game_key'] ?? '') === 'snake') {
     $variant = snake_variant((string)($_GET['variant'] ?? 'original'));
 }
@@ -121,6 +123,36 @@ function lb_flappy_bests(): array
     return $bests;
 }
 
+/**
+ * Höchster Stack-Tower-Wert je Spieler samt Stufe, auf der er liegt.
+ * Bei Gleichstand zählt die höhere Stufe (Leicht < Mittel < Schwer < Experte < Boss).
+ *
+ * @return array<int, array{value:int, difficulty:string}>
+ */
+function lb_stack_bests(): array
+{
+    $bests = [];
+    $diffRank = ['easy' => 1, 'medium' => 2, 'hard' => 3, 'expert' => 4, 'boss' => 5];
+    foreach (dbq(
+        "SELECT gs.user_id, gs.difficulty, MAX(gs.score_value) AS best
+           FROM game_scores gs JOIN games g ON g.id = gs.game_id
+          WHERE g.game_key = 'stack'
+          GROUP BY gs.user_id, gs.difficulty"
+    )->fetchAll() as $sr) {
+        $uid  = (int)$sr['user_id'];
+        $val  = (int)$sr['best'];
+        $diff = in_array($sr['difficulty'], ['easy', 'medium', 'hard', 'expert', 'boss'], true)
+            ? (string)$sr['difficulty']
+            : 'medium';
+        $cur  = $bests[$uid] ?? null;
+        if (!$cur || $val > $cur['value']
+            || ($val === $cur['value'] && $diffRank[$diff] > $diffRank[$cur['difficulty']])) {
+            $bests[$uid] = ['value' => $val, 'difficulty' => $diff];
+        }
+    }
+    return $bests;
+}
+
 // ------------------------------------------------------------------ Ranglisten-Daten
 $rows = [];
 $columns = [];
@@ -205,7 +237,9 @@ if ($board === 'week') {
         : ($game['score_direction'] === 'asc' ? 'MIN(gs.score_value)' : 'MAX(gs.score_value)');
     $allowBoss = !empty($game['boss_enabled'])
         || ($user && store_boss_unlocked((int)$user['id'], $game));
-    $diffFilter = valid_difficulty($difficulty, $allowBoss) ? ' AND gs.difficulty = ?' : '';
+    $diffAllowed = valid_difficulty($difficulty, $allowBoss)
+        || ($allowExpert && $difficulty === 'expert');
+    $diffFilter = $diffAllowed ? ' AND gs.difficulty = ?' : '';
     // Gekaufte Sudoku-Tipps sind Hilfe: Sie erscheinen nicht in der
     // unassisted Bestenliste und werden auch nicht zum persönlichen Bestwert.
     $assistFilter = $game['game_key'] === 'sudoku' ? ' AND gs.assisted = 0' : '';
@@ -261,6 +295,20 @@ if ($board === 'week') {
                 'best'     => $myVal,
                 'rounds'   => (int)db_val($roundsSql, $roundsParams),
             ];
+        }
+    }
+
+    // Stack: Stufe mitzeigen, solange nicht nach einer Stufe gefiltert wird –
+    // sonst ist in „Alle Schwierigkeiten“ nicht erkennbar, ob der Wert aus
+    // Experte (10.000er-Limit) oder einer anderen Stufe stammt.
+    if ($game['game_key'] === 'stack' && !$diffAllowed) {
+        $stackBests = lb_stack_bests();
+        foreach ($rows as &$r) {
+            $r['stack_diff'] = $stackBests[(int)$r['id']]['difficulty'] ?? null;
+        }
+        unset($r);
+        if ($ownRow && $user) {
+            $ownRow['stack_diff'] = $stackBests[(int)$user['id']]['difficulty'] ?? null;
         }
     }
 
@@ -402,6 +450,9 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                 <option value="easy"   <?= $difficulty === 'easy'   ? 'selected' : '' ?>>Leicht</option>
                 <option value="medium" <?= $difficulty === 'medium' ? 'selected' : '' ?>>Mittel</option>
                 <option value="hard"   <?= $difficulty === 'hard'   ? 'selected' : '' ?>>Schwer</option>
+                <?php if ($allowExpert): ?>
+                <option value="expert" <?= $difficulty === 'expert' ? 'selected' : '' ?>>Experte</option>
+                <?php endif; ?>
                 <?php if ($allowBoss): ?>
                 <option value="boss"   <?= $difficulty === 'boss'   ? 'selected' : '' ?>>Boss</option>
                 <?php endif; ?>
@@ -427,7 +478,7 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
             $playHref = url('games.php');
             $playDiff = '';
             if ($board === 'game' && $game) {
-                $playDiff = valid_difficulty($difficulty, $allowBoss) ? (string)$difficulty : '';
+                $playDiff = $diffAllowed ? (string)$difficulty : '';
                 $playHref = game_url((string)$game['game_key']);
                 $playQuery = [];
                 if ($playDiff !== '') $playQuery[] = 'difficulty=' . rawurlencode($playDiff);
@@ -476,7 +527,7 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                                 <td>Lv. <?= (int)$r['level'] ?></td>
                             <?php elseif ($board === 'game'): ?>
                                 <td>
-                                    <strong class="is-score"><?= $fmtValue($r['best']) ?></strong><?= !empty($r['flappy_diff']) ? ' <span class="lb-diff">' . e(difficulty_label($r['flappy_diff'])) . '</span>' : '' ?>
+                                    <strong class="is-score"><?= $fmtValue($r['best']) ?></strong><?= !empty($r['flappy_diff']) ? ' <span class="lb-diff">' . e(difficulty_label($r['flappy_diff'])) . '</span>' : '' ?><?= !empty($r['stack_diff']) ? ' <span class="lb-diff">' . e(difficulty_label($r['stack_diff'])) . '</span>' : '' ?>
                                 </td>
                                 <td><?= nf($r['rounds']) ?></td>
                                 <td>Lv. <?= (int)$r['level'] ?></td>
@@ -523,7 +574,7 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                     <?php if ($board === 'week'): ?>
                         mit <?= nf($ownRow['week_points']) ?> Punkten in den letzten 7 Tagen
                     <?php elseif ($board === 'game'): ?>
-                        in <?= e($game['name']) ?><?= ($game['game_key'] ?? '') === 'snake' ? ' · ' . e(snake_variant_label($variant)) : '' ?><?= valid_difficulty($difficulty, $allowBoss) ? ' (' . difficulty_label($difficulty) . ')' : '' ?>
+                                                            in <?= e($game['name']) ?><?= ($game['game_key'] ?? '') === 'snake' ? ' · ' . e(snake_variant_label($variant)) : '' ?><?= $diffAllowed ? ' (' . difficulty_label($difficulty) . ')' : '' ?>
                     <?php else: ?>
                         mit <?= nf($user['total_points']) ?> Punkten<?= $sortKey !== 'points' ? ' · sortiert nach ' . e($sortCols[$sortKey]) : '' ?>
                     <?php endif; ?>

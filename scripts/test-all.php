@@ -5,7 +5,7 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 43 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
+ * Der Lauf umfasst 44 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
  * die Quest-Rotation, Minesweeper, die Spiele-Einstellungen und die Replay-Tests
  * der Extra-Chancen, danach die Ablauftests:
  *
@@ -22,6 +22,8 @@
  *   - der Stack-Tower-Boss mit beiden Extra-Chancen, vollem Neustart,
  *     gewerteter Fortsetzung, normalem Rekordlauf mit Rekordanzeige und
  *     1000-Block-Limit,
+ *   - der fünfte Stack-Modus „Experte“ mit Freischaltung ab 500 Blöcken auf
+ *     Schwer, 10.000-Block-Limit, Rangliste, Profil und Browser-UI,
  *   - der Fokus auf der Set-Karte nach Anlegen/Entfernen im Browser,
  *   - Rekord-Multiplier, Rekordvertrag (inkl. Daily/Boss), Boss-Modi, Rekordsperre
  *     und zwei parallele Set-Käufe.
@@ -216,6 +218,7 @@ $tests = [
     ['Pong (Browser)',      'scripts/pong-browser-test.php'],
     ['Ergebnis-Hub Querformat (Browser)', 'scripts/result-hub-browser-test.php'],
     ['Stack-Boss + 1000-Block-Limit (Browser)', 'scripts/stack-boss-browser-test.php'],
+    ['Stack-Experte + 10.000-Block-Limit (Browser)', 'scripts/stack-expert-browser-test.php'],
     ['Reversi 1v1',         'scripts/reversi-vs-test.php'],
     ['Kontakt',             'scripts/contact-test.php'],
     ['Admin-Login',         'scripts/admin-login-test.php'],

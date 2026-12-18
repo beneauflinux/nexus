@@ -35,7 +35,11 @@
 
   const LS_BEST_PREFIX = 'nexus_stack_best_';
   const MIN_SCORED_SECONDS = 3;
-  const DIFF_LABELS = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer', boss: 'Boss' };
+  const DIFF_LABELS = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer', expert: 'Experte', boss: 'Boss' };
+
+  function formatBlocks(n) {
+    return String(Math.max(0, parseInt(n, 10) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
 
   // Serverseitige Bestwerte (gleicher Account auf allen Geräten). Bei
   // eingeloggten Nutzern ist ausschließlich der Server die Quelle; Gäste
@@ -48,6 +52,46 @@
   })();
   const BOSS_TARGET = Math.max(0, parseInt(root.getAttribute('data-boss-target') || '0', 10) || 0);
   const BOSS_ELITE = Math.max(0, parseInt(root.getAttribute('data-boss-elite') || '0', 10) || 0);
+  const EXPERT_REQUIREMENT = Math.max(0, parseInt(root.getAttribute('data-expert-requirement') || '500', 10) || 0);
+  const EXPERT_UNLOCKED_SERVER = root.getAttribute('data-expert-unlocked') === '1';
+
+  let expertUnlocked = EXPERT_UNLOCKED_SERVER;
+
+  /** Freischaltung aus dem Server-Bestwert auf Schwer ableiten (nie für Gäste). */
+  function expertUnlockedNow() {
+    if (P.isGuest) return false;
+    if (EXPERT_UNLOCKED_SERVER) return true;
+    const hardBest = Math.max(0, parseInt(serverBests.hard || '0', 10) || 0);
+    return EXPERT_REQUIREMENT > 0 && hardBest >= EXPERT_REQUIREMENT;
+  }
+
+  /**
+   * Stufen-Knopf und Hinweis an den Bestwert anpassen. Schafft ein Konto die
+   * 500 Blöcke auf Schwer, wird Experte so ohne Neuladen nutzbar.
+   */
+  function syncExpertUi() {
+    if (!P.isGuest) {
+      const hardBest = Math.max(0, parseInt(serverBests.hard || '0', 10) || 0);
+      const bestEl = $('stack-expert-best');
+      if (bestEl) bestEl.textContent = String(hardBest);
+      if (!expertUnlocked && expertUnlockedNow()) expertUnlocked = true;
+    }
+    if (!expertUnlocked) return;
+    const group = $('stack-diff');
+    const lockedBtn = group ? group.querySelector('.diff-btn[data-locked]') : null;
+    if (lockedBtn) {
+      lockedBtn.removeAttribute('data-locked');
+      lockedBtn.removeAttribute('aria-label');
+      lockedBtn.removeAttribute('title');
+      lockedBtn.setAttribute('data-diff', 'expert');
+      lockedBtn.textContent = DIFF_LABELS.expert;
+      lockedBtn.classList.remove('active');
+      lockedBtn.setAttribute('aria-pressed', 'false');
+    }
+    const hint = $('stack-expert-hint');
+    if (hint && hint.parentNode) hint.parentNode.removeChild(hint);
+    syncDiffButtons();
+  }
 
   // Spiel-Looks: Farbton-Verschiebung und Himmel. Nur Optik.
   const LOOKS = Object.assign({
@@ -118,6 +162,7 @@
           pendingDrop: S.pendingDrop, difficulty: S.difficulty, perfect: S.perfect,
           score: Math.max(0, S.level - 1), revives: S.revives.slice(),
           used25: S.used25, used60: S.used60, endReason: S.endReason,
+          maxBlocks: S.cfg.max_blocks, maxFrames: S.cfg.max_frames,
         };
       },
       setDrawEnabled: function (on) {
@@ -142,15 +187,17 @@
   /** Vom Server gelieferte Bestwerte übernehmen (Start und Wertung). */
   function applyBests(bests) {
     if (!bests || typeof bests !== 'object') return;
-    ['easy', 'medium', 'hard', 'boss'].forEach(function (difficulty) {
+    ['easy', 'medium', 'hard', 'expert', 'boss'].forEach(function (difficulty) {
       const value = parseInt(bests[difficulty], 10);
       if (Number.isFinite(value) && value >= 0) serverBests[difficulty] = value;
     });
+    syncExpertUi();
     loadBest();
     updateHud();
   }
 
   loadBest();
+  syncExpertUi();
 
   // ---------------------------------------------------------------- RNG
 
@@ -487,6 +534,7 @@
       limit: 'Rundenlimit erreicht',
     };
     const boss = S.difficulty === 'boss';
+    const expert = S.difficulty === 'expert';
     const score = Math.max(0, S.level - 1);
     const bossWon = boss && !!(awarded && awarded.won);
     const bossTargetReached = boss && S.bossTarget > 0 && score >= S.bossTarget;
@@ -494,7 +542,9 @@
       ? (bossWon
           ? (S.bossElite > 0 && score >= S.bossElite ? 'Boss-Meister' : 'Boss bezwungen')
           : (bossTargetReached ? 'Boss-Ziel erreicht – nicht bestätigt' : 'Boss-Runde beendet'))
-      : (titles[reason] || 'Turm beendet');
+      : (expert && reason === 'tall'
+          ? formatBlocks(S.cfg.max_blocks || 10000) + ' Blöcke – Limit erreicht'
+          : (titles[reason] || 'Turm beendet'));
     const actions = [];
     if (S.daily) {
       // Tagesrangliste kommt als automatische Hauptaktion.
@@ -540,9 +590,10 @@
     const locked = S.daily || S.phase === 'running' || S.phase === 'starting';
     group.querySelectorAll('.diff-btn').forEach(function (b) {
       const on = b.getAttribute('data-diff') === S.difficulty;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      b.disabled = locked;
+      const permanentLock = b.hasAttribute('data-locked');
+      b.classList.toggle('active', on && !permanentLock);
+      b.setAttribute('aria-pressed', on && !permanentLock ? 'true' : 'false');
+      b.disabled = locked || permanentLock;
       // Bei einem <a> wirkt disabled nicht – der gesperrte Shop-Link darf
       // während einer Runde trotzdem nicht navigieren.
       if (b.tagName === 'A') {
@@ -631,13 +682,15 @@
         }
       } catch (e) { /* ohne Session weiterspielen */ }
     }
-    // Ein Boss-Lauf ohne serverseitige Session wäre nicht wertbar und dürfte
-    // weder Punkte noch den Erfolg auslösen.
-    if (!token && S.difficulty === 'boss') {
+    // Ein Boss- oder Experten-Lauf ohne serverseitige Session wäre nicht
+    // wertbar und dürfte weder Punkte noch einen Erfolg auslösen.
+    if (!token && (S.difficulty === 'boss' || S.difficulty === 'expert')) {
       S.phase = 'idle';
       $('stack-start').disabled = false;
       syncDiffButtons();
-      P.toast('Der Boss-Modus braucht eine angemeldete, freigeschaltete Runde.', 'error');
+      P.toast(S.difficulty === 'boss'
+        ? 'Der Boss-Modus braucht eine angemeldete, freigeschaltete Runde.'
+        : 'Der Experten-Modus braucht eine angemeldete, freigeschaltete Runde.', 'error');
       return;
     }
     if (!token) seed = (Math.random() * 4294967296) >>> 0;
@@ -1192,13 +1245,18 @@
     diffGroup.addEventListener('click', function (ev) {
       const btn = ev.target.closest('.diff-btn');
       if (!btn) return;
+      // Dauerhaft gesperrte Stufen (z. B. Experte ohne Freischaltung) lösen
+      // nichts aus – auch wenn syncDiffButtons() sie nicht deaktivieren würde.
+      if (btn.hasAttribute('data-locked')) return;
       // Der gesperrte Shop-Link bleibt auch per Tastatur inert.
       if (btn.tagName === 'A') {
         if (S.daily || S.phase === 'running' || S.phase === 'starting') ev.preventDefault();
         return;
       }
       if (btn.disabled) return;
-      S.difficulty = btn.getAttribute('data-diff');
+      const nextDiff = btn.getAttribute('data-diff');
+      if (!nextDiff) return;
+      S.difficulty = nextDiff;
       loadBest();
       updateHud();
       syncDiffButtons();
@@ -1207,7 +1265,11 @@
 
   S.daily = !P.isGuest && new URLSearchParams(location.search).get('daily') === '1';
   // Direktlink aus der Rangliste (?difficulty=hard) übernimmt die Stufe.
-  if (!S.daily) S.difficulty = P.difficultyFromUrl(['easy', 'medium', 'hard'], S.difficulty);
+  // Experte nur, wenn der Server die Freischaltung bestätigt hat.
+  if (!S.daily) {
+    const allowedDiffs = expertUnlocked ? ['easy', 'medium', 'hard', 'expert'] : ['easy', 'medium', 'hard'];
+    S.difficulty = P.difficultyFromUrl(allowedDiffs, S.difficulty);
+  }
   const bossStart = !S.daily && new URLSearchParams(location.search).get('boss') === '1'
     && root.querySelector('#stack-diff .diff-btn[data-diff="boss"]') !== null;
   if (bossStart) S.difficulty = 'boss';

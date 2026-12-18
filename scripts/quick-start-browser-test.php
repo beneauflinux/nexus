@@ -534,7 +534,7 @@ try {
     qsb_check('Tic-Tac-Toe: kurzer Ergebnis-Hinweis erscheint', $flash !== '', json_encode($flash));
     qsb_check('Tic-Tac-Toe: kein Ergebnis-Hub', !$hub);
     qsb_check('Tic-Tac-Toe: Ergebnis-Hinweis ist ein Rundenergebnis',
-        in_array($flash, ['Sieg!', 'Niederlage', 'Remis'], true), $flash);
+        in_array($flash, ['Sieg!', 'Niederlage', 'Unentschieden'], true), $flash);
 
     $nextRound = chrome_test_wait(
         $cdp,

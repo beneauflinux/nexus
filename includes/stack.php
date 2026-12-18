@@ -25,6 +25,11 @@
  */
 if (!defined('STACK_MAX_POINTS')) define('STACK_MAX_POINTS', 300);
 
+/** Ab so vielen Blöcken in einer gewerteten Schwer-Runde ist Experte frei. */
+if (!defined('STACK_EXPERT_UNLOCK_HARD')) define('STACK_EXPERT_UNLOCK_HARD', 500);
+/** Blocklimit nur im Experten-Modus; alle anderen Stufen bleiben bei 1.000. */
+if (!defined('STACK_EXPERT_MAX_BLOCKS')) define('STACK_EXPERT_MAX_BLOCKS', 10000);
+
 require_once __DIR__ . '/game2048.php'; // rng2048_next (mulberry32)
 
 /**
@@ -38,6 +43,16 @@ function stack_difficulties(): array
         'easy'   => ['speed_num' => 4, 'speed_den' => 5],
         'medium' => ['speed_num' => 1, 'speed_den' => 1],
         'hard'   => ['speed_num' => 6, 'speed_den' => 5],
+        // Experte: zwischen Schwer und Boss. Wird ab 500 Blöcken auf Schwer
+        // freigeschaltet und hat als einzige Stufe ein Blocklimit von 10.000.
+        // Das Frame-Limit deckt auch einen perfekten 10.000-Block-Lauf ab
+        // (rund 281.000 Frames bei voller Breite und Höchsttempo).
+        'expert' => [
+            'speed_num' => 7, 'speed_den' => 5,
+            'speed_base' => 22, 'speed_step' => 2, 'speed_max' => 45,
+            'min_width' => 100,
+            'max_blocks' => STACK_EXPERT_MAX_BLOCKS, 'max_frames' => 400000,
+        ],
         // Boss: deutlich schnellerer Block, schmalere Todesschwelle und ein
         // Endlosziel. Die Runde endet erst mit Fehlwurf oder zu schmalem Turm;
         // 20 Blöcke bezwingen den Boss, 100 Blöcke sind die Meistermarke. Das
@@ -55,7 +70,7 @@ function stack_difficulties(): array
 /** Punkte-Faktor je Schwierigkeitsgrad – schnelleres Spiel bringt mehr. */
 function stack_points_factor(string $difficulty): float
 {
-    return ['easy' => 0.8, 'hard' => 1.25, 'boss' => 1.5][$difficulty] ?? 1.0;
+    return ['easy' => 0.8, 'hard' => 1.25, 'expert' => 1.35, 'boss' => 1.5][$difficulty] ?? 1.0;
 }
 
 /**
@@ -66,11 +81,11 @@ function stack_points_factor(string $difficulty): float
  * Geräte desselben Kontos ihn nicht kennen. Quelle sind ausschließlich die
  * serverseitig geprüften Runden in game_scores.
  *
- * @return array{easy:int,medium:int,hard:int,boss:int}
+ * @return array{easy:int,medium:int,hard:int,expert:int,boss:int}
  */
 function stack_personal_bests(int $userId): array
 {
-    $bests = ['easy' => 0, 'medium' => 0, 'hard' => 0, 'boss' => 0];
+    $bests = ['easy' => 0, 'medium' => 0, 'hard' => 0, 'expert' => 0, 'boss' => 0];
     $rows = dbq(
         "SELECT gs.difficulty, MAX(gs.score_value) AS best
            FROM game_scores gs
@@ -90,6 +105,40 @@ function stack_personal_bests(int $userId): array
     return $bests;
 }
 
+/** Ist der Schlüssel eine gültige Stack-Tower-Stufe (inklusive Experte und Boss)? */
+function stack_is_difficulty(string $difficulty): bool
+{
+    return isset(stack_difficulties()[$difficulty]);
+}
+
+/**
+ * Experten-Modus frei? Bedingung ist der höchste gewertete Wert auf Schwer.
+ * Bestwerte sinken nie, deshalb bleibt die Freischaltung dauerhaft bestehen.
+ */
+function stack_expert_unlocked(int $userId): bool
+{
+    if ($userId <= 0) return false;
+    $best = (int)db_val(
+        'SELECT COALESCE(MAX(gs.score_value), 0)
+           FROM game_scores gs
+           JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ? AND g.game_key = "stack" AND gs.difficulty = "hard"',
+        [$userId]
+    );
+    return $best >= STACK_EXPERT_UNLOCK_HARD;
+}
+
+/**
+ * Darf der Nutzer diese Stack-Stufe grundsätzlich starten?
+ * Boss wird zusätzlich über store_game_access_allowed() geprüft.
+ */
+function stack_difficulty_unlocked(int $userId, string $difficulty): bool
+{
+    if (!stack_is_difficulty($difficulty)) return false;
+    if ($difficulty === 'expert') return stack_expert_unlocked($userId);
+    return true;
+}
+
 /** Spielkonstanten – werden auch an den Client ausgeliefert. */
 function stack_config(?string $difficulty = null): array
 {
@@ -107,8 +156,8 @@ function stack_config(?string $difficulty = null): array
         'speed_max'     => 40,     // Obergrenze des Tempos
         'travel_margin' => 420,    // Weg über die Turmkante hinaus
         'min_width'     => 90,     // darunter ist der Turm zu schmal
-        'max_blocks'    => 1000,   // harte Obergrenze fürs Replay
-        'max_frames'    => 60000,  // 16,7 Minuten
+        'max_blocks'    => 1000,   // harte Obergrenze fürs Replay (Experte: 10.000)
+        'max_frames'    => 60000,  // 16,7 Minuten (Experte: 400.000)
         'grow_streak'   => 3,      // so viele perfekte Treffer in Folge lassen die Plattform wachsen
         'grow_step'     => 60,     // Zuwachs je Wachstum (beide Achsen, je Seite die Hälfte)
         'grow_max'      => 1300,   // Obergrenze der Plattform (30 % über der Startbreite)

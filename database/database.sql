@@ -260,7 +260,7 @@ CREATE TABLE game_scores (
   id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id       INT UNSIGNED    NOT NULL,
   game_id       INT UNSIGNED    NOT NULL,
-  difficulty    ENUM('easy','medium','hard','boss') NOT NULL DEFAULT 'easy',
+  difficulty    ENUM('easy','medium','hard','boss','expert') NOT NULL DEFAULT 'easy',
   variant       VARCHAR(16)     NOT NULL DEFAULT 'original', -- Spielversion (Snake: original/extra)
   score_value   INT             NOT NULL DEFAULT 0,   -- Leaderboard-Wert (Zeit, Punkte, Score)
   aux_value     INT             NULL,                 -- Zusatzmetrik (z.B. höchste 2048-Kachel)
@@ -302,7 +302,7 @@ CREATE TABLE game_sessions (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id     INT UNSIGNED    NOT NULL,
   game_id     INT UNSIGNED    NOT NULL,
-  difficulty  ENUM('easy','medium','hard','boss') NOT NULL DEFAULT 'easy',
+  difficulty  ENUM('easy','medium','hard','boss','expert') NOT NULL DEFAULT 'easy',
   state_json  MEDIUMTEXT      NULL DEFAULT NULL,
   token       CHAR(64)        NOT NULL,
   status      ENUM('active','finished') NOT NULL DEFAULT 'active',

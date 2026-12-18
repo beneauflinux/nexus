@@ -268,60 +268,11 @@ function smoke_wordle_round(SmokeClient $client, bool $daily = false): array
  */
 function smoke_stack_drops(int $seed, int $count, string $difficulty = 'medium'): array
 {
+    require_once __DIR__ . '/lib/stack-drops.php';
     $cfg = stack_config($difficulty);
-    $half = intdiv((int)$cfg['base_w'], 2);
-    $fp = ['x0' => -$half, 'x1' => $half, 'z0' => -$half, 'z1' => $half];
     $rng = $seed & 0xFFFFFFFF;
     $side = rng2048_next($rng) < 0.5 ? 1 : -1;
-
-    $drops = [];
-    $start = 0;   // Frame, in dem der aktuelle Block bei t = 0 steht
-    $streak = 0;  // perfekte Treffer in Folge (für das Plattform-Wachstum)
-    $need = (int)$cfg['grow_streak'];
-
-    for ($level = 1; $level <= $count; $level++) {
-        $s = stack_block_setup($level, $fp, $cfg, $side);
-        $axis = (string)$s['axis'];
-        $w = (int)$s['width'];
-        $from = $level === 1 ? 0 : 8;   // Mindestabstand zwischen Tipps
-
-        // Nur der erste Durchlauf über den Turm zählt: Dort liegt der Frame
-        // mit dem geringsten Versatz. (Später kreuzt der Block erneut, würde
-        // die Aufzeichnung aber künstlich in die Länge ziehen.)
-        $span = intdiv(2 * (int)$s['R'], max(1, (int)$s['speed'])) + 40;
-        $bestT = $from;
-        $bestDist = PHP_INT_MAX;
-        for ($t = $from; $t < $from + $span; $t++) {
-            $dist = abs(stack_position($s['side'], $s['speed'], $t, $s['R']));
-            if ($dist < $bestDist) { $bestDist = $dist; $bestT = $t; }
-            if ($dist === 0) break;
-        }
-
-        $drops[] = $start + $bestT;
-
-        $p = stack_position($s['side'], $s['speed'], $bestT, $s['R']);
-        $bLo = $p - intdiv($w, 2);
-        $bHi = $bLo + $w;
-        $oLo = max($fp[$axis . '0'], $bLo);
-        $oHi = min($fp[$axis . '1'], $bHi);
-        if ($oHi - $oLo <= 0) break;
-        if ($oHi - $oLo < $w - (int)$s['tol']) {
-            $fp[$axis . '0'] = $oLo;
-            $fp[$axis . '1'] = $oHi;
-            $streak = 0;
-        } else {
-            // Perfekt: dieselbe Wachstumsregel wie im Replay nachziehen.
-            $streak++;
-            if ($need > 0 && $streak % $need === 0) {
-                $fp = stack_grow_footprint($fp, $cfg);
-            }
-        }
-
-        $start = $drops[count($drops) - 1] + 1;
-        $side = -$side;
-    }
-
-    return $drops;
+    return stack_test_perfect_drops(1, $count, stack_base_footprint($cfg), $side, 0, $difficulty)['drops'];
 }
 
 /** Chromium/Chrome für die Pixelmessung finden (optional, sonst übersprungen). */
@@ -3950,12 +3901,16 @@ JS
         $closed = $cdp->evaluate(<<<'JS'
 (() => {
   const start = document.getElementById('stack-start');
-  const diffs = [...document.querySelectorAll('#stack-diff .diff-btn')];
+  // Der gesperrte Experten-Knopf (Gast) ist dauerhaft deaktiviert und zählt
+  // hier nicht als „nach dem Schließen noch gesperrt".
+  const diffs = [...document.querySelectorAll('#stack-diff .diff-btn')]
+    .filter((b) => b.tagName === 'BUTTON' && !b.hasAttribute('data-locked'));
   return {
     open: GameResult.isOpen(),
     startDisabled: !!start.disabled,
     diffCount: diffs.length,
     diffDisabled: diffs.filter((b) => b.disabled).length,
+    locked: document.querySelectorAll('#stack-diff .diff-btn[data-locked]').length,
   };
 })()
 JS
@@ -4978,7 +4933,9 @@ try {
             && ($stackClose['closed']['open'] ?? true) === false);
         check('Stack: Start und Schwierigkeit sind danach nutzbar',
             empty($stackClose['closed']['startDisabled'])
+            && (int)($stackClose['closed']['diffCount'] ?? 0) === 3
             && (int)($stackClose['closed']['diffDisabled'] ?? 1) === 0
+            && (int)($stackClose['closed']['locked'] ?? 0) === 1
             && !empty($stackClose['restart']['ok'])
             && !empty($stackClose['running']['disabled'])
             && empty($stackClose['running']['hub']));

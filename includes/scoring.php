@@ -56,6 +56,7 @@ function start_game_session(string $gameKey, string $difficulty, array $state = 
 
     $userId = (int)$user['id'];
     $isBoss = $difficulty === 'boss';
+    $isStackExpert = (string)$game['game_key'] === 'stack' && $difficulty === 'expert';
     if ($isBoss && !store_game_supports_boss($game)) {
         if (!store_game_unlocked($userId, $game)) {
             json_error('Dieses Premium-Spiel ist noch nicht freigeschaltet.', 403);
@@ -69,7 +70,11 @@ function start_game_session(string $gameKey, string $difficulty, array $state = 
         if ($isBoss) json_error('Der Boss-Modus ist noch nicht freigeschaltet.', 403);
         json_error('Ungültiger Schwierigkeitsgrad.');
     }
-    if (!$isBoss && !valid_difficulty($difficulty)) {
+    if ($isStackExpert) {
+        if (!stack_difficulty_unlocked($userId, 'expert')) {
+            json_error('Der Experten-Modus ist noch nicht freigeschaltet. Baue zuerst 500 Blöcke auf Schwer.', 403);
+        }
+    } elseif (!$isBoss && !valid_difficulty($difficulty)) {
         json_error('Ungültiger Schwierigkeitsgrad.');
     }
 
@@ -114,6 +119,10 @@ function apply_record_rewards(PDO $pdo, array $session, array $eval): array
 
     // Boss bleibt vollständig beim bisherigen per-game Rekordpfad.
     if (!isset($units[$gameKey]) || $difficulty === 'boss') return $eval;
+    // Stack-Experte ist eine normale Stufe für Rekorde; andere Spiele bleiben
+    // bei den drei Standardstufen.
+    $difficultyValid = valid_difficulty($difficulty)
+        || ($gameKey === 'stack' && stack_is_difficulty($difficulty));
 
     $gameId = (int)($session['game_id'] ?? 0);
     $userId = (int)($session['user_id'] ?? 0);
@@ -123,7 +132,7 @@ function apply_record_rewards(PDO $pdo, array $session, array $eval): array
     $basePoints = (int)($eval['points'] ?? 0);
     $isBestDesc = ($session['score_mode'] ?? '') === 'best'
         && ($session['score_direction'] ?? '') === 'desc';
-    if (!$isBestDesc || !valid_difficulty($difficulty)) return $eval;
+    if (!$isBestDesc || !$difficultyValid) return $eval;
 
     // Snake führt Original und Extra getrennt. Alle anderen Spiele haben
     // genau eine Version und behalten damit den bisherigen Pfad.
@@ -2407,10 +2416,10 @@ function score_stack(array $session, array $result, int $serverDuration): array
     }
 
     $seed = validate_int($state['seed'] ?? null, 0, 4294967295, 'Seed');
-    // Boss ist eine eigene, serverseitig konfigurierte Stufe. Unbekannte oder
-    // manipulierte Werte fallen weiterhin auf Mittel zurück.
+    // Boss und Experte sind eigene, serverseitig konfigurierte Stufen.
+    // Unbekannte oder manipulierte Werte fallen weiterhin auf Mittel zurück.
     $difficulty = (string)($session['difficulty'] ?? 'medium');
-    if ($difficulty !== 'boss' && !valid_difficulty($difficulty)) $difficulty = 'medium';
+    if (!stack_is_difficulty($difficulty)) $difficulty = 'medium';
     $cfg = stack_config($difficulty);
 
     if (daily_session_date($session) !== null) {
@@ -2422,7 +2431,10 @@ function score_stack(array $session, array $result, int $serverDuration): array
 
     $rawDrops = $result['drops'] ?? null;
     if (!is_array($rawDrops)) json_error('Tipps fehlen – Ergebnis nicht prüfbar.');
-    if (count($rawDrops) > 2000) json_error('Zu viele Tipps.');
+    // Normale Stufen behalten die großzügige 2.000er-Grenze; Experte braucht
+    // Platz für 10.000 Tipps plus Reserve.
+    $maxDrops = max(2000, (int)$cfg['max_blocks'] + 50);
+    if (count($rawDrops) > $maxDrops) json_error('Zu viele Tipps.');
 
     $drops = [];
     $prev = -1;
@@ -2505,7 +2517,8 @@ function score_stack(array $session, array $result, int $serverDuration): array
         'score_value' => $blocks,                    // Leaderboard: meiste Blöcke
         'aux_value'   => $flags,
         'won'         => $won,
-        'reason'      => 'Stack Tower: ' . $blocks . ' Blöcke' . ($isBoss ? ' (Boss)' : ''),
+        'reason'      => 'Stack Tower: ' . $blocks . ' Blöcke'
+            . ($isBoss ? ' (Boss)' : ($difficulty === 'expert' ? ' (Experte)' : '')),
         'detail'      => [
             'blocks' => $blocks, 'perfect' => $perfect,
             'width' => (int)$replay['width'], 'frames' => $frames,

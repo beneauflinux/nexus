@@ -378,7 +378,7 @@ function json_attr(array $data): string
 /** Deutsche Schwierigkeits-Labels */
 function difficulty_label(string $d): string
 {
-    return ['easy' => 'Leicht', 'medium' => 'Mittel', 'hard' => 'Schwer', 'boss' => 'Boss'][$d] ?? $d;
+    return ['easy' => 'Leicht', 'medium' => 'Mittel', 'hard' => 'Schwer', 'expert' => 'Experte', 'boss' => 'Boss'][$d] ?? $d;
 }
 
 /** Spiel-Icon (Emoji) passend zum cover_key */
