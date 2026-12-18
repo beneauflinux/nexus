@@ -152,12 +152,6 @@ html.flappy-fs-open body {
   z-index: 1900;
 }
 
-/* Platz unter dem Knopf: Der Dialog beginnt erst darunter, damit sich
-   Beenden-Knopf und Schließen-X nicht überdecken. */
-.gp-flappy .flappy-stage.flappy-fs .result-hub-backdrop {
-  padding-top: max(56px, calc(env(safe-area-inset-top) + 48px));
-}
-
 /* ------------------------------------------------------------------ Seitenleiste */
 
 .gp-flappy .flappy-side {

@@ -143,6 +143,48 @@ function chrome_test_stop($proc, string $profile, string $log): void
     @unlink($log);
 }
 
+/**
+ * Misst den offenen Ergebnis-Hub: Sichtbarkeit, Treffer, Scrollen und Inhalt.
+ *
+ * @return array<string,mixed>
+ */
+function chrome_test_hub_fit(ChromeCdp $cdp): array
+{
+    $res = $cdp->evaluate(
+        '(function(){'
+        . ' var b = document.querySelector(".result-hub-backdrop"); var d = document.querySelector(".result-hub");'
+        . ' if (!b || !d) return null;'
+        . ' var dr = d.getBoundingClientRect();'
+        . ' var btns = Array.prototype.slice.call(d.querySelectorAll(".result-hub-actions .btn"));'
+        . ' var list = btns.map(function(x){'
+        . '   var r = x.getBoundingClientRect();'
+        . '   var hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);'
+        . '   return { text: x.textContent.trim(), left: Math.round(r.left), right: Math.round(r.right),'
+        . '     top: Math.round(r.top), bottom: Math.round(r.bottom),'
+        . '     inView: r.left >= -1 && r.right <= window.innerWidth + 1 && r.top >= -1 && r.bottom <= window.innerHeight + 1,'
+        . '     hit: !!hit && (hit === x || x.contains(hit)) };'
+        . ' });'
+        . ' var reward = d.querySelector(".result-hub-reward");'
+        . ' var note = d.querySelector(".result-hub-note");'
+        . ' var rewardText = reward && !reward.hidden ? reward.innerText.trim() : "";'
+        . ' var noteText = note && !note.hidden ? note.innerText.trim() : "";'
+        . ' return { vw: window.innerWidth, vh: window.innerHeight,'
+        . '   scrollHeight: b.scrollHeight, clientHeight: b.clientHeight, scrollTop: b.scrollTop,'
+        . '   noScroll: b.scrollHeight <= b.clientHeight + 1,'
+        . '   dialog: { left: Math.round(dr.left), right: Math.round(dr.right), top: Math.round(dr.top), bottom: Math.round(dr.bottom) },'
+        . '   dialogInView: dr.left >= -1 && dr.right <= window.innerWidth + 1 && dr.top >= -1 && dr.bottom <= window.innerHeight + 1,'
+        . '   statsCount: d.querySelectorAll(".result-hub-stat").length,'
+        . '   rewardVisible: rewardText !== "", rewardHasPoints: rewardText.indexOf("Punkte") !== -1,'
+        . '   rewardHasAchievement: rewardText.indexOf("Erfolg") !== -1,'
+        . '   noteVisible: noteText !== "",'
+        . '   buttons: list, buttonsCount: list.length,'
+        . '   allButtonsInView: list.length > 0 && list.every(function(x){ return x.inView; }),'
+        . '   allButtonsHit: list.length > 0 && list.every(function(x){ return x.hit; }) };'
+        . '})()'
+    );
+    return is_array($res) ? $res : [];
+}
+
 /** Wartet auf einen JavaScript-Ausdruck, der wahr wird. */
 function chrome_test_wait(ChromeCdp $cdp, string $expression, float $seconds, string $label): bool
 {

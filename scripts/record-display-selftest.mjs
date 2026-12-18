@@ -207,4 +207,22 @@ assert.equal(
     + '<br>Tageslimit: 30 → 1 Punkt. Limit erreicht – ab morgen gibt es wieder volle Punkte.'
 );
 
-console.log('Alle Rekord- und Tageslimit-Anzeige-Prüfungen bestanden.');
+// Erfolge stehen als kompakte Liste im Belohnungsblock, damit der Hub im
+// Querformat nicht an vielen Einzelzeilen wächst.
+assert.equal(
+  rewardHtml({
+    ...base,
+    points: 120,
+    xp: 30,
+    personal_best: false,
+    record: null,
+    achievements: [{ name: 'Erste Runde' }, { name: 'Zehn <Bissen>' }],
+  }),
+  '<strong>+120 Punkte</strong> · +30 XP'
+    + '<div class="result-hub-achievements">'
+    + '<span class="result-hub-achievement">Erfolg: <strong>Erste Runde</strong></span>'
+    + '<span class="result-hub-achievement">Erfolg: <strong>Zehn &lt;Bissen&gt;</strong></span>'
+    + '</div>'
+);
+
+console.log('Alle Rekord-, Tageslimit- und Erfolgs-Anzeige-Prüfungen bestanden.');

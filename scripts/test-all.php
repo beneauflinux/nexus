@@ -5,7 +5,7 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 42 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
+ * Der Lauf umfasst 43 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
  * die Quest-Rotation, Minesweeper, die Spiele-Einstellungen und die Replay-Tests
  * der Extra-Chancen, danach die Ablauftests:
  *
@@ -17,6 +17,7 @@
  *   - Block Blast: Formen, Drehungen und Gleichstand mit dem Client,
  *   - Snake-Simulation und Snake-E2E,
  *   - eine echte Snake-Runde im Browser mit Hub-/Server-Abgleich,
+ *   - der Ergebnis-Hub aller Spiele im Handy-Querformat (Browser),
  *   - Pong-Simulation, JS/PHP-Parität, Belohnungen, Daily und Browser-E2E,
  *   - der Stack-Tower-Boss mit beiden Extra-Chancen, vollem Neustart,
  *     gewerteter Fortsetzung, normalem Rekordlauf mit Rekordanzeige und
@@ -213,6 +214,7 @@ $tests = [
     ['Snake (E2E)',         'scripts/snake-e2e-test.php'],
     ['Snake (Browser)',     'scripts/snake-browser-test.php'],
     ['Pong (Browser)',      'scripts/pong-browser-test.php'],
+    ['Ergebnis-Hub Querformat (Browser)', 'scripts/result-hub-browser-test.php'],
     ['Stack-Boss + 1000-Block-Limit (Browser)', 'scripts/stack-boss-browser-test.php'],
     ['Reversi 1v1',         'scripts/reversi-vs-test.php'],
     ['Kontakt',             'scripts/contact-test.php'],

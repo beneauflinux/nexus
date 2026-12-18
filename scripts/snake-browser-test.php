@@ -440,6 +440,27 @@ try {
         (int)($replay['gold'] ?? -1) === (int)($run['gold'] ?? -2)
         && (int)($replay['bonus'] ?? -1) === (int)($run['bonus'] ?? -2),
         json_encode(['replay' => $replay, 'client' => ['gold' => $run['gold'] ?? null, 'bonus' => $run['bonus'] ?? null]]));
+
+    echo "\nErgebnis-Hub im Querformat\n";
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 844, 'height' => 390, 'deviceScaleFactor' => 2, 'mobile' => true,
+    ]);
+    usleep(300000);
+    $fitLandscape = chrome_test_hub_fit($cdp);
+    sb_check('Ergebnis-Hub im Querformat (844×390) zeigt alle Knöpfe ohne Scrollen',
+        !empty($fitLandscape['allButtonsInView']) && !empty($fitLandscape['allButtonsHit'])
+        && !empty($fitLandscape['noScroll']) && !empty($fitLandscape['dialogInView'])
+        && (int)($fitLandscape['vw'] ?? 0) === 844 && (int)($fitLandscape['vh'] ?? 0) === 390,
+        json_encode($fitLandscape));
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 640, 'height' => 360, 'deviceScaleFactor' => 2, 'mobile' => true,
+    ]);
+    usleep(300000);
+    $fitSmall = chrome_test_hub_fit($cdp);
+    sb_check('Ergebnis-Hub im Querformat (640×360) zeigt alle Knöpfe ohne Scrollen',
+        !empty($fitSmall['allButtonsInView']) && !empty($fitSmall['allButtonsHit'])
+        && !empty($fitSmall['noScroll']) && !empty($fitSmall['dialogInView']),
+        json_encode($fitSmall));
 } catch (Throwable $e) {
     sb_check('Snake-Browser-Test ohne Ausnahme', false, $e->getMessage());
 } finally {

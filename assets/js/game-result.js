@@ -134,9 +134,15 @@
         : ' Die Runde wurde auf den freien Rest gekürzt.';
     }
     if (awarded.level_up) html += '<br>Level-Up! Du bist jetzt Level ' + Number(awarded.level || 0) + '!';
-    (awarded.achievements || []).forEach(function (achievement) {
-      html += '<br>Erfolg: <strong>' + escapeHtml(achievement.name || '') + '</strong>';
-    });
+    const achievements = awarded.achievements || [];
+    if (achievements.length) {
+      html += '<div class="result-hub-achievements">';
+      achievements.forEach(function (achievement) {
+        html += '<span class="result-hub-achievement">Erfolg: <strong>'
+          + escapeHtml(achievement.name || '') + '</strong></span>';
+      });
+      html += '</div>';
+    }
     return html;
   }
 

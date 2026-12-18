@@ -55,6 +55,7 @@ function sbb_skip(string $label, string $reason): void
     echo "  ⊘ {$label} – ÜBERSPRUNGEN: {$reason}\n";
 }
 
+
 /**
  * Perfekte Tipps ab $fromLevel bis $toLevel.
  *
@@ -517,6 +518,31 @@ JS;
         && !str_contains((string)$submitHub['hub'], 'nicht gewertet')
         && !str_contains((string)$submitHub['hub'], 'keine Punkte'),
         json_encode($submitHub, JSON_UNESCAPED_UNICODE));
+
+    echo "\nErgebnis-Hub im Querformat\n";
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 844, 'height' => 390, 'deviceScaleFactor' => 2, 'mobile' => true,
+    ]);
+    usleep(300000);
+    $fitLandscape = chrome_test_hub_fit($cdp);
+    sbb_check('Ergebnis-Hub im Querformat (844×390) zeigt alle Knöpfe ohne Scrollen',
+        !empty($fitLandscape['allButtonsInView']) && !empty($fitLandscape['allButtonsHit'])
+        && !empty($fitLandscape['noScroll']) && !empty($fitLandscape['dialogInView'])
+        && (int)($fitLandscape['vw'] ?? 0) === 844 && (int)($fitLandscape['vh'] ?? 0) === 390,
+        json_encode($fitLandscape));
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 640, 'height' => 360, 'deviceScaleFactor' => 2, 'mobile' => true,
+    ]);
+    usleep(300000);
+    $fitSmall = chrome_test_hub_fit($cdp);
+    sbb_check('Ergebnis-Hub im Querformat (640×360) zeigt alle Knöpfe ohne Scrollen',
+        !empty($fitSmall['allButtonsInView']) && !empty($fitSmall['allButtonsHit'])
+        && !empty($fitSmall['noScroll']) && !empty($fitSmall['dialogInView']),
+        json_encode($fitSmall));
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 440, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    usleep(200000);
 
     $scoreRow = null;
     $deadline = microtime(true) + 20;
