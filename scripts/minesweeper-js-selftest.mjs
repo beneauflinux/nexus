@@ -9,6 +9,11 @@
  *   - detail >= 2 allein deckt kein fremdes Feld auf
  *   - applyControls() lässt den Fahnenmodus unangetastet
  *   - die Wahl wird in localStorage gespeichert und gelesen
+ *   - Hinweis-Beschriftung (3 frei, dann Marken, sonst kaufen) und
+ *     Gast-Hinweis öffnet das erste verdeckte sichere Feld
+ *   - tokenlose lokale Runde nutzt lokale freie Hinweise
+ *   - während einer laufenden Hinweis-Anfrage bleibt das Brett gesperrt
+ *   - ein Hinweis auf dem letzten sicheren Feld beendet die Runde als Sieg
  *
  * Aufruf: bun scripts/minesweeper-js-selftest.mjs
  */
@@ -45,7 +50,24 @@ const rootNode = {
   querySelectorAll: () => [],
 };
 
-globalThis.window = {};
+globalThis.window = {
+  location: { href: '' },
+  Platform: {
+    isGuest: true,
+    post: async () => ({ ok: false }),
+    submitResult: async () => null,
+    saveGame: async () => true,
+    loadGame: async () => null,
+    clearSave: async () => {},
+    toast: () => {},
+    url: (path) => '/' + path,
+    formatTime: (s) => {
+      s = Math.max(0, Math.floor(s));
+      const m = Math.floor(s / 60), ss = String(s % 60).padStart(2, '0');
+      return m + ':' + ss;
+    },
+  },
+};
 globalThis.document = {
   querySelector: (selector) => (selector === '.gp-minesweeper' ? rootNode : null),
   querySelectorAll: () => [],
@@ -95,6 +117,11 @@ function reset(flags = []) {
   S.tapAddedFlag = false;
   S.openTapIndex = -1;
   S.openTapAt = 0;
+  S.hintsUsed = 0;
+  S.paidHints = 0;
+  S.hintMarks = 0;
+  S.hintPending = false;
+  S.hintCell = -1;
 }
 
 function isFlagged(index) {
@@ -176,11 +203,105 @@ T.applyControls();
 check(S.flagMode === true, 'Fahnenmodus bleibt beim Zurückwechseln erhalten');
 check(T.isTapFlag() === false, 'flag-mode ist der klassische Modus');
 
+console.log('\nHinweis-Beschriftung');
+
+reset();
+check(T.hintLabel() === 'Hinweis (3)', 'Frische Runde zeigt 3 freie Hinweise', T.hintLabel());
+S.hintsUsed = 2;
+check(T.hintLabel() === 'Hinweis (1)', 'Nach zwei freien Hinweisen bleibt einer', T.hintLabel());
+S.hintsUsed = 3;
+S.hintMarks = 2;
+check(T.hintLabel() === 'Tipp (2)', 'Danach zählt der Markenvorrat', T.hintLabel());
+S.hintMarks = 0;
+check(T.hintLabel() === 'Tipp kaufen', 'Ohne Marken führt der Knopf zum Kauf', T.hintLabel());
+T.applyHintMeta({ free_hints_used: 3, paid_hints: 1, hints_left: 4 });
+check(S.hintsUsed === 3 && S.paidHints === 1 && S.hintMarks === 4, 'Serverzähler werden übernommen');
+T.applyHintMeta({ free_hints_used: 99, hints_left: -5 });
+check(S.hintsUsed === 3 && S.hintMarks === 0, 'Serverzähler werden begrenzt');
+
+console.log('\nGast-Hinweis');
+
+reset();
+S.board = {
+  difficulty: 'medium', rows: 3, cols: 3, mines: 2, safe_total: 99,
+  numbers: new Array(9).fill(1), mine_map: [1, 0, 0, 0, 1, 0, 0, 0, 0],
+};
+S.cells = S.board.mine_map.map((mine, i) => ({ mine: !!mine, adj: 1, open: false, flag: i === 2 }));
+S.flags = [2];
+S.phase = 'running';
+S.startedAt = Date.now();
+await T.useHint();
+check(S.hintsUsed === 1, 'Gast-Hinweis zählt lokal', String(S.hintsUsed));
+check(S.cells[1].open === true && S.cells[2].open === false, 'Gast-Hinweis öffnet erstes verdecktes sicheres Feld (nicht Fahne/Mine)');
+check(S.mineHit === -1 && S.revealed.includes(1), 'Gast-Hinweis löst keine Mine aus');
+S.hintsUsed = 3;
+const guestOpenBefore = S.revealed.length;
+globalThis.window.location.href = '';
+await T.useHint();
+check(S.hintsUsed === 3 && S.revealed.length === guestOpenBefore, 'Gast ohne freie Hinweise deckt nichts weiter auf');
+check(globalThis.window.location.href === '/shop.php?tab=hints', 'Gast ohne freie Hinweise wird zum Tipp-Shop geleitet', globalThis.window.location.href);
+
+console.log('\nLokale Runde ohne Token');
+
+reset();
+window.Platform.isGuest = false;
+S.token = null;
+S.phase = 'running';
+S.startedAt = Date.now();
+S.revealed = [];
+S.flags = [];
+await T.useHint();
+check(S.hintsUsed === 1 && S.cells[0].open === true, 'Tokenlose lokale Runde öffnet mit freiem Hinweis ein sicheres Feld');
+S.hintsUsed = 3;
+window.location.href = '';
+await T.useHint();
+check(S.hintsUsed === 3 && window.location.href === '/shop.php?tab=hints', 'Tokenlose Runde ohne freie Hinweise führt zum Tipp-Shop');
+window.Platform.isGuest = true;
+
+console.log('\nHinweis ausstehend');
+
+reset();
+S.hintPending = true;
+T.tapCell(0, 1);
+check(!isOpen(0) && !isFlagged(0), 'Während der Hinweis-Anfrage ändert ein Tipp nichts');
+T.onCellClick(3, { detail: 1 });
+T.reveal(3);
+check(!isOpen(3), 'Während der Hinweis-Anfrage deckt weder Klick noch reveal auf');
+T.toggleFlag(4);
+check(!isFlagged(4), 'Während der Hinweis-Anfrage setzt toggleFlag keine Fahne');
+T.chord(0);
+check(!isOpen(0), 'Während der Hinweis-Anfrage chordet nichts');
+S.hintPending = false;
+T.reveal(3);
+check(isOpen(3), 'Nach der Antwort ist das Brett wieder bedienbar');
+
+console.log('\nSieg durch Gast-Hinweis');
+
+reset();
+S.board = {
+  difficulty: 'easy', rows: 1, cols: 2, mines: 1, safe_total: 1,
+  numbers: [0, 0], mine_map: [1, 0],
+};
+S.cells = S.board.mine_map.map((mine) => ({ mine: !!mine, adj: 0, open: false, flag: false }));
+S.flags = [];
+S.revealed = [];
+S.phase = 'running';
+S.mineHit = -1;
+S.hintsUsed = 0;
+S.hintMarks = 0;
+S.token = null;
+await T.useHint();
+check(S.phase === 'over' && S.cells[1].open === true, 'Hinweis auf dem letzten sicheren Feld beendet die Runde als Sieg', S.phase);
+
 console.log('\nQuellprüfung');
 
 const source = readFileSync(join(root, 'games', 'minesweeper', 'game.js'), 'utf8');
 check(source.includes('nexus_minesweeper_controls'), 'Steuerungswahl nutzt localStorage');
 check(source.includes('clearTapTracking'), 'Doppeltipp-Zustand wird zentral zurückgesetzt');
+check(source.includes('/minesweeper-hint.php'), 'Hinweis nutzt die Server-API');
+check(source.includes('Tipp kaufen'), 'Knopf kennt den Kauf-Zustand');
+check(source.includes('Tipp-Hilfe: Bezahlte Hinweise'), 'Ergebnis nennt die Tipp-Hilfe und ihren Ausschluss von der Bestzeit');
+check(source.includes('shop.php?tab=hints'), 'Kauf-Zustand führt zum Tipp-Shop');
 
 if (failures > 0) {
   console.log('\n' + failures + ' von ' + checks + ' Prüfungen fehlgeschlagen.\n');

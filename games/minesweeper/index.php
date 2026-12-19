@@ -73,6 +73,7 @@ page_header([
 
     <div class="ms-toolbar">
       <button type="button" class="btn btn-primary btn-sm" id="ms-new"><?= icon("refresh", 13) ?> Neues Feld</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="ms-hint"><?= icon("info", 13) ?> <span id="ms-hint-text">Hinweis (3)</span></button>
       <button type="button" class="btn btn-ghost btn-sm" id="ms-flag-mode" aria-pressed="false">🚩 Fahnenmodus</button>
       <div class="difficulty-picker" id="ms-diff" role="group" aria-label="Schwierigkeit">
         <button type="button" class="diff-btn" data-diff="easy">Leicht</button>
@@ -105,6 +106,7 @@ page_header([
           <li data-ms-help="tap-flag" hidden><span><strong>Einmal tippen</strong> setzt oder entfernt eine Fahne. <strong>Doppelt tippen</strong> deckt das Feld auf.</span></li>
           <li data-ms-help="tap-flag" hidden><span><strong>Rechtsklick</strong> setzt ebenfalls Fahnen. Ein Doppeltipp auf eine offene Zahl deckt die Nachbarn auf.</span></li>
           <li><span>Ein Feld mit <strong>0</strong> öffnet alle verbundenen leeren Felder. Alle sicheren Felder zusammen gewinnen die Runde.</span></li>
+          <li><span><strong>Hinweise:</strong> 3 pro Feld sind kostenlos. Danach kostet jeder Hinweis eine Tipp-Marke aus dem gemeinsamen Vorrat für Sudoku und Minesweeper – <a href="<?= url('shop.php?tab=hints') ?>">Tipp-Pakete im Punkte-Shop</a>. Bezahlte Tipps verbessern keine Bestzeit.</span></li>
           <li><span><strong>Boss:</strong> 30×16 Felder mit 99 Minen. Räume das Feld in unter 10 Minuten für den Meister-Erfolg.</span></li>
           <li><span>Deine Bestzeit wird je Stufe getrennt geführt. Ein Neues Feld startet sofort eine neue Runde.</span></li>
         </ul>

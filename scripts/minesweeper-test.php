@@ -462,17 +462,17 @@ try {
     ms_check('Rangliste filtert Minesweeper auf Siege und formatiert Zeit',
         str_contains($leaderboard, "minesweeper")
         && str_contains($leaderboard, 'gs.won = 1')
-        && str_contains($leaderboard, "['sudoku', 'minesweeper']"));
+        && str_contains($leaderboard, 'store_hint_assisted_game_keys()'));
     $profile = (string)file_get_contents(APP_ROOT . '/profile.php');
     ms_check('Profil filtert Minesweeper auf Siege und formatiert Zeit',
         str_contains($profile, "minesweeper")
         && str_contains($profile, 'winFilter')
-        && str_contains($profile, "['sudoku', 'minesweeper']"));
+        && str_contains($profile, 'store_hint_assisted_game_keys()'));
     $gamesPage = (string)file_get_contents(APP_ROOT . '/games.php');
     ms_check('Spieleliste filtert Minesweeper auf Siege und formatiert Zeit',
         str_contains($gamesPage, 'minesweeper')
         && str_contains($gamesPage, 'gs.won = 1')
-        && str_contains($gamesPage, "['sudoku', 'minesweeper']"));
+        && str_contains($gamesPage, 'store_hint_assisted_game_keys()'));
     $readme = (string)file_get_contents(APP_ROOT . '/README.md');
     ms_check('README nennt 18 Spiele, 125 Erfolge und die Migration',
         str_contains($readme, 'Achtzehn Spiele')

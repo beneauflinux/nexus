@@ -192,6 +192,19 @@
   animation: ms-hit 0.35s ease;
 }
 
+/* Vom Tipp geöffnetes Feld kurz markieren (deutlich in allen Looks). */
+.gp-minesweeper .ms-cell.is-hint {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  z-index: 2;
+  animation: ms-hint 0.9s ease-in-out 2;
+}
+
+@keyframes ms-hint {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
+}
+
 .gp-minesweeper .ms-cell.wrong-flag {
   outline: 2px solid #ef4444;
   outline-offset: -2px;
@@ -299,14 +312,16 @@
 
 @media (prefers-reduced-motion: reduce) {
   .gp-minesweeper .ms-cell,
-  .gp-minesweeper .ms-cell.mine-hit {
+  .gp-minesweeper .ms-cell.mine-hit,
+  .gp-minesweeper .ms-cell.is-hint {
     transition: none;
     animation: none;
   }
 }
 
 html.reduce-motion .gp-minesweeper .ms-cell,
-html.reduce-motion .gp-minesweeper .ms-cell.mine-hit {
+html.reduce-motion .gp-minesweeper .ms-cell.mine-hit,
+html.reduce-motion .gp-minesweeper .ms-cell.is-hint {
   transition: none;
   animation: none;
 }

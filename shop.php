@@ -481,7 +481,7 @@ page_header([
     </section>
     <?php elseif ($tab === 'hints'): ?>
     <section class="shop-note">
-      <strong>So funktionieren Tipps:</strong> Jedes Sudoku hat 3 kostenlose Hinweise. Danach verbrauchst du eine Tipp-Marke; sie wird erst beim Abruf eines Tipps serverseitig abgezogen.
+      <strong>So funktionieren Tipps:</strong> Jedes Sudoku und jedes Minesweeper-Feld hat 3 kostenlose Hinweise. Danach verbrauchst du eine gemeinsame Tipp-Marke; sie wird erst beim Abruf eines Tipps serverseitig abgezogen und gilt für beide Spiele. Bezahlte Tipps verbessern keine Bestzeit und erscheinen nicht in der unassisted Rangliste.
     </section>
     <?php elseif ($tab === 'games'): ?>
     <section class="shop-note">

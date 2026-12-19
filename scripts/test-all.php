@@ -5,7 +5,7 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 44 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
+ * Der Lauf umfasst 45 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
  * die Quest-Rotation, Minesweeper, die Spiele-Einstellungen und die Replay-Tests
  * der Extra-Chancen, danach die Ablauftests:
  *
@@ -24,6 +24,8 @@
  *     1000-Block-Limit,
  *   - der fünfte Stack-Modus „Experte“ mit Freischaltung ab 500 Blöcken auf
  *     Schwer, 10.000-Block-Limit, Rangliste, Profil und Browser-UI,
+ *   - Minesweeper-Tipps (3 frei pro Feld, danach gemeinsame Tipp-Marken mit
+ *     Sudoku, assisted-Wertung) samt API und Browser-UI,
  *   - der Fokus auf der Set-Karte nach Anlegen/Entfernen im Browser,
  *   - Rekord-Multiplier, Rekordvertrag (inkl. Daily/Boss), Boss-Modi, Rekordsperre
  *     und zwei parallele Set-Käufe.
@@ -208,6 +210,7 @@ $tests = [
     ['Block-Blast-Formen',  'scripts/blockblast-shapes-test.php'],
     ['Quest-Rotation',      'scripts/quests-test.php'],
     ['Minesweeper',         'scripts/minesweeper-test.php'],
+    ['Minesweeper-Tipps (Browser)', 'scripts/minesweeper-hint-browser-test.php'],
     ['Spiele-Einstellungen (JS)', 'scripts/game-settings-js-selftest.mjs'],
     ['Pong (JS)',           'scripts/pong-js-selftest.mjs'],
     ['Extra-Chancen-Replay', 'scripts/revive-replay-selftest.php'],

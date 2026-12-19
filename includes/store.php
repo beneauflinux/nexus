@@ -641,7 +641,7 @@ function store_consumable_catalog(): array
     return [
         'hint_1' => [
             'key' => 'hint_1', 'kind' => 'consumable', 'item' => 'hint',
-            'name' => '1 Tipp', 'description' => 'Eine Tipp-Marke für Sudoku.',
+            'name' => '1 Tipp', 'description' => 'Eine Tipp-Marke für Sudoku und Minesweeper.',
             'price' => 50, 'min_level' => 2, 'quantity' => 1, 'icon' => '💡',
         ],
         'hint_3' => [
@@ -1158,6 +1158,43 @@ function store_consumable_quantity(int $userId, string $itemKey): int
         'SELECT quantity FROM user_consumables WHERE user_id = ? AND item_key = ?',
         [$userId, $itemKey]
     );
+}
+
+/**
+ * Spiele mit Tipp-Marken: Bezahlte Hinweise kennzeichnen eine Runde als
+ * assisted und schließen sie aus Bestzeit, Rangliste und Übersichten aus.
+ *
+ * @return string[]
+ */
+function store_hint_assisted_game_keys(): array
+{
+    return ['sudoku', 'minesweeper'];
+}
+
+/**
+ * Zieht eine Tipp-Marke ('hint') atomar in der laufenden Transaktion ab.
+ * Sudoku und Minesweeper teilen sich diesen einen Vorrat.
+ *
+ * @return array{ok:bool,quantity:int}
+ */
+function store_take_hint_mark(PDO $pdo, int $userId): array
+{
+    $stmt = $pdo->prepare(
+        'SELECT quantity FROM user_consumables
+          WHERE user_id = ? AND item_key = "hint" FOR UPDATE'
+    );
+    $stmt->execute([$userId]);
+    $quantity = (int)($stmt->fetchColumn() ?: 0);
+    if ($quantity < 1) {
+        return ['ok' => false, 'quantity' => 0];
+    }
+
+    $pdo->prepare(
+        'UPDATE user_consumables SET quantity = quantity - 1
+          WHERE user_id = ? AND item_key = "hint" AND quantity > 0'
+    )->execute([$userId]);
+
+    return ['ok' => true, 'quantity' => $quantity - 1];
 }
 
 /**

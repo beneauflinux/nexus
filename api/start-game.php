@@ -101,5 +101,14 @@ if ($gameKey === 'maze') {
 $token = start_game_session($gameKey, $difficulty, $meta);
 $response = ['ok' => true, 'token' => $token];
 if ($mazeResponse !== null) $response['maze'] = $mazeResponse;
-if ($minesweeperResponse !== null) $response['minesweeper'] = $minesweeperResponse;
+if ($minesweeperResponse !== null) {
+    // Eine neue Runde startet mit freien Hinweisen; der Markenvorrat ist
+    // derselbe gemeinsame Vorrat wie bei Sudoku.
+    $minesweeperUser = current_user();
+    $minesweeperResponse = array_merge($minesweeperResponse, minesweeper_hint_meta([]));
+    $minesweeperResponse['hints_left'] = $minesweeperUser
+        ? store_consumable_quantity((int)$minesweeperUser['id'], 'hint')
+        : 0;
+    $response['minesweeper'] = $minesweeperResponse;
+}
 json_out($response);

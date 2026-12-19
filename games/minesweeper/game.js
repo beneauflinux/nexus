@@ -36,6 +36,7 @@
   const LS_BEST_PREFIX = 'nexus_minesweeper_best_';
   const LS_CONTROLS = 'nexus_minesweeper_controls';
   const TAP_WINDOW = 400;
+  const FREE_HINTS = 3;
 
   function parseJsonAttr(name, fallback) {
     try {
@@ -83,6 +84,12 @@
     openTapIndex: -1,
     openTapAt: 0,
     lastSaveAt: 0,
+    hintsUsed: 0,
+    paidHints: 0,
+    hintMarks: 0,
+    hintPending: false,
+    hintCell: -1,
+    hintTimer: null,
   };
 
   const boardEl = $('ms-board');
@@ -92,6 +99,8 @@
   const bestEl = $('ms-best');
   const bossGoalEl = $('ms-boss-goal');
   const newBtn = $('ms-new');
+  const hintBtn = $('ms-hint');
+  const hintTextEl = $('ms-hint-text');
   const flagBtn = $('ms-flag-mode');
   const diffEl = $('ms-diff');
   const controlInputs = root.querySelectorAll('input[name="ms-control"]');
@@ -175,6 +184,84 @@
     if (timeEl) timeEl.textContent = fmt(S.elapsed);
     if (bestEl) bestEl.textContent = S.best > 0 ? fmt(S.best) : '–';
     if (bossGoalEl) bossGoalEl.hidden = S.diff !== 'boss';
+    syncHintButton();
+  }
+
+  // ---------------------------------------------------------------- Hinweise
+
+  /** Eindeutige ID für einen Hinweis-Request (idempotenter Retry). */
+  function newHintRequestId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return window.crypto.randomUUID();
+    }
+    return 'hint-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  /** Serverseitige Hinweis-Zähler in den UI-Zustand übernehmen. */
+  function applyHintMeta(meta) {
+    if (!meta) return;
+    if (meta.free_hints_used !== undefined) {
+      const used = Number(meta.free_hints_used);
+      if (!Number.isNaN(used)) S.hintsUsed = Math.max(0, Math.min(FREE_HINTS, used));
+    }
+    if (meta.paid_hints !== undefined) {
+      const paid = Number(meta.paid_hints);
+      if (!Number.isNaN(paid)) S.paidHints = Math.max(0, paid);
+    }
+    if (meta.hints_left !== undefined) {
+      const marks = Number(meta.hints_left);
+      if (!Number.isNaN(marks)) S.hintMarks = Math.max(0, marks);
+    }
+  }
+
+  /** Beschriftung des Hinweis-Knopfs. */
+  function hintLabel() {
+    const freeHints = Math.max(0, FREE_HINTS - S.hintsUsed);
+    if (freeHints > 0) return 'Hinweis (' + freeHints + ')';
+    return S.hintMarks > 0 ? 'Tipp (' + S.hintMarks + ')' : 'Tipp kaufen';
+  }
+
+  function syncHintButton() {
+    if (hintTextEl) hintTextEl.textContent = hintLabel();
+    else if (hintBtn) hintBtn.textContent = hintLabel();
+    if (hintBtn) {
+      hintBtn.disabled = S.phase !== 'running' || S.hintPending;
+      const freeHints = Math.max(0, FREE_HINTS - S.hintsUsed);
+      hintBtn.setAttribute('aria-label', freeHints > 0
+        ? 'Kostenloser Hinweis, noch ' + freeHints + ' übrig'
+        : (S.hintMarks > 0 ? 'Tipp mit Marke, noch ' + S.hintMarks + ' Marken' : 'Tipp kaufen'));
+    }
+    if (newBtn) newBtn.disabled = S.hintPending;
+    if (diffEl) {
+      diffEl.querySelectorAll('[data-diff]').forEach(function (btn) {
+        btn.disabled = S.hintPending;
+      });
+    }
+  }
+
+  function clearHintMark() {
+    if (S.hintTimer) { clearTimeout(S.hintTimer); S.hintTimer = null; }
+    S.hintCell = -1;
+  }
+
+  function markHintCell(index) {
+    clearHintMark();
+    S.hintCell = index;
+    S.hintTimer = setTimeout(function () {
+      S.hintTimer = null;
+      S.hintCell = -1;
+      render();
+    }, 1800);
+    render();
+  }
+
+  /** Erstes verdecktes sicheres Feld (für Gast-Hinweise lokal). */
+  function pickSafeHiddenCell() {
+    for (let i = 0; i < S.cells.length; i++) {
+      const cell = S.cells[i];
+      if (cell && !cell.mine && !cell.open && !cell.flag) return i;
+    }
+    return -1;
   }
 
   function updateDiffButtons() {
@@ -334,6 +421,7 @@
       if (S.showMines && cell.mine && !cell.open && !cell.flag) btn.classList.add('mine');
       if (S.showMines && cell.flag && !cell.mine) btn.classList.add('wrong-flag');
       if (i === S.mineHit) btn.classList.add('mine-hit');
+      if (i === S.hintCell) btn.classList.add('is-hint');
       if (cell.open && !cell.mine && cell.adj > 0) btn.classList.add('n' + cell.adj);
 
       let text = '';
@@ -364,7 +452,7 @@
 
   function onCellClick(index, e) {
     if (S.suppressClick) { S.suppressClick = false; return; }
-    if (S.phase !== 'running') return;
+    if (S.phase !== 'running' || S.hintPending) return;
     S.focusIndex = index;
     if (isTapFlag()) {
       tapCell(index, e ? e.detail : 1);
@@ -398,7 +486,7 @@
   }
 
   function onPointerDown(e, index) {
-    if (S.phase !== 'running') return;
+    if (S.phase !== 'running' || S.hintPending) return;
     if (isTapFlag()) return;
     if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
     clearLongPress();
@@ -424,6 +512,7 @@
    * Ein Doppeltipp auf eine offene Zahl bleibt der Chord.
    */
   function tapCell(index, detail) {
+    if (S.hintPending) return;
     const cell = S.cells[index];
     if (!cell) return;
     if (cell.open) {
@@ -464,7 +553,7 @@
   }
 
   function reveal(index) {
-    if (S.phase !== 'running') return;
+    if (S.phase !== 'running' || S.hintPending) return;
     const cell = S.cells[index];
     if (!cell || cell.open || cell.flag) return;
 
@@ -495,7 +584,7 @@
   }
 
   function toggleFlag(index) {
-    if (S.phase !== 'running') return;
+    if (S.phase !== 'running' || S.hintPending) return;
     const cell = S.cells[index];
     if (!cell || cell.open) return;
     if (cell.flag) {
@@ -515,7 +604,7 @@
   }
 
   function chord(index) {
-    if (S.phase !== 'running') return;
+    if (S.phase !== 'running' || S.hintPending) return;
     const cell = S.cells[index];
     if (!cell || !cell.open || cell.adj <= 0) return;
     const around = neighbors(index, S.board.rows, S.board.cols);
@@ -524,6 +613,102 @@
     around.forEach(function (i) {
       if (!S.cells[i].flag && !S.cells[i].open) reveal(i);
     });
+  }
+
+  async function useHint() {
+    if (S.phase !== 'running' || S.hintPending) return;
+    clearTapTracking();
+    clearLongPress();
+
+    // Gäste und tokenlose lokale Runden haben drei lokale kostenlose Hinweise.
+    if (P.isGuest || !S.token) {
+      const freeLeft = Math.max(0, FREE_HINTS - S.hintsUsed);
+      if (freeLeft <= 0) {
+        P.toast('Keine Tipp-Marken – kaufe Tipps im Punkte-Shop.', 'error');
+        window.location.href = P.url('shop.php?tab=hints');
+        return;
+      }
+      const freeIndex = pickSafeHiddenCell();
+      if (freeIndex < 0) {
+        P.toast('Kein verdecktes sicheres Feld mehr.', 'info');
+        return;
+      }
+      S.hintsUsed++;
+      P.toast('Hinweis geöffnet (' + Math.max(0, FREE_HINTS - S.hintsUsed) + ' übrig)', 'info');
+      markHintCell(freeIndex);
+      reveal(freeIndex);
+      return;
+    }
+
+    S.hintPending = true;
+    updateHud();
+    const sessionToken = S.token;
+    const requestId = newHintRequestId();
+    const payload = {
+      token: S.token,
+      action: 'hint',
+      revealed: S.revealed.slice(),
+      flags: S.flags.slice(),
+      request_id: requestId,
+    };
+    let res;
+    try {
+      try {
+        res = await P.post('/minesweeper-hint.php', payload);
+      } catch (firstError) {
+        // Ein Retry mit derselben ID ist nach einem verlorenen Commit sicher.
+        res = await P.post('/minesweeper-hint.php', payload);
+      }
+    } catch (e) {
+      S.hintPending = false;
+      updateHud();
+      P.toast('Tipp nicht verfügbar. Bitte versuche es erneut.', 'error');
+      return;
+    }
+    if (S.token !== sessionToken || S.phase !== 'running') {
+      S.hintPending = false;
+      updateHud();
+      return;
+    }
+    if (!res || !res.ok) {
+      S.hintPending = false;
+      updateHud();
+      if (res && /keine tipp-marken/i.test(String(res.error || ''))) {
+        window.location.href = P.url('shop.php?tab=hints');
+        return;
+      }
+      P.toast((res && res.error) || 'Tipp nicht verfügbar.', 'error');
+      return;
+    }
+
+    applyHintMeta(res);
+    S.hintPending = false;
+    const index = parseInt(res.cell, 10);
+    const cell = Number.isInteger(index) ? S.cells[index] : null;
+    if (!cell || cell.mine) {
+      updateHud();
+      P.toast('Ungültige Tipp-Antwort.', 'error');
+      return;
+    }
+    const cols = Math.max(1, parseInt(S.board && S.board.cols, 10) || 1);
+    const hintRow = parseInt(res.row, 10) || (Math.floor(index / cols) + 1);
+    const hintCol = parseInt(res.col, 10) || ((index % cols) + 1);
+    if (cell.open) {
+      // Das Feld wurde außerhalb dieser Anfrage schon geöffnet: Der Server
+      // hat den Hinweis bereits verbucht, die Zähler oben sind übernommen.
+      updateHud();
+      P.toast('Hinweis geöffnet – Feld war bereits offen.', 'info');
+      return;
+    }
+    if (cell.flag) toggleFlag(index);
+    if (res.paid) {
+      P.toast('Tipp geöffnet · Zeile ' + hintRow + ', Spalte ' + hintCol + ' · ' + S.hintMarks + ' Marken übrig', 'info');
+    } else {
+      P.toast('Hinweis geöffnet · Zeile ' + hintRow + ', Spalte ' + hintCol + ' (' + Math.max(0, FREE_HINTS - S.hintsUsed) + ' übrig)', 'info');
+    }
+    markHintCell(index);
+    updateHud();
+    reveal(index);
   }
 
   function safeOpenCount() {
@@ -542,6 +727,11 @@
     if (Result && Result.cancelQuickStart) Result.cancelQuickStart();
     if (!CONFIGS[diff]) diff = 'medium';
     const seq = ++S.runSeq;
+    clearHintMark();
+    S.hintsUsed = 0;
+    S.paidHints = 0;
+    S.hintMarks = 0;
+    S.hintPending = false;
     S.diff = diff;
     S.phase = 'starting';
     S.board = null;
@@ -572,6 +762,7 @@
         if (res && res.ok && res.minesweeper) {
           view = res.minesweeper;
           token = res.token || null;
+          applyHintMeta(res.minesweeper);
         } else {
           P.toast((res && res.error) || 'Server-Feld konnte nicht geladen werden – Runde ohne Wertung.', 'error');
         }
@@ -646,6 +837,7 @@
     if (P.isGuest) note = Result && Result.guestNote ? Result.guestNote({ localBest: true }) : 'Gastmodus: keine Wertung.';
     else if (!hadToken) note = 'Diese Runde lief ohne Serverprüfung – keine Punkte.';
     else if (!awarded) note = 'Die Wertung konnte nicht gespeichert werden.';
+    else if (Number(awarded.assisted) === 1) note = 'Tipp-Hilfe: Bezahlte Hinweise zählen nicht für Bestzeit und Rangliste.';
 
     setStatus(won
       ? 'Feld geräumt in ' + fmt(S.elapsed) + ' · ' + S.flags.length + ' Fahnen'
@@ -692,9 +884,21 @@
       board: S.board,
       revealed: S.revealed.slice(),
       flags: S.flags.slice(),
+      hintsUsed: S.hintsUsed,
       startedAt: S.startedAt,
       phase: S.phase,
     }).catch(function () {});
+  }
+
+  async function fetchHintStatus(token) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const status = await P.post('/minesweeper-hint.php', { token: token, action: 'status' });
+        if (status && status.ok) return status;
+      } catch (e) {}
+      if (attempt === 0) await new Promise(function (resolve) { setTimeout(resolve, 250); });
+    }
+    return null;
   }
 
   async function restore() {
@@ -708,6 +912,22 @@
     S.diff = saved.diff;
     S.board = saved.board;
     S.token = saved.token || null;
+    clearHintMark();
+    S.hintsUsed = 0;
+    S.paidHints = 0;
+    S.hintMarks = 0;
+    S.hintPending = false;
+    if (P.isGuest || !S.token) {
+      // Lokale Runden (Gast oder ohne Server-Token) speichern ihre verbrauchten
+      // freien Hinweise im Spielstand. Angemeldete Konten fragen den Server.
+      S.hintsUsed = Math.max(0, Math.min(FREE_HINTS, parseInt(saved.hintsUsed, 10) || 0));
+    } else {
+      const restoreToken = S.token;
+      const status = await fetchHintStatus(restoreToken);
+      if (status) applyHintMeta(status);
+      else P.toast('Hinweis-Zähler konnten nicht geladen werden.', 'error');
+      if (S.token !== restoreToken) return true;
+    }
     S.revealed = Array.isArray(saved.revealed) ? saved.revealed.map(Number).filter(function (i) {
       return Number.isInteger(i) && i >= 0 && i < rows * cols;
     }) : [];
@@ -746,6 +966,14 @@
       loadControls: loadControls,
       storeControls: storeControls,
       clearTapTracking: clearTapTracking,
+      reveal: reveal,
+      toggleFlag: toggleFlag,
+      chord: chord,
+      applyHintMeta: applyHintMeta,
+      hintLabel: hintLabel,
+      syncHintButton: syncHintButton,
+      pickSafeHiddenCell: pickSafeHiddenCell,
+      useHint: useHint,
     };
     return;
   }
@@ -753,6 +981,7 @@
   // ---------------------------------------------------------------- Events
 
   if (newBtn) newBtn.addEventListener('click', function () { startGame(S.diff); });
+  if (hintBtn) hintBtn.addEventListener('click', function () { useHint(); });
   if (flagBtn) {
     flagBtn.addEventListener('click', function () {
       if (isTapFlag()) return;

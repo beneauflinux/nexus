@@ -257,9 +257,10 @@ if ($showcaseEquipped) {
     if ($isOwn) $showcaseGameId = store_showcase_game_id((int)$profile['id']);
 }
 
+$hintAssistKeys = store_hint_assisted_game_keys();
 $bests = [];
 foreach ($games as $g) {
-    $assistFilter = $g['game_key'] === 'sudoku' ? ' AND assisted = 0' : '';
+    $assistFilter = in_array($g['game_key'], $hintAssistKeys, true) ? ' AND assisted = 0' : '';
     $winFilter = $g['game_key'] === 'minesweeper' ? ' AND won = 1' : '';
     // Snake führt Original und Extra getrennt. Beide Versionen bekommen eine
     // eigene Zeile, damit Extra-Runden nicht aus dem Profil verschwinden.
@@ -299,7 +300,7 @@ foreach ($games as $g) {
     if ($val !== null) {
         $bests[$g['id']] = [
             'game' => $g,
-            'value' => in_array($g['game_key'], ['sudoku', 'minesweeper'], true) ? format_time((int)$val) : nf($val),
+            'value' => in_array($g['game_key'], $hintAssistKeys, true) ? format_time((int)$val) : nf($val),
             'rounds' => (int)db_val('SELECT COUNT(*) FROM game_scores WHERE user_id = ? AND game_id = ?', [$profile['id'], $g['id']]),
         ];
     }
@@ -999,7 +1000,7 @@ page_header([
                                     <span class="text-muted cell-label"><?= time_ago($g['created_at']) ?></span>
                                 </td>
                                 <td class="cell-num">
-                                    <strong><?= in_array($g['game_key'], ['sudoku', 'minesweeper'], true) ? format_time((int)$g['score_value']) : nf($g['score_value']) ?></strong><br>
+                                    <strong><?= in_array($g['game_key'], $hintAssistKeys, true) ? format_time((int)$g['score_value']) : nf($g['score_value']) ?></strong><br>
                                     <span class="text-success cell-label"><?= $g['won'] ? 'gewonnen' : '' ?></span>
                                 </td>
                             </tr>

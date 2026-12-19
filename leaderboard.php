@@ -7,6 +7,7 @@ $board = $_GET['board'] ?? 'global';          // global | week | game | friends
 $gameKey = $_GET['game'] ?? '';
 $difficulty = $_GET['difficulty'] ?? '';
 $variant = 'original';
+$hintAssistKeys = store_hint_assisted_game_keys();
 
 // Unbekannte Board-Werte (auch alte Chess-Links) fallen auf Global zurück.
 if (!in_array($board, ['global', 'week', 'game', 'friends'], true)) $board = 'global';
@@ -240,9 +241,9 @@ if ($board === 'week') {
     $diffAllowed = valid_difficulty($difficulty, $allowBoss)
         || ($allowExpert && $difficulty === 'expert');
     $diffFilter = $diffAllowed ? ' AND gs.difficulty = ?' : '';
-    // Gekaufte Sudoku-Tipps sind Hilfe: Sie erscheinen nicht in der
-    // unassisted Bestenliste und werden auch nicht zum persönlichen Bestwert.
-    $assistFilter = $game['game_key'] === 'sudoku' ? ' AND gs.assisted = 0' : '';
+    // Gekaufte Tipps (Sudoku und Minesweeper) sind Hilfe: Sie erscheinen nicht
+    // in der unassisted Bestenliste und werden auch nicht zum persönlichen Bestwert.
+    $assistFilter = in_array($game['game_key'], $hintAssistKeys, true) ? ' AND gs.assisted = 0' : '';
     // Snake hält Original und Extra getrennt, damit die Extra-Superfoods
     // die klassische Bestenliste nicht verändern.
     $variantFilter = $game['game_key'] === 'snake' ? ' AND gs.variant = ?' : '';
@@ -391,8 +392,8 @@ if ($board === 'global' || $board === 'friends') {
     $headers = array_map(fn($c) => e($c), $columns);
 }
 
-$fmtValue = function ($val) use ($board, $game) {
-    if ($board === 'game' && $game && in_array($game['game_key'], ['sudoku', 'minesweeper'], true)) return format_time((int)$val);
+$fmtValue = function ($val) use ($board, $game, $hintAssistKeys) {
+    if ($board === 'game' && $game && in_array($game['game_key'], $hintAssistKeys, true)) return format_time((int)$val);
     return nf($val);
 };
 
@@ -459,8 +460,8 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
             </select>
             </label>
         </form>
-        <?php if (($game['game_key'] ?? '') === 'sudoku'): ?>
-        <p class="lb-note"><?= icon('info', 13) ?> Läufe mit gekauften Sudoku-Tipps werden hier nicht als unassisted Bestwert gewertet.</p>
+        <?php if (in_array((string)($game['game_key'] ?? ''), $hintAssistKeys, true)): ?>
+        <p class="lb-note"><?= icon('info', 13) ?> Läufe mit gekauften Tipps (Sudoku und Minesweeper) werden hier nicht als unassisted Bestwert gewertet.</p>
         <?php elseif (($game['game_key'] ?? '') === 'snake'): ?>
         <p class="lb-note"><?= icon('info', 13) ?> Original und Extra haben getrennte Ranglisten. In beiden zählt nur die Menge Futter – Goldapfel- und Regenbogen-Bonus verbessern den Platz nicht.</p>
         <?php endif; ?>

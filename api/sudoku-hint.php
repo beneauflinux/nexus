@@ -147,24 +147,14 @@ try {
         $freeLeft = max(0, 3 - $freeUsed);
         $state['free_hints_used'] = $freeUsed;
     } else {
-        $stmt = $pdo->prepare(
-            'SELECT quantity FROM user_consumables
-              WHERE user_id = ? AND item_key = "hint" FOR UPDATE'
-        );
-        $stmt->execute([(int)$user['id']]);
-        $quantity = (int)($stmt->fetchColumn() ?: 0);
-        if ($quantity < 1) {
+        $taken = store_take_hint_mark($pdo, (int)$user['id']);
+        if (!$taken['ok']) {
             $pdo->rollBack();
             json_error('Keine Tipp-Marken vorhanden. Kaufe Tipps im Punkte-Shop.', 409);
         }
 
-        $pdo->prepare(
-            'UPDATE user_consumables SET quantity = quantity - 1
-              WHERE user_id = ? AND item_key = "hint" AND quantity > 0'
-        )->execute([(int)$user['id']]);
-
         $paid = true;
-        $marksLeft = max(0, $quantity - 1);
+        $marksLeft = $taken['quantity'];
         $state['paid_hints'] = max(0, (int)($state['paid_hints'] ?? 0)) + 1;
     }
 

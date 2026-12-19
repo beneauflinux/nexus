@@ -20,16 +20,18 @@ $games = dbq(
 // Persönliche Bestwerte & gespeicherte Spielstände
 $myBests = [];
 $mySaves = [];
+$hintAssistKeys = store_hint_assisted_game_keys();
 if ($user) {
+    $assistPlaceholders = implode(', ', array_fill(0, count($hintAssistKeys), '?'));
     $rows = dbq(
         'SELECT g.id, g.score_direction, g.score_mode, g.score_label,
                 MAX(gs.score_value) AS max_v, MIN(gs.score_value) AS min_v, SUM(gs.points_earned) AS sum_v
            FROM game_scores gs JOIN games g ON g.id = gs.game_id
-          WHERE gs.user_id = ? AND (g.game_key <> "sudoku" OR gs.assisted = 0)
+          WHERE gs.user_id = ? AND (g.game_key NOT IN (' . $assistPlaceholders . ') OR gs.assisted = 0)
             AND (g.game_key <> "snake" OR gs.variant = "original")
             AND (g.game_key <> "minesweeper" OR gs.won = 1)
           GROUP BY g.id',
-        [$user['id']]
+        array_merge([$user['id']], $hintAssistKeys)
     )->fetchAll();
 
     foreach ($rows as $r) {
@@ -203,7 +205,7 @@ page_header([
             <?php foreach ($games as $g):
                 $best = $myBests[$g['id']] ?? null;
                 $bestText = $best ? (is_string($best['value']) ? $best['value'] : nf($best['value'])) : null;
-                if ($best && in_array($g['game_key'], ['sudoku', 'minesweeper'], true)) $bestText = format_time((int)$best['value']);
+                if ($best && in_array($g['game_key'], $hintAssistKeys, true)) $bestText = format_time((int)$best['value']);
                 $haystack = mb_strtolower($g['name'] . ' ' . $g['description'] . ' ' . $g['category']);
             ?>
             <div class="game-slot" data-cat="<?= e($g['category']) ?>" data-search="<?= e($haystack) ?>"

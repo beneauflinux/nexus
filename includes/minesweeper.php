@@ -14,6 +14,9 @@
 
 require_once __DIR__ . '/game2048.php'; // rng2048_next()
 
+/** Kostenlose Hinweise pro Minesweeper-Runde; danach kostet jeder Hinweis eine Tipp-Marke. */
+const MINESWEEPER_FREE_HINTS = 3;
+
 /** Alle spielbaren Stufen. Boss ist die vierte Stufe, kein Endlosmodus. */
 function minesweeper_configs(): array
 {
@@ -228,8 +231,28 @@ function minesweeper_public_view(array $board): array
     ];
 }
 
-/** Board aus state_json lesen; akzeptiert auch ein direkt gespeichertes Board. */
-function minesweeper_state_from_session(?string $stateJson): ?array
+/**
+ * Hinweis-Zähler aus dem Sessionzustand: freie Hinweise sind auf 3 begrenzt,
+ * bezahlte Hinweise werden nur erhöht, wenn eine Marke abgezogen wurde.
+ *
+ * @return array{free_hints_used:int,paid_hints:int,free_left:int}
+ */
+function minesweeper_hint_meta(array $state): array
+{
+    $freeUsed = max(0, min(MINESWEEPER_FREE_HINTS, (int)($state['free_hints_used'] ?? 0)));
+    $paid = max(0, (int)($state['paid_hints'] ?? 0));
+    return [
+        'free_hints_used' => $freeUsed,
+        'paid_hints'      => $paid,
+        'free_left'       => max(0, MINESWEEPER_FREE_HINTS - $freeUsed),
+    ];
+}
+
+/**
+ * Vollständiger Sessionzustand samt Board (Meta-Felder wie free_hints_used
+ * bleiben erhalten). Akzeptiert auch ein direkt gespeichertes Board.
+ */
+function minesweeper_full_state(?string $stateJson): ?array
 {
     if ($stateJson === null || trim($stateJson) === '') return null;
     $decoded = json_decode($stateJson, true);
@@ -239,7 +262,53 @@ function minesweeper_state_from_session(?string $stateJson): ?array
         return null;
     }
     if (!is_array($board['mine_map']) || !is_array($board['numbers'])) return null;
-    return $board;
+    $state = $decoded;
+    $state['board'] = $board;
+    return $state;
+}
+
+/**
+ * Wählt das erste verdeckte sichere Feld, das weder aufgedeckt noch geflaggt
+ * ist. Die Clientlisten werden nur auf Indexbereich, Duplikate und
+ * Überschneidung geprüft; die vollständige Wertung läuft separat.
+ *
+ * @return array{ok:bool,status?:int,cell?:int,error?:string}
+ */
+function minesweeper_pick_hint_cell(array $board, array $revealed, array $flags): array
+{
+    $rows = (int)($board['rows'] ?? 0);
+    $cols = (int)($board['cols'] ?? 0);
+    $total = $rows * $cols;
+    $mineMap = array_values(array_map('intval', (array)($board['mine_map'] ?? [])));
+    if ($rows <= 0 || $cols <= 0 || count($mineMap) !== $total) {
+        return ['ok' => false, 'status' => 409, 'error' => 'Das Feld ist unvollständig.'];
+    }
+
+    $blocked = [];
+    foreach (['Aufdeckung' => $revealed, 'Fahne' => $flags] as $word => $list) {
+        if (count($list) > $total) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Zu viele ' . $word . 'en.'];
+        }
+        $own = [];
+        foreach ($list as $raw) {
+            if (!is_numeric($raw)) {
+                return ['ok' => false, 'status' => 422, 'error' => 'Ungültige ' . $word . '.'];
+            }
+            $index = (int)$raw;
+            if ($index < 0 || $index >= $total || isset($own[$index]) || isset($blocked[$index])) {
+                return ['ok' => false, 'status' => 422, 'error' => 'Ungültige ' . $word . '.'];
+            }
+            $own[$index] = true;
+        }
+        $blocked += $own;
+    }
+
+    for ($i = 0; $i < $total; $i++) {
+        if (empty($mineMap[$i]) && !isset($blocked[$i])) {
+            return ['ok' => true, 'cell' => $i];
+        }
+    }
+    return ['ok' => false, 'status' => 409, 'error' => 'Kein verdecktes sicheres Feld mehr.'];
 }
 
 /**
@@ -353,7 +422,7 @@ function minesweeper_personal_bests(int $userId): array
     $rows = dbq(
         'SELECT gs.difficulty, MIN(gs.score_value) AS best
            FROM game_scores gs JOIN games g ON g.id = gs.game_id
-          WHERE gs.user_id = ? AND g.game_key = "minesweeper" AND gs.won = 1
+          WHERE gs.user_id = ? AND g.game_key = "minesweeper" AND gs.won = 1 AND gs.assisted = 0
           GROUP BY gs.difficulty',
         [$userId]
     )->fetchAll();

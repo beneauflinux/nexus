@@ -441,6 +441,7 @@ function evaluate_and_award(string $token, array $result): array
         $response = [
             'ok'           => true,
             'won'          => (bool)($eval['won'] ?? false),
+            'assisted'     => (int)($eval['assisted'] ?? 0),
             'score_value'  => (int)($eval['score_value'] ?? 0),
             'points'       => $eval['points'],
             'xp'           => $eval['xp'],
@@ -1254,10 +1255,13 @@ function score_sudoku(array $session, array $result, int $serverDuration): array
  */
 function score_minesweeper(array $session, array $result, int $serverDuration): array
 {
-    $board = minesweeper_state_from_session(isset($session['state_json']) ? (string)$session['state_json'] : null);
+    $stateJson = isset($session['state_json']) ? (string)$session['state_json'] : null;
+    $fullState = minesweeper_full_state($stateJson);
+    $board = $fullState['board'] ?? null;
     if ($board === null) {
         json_error('Diese Runde wurde nicht serverseitig gespielt. Bitte starte ein neues Feld.', 409);
     }
+    $paidHints = max(0, (int)($fullState['paid_hints'] ?? 0));
 
     $revealed = $result['revealed'] ?? null;
     $flags = $result['flags'] ?? [];
@@ -1315,7 +1319,7 @@ function score_minesweeper(array $session, array $result, int $serverDuration): 
         'score_value' => $serverDuration,
         'aux_value'   => $aux,
         'won'         => $won,
-        'assisted'    => 0,
+        'assisted'    => $paidHints > 0 ? 1 : 0,
         'reason'      => 'Minesweeper: ' . ($won ? 'Feld geräumt' : 'Mine getroffen')
                           . ' (' . difficulty_label($diff) . ')',
         'detail'      => [
@@ -1331,6 +1335,7 @@ function score_minesweeper(array $session, array $result, int $serverDuration): 
             'correct_flags' => (int)$validation['correct_flags'],
             'mine_hit'      => !empty($validation['mine_hit']),
             'boss'          => $diff === 'boss',
+            'paid_hints'    => $paidHints,
             'verified'      => 'server',
         ],
         'outcome'     => $won ? 'win' : 'loss',
