@@ -370,7 +370,7 @@ function game_cosmetic_items(): array
         ],
         'stack_sky_forest' => [
             'key' => 'stack_sky_forest', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'sky',
-            'name' => 'Waldhimmel', 'description' => 'Helles Grün über dunklem Waldblau.',
+            'name' => 'Waldhimmel', 'description' => 'Helles Grün über dunklem Waldgrün.',
             'price' => 350, 'min_level' => 10, 'icon' => '🌳',
             'palette' => ['sky_inner' => '#ecfccb', 'sky_mid' => '#4d7c0f', 'sky_outer' => '#052e16'],
         ],

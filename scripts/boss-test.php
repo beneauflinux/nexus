@@ -404,7 +404,9 @@ try {
 
     // Frisches Konto: Der erste 26-Block-Sieg ist der erste Boss-Sieg
     // überhaupt. Die Runde wird auf den Stack-Basisdeckel (300) begrenzt
-    // gewertet, die Erfolge kommen wie gewohnt hinzu.
+    // gewertet, die Erfolge kommen wie gewohnt hinzu. Ein perfekter Lauf
+    // schaltet auch die neuen Serien-Erfolge für 12 und 15 Treffer frei
+    // (500 XP zusammen); der Einstieg bleibt trotzdem unter 1.500 XP.
     dbq('UPDATE user_stats SET level = 5, total_xp = ? WHERE user_id = ?', [xp_for_level(5), $userId]);
     $firstWinSeed = 7;
     $firstWinDrops = boss_stack_drops($firstWinSeed, 26, 'boss');
@@ -435,8 +437,11 @@ try {
     boss_check('Erster 26-Block-Boss-Sieg summiert Runde und Erfolge (' . $firstWinPoints . ' gesamt)',
         $firstWinAchievementPoints > 0 && $firstWinPoints === STACK_MAX_POINTS + $firstWinAchievementPoints,
         'Summe ' . $firstWinPoints . ' aus ' . implode(', ', $firstWinKeys));
-    boss_check('Erster 26-Block-Boss-Sieg bleibt unter 1.000 XP (' . $firstWinXp . ' gesamt)',
-        $firstWinXp < 1000,
+    boss_check('Erster 26-Block-Boss-Sieg schaltet die neuen Serien-Erfolge frei',
+        in_array('stack_streak12', $firstWinKeys, true) && in_array('stack_streak15', $firstWinKeys, true),
+        implode(', ', $firstWinKeys));
+    boss_check('Erster 26-Block-Boss-Sieg bleibt unter 1.500 XP (' . $firstWinXp . ' gesamt)',
+        $firstWinXp < 1500,
         'XP ' . $firstWinXp);
     boss_check('Stack-Boss: Erfolg boss_stack ist freigeschaltet',
         in_array('boss_stack', $firstWinKeys, true));
