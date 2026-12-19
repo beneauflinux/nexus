@@ -265,7 +265,7 @@ try {
     $pongAch = ['pong_first', 'pong_win', 'pong_10', 'pong_50', 'pong_hard', 'pong_all', 'pong_rally', 'boss_pong', 'boss_pong_elite'];
     pr_check('Alle neun Pong-Erfolge sind vorhanden',
         count(array_intersect($pongAch, $achKeys)) === 9, implode(',', array_diff($pongAch, $achKeys)));
-    pr_check('Gesamtstand sind 125 Erfolge', count($achKeys) === 125, (string)count($achKeys));
+    pr_check('Gesamtstand sind 134 Erfolge', count($achKeys) === 134, (string)count($achKeys));
     $pongAchRows = dbq(
         'SELECT ach_key, condition_type, condition_value, points_reward, xp_reward FROM achievements
           WHERE ach_key IN (' . implode(',', array_fill(0, 9, '?')) . ')',

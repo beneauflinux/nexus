@@ -326,6 +326,9 @@ $runMigrationFile = static function (string $filename): void {
 
 try {
     // -------------------------------------------------------------- 1. Katalog & Migration
+    $stackRewardsMigration = 'migrate-store_104-stack-rewards.sql';
+    $runMigrationFile($stackRewardsMigration);
+    $runMigrationFile($stackRewardsMigration);
     // Die Flattervogel-Migration setzt Spalten aus migrate-store.sql voraus.
     // Der Dateiname muss deshalb alphabetisch danach einsortieren.
     st_check('Flattervogel-Migration läuft nach der Shop-Migration',
@@ -343,6 +346,33 @@ try {
     st_check('Benutzername-Migration läuft nach den Shop-Einstellungen',
         $catalogSettingsPos !== false && $usernameChangePos !== false
         && $catalogSettingsPos < $usernameChangePos);
+    $stackRewardRows = dbq(
+        'SELECT ach_key, condition_type, condition_value FROM achievements
+          WHERE ach_key IN (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ['stack_50', 'stack_100', 'stack_wins_10', 'stack_hard_10', 'stack_grow_10',
+         'stack_streak12', 'stack_streak15', 'stack_expert_100', 'stack_expert_1000']
+    )->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+    $dumpForStack = (string)file_get_contents(APP_ROOT . '/database/database.sql');
+    $missingStackDump = array_values(array_filter(array_keys($stackRewardRows), static fn(string $key): bool => !str_contains($dumpForStack, "('" . $key . "'")));
+    st_check('database.sql enthält alle neun neuen Stack-Erfolge',
+        $missingStackDump === [], implode(', ', $missingStackDump));
+    st_check('Stack-Reward-Migration legt neun Erfolge idempotent an',
+        count($stackRewardRows) === 9
+        && ($stackRewardRows['stack_50']['condition_type'] ?? '') === 'gamemaxscore:stack'
+        && (int)($stackRewardRows['stack_50']['condition_value'] ?? 0) === 50
+        && ($stackRewardRows['stack_100']['condition_type'] ?? '') === 'gamemaxscore:stack'
+        && (int)($stackRewardRows['stack_100']['condition_value'] ?? 0) === 100
+        && ($stackRewardRows['stack_wins_10']['condition_type'] ?? '') === 'gamecount:stack'
+        && (int)($stackRewardRows['stack_wins_10']['condition_value'] ?? 0) === 10
+        && ($stackRewardRows['stack_hard_10']['condition_type'] ?? '') === 'gamecount_hard:stack'
+        && (int)($stackRewardRows['stack_hard_10']['condition_value'] ?? 0) === 10
+        && ($stackRewardRows['stack_grow_10']['condition_type'] ?? '') === 'flagcount:stack:8'
+        && (int)($stackRewardRows['stack_grow_10']['condition_value'] ?? 0) === 10
+        && ($stackRewardRows['stack_streak12']['condition_type'] ?? '') === 'flagcount:stack:64'
+        && ($stackRewardRows['stack_streak15']['condition_type'] ?? '') === 'flagcount:stack:128'
+        && ($stackRewardRows['stack_expert_100']['condition_type'] ?? '') === 'flagcount:stack:256'
+        && ($stackRewardRows['stack_expert_1000']['condition_type'] ?? '') === 'flagcount:stack:512',
+        json_encode($stackRewardRows));
     st_check('Shop-Einstellungen-Tabelle existiert', db_table_exists('store_catalog_overrides'));
     st_check('Keine offenen Tagesversuche für Premium-Spiele', (int)db_val(
         'SELECT COUNT(*) FROM daily_attempts da JOIN games g ON g.game_key = da.game_key
@@ -852,6 +882,35 @@ try {
         if (achievement_reward_item_keys((string)$meisterKey) === []) $meisterNoReward[] = (string)$meisterKey;
     }
     st_check('Kein Meister-Erfolg geht leer aus', $meisterNoReward === [], implode(', ', $meisterNoReward));
+    $stackLooks = array_values(array_filter($gameCosmetics, static fn(array $item): bool => ($item['game_key'] ?? '') === 'stack'));
+    $stackBuyable = array_filter($stackLooks, static fn(array $item): bool => empty($item['earned_only']));
+    $stackEarned = array_filter($stackLooks, static fn(array $item): bool => !empty($item['earned_only']));
+    $stackSets = game_cosmetic_sets_for_game('stack');
+    st_check('Stack Tower hat 15 Looks: 8 kaufbar, 7 verdient',
+        count($stackLooks) === 15 && count($stackBuyable) === 8 && count($stackEarned) === 7,
+        count($stackLooks) . '/' . count($stackBuyable) . '/' . count($stackEarned));
+    st_check('Stack Tower hat vier Sets mit Wald und Eis',
+        count($stackSets) === 4
+        && isset($stackSets['set_stack_forest'], $stackSets['set_stack_ice'])
+        && (int)$stackSets['set_stack_forest']['price'] === 590
+        && (int)$stackSets['set_stack_forest']['savings'] === 110
+        && (int)$stackSets['set_stack_ice']['price'] === 670
+        && (int)$stackSets['set_stack_ice']['savings'] === 130,
+        json_encode(array_map(static fn(array $set): array => [$set['price'] ?? null, $set['savings'] ?? null], $stackSets)));
+    $newStackRewards = [
+        'stack_50' => 'stack_blocks_aurora',
+        'stack_100' => 'stack_sky_storm',
+        'stack_streak15' => 'stack_blocks_phoenix',
+        'stack_expert_1000' => 'stack_sky_expert',
+    ];
+    $newStackRewardOk = true;
+    foreach ($newStackRewards as $achKey => $itemKey) {
+        if (!in_array($itemKey, game_cosmetic_reward_keys($achKey), true)
+            || empty(store_item($itemKey)['earned_only'])) {
+            $newStackRewardOk = false;
+        }
+    }
+    st_check('Neue Stack-Erfolge vergeben ihre vier Looks', $newStackRewardOk);
     st_check('Sets mischen keine Spiele',
         store_set_item('set_flappy_night') !== null
         && array_column(store_set_item('set_flappy_night')['items'], 'game_key') === ['flappy', 'flappy', 'flappy']);
@@ -910,6 +969,7 @@ try {
     $runMigrationFile('migrate-store_9999999-meister-cosmetics.sql');
     $runMigrationFile('migrate-store_100-minesweeper.sql');
     $runMigrationFile('migrate-store_101-pong.sql');
+    $runMigrationFile($stackRewardsMigration);
     $missingBackfill = [];
     foreach ($allEarnedByAchievement as $achKey => $earnedKeys) {
         foreach ($earnedKeys as $earnedKey) {
@@ -943,6 +1003,16 @@ try {
         && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "flappy.bird"', [$lookUser['id']]) === 'flappy_bird_neon');
     $r = store_unequip_cosmetic(st_fetch($lookUser['id']), 'flappy.unknown');
     st_check('Unbekannter Spiel-Slot wird abgelehnt', empty($r['ok']));
+
+    $stackLookUser = st_user('stacklook', 10000, 30);
+    $createdIds[] = $stackLookUser['id'];
+    $r = store_buy_set(st_fetch($stackLookUser['id']), 'set_stack_forest');
+    st_check('Wald-Set für Stack Tower wird gekauft und ausgerüstet',
+        !empty($r['ok']) && (int)($r['price'] ?? 0) === 590
+        && st_spent($stackLookUser['id']) === 590
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "stack.blocks"', [$stackLookUser['id']]) === 'stack_blocks_forest'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "stack.sky"', [$stackLookUser['id']]) === 'stack_sky_forest',
+        json_encode($r));
 
     $noGameLookUser = st_user('looknogame', 0, 30);
     $createdIds[] = $noGameLookUser['id'];

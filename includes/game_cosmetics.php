@@ -8,8 +8,8 @@
  *
  * Flattervogel hat die drei sichtbaren Teile Vogel, Röhren und Himmel, Pong
  * Spielfeld, Schläger und Ball. Die übrigen Spiele haben zwei bis vier
- * passende Looks; Flattervogel bündelt vier Sets, Stack Tower, Sudoku,
- * Schlange und Pong je zwei. Sets bündeln nur
+ * passende Looks; Flattervogel und Stack Tower bündeln je vier Sets,
+ * Sudoku, Schlange und Pong je zwei. Sets bündeln nur
  * kaufbare Teile desselben Spiels. Verdiente Looks tragen earned_only und nennen den
  * Erfolg in unlock_achievement; sie sind nie käuflich.
  *
@@ -361,6 +361,32 @@ function game_cosmetic_items(): array
             'price' => 300, 'min_level' => 8, 'icon' => '🌃',
             'palette' => ['sky_inner' => '#22d3ee', 'sky_mid' => '#7c3aed', 'sky_outer' => '#020617'],
         ],
+        'stack_blocks_forest' => [
+            'key' => 'stack_blocks_forest', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'blocks',
+            'name' => 'Wald-Blöcke', 'description' => 'Tiefgrüne Blöcke mit warmem Holzton.',
+            'price' => 350, 'min_level' => 10, 'icon' => '🌲',
+            'palette' => ['block_hue_shift' => 225, 'block_saturation' => 1.08],
+            'preview' => ['#4ade80', '#16a34a', '#14532d'],
+        ],
+        'stack_sky_forest' => [
+            'key' => 'stack_sky_forest', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'sky',
+            'name' => 'Waldhimmel', 'description' => 'Helles Grün über dunklem Waldblau.',
+            'price' => 350, 'min_level' => 10, 'icon' => '🌳',
+            'palette' => ['sky_inner' => '#ecfccb', 'sky_mid' => '#4d7c0f', 'sky_outer' => '#052e16'],
+        ],
+        'stack_blocks_ice' => [
+            'key' => 'stack_blocks_ice', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'blocks',
+            'name' => 'Eis-Blöcke', 'description' => 'Kühle Blöcke in Eisblau und Weiß.',
+            'price' => 400, 'min_level' => 14, 'icon' => '🧊',
+            'palette' => ['block_hue_shift' => 300, 'block_saturation' => 1.12],
+            'preview' => ['#bae6fd', '#38bdf8', '#0369a1'],
+        ],
+        'stack_sky_ice' => [
+            'key' => 'stack_sky_ice', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'sky',
+            'name' => 'Polarhimmel', 'description' => 'Helles Eisblau mit tiefem Nachtblau.',
+            'price' => 400, 'min_level' => 14, 'icon' => '❄️',
+            'palette' => ['sky_inner' => '#e0f2fe', 'sky_mid' => '#38bdf8', 'sky_outer' => '#0c4a6e'],
+        ],
         'stack_blocks_boss' => [
             'key' => 'stack_blocks_boss', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'blocks',
             'name' => 'Boss-Blöcke', 'description' => 'Violette Blöcke für den Stack-Boss-Sieg.',
@@ -369,6 +395,23 @@ function game_cosmetic_items(): array
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'boss_stack', 'reward_hint' => 'Boss: Stack Tower besiegen',
         ],
+        'stack_blocks_aurora' => [
+            'key' => 'stack_blocks_aurora', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'blocks',
+            'name' => 'Aurora-Blöcke', 'description' => 'Grün-türkise Blöcke für 50 Blöcke in einer Runde.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🌌',
+            'palette' => ['block_hue_shift' => 255, 'block_saturation' => 1.28],
+            'preview' => ['#5eead4', '#34d399', '#0f766e'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'stack_50', 'reward_hint' => 'Erfolg „Fünfzig Stockwerke“: 50 Blöcke in einer Runde',
+        ],
+        'stack_sky_storm' => [
+            'key' => 'stack_sky_storm', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'sky',
+            'name' => 'Gewitterhimmel', 'description' => 'Dunkler Gewitterhimmel für 100 Blöcke in einer Runde.',
+            'price' => 1000, 'min_level' => 1, 'icon' => '⛈️',
+            'palette' => ['sky_inner' => '#c4b5fd', 'sky_mid' => '#4338ca', 'sky_outer' => '#0f172a'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'stack_100', 'reward_hint' => 'Erfolg „Hundertturm“: 100 Blöcke in einer Runde',
+        ],
         'stack_sky_dawn' => [
             'key' => 'stack_sky_dawn', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'sky',
             'name' => 'Wolken-Himmel', 'description' => 'Belohnung für 25 Blöcke in einer Runde.',
@@ -376,6 +419,24 @@ function game_cosmetic_items(): array
             'palette' => ['sky_inner' => '#f8fafc', 'sky_mid' => '#93c5fd', 'sky_outer' => '#1d4ed8'],
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'stack_25', 'reward_hint' => 'Erfolg „Wolkenkratzer“: 25 Blöcke in einer Runde',
+        ],
+
+        'stack_blocks_phoenix' => [
+            'key' => 'stack_blocks_phoenix', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'blocks',
+            'name' => 'Phönix-Blöcke', 'description' => 'Glühende Blöcke für fünfzehn perfekte Treffer in Folge.',
+            'price' => 1100, 'min_level' => 1, 'icon' => '🔥',
+            'palette' => ['block_hue_shift' => 140, 'block_saturation' => 1.45],
+            'preview' => ['#fde68a', '#f97316', '#b91c1c'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'stack_streak15', 'reward_hint' => 'Erfolg „Perfekte Breite“: 15 perfekte Treffer in Folge',
+        ],
+        'stack_sky_expert' => [
+            'key' => 'stack_sky_expert', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'sky',
+            'name' => 'Tiefraum-Himmel', 'description' => 'Sternenklarer Nachthimmel für 1.000 Blöcke auf Experte.',
+            'price' => 1500, 'min_level' => 1, 'icon' => '🌠',
+            'palette' => ['sky_inner' => '#f0abfc', 'sky_mid' => '#6d28d9', 'sky_outer' => '#020617'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'stack_expert_1000', 'reward_hint' => 'Erfolg „Tausend auf Experte“: 1.000 Blöcke auf Experte',
         ],
 
         'stack_blocks_master' => [
@@ -1060,6 +1121,18 @@ function game_cosmetic_sets(): array
             'name' => 'Neon-Set', 'description' => 'Neon-Blöcke und Neon-Himmel.',
             'discount' => 100, 'icon' => '🌃',
             'items' => ['stack_blocks_neon', 'stack_sky_neon'],
+        ],
+        'set_stack_forest' => [
+            'key' => 'set_stack_forest', 'kind' => 'set', 'game_key' => 'stack',
+            'name' => 'Wald-Set', 'description' => 'Wald-Blöcke und Waldhimmel.',
+            'discount' => 110, 'icon' => '🌲',
+            'items' => ['stack_blocks_forest', 'stack_sky_forest'],
+        ],
+        'set_stack_ice' => [
+            'key' => 'set_stack_ice', 'kind' => 'set', 'game_key' => 'stack',
+            'name' => 'Eis-Set', 'description' => 'Eis-Blöcke und Polarhimmel.',
+            'discount' => 130, 'icon' => '🧊',
+            'items' => ['stack_blocks_ice', 'stack_sky_ice'],
         ],
         'set_sudoku_paper' => [
             'key' => 'set_sudoku_paper', 'kind' => 'set', 'game_key' => 'sudoku',

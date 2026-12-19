@@ -254,15 +254,50 @@ try {
     $colSession = dbq("SHOW COLUMNS FROM game_sessions LIKE 'difficulty'")->fetch(PDO::FETCH_ASSOC) ?: [];
     se_check('ENUM game_scores enthält expert', str_contains((string)($colScore['Type'] ?? ''), "'expert'"), json_encode($colScore));
     se_check('ENUM game_sessions enthält expert', str_contains((string)($colSession['Type'] ?? ''), "'expert'"), json_encode($colSession));
+    $rewardMigrationOk = true;
+    $rewardMigrationError = '';
+    try {
+        se_run_migration('migrate-store_104-stack-rewards.sql');
+        se_run_migration('migrate-store_104-stack-rewards.sql');
+    } catch (Throwable $e) {
+        $rewardMigrationOk = false;
+        $rewardMigrationError = $e->getMessage();
+    }
+    se_check('Stack-Reward-Migration läuft zweimal fehlerfrei', $rewardMigrationOk, $rewardMigrationError);
     $dump = (string)file_get_contents(APP_ROOT . '/database/database.sql');
     se_check('database.sql hat denselben ENUM-Stand',
         substr_count($dump, "ENUM('easy','medium','hard','boss','expert')") === 2);
+    $newStackAchKeys = ['stack_50', 'stack_100', 'stack_wins_10', 'stack_hard_10', 'stack_grow_10',
+        'stack_streak12', 'stack_streak15', 'stack_expert_100', 'stack_expert_1000'];
+    $newStackAchCount = (int)db_val(
+        'SELECT COUNT(*) FROM achievements WHERE ach_key IN (' . implode(',', array_fill(0, count($newStackAchKeys), '?')) . ')',
+        $newStackAchKeys
+    );
+    $missingDump = array_values(array_filter($newStackAchKeys, static fn(string $key): bool => !str_contains($dump, "('" . $key . "'")));
+    se_check('Migration und database.sql enthalten die neun neuen Stack-Erfolge',
+        $newStackAchCount === 9 && $missingDump === [],
+        'db=' . $newStackAchCount . ' · fehlend=' . implode(',', $missingDump));
 
     $game = db_row('SELECT * FROM games WHERE game_key = "stack"');
     if (!$game) throw new RuntimeException('Stack fehlt in der Datenbank.');
     $gameId = (int)$game['id'];
     $suffix = bin2hex(random_bytes(4));
     $password = 'StackExpert123!';
+
+    $multiId = se_user('se_multi_' . $suffix, $password);
+    for ($i = 0; $i < 10; $i++) {
+        dbq(
+            'INSERT INTO game_scores (user_id, game_id, difficulty, score_value, aux_value, won, assisted, created_at)
+             VALUES (?, ?, "hard", 12, 8, 1, 0, NOW())',
+            [$multiId, $gameId]
+        );
+    }
+    $multiKeys = array_column(check_achievements(db(), $multiId), 'key');
+    se_check('Zehn Schwer-Siege mit Wachstum schalten die Mehr-Runden-Erfolge frei',
+        in_array('stack_wins_10', $multiKeys, true)
+        && in_array('stack_hard_10', $multiKeys, true)
+        && in_array('stack_grow_10', $multiKeys, true),
+        implode(',', $multiKeys));
 
     echo "\nFreischaltung und Start-APIs\n";
     $lockedName = 'se_lock_' . $suffix;
@@ -363,9 +398,22 @@ try {
         (int)($submit['bests']['expert'] ?? 0) === 10000
         && (int)($submit['bests']['hard'] ?? 0) === 500,
         json_encode($submit['bests'] ?? null));
+    $awardedKeys = array_column((array)($submit['achievements'] ?? []), 'key');
+    $missingNewAchievements = array_values(array_diff(
+        ['stack_50', 'stack_100', 'stack_streak12', 'stack_streak15', 'stack_expert_100', 'stack_expert_1000'],
+        $awardedKeys
+    ));
+    se_check('Experten-Lauf schaltet die neuen Stack-Erfolge frei',
+        $missingNewAchievements === [], 'fehlend=' . implode(',', $missingNewAchievements) . ' · ' . implode(',', $awardedKeys));
+    $earnedRewards = dbq(
+        'SELECT item_key FROM user_entitlements WHERE user_id = ? AND item_key IN (?, ?, ?, ?)',
+        [$openId, 'stack_blocks_aurora', 'stack_sky_storm', 'stack_blocks_phoenix', 'stack_sky_expert']
+    )->fetchAll(PDO::FETCH_COLUMN);
+    se_check('Die vier neuen Erfolgs-Looks werden gutgeschrieben',
+        count($earnedRewards) === 4, implode(',', $earnedRewards));
 
     $row = db_row(
-        'SELECT difficulty, score_value, won, points_earned, xp_earned, detail
+        'SELECT difficulty, score_value, aux_value, won, points_earned, xp_earned, detail
            FROM game_scores WHERE user_id = ? AND game_id = ? ORDER BY id DESC LIMIT 1',
         [$openId, $gameId]
     );
@@ -383,6 +431,10 @@ try {
         && ($detail['record']['difficulty'] ?? '') === 'expert'
         && (string)($sessionAfter['status'] ?? '') === 'finished',
         json_encode(['row' => $row, 'detail' => $detail, 'session' => $sessionAfter], JSON_UNESCAPED_UNICODE));
+    $flags = (int)($row['aux_value'] ?? 0);
+    se_check('Experten-Lauf setzt die Flags für Serie und Expertenmarken',
+        ($flags & 64) !== 0 && ($flags & 128) !== 0 && ($flags & 256) !== 0 && ($flags & 512) !== 0,
+        'flags=' . $flags);
 
     $central = $openClient->api('POST', '/api/start-game.php', ['game_key' => 'stack', 'difficulty' => 'expert']);
     $centralSession = !empty($central['token'])

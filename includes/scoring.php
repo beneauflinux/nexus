@@ -2405,9 +2405,16 @@ function score_flappy(array $session, array $result, int $serverDuration): array
  * game_sessions.state_json).
  *
  * Flags (aux_value):
- *  1 = mindestens fünf perfekte Stapel in einer Runde
+ *  1 = mindestens drei perfekte Stapel in einer Runde
  *  2 = mindestens 20 Blöcke
  *  4 = mindestens 40 Blöcke
+ *  8 = Plattform in der Runde gewachsen
+ *  16 = mindestens fünf perfekte Treffer in Folge
+ *  32 = mindestens neun perfekte Treffer in Folge
+ *  64 = mindestens 12 perfekte Treffer in Folge
+ *  128 = mindestens 15 perfekte Treffer in Folge
+ *  256 = mindestens 100 Blöcke auf Experte
+ *  512 = mindestens 1.000 Blöcke auf Experte
  */
 function score_stack(array $session, array $result, int $serverDuration): array
 {
@@ -2500,6 +2507,10 @@ function score_stack(array $session, array $result, int $serverDuration): array
     if ($grows >= 1) $flags |= 8;          // Plattform in dieser Runde gewachsen
     if ($maxStreak >= 5) $flags |= 16;     // fünf perfekte Treffer in Folge
     if ($maxStreak >= 9) $flags |= 32;     // neun perfekte Treffer in Folge
+    if ($maxStreak >= 12) $flags |= 64;    // zwölf perfekte Treffer in Folge
+    if ($maxStreak >= 15) $flags |= 128;   // fünfzehn perfekte Treffer in Folge
+    if ($difficulty === 'expert' && $blocks >= 100) $flags |= 256;
+    if ($difficulty === 'expert' && $blocks >= 1000) $flags |= 512;
 
     // Boss behält den bisherigen Medium-Fallback und den per-game Vergleich;
     // Normal-/Daily-Runden werden ausschließlich vom zentralen Helper bewertet.

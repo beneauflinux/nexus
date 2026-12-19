@@ -773,7 +773,7 @@ ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description),
   icon = VALUES(icon), condition_type = VALUES(condition_type), condition_value = VALUES(condition_value),
   points_reward = VALUES(points_reward), xp_reward = VALUES(xp_reward), sort_order = VALUES(sort_order);
 
--- Pong-Erfolge (9): insgesamt 125 Achievements.
+-- Pong-Erfolge (9).
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
 ('pong_first', 'Erster Aufschlag', 'Spiele deine erste Runde Pong.', '🏓', 'gameplays:pong', 1, 30, 30, 109),
 ('pong_win', 'Erster Satz', 'Gewinne deine erste Partie Pong.', '🎯', 'gamecount:pong', 1, 40, 40, 110),
@@ -784,6 +784,21 @@ INSERT INTO achievements (ach_key, name, description, icon, condition_type, cond
 ('pong_rally', 'Lange Rallye', 'Schlage den Ball in einer Rallye 15-mal zurück.', '⚡', 'flagcount:pong:1', 1, 100, 100, 115),
 ('boss_pong', 'Boss: Pong', 'Bezwinge den Boss-Modus von Pong.', '👹', 'boss:pong', 1, 150, 150, 116),
 ('boss_pong_elite', 'Boss-Meister: Pong', 'Erreiche 100 Punkte im Boss-Modus mit höchstens 10 Gegentoren.', '👑', 'flagcount:pong:2', 1, 300, 300, 117)
+ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description),
+  icon = VALUES(icon), condition_type = VALUES(condition_type), condition_value = VALUES(condition_value),
+  points_reward = VALUES(points_reward), xp_reward = VALUES(xp_reward), sort_order = VALUES(sort_order);
+
+-- Stack-Erweiterung (9): insgesamt 134 Achievements.
+INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
+('stack_50',          'Fünfzig Stockwerke', 'Baue in einer Runde einen Turm aus 50 Blöcken.',                         '🏢', 'gamemaxscore:stack',     50,   180, 180, 118),
+('stack_100',         'Hundertturm',        'Baue in einer Runde einen Turm aus 100 Blöcken.',                        '🗼', 'gamemaxscore:stack',    100,   240, 240, 119),
+('stack_wins_10',     'Turmveteran',        'Gewinne zehn Runden Stack Tower.',                                      '🏅', 'gamecount:stack',        10,   120, 120, 120),
+('stack_hard_10',     'Schwerbau',          'Gewinne zehn Runden Stack Tower auf Schwer.',                           '⚙️', 'gamecount_hard:stack',   10,   180, 180, 121),
+('stack_grow_10',     'Dauerwachstum',      'Lass die Plattform in zehn Runden wachsen.',                            '🌳', 'flagcount:stack:8',      10,   220, 220, 122),
+('stack_streak12',    'Perfekte Zwölf',     'Erziele zwölf perfekte Treffer hintereinander in einer Runde.',          '🎯', 'flagcount:stack:64',      1,   220, 220, 123),
+('stack_streak15',    'Perfekte Breite',    'Erziele fünfzehn perfekte Treffer hintereinander in einer Runde.',       '🏆', 'flagcount:stack:128',     1,   280, 280, 124),
+('stack_expert_100',  'Experten-Einstieg',  'Baue in einer Expertenrunde 100 Blöcke.',                               '🧪', 'flagcount:stack:256',     1,   180, 180, 125),
+('stack_expert_1000', 'Tausend auf Experte', 'Baue in einer Expertenrunde 1.000 Blöcke.',                            '🌌', 'flagcount:stack:512',     1,   350, 350, 126)
 ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description),
   icon = VALUES(icon), condition_type = VALUES(condition_type), condition_value = VALUES(condition_value),
   points_reward = VALUES(points_reward), xp_reward = VALUES(xp_reward), sort_order = VALUES(sort_order);

@@ -4788,13 +4788,15 @@ try {
           ORDER BY id DESC LIMIT 1',
         [$userA]
     );
-    check('Wachstums-Flags in der Wertung', ($stFlags & 8) !== 0 && ($stFlags & 16) !== 0 && ($stFlags & 32) !== 0,
+    check('Wachstums- und Serien-Flags in der Wertung',
+        ($stFlags & 8) !== 0 && ($stFlags & 16) !== 0 && ($stFlags & 32) !== 0 && ($stFlags & 64) !== 0,
         'flags=' . $stFlags);
 
     $stAchKeys = array_map(fn($a) => (string)($a['key'] ?? ''), (array)($stSubmit['achievements'] ?? []));
     check('Erfolg „Plattform wächst“ freigeschaltet', in_array('stack_grow', $stAchKeys, true), implode(',', $stAchKeys));
     check('Erfolg „Fünf in Serie“ freigeschaltet', in_array('stack_streak5', $stAchKeys, true), implode(',', $stAchKeys));
     check('Erfolg „Neun in Serie“ freigeschaltet', in_array('stack_streak9', $stAchKeys, true), implode(',', $stAchKeys));
+    check('Erfolg „Perfekte Zwölf“ freigeschaltet', in_array('stack_streak12', $stAchKeys, true), implode(',', $stAchKeys));
 
     // Achievement-Boni laufen über denselben Ledger-Helper: je Erfolg genau
     // eine Punkte- und eine XP-Buchung, beide ohne Spielbezug.
