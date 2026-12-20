@@ -434,38 +434,65 @@ foreach ($sudokuCombos as [$label, $gridKey, $numbersKey, $expectedTone]) {
 }
 
 echo "\nStack Tower: HUD-Schrift auf neuen Himmeln\n";
-// Canvas 360x640 (game.js): Verlauf um (180, 256), Innenradius 10, Außenradius 544.
-$stackSkyAt = static function (array $palette, float $y): string {
+// Canvas (game.js): Verlauf um (view.w/2, view.h*0.40), Innenradius 10,
+// Außenradius view.h*0.85. Der Radius hängt nur von der Höhe ab, damit der
+// senkrechte Verlauf im Querformat/Vollbild genauso aussieht wie hochkant.
+$stackSkyAt = static function (array $palette, float $x, float $y, float $viewW, float $viewH): string {
     $inner = (string)($palette['sky_inner'] ?? '');
     $mid = (string)($palette['sky_mid'] ?? '');
     $outer = (string)($palette['sky_outer'] ?? '');
-    $t = max(0.0, min(1.0, (abs($y - 256.0) - 10.0) / (544.0 - 10.0)));
+    $cx = $viewW / 2.0;
+    $cy = $viewH * 0.40;
+    $radius = $viewH * 0.85;
+    $distance = sqrt(($x - $cx) ** 2 + ($y - $cy) ** 2);
+    $t = max(0.0, min(1.0, ($distance - 10.0) / ($radius - 10.0)));
     return $t <= 0.45
         ? lc_mix_hex($inner, $mid, $t / 0.45)
         : lc_mix_hex($mid, $outer, ($t - 0.45) / 0.55);
 };
-// Dunkler Kopf-Verlauf über den ersten 124 px, Deckkraft 0,62 abfallend auf 0.
-$stackBackgroundAt = static function (array $palette, float $y) use ($stackSkyAt): string {
+// Dunkler Kopf-Verlauf über die ersten 124 px, Deckkraft 0,62 abfallend auf 0.
+$stackBackgroundAt = static function (array $palette, float $x, float $y, float $viewW, float $viewH) use ($stackSkyAt): string {
     $shade = 0.62 * max(0.0, 1.0 - $y / 124.0);
-    return lc_mix_hex($stackSkyAt($palette, $y), '#030a1e', $shade);
+    return lc_mix_hex($stackSkyAt($palette, $x, $y, $viewW, $viewH), '#030a1e', $shade);
 };
-$stackTextOn = static function (array $palette, float $y, float $alpha) use ($stackBackgroundAt): string {
-    return lc_mix_hex($stackBackgroundAt($palette, $y), '#ffffff', $alpha);
+$stackTextOn = static function (array $palette, float $x, float $y, float $alpha, float $viewW, float $viewH) use ($stackBackgroundAt): string {
+    return lc_mix_hex($stackBackgroundAt($palette, $x, $y, $viewW, $viewH), '#ffffff', $alpha);
 };
+$stackJs = (string)file_get_contents(APP_ROOT . '/games/stack/game.js');
+lc_assert('Stack: Himmelsradius folgt der Bühnenhöhe statt der Breite',
+    str_contains($stackJs, 'const radius = view.h * 0.85;'));
+lc_assert('Stack: Meldung „Plattform größer“ liegt auf dunklem Kasten',
+    str_contains($stackJs, 'ctx.fillRect(view.w / 2 - 100, 126, 200, 30);'));
 $stackSkies = [
     'stack_sky_forest' => 'Waldhimmel',
     'stack_sky_ice' => 'Polarhimmel',
     'stack_sky_storm' => 'Gewitterhimmel',
     'stack_sky_expert' => 'Tiefraum-Himmel',
 ];
-foreach ($stackSkies as $skyKey => $skyName) {
-    $palette = (array)($items[$skyKey]['palette'] ?? []);
-    lc_check("Stack {$skyName}: Überschrift „Dein Turm“", $stackTextOn($palette, 44, 0.94), $stackBackgroundAt($palette, 44), 4.5);
-    lc_check("Stack {$skyName}: Blockzahl", $stackTextOn($palette, 88, 1.0), $stackBackgroundAt($palette, 88), 3.0);
-    lc_check("Stack {$skyName}: Serien-Hinweis", $stackTextOn($palette, 112, 0.95), $stackBackgroundAt($palette, 112), 3.0);
+// Hochformat 9:16, Querformat 16:9 im Vollbild und hohes Vollbild.
+$stackViewports = [
+    'Hochformat 360x640' => [360.0, 640.0],
+    'Querformat 1138x640' => [1137.8, 640.0],
+    'Vollbild hoch 360x779' => [360.0, 779.0],
+];
+foreach ($stackViewports as $viewName => [$viewW, $viewH]) {
+    foreach ($stackSkies as $skyKey => $skyName) {
+        $palette = (array)($items[$skyKey]['palette'] ?? []);
+        $cx = $viewW / 2.0;
+        lc_check("Stack {$skyName} ({$viewName}): Überschrift „Dein Turm“", $stackTextOn($palette, $cx, 44, 0.94, $viewW, $viewH), $stackBackgroundAt($palette, $cx, 44, $viewW, $viewH), 4.5);
+        lc_check("Stack {$skyName} ({$viewName}): Blockzahl", $stackTextOn($palette, $cx, 88, 1.0, $viewW, $viewH), $stackBackgroundAt($palette, $cx, 88, $viewW, $viewH), 3.0);
+        lc_check("Stack {$skyName} ({$viewName}): Serien-Hinweis", $stackTextOn($palette, $cx, 112, 0.95, $viewW, $viewH), $stackBackgroundAt($palette, $cx, 112, $viewW, $viewH), 3.0);
+        // Die grüne Meldung „Plattform größer“ (y = 146) steht außerhalb des
+        // Kopf-Verlaufs auf einem dunklen Kasten mit 55 % Deckkraft.
+        $sky = $stackSkyAt($palette, $cx, 146.0, $viewW, $viewH);
+        $growBox = lc_mix_hex($sky, '#040c20', 0.55);
+        lc_check("Stack {$skyName} ({$viewName}): Meldung „Plattform größer“", '#86efac', $growBox, 4.5);
+    }
 }
 
 // Die dunklen neuen Himmel dürfen die blauen Standardblöcke nicht verschlucken.
+// Die hellen neuen Himmel (Wald, Polar) liegen mit 1,67–1,69:1 im selben Bereich
+// wie der bestehende Neon-Himmel; dort trennt vor allem der Farbton die Blöcke.
 // Ein Block zeigt drei Flächen mit eigener Helligkeit; für die Silhouette genügt
 // eine klar abgesetzte Fläche. Deshalb gilt hier 2:1 statt der 3:1 für Grafiken.
 foreach (['stack_sky_storm' => 'Gewitterhimmel', 'stack_sky_expert' => 'Tiefraum-Himmel'] as $skyKey => $skyName) {
@@ -480,7 +507,7 @@ foreach (['stack_sky_storm' => 'Gewitterhimmel', 'stack_sky_expert' => 'Tiefraum
             lc_hsl_hex($baseHue, 62, 64),
         ];
         foreach ([300.0, 340.0, 380.0, 420.0, 460.0, 500.0, 540.0, 580.0, 620.0] as $y) {
-            $sky = $stackSkyAt($palette, $y);
+            $sky = $stackSkyAt($palette, 180.0, $y, 360.0, 640.0);
             $bestFace = 0.0;
             foreach ($faces as $faceColor) {
                 $bestFace = max($bestFace, lc_ratio($faceColor, $sky));

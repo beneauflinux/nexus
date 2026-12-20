@@ -871,7 +871,9 @@
   function drawSky(view) {
     const cx0 = view.w / 2;
     const cy0 = view.h * 0.40;
-    const radius = Math.max(view.w, view.h) * 0.85;
+    // Radius an die Höhe binden: Im Querformat/Vollbild bleibt der Verlauf
+    // senkrecht gleich, sodass die Kopfzeile auf jeder Bühne lesbar bleibt.
+    const radius = view.h * 0.85;
 
     const g = ctx.createRadialGradient(cx0, cy0, 10, cx0, cy0, radius);
     g.addColorStop(0, LOOKS.sky_inner);
@@ -1037,15 +1039,21 @@
       ctx.fillText('Serie ' + S.streak + '/' + growNeed + ' · Plattform wächst', view.w / 2, 112);
     }
 
-    // Kurzer Hinweis, wenn die Plattform tatsächlich größer geworden ist
+    ctx.restore();
+
+    // Kurzer Hinweis, wenn die Plattform tatsächlich größer geworden ist.
+    // Der dunkle Kasten hält die grüne Schrift auch auf hellen Himmeln lesbar.
     if (S.growMsg > 0) {
+      ctx.save();
       ctx.globalAlpha = Math.min(1, S.growMsg / 30);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(4, 12, 32, .55)';
+      ctx.fillRect(view.w / 2 - 100, 126, 200, 30);
       ctx.fillStyle = '#86efac';
       ctx.font = '800 17px Inter, system-ui, sans-serif';
       ctx.fillText('Plattform größer', view.w / 2, 146);
-      ctx.globalAlpha = 1;
+      ctx.restore();
     }
-    ctx.restore();
 
     if (S.phase === 'idle' || S.phase === 'starting') {
       // Im freien Himmel über dem Grundblock, damit der Turm sichtbar bleibt.
