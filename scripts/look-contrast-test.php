@@ -566,7 +566,7 @@ foreach ($stackBlocksPalettes as $blocksKey => $blocksPalette) {
         $warning = game_stack_combination_warning($blocksPalette, $skyPalette);
         if ($warning !== null) {
             $stackWarningPairs[] = $blocksKey . '|' . $skyKey;
-            if (!str_contains($warning, 'schlecht lesbar')) $stackVisibilityOk = false;
+            if ($warning !== game_stack_visibility_texts()['warn_text']) $stackVisibilityOk = false;
         }
         // Standard in einem Slot darf nie warnen; Ergebnis und Funktion müssen
         // übereinstimmen und Stichprobenwerte im gültigen Hex-Format liefern.
@@ -587,6 +587,44 @@ lc_assert('Stack: die drei schwächsten Farbpaare warnen (Boss/Polar, Eis/Polar,
         'stack_blocks_ice|stack_sky_ice',
         'stack_blocks_phoenix|stack_sky_sunset',
     ], implode(', ', $stackWarningPairs));
+$stackTexts = game_stack_visibility_texts();
+lc_assert('Stack: Hinweistexte nennen den Ausschnitt der Anprobe',
+    $stackTexts['ok_badge'] === 'Gut lesbar'
+    && $stackTexts['warn_badge'] === 'Kontrast gering'
+    && str_contains($stackTexts['ok_text'], 'Alle Blockfarben')
+    && str_contains($stackTexts['warn_text'], 'alle 46')
+    && str_contains($stackTexts['warn_text'], 'Ausschnitt')
+    && !str_contains($stackTexts['warn_text'], 'Diese Kombination'));
+$stackHueFormula = preg_match(
+    '/function hueFor\(level\)\s*\{\s*return 232 \+ \(\(level \* (\d+) \+ \(S\.seed % (\d+)\)\) % (\d+)\)/',
+    (string)file_get_contents(APP_ROOT . '/games/stack/game.js'),
+    $stackHueMatch
+) === 1;
+$stackHueStep = $stackHueFormula ? (int)$stackHueMatch[1] : 13;
+$stackHueSeed = $stackHueFormula ? (int)$stackHueMatch[2] : 29;
+$stackHueMod = $stackHueFormula ? (int)$stackHueMatch[3] : 46;
+$stackGcd = static function (int $a, int $b): int {
+    while ($b !== 0) { [$a, $b] = [$b, $a % $b]; }
+    return $a;
+};
+lc_assert('Stack: Farbton-Formel im Spiel nutzt 46 Farbtöne mit teilerfremdem Schritt',
+    $stackHueFormula && $stackHueMod === 46 && $stackHueStep > 0 && $stackGcd($stackHueStep, $stackHueMod) === 1);
+$stackAllHues = true;
+foreach ([0, 7, 12345, 4294967295] as $stackSeed) {
+    $seenHues = [];
+    for ($level = 0; $level < $stackHueMod; $level++) {
+        $seenHues[232 + (($level * $stackHueStep + ($stackSeed % $stackHueSeed)) % $stackHueMod)] = true;
+    }
+    if (count($seenHues) !== $stackHueMod) $stackAllHues = false;
+}
+lc_assert('Stack: jede Runde durchläuft alle 46 Blockfarben', $stackAllHues);
+$stackSceneHues = [];
+for ($level = 0; $level < 5; $level++) $stackSceneHues[] = 232 + (($level * $stackHueStep + (7 % $stackHueSeed)) % $stackHueMod);
+$stackIceIce = game_stack_visibility(array_merge($stackDefaults, $stackBlocksPalettes['stack_blocks_ice'], $stackSkyPalettes['stack_sky_ice']));
+lc_assert('Stack: Eis/Polar warnt wegen eines Farbtons außerhalb des Anprobe-Ausschnitts',
+    $stackIceIce['ok'] === false && $stackIceIce['hue'] === 270
+    && $stackSceneHues === [239, 252, 265, 232, 245]
+    && !in_array($stackIceIce['hue'], $stackSceneHues, true));
 $stackMatrix = game_stack_warning_matrix($stackBlocksPalettes, $stackSkyPalettes);
 $stackMatrixPairs = array_map(static fn(array $pair): string => $pair[0] . '|' . $pair[1], $stackMatrix);
 sort($stackMatrixPairs);

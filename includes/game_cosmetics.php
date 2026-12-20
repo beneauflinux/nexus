@@ -1180,7 +1180,10 @@ function game_stack_block_faces(array $palette, int $baseHue): array
  * besten der drei Blockflächen über alle 46 Blockfarbtöne (232..277) und
  * Stichproben im Turmbereich. ΔE erfasst auch reine Farbton-Unterschiede;
  * eine reine Helligkeitsregel würde helle Himmel wie Wald oder Polar ablehnen,
- * obwohl sich die Blöcke dort klar abheben.
+ * obwohl sich die Blöcke dort klar abheben. Im Spiel wandert der Farbton pro
+ * Ebene um 13 Schritte weiter (13 ist teilerfremd zu 46); jede Runde durchläuft
+ * deshalb alle 46 Blockfarben. Geprüft wird der schlechteste Fall über alle 46
+ * und nicht nur die fünf Farbtöne des Anprobe-Ausschnitts.
  *
  * @return array{ok:bool,min:float,hue:int,x:float,y:float,face:string,sky:string}
  */
@@ -1268,9 +1271,9 @@ function game_stack_visibility_texts(): array
 {
     return [
         'ok_badge' => 'Gut lesbar',
-        'ok_text' => 'Blöcke und Himmel heben sich klar ab.',
-        'warn_badge' => 'Schlecht lesbar',
-        'warn_text' => 'Diese Kombination ist schlecht lesbar. Die Blöcke heben sich zu wenig vom Himmel ab. Wähle einen anderen Block- oder Himmel-Look.',
+        'ok_text' => 'Alle Blockfarben heben sich klar ab.',
+        'warn_badge' => 'Kontrast gering',
+        'warn_text' => 'Manche Blockfarben liegen zu nah am Himmel. Im Turm kommen alle 46 vor; die Anprobe zeigt nur einen Ausschnitt. Wähle einen anderen Look.',
     ];
 }
 
@@ -1283,7 +1286,7 @@ function game_stack_combination_warning(array $blocksPalette, array $skyPalette)
 
 /**
  * Warnmatrix der Stack-Anprobe: alle Paare aus Block- und Himmel-Paletten,
- * die laut game_stack_visibility() schlecht lesbar sind. Das Ergebnis hängt
+ * deren Kontrast laut game_stack_visibility() zu gering ist. Das Ergebnis hängt
  * nur von Katalogstand, Schwelle und Messverfahren ab und wird deshalb in
  * storage/cache zwischengespeichert; bei veraltetem Stand oder Schreibfehler
  * wird neu gerechnet.

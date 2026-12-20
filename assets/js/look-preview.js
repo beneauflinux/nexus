@@ -268,7 +268,7 @@
       status.classList.toggle('is-ok', !warned);
       status.setAttribute('data-warn', warned ? '1' : '0');
       canvas.setAttribute('data-warn', warned ? '1' : '0');
-      if (badge) badge.textContent = warned ? (texts.warn_badge || 'Schlecht lesbar') : (texts.ok_badge || 'Gut lesbar');
+      if (badge) badge.textContent = warned ? (texts.warn_badge || 'Kontrast gering') : (texts.ok_badge || 'Gut lesbar');
       if (text) text.textContent = warned ? (texts.warn_text || '') : (texts.ok_text || '');
     }
 

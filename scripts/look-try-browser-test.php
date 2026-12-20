@@ -10,8 +10,8 @@ declare(strict_types=1);
  *   - Schmaler Viewport (Mobile-CSS bis 560 px): kein Seiten-Überlauf, der
  *     Anker landet direkt unter der Kopfzeile, Auswahlfelder sind 44 px hoch
  *     und der Statustext steht unter dem Badge über die volle Breite.
- *   - Himmel-Auswahl wechselt live auf Polarhimmel: Warnung „Schlecht lesbar“,
- *     Canvas und Adresse (try_blocks/try_sky) ändern sich.
+ *   - Himmel-Auswahl wechselt live auf Polarhimmel: Warnung „Kontrast gering“
+ *     mit Hinweis auf alle 46 Blockfarben, Canvas und Adresse ändern sich.
  *   - „Anprobe“ auf einer Block-Karte übernimmt den Block-Look, behält aber den
  *     aktuell gewählten Himmel; die Seite wird nicht neu geladen, und der
  *     Tastaturfokus springt in die Anprobe.
@@ -288,8 +288,10 @@ try {
     lt_check('Boss-Blöcke mit Polarhimmel zeigen die Warnung',
         ($warned['blocks'] ?? '') === 'stack_blocks_boss' && ($warned['sky'] ?? '') === 'stack_sky_ice'
         && ($warned['statusWarn'] ?? false) === true && ($warned['statusOk'] ?? true) === false
-        && ($warned['badge'] ?? '') === 'Schlecht lesbar'
-        && str_contains((string)($warned['text'] ?? ''), 'Diese Kombination ist schlecht lesbar.')
+        && ($warned['badge'] ?? '') === 'Kontrast gering'
+        && str_contains((string)($warned['text'] ?? ''), 'zu nah am Himmel')
+        && str_contains((string)($warned['text'] ?? ''), 'alle 46')
+        && str_contains((string)($warned['text'] ?? ''), 'nur einen Ausschnitt')
         && ($warned['label'] ?? '') === 'Anprobe: Boss-Blöcke mit Polarhimmel',
         json_encode($warned));
     lt_check('Auswahl und Warnung landen in der Adresse',
@@ -334,7 +336,8 @@ try {
     ));
     $iceSet = lt_state($cdp);
     lt_check('Eis-Set zeigt die Kontrastwarnung für Eis/Polar',
-        ($iceSet['statusWarn'] ?? false) === true && ($iceSet['badge'] ?? '') === 'Schlecht lesbar'
+        ($iceSet['statusWarn'] ?? false) === true && ($iceSet['badge'] ?? '') === 'Kontrast gering'
+        && str_contains((string)($iceSet['text'] ?? ''), 'nur einen Ausschnitt')
         && ($iceSet['label'] ?? '') === 'Anprobe: Eis-Blöcke mit Polarhimmel'
         && str_contains((string)($iceSet['search'] ?? ''), 'try_sky=stack_sky_ice')
         && ($iceSet['hash'] ?? 0) !== ($neon['hash'] ?? 0),
@@ -378,7 +381,7 @@ try {
     $direct = lt_state($cdp);
     lt_check('Direkter Aufruf zeigt Phönix/Abend samt Warnung',
         ($direct['blocks'] ?? '') === 'stack_blocks_phoenix' && ($direct['sky'] ?? '') === 'stack_sky_sunset'
-        && ($direct['statusWarn'] ?? false) === true && ($direct['badge'] ?? '') === 'Schlecht lesbar'
+        && ($direct['statusWarn'] ?? false) === true && ($direct['badge'] ?? '') === 'Kontrast gering'
         && ($direct['label'] ?? '') === 'Anprobe: Phönix-Blöcke mit Abendhimmel'
         && ($direct['colors'] ?? 0) >= 8,
         json_encode($direct));

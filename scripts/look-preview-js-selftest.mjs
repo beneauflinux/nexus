@@ -342,8 +342,8 @@ const fake = makeFakePage({
   },
   warnings: [['stack_blocks_boss', 'stack_sky_ice']],
   texts: {
-    ok_badge: 'Gut lesbar', ok_text: 'Blöcke und Himmel heben sich klar ab.',
-    warn_badge: 'Schlecht lesbar', warn_text: 'Diese Kombination ist schlecht lesbar.',
+    ok_badge: 'Gut lesbar', ok_text: 'Alle Blockfarben heben sich klar ab.',
+    warn_badge: 'Kontrast gering', warn_text: 'Manche Blockfarben liegen zu nah am Himmel. Im Turm kommen alle 46 vor; die Anprobe zeigt nur einen Ausschnitt. Wähle einen anderen Look.',
   },
 });
 const started = LP.initAll(fake.doc);
@@ -363,7 +363,7 @@ check(
   fake.status.classList.contains('is-ok') && !fake.status.classList.contains('is-warn')
     && fake.status.attrs['data-warn'] === '0' && fake.canvas.attrs['data-warn'] === '0'
     && fake.badge.textContent === 'Gut lesbar'
-    && fake.text.textContent === 'Blöcke und Himmel heben sich klar ab.'
+    && fake.text.textContent === 'Alle Blockfarben heben sich klar ab.'
     && fake.canvas.attrs['aria-label'] === 'Anprobe: Wald-Blöcke mit Waldhimmel',
   'Startzustand setzt Status und Bildbeschreibung',
   JSON.stringify({ status: fake.status.attrs, label: fake.canvas.attrs['aria-label'] })
@@ -374,8 +374,8 @@ fake.skySelect.listeners.change();
 check(
   fake.status.classList.contains('is-warn') && !fake.status.classList.contains('is-ok')
     && fake.status.attrs['data-warn'] === '1' && fake.canvas.attrs['data-warn'] === '1'
-    && fake.badge.textContent === 'Schlecht lesbar'
-    && fake.text.textContent === 'Diese Kombination ist schlecht lesbar.'
+    && fake.badge.textContent === 'Kontrast gering'
+    && fake.text.textContent === 'Manche Blockfarben liegen zu nah am Himmel. Im Turm kommen alle 46 vor; die Anprobe zeigt nur einen Ausschnitt. Wähle einen anderen Look.'
     && fake.canvas.attrs['aria-label'] === 'Anprobe: Boss-Blöcke mit Polarhimmel'
     && fake.canvas.ctx.log.cleared === 2,
   'Wechsel im Select zeichnet neu und zeigt die Warnung',

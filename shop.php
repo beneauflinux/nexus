@@ -726,7 +726,7 @@ page_header([
               <span class="look-try-badge" data-try-badge><?= e($tryWarn ? $try['texts']['warn_badge'] : $try['texts']['ok_badge']) ?></span>
               <span class="look-try-text" data-try-text><?= e($tryWarn ? $try['texts']['warn_text'] : $try['texts']['ok_text']) ?></span>
             </div>
-            <p class="look-try-hint">„Anprobe“ auf einer Karte zeigt den Look direkt hier. Verdiente Looks lassen sich ebenfalls ansehen.</p>
+            <p class="look-try-hint">„Anprobe“ auf einer Karte zeigt den Look direkt hier. Die Kontrastwarnung prüft alle 46 Blockfarben des Turms, nicht nur das gezeigte Bild. Verdiente Looks lassen sich ebenfalls ansehen.</p>
           </div>
         </div>
       </section>

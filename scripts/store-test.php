@@ -1034,7 +1034,8 @@ try {
         && preg_match('/<option value="stack_sky_forest" selected>Waldhimmel<\/option>/u', $stackShop) === 1
         && str_contains($stackShop, 'look-try-status is-ok')
         && str_contains($stackShop, '>Gut lesbar</span>')
-        && str_contains($stackShop, 'Blöcke und Himmel heben sich klar ab.')
+        && str_contains($stackShop, 'Alle Blockfarben heben sich klar ab.')
+        && str_contains($stackShop, 'Die Kontrastwarnung prüft alle 46 Blockfarben des Turms, nicht nur das gezeigte Bild.')
         && str_contains($stackShop, 'aria-label="Anprobe: Wald-Blöcke mit Waldhimmel"'),
         'Startzustand der Anprobe falsch');
 
@@ -1066,7 +1067,9 @@ try {
         && ($stackConfig['sky']['']['palette'] ?? null) === []
         && ($stackConfig['blocks']['stack_blocks_boss']['palette']['block_hue_shift'] ?? null) === 300
         && ($stackConfig['sky']['stack_sky_ice']['palette']['sky_inner'] ?? '') === '#38bdf8'
-        && ($stackConfig['texts']['warn_badge'] ?? '') === 'Schlecht lesbar'
+        && ($stackConfig['texts']['warn_badge'] ?? '') === 'Kontrast gering'
+        && str_contains((string)($stackConfig['texts']['warn_text'] ?? ''), 'alle 46')
+        && str_contains((string)($stackConfig['texts']['warn_text'] ?? ''), 'nur einen Ausschnitt')
         && count($stackConfig['warnings'] ?? []) === 3
         && in_array(['stack_blocks_boss', 'stack_sky_ice'], $stackConfig['warnings'], true)
         && in_array(['stack_blocks_ice', 'stack_sky_ice'], $stackConfig['warnings'], true)
@@ -1081,8 +1084,9 @@ try {
         && preg_match('/<option value="stack_sky_ice" selected>Polarhimmel<\/option>/u', $tryWarn) === 1
         && str_contains($tryWarn, 'look-try-status is-warn')
         && str_contains($tryWarn, 'data-warn="1"')
-        && str_contains($tryWarn, '>Schlecht lesbar</span>')
-        && str_contains($tryWarn, 'Diese Kombination ist schlecht lesbar.')
+        && str_contains($tryWarn, '>Kontrast gering</span>')
+        && str_contains($tryWarn, 'Manche Blockfarben liegen zu nah am Himmel.')
+        && str_contains($tryWarn, 'nur einen Ausschnitt')
         && str_contains($tryWarn, 'aria-label="Anprobe: Boss-Blöcke mit Polarhimmel"')
         && !str_contains($tryWarn, '>Gut lesbar</span>'),
         'Warnzustand fehlt');
