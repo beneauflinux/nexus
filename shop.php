@@ -295,6 +295,26 @@ function shop_set_is_equipped(array $set, array $equipped): bool
     return true;
 }
 
+/** URL der Stack-Anprobe mit Block- und Himmel-Schlüssel (leer = Standard). */
+function shop_look_try_url(string $blocksKey, string $skyKey): string
+{
+    return url('shop.php') . '?tab=looks&game=stack&try_blocks=' . rawurlencode($blocksKey)
+        . '&try_sky=' . rawurlencode($skyKey) . '#anprobe';
+}
+
+/** „Anprobe“-Link einer Stack-Look-Karte; der andere Slot bleibt ausgewählt. */
+function shop_look_try_link(array $item, array $current): string
+{
+    $slot = (string)($item['slot'] ?? '');
+    if ($slot !== 'blocks' && $slot !== 'sky') return '';
+    $key = (string)($item['key'] ?? '');
+    $blocksKey = $slot === 'blocks' ? $key : (string)($current['blocks'] ?? '');
+    $skyKey = $slot === 'sky' ? $key : (string)($current['sky'] ?? '');
+    return '<a class="btn btn-ghost btn-sm looks-try-link" href="' . e(shop_look_try_url($blocksKey, $skyKey)) . '"'
+        . ' data-try-slot="' . e($slot) . '" data-try-item="' . e($key) . '"'
+        . ' aria-label="Anprobe: ' . e((string)($item['name'] ?? '')) . '">Anprobe</a>';
+}
+
 /**
  * Eine Set-Karte.
  *
@@ -319,6 +339,21 @@ function shop_set_card(array $set, int $userId, array $equipped, int $level, int
     $setLocked = $level < (int)$set['min_level'];
     $setTooPoor = !$allOwned && $balance < $effectivePrice;
     $visualKey = str_starts_with($setKey, 'set_') ? substr($setKey, 4) : $setKey;
+    $tryLink = '';
+    if ((string)($set['game_key'] ?? '') === 'stack') {
+        $tryBlocks = '';
+        $trySky = '';
+        foreach ((array)($set['items'] ?? []) as $setPart) {
+            $partSlot = (string)($setPart['slot'] ?? '');
+            if ($partSlot === 'blocks') $tryBlocks = (string)($setPart['key'] ?? '');
+            elseif ($partSlot === 'sky') $trySky = (string)($setPart['key'] ?? '');
+        }
+        if ($tryBlocks !== '' || $trySky !== '') {
+            $tryLink = '<a class="btn btn-ghost btn-sm shop-set-try" href="' . e(shop_look_try_url($tryBlocks, $trySky)) . '"'
+                . ' data-try-slot="set" data-try-blocks="' . e($tryBlocks) . '" data-try-sky="' . e($trySky) . '"'
+                . ' aria-label="Anprobe: ' . e((string)$set['name']) . '">Anprobe</a>';
+        }
+    }
     ob_start();
     ?>
         <article class="card shop-set-card shop-set-<?= e($visualKey) ?>" id="set-<?= e($setKey) ?>"
@@ -400,6 +435,7 @@ function shop_set_card(array $set, int $userId, array $equipped, int $level, int
               <span class="shop-set-sub">Noch <?= nf($savedNow) ?> P. günstiger</span>
               <?php endif; ?>
               <?php endif; ?>
+              <?= $tryLink ?>
             </div>
           </div>
         </article>
@@ -431,9 +467,73 @@ function shop_set_shelf(array $sets, int $userId, array $equipped, int $level, i
         . '</div>';
 }
 
+// Anprobe für Stack Tower: Block- und Himmel-Look zusammen im Spielbild,
+// inklusive Warnmatrix für alle Kombinationen (Standard zählt mit).
+$stackAnprobe = null;
+if ($tab === 'looks' && $lookGame === 'stack' && isset($lookGames['stack'])) {
+    $stackGameInfo = $lookGames['stack'];
+    $stackChoices = [
+        'blocks' => ['' => ['name' => 'Standard-Blöcke', 'label' => 'Standard', 'palette' => [], 'group' => '']],
+        'sky' => ['' => ['name' => 'Standard-Himmel', 'label' => 'Standard', 'palette' => [], 'group' => '']],
+    ];
+    // Reihenfolge wie im Shop: kaufbare Looks, danach verdiente.
+    foreach (['items' => 'Kaufbar', 'earned' => 'Verdient'] as $bucket => $groupLabel) {
+        foreach ((array)$stackGameInfo[$bucket] as $stackKey => $stackItem) {
+            $slot = (string)($stackItem['slot'] ?? '');
+            if (!isset($stackChoices[$slot]) || isset($stackChoices[$slot][(string)$stackKey])) continue;
+            $stackChoices[$slot][(string)$stackKey] = [
+                'name' => (string)($stackItem['name'] ?? (string)$stackKey),
+                'palette' => (array)($stackItem['palette'] ?? []),
+                'group' => $groupLabel,
+            ];
+        }
+    }
+    $stackDefaults = game_cosmetic_default_palette('stack');
+    $stackMergePalette = static function (array $blocksChoice, array $skyChoice) use ($stackDefaults): array {
+        return array_merge($stackDefaults, (array)($blocksChoice['palette'] ?? []), (array)($skyChoice['palette'] ?? []));
+    };
+    $stackCurrent = ['blocks' => '', 'sky' => ''];
+    foreach (['blocks', 'sky'] as $slot) {
+        $equippedKey = (string)($equipped['stack.' . $slot] ?? '');
+        if ($equippedKey !== '' && isset($stackChoices[$slot][$equippedKey])) $stackCurrent[$slot] = $equippedKey;
+        // Explizit leer bedeutet Standard; fehlend oder ungültig bleibt beim Angelegten.
+        $param = 'try_' . $slot;
+        if (array_key_exists($param, $_GET)) {
+            $raw = is_string($_GET[$param]) ? trim((string)$_GET[$param]) : null;
+            if ($raw === '') $stackCurrent[$slot] = '';
+            elseif ($raw !== null && isset($stackChoices[$slot][$raw])) $stackCurrent[$slot] = $raw;
+        }
+    }
+    $stackTexts = game_stack_visibility_texts();
+    $stackConfig = ['game' => 'stack', 'blocks' => [], 'sky' => [], 'warnings' => [], 'texts' => $stackTexts];
+    $stackBlockPalettes = [];
+    $stackSkyPalettes = [];
+    foreach ($stackChoices['blocks'] as $key => $choice) {
+        $stackConfig['blocks'][(string)$key] = ['name' => $choice['name'], 'palette' => $choice['palette']];
+        $stackBlockPalettes[(string)$key] = (array)$choice['palette'];
+    }
+    foreach ($stackChoices['sky'] as $key => $choice) {
+        $stackConfig['sky'][(string)$key] = ['name' => $choice['name'], 'palette' => $choice['palette']];
+        $stackSkyPalettes[(string)$key] = (array)$choice['palette'];
+    }
+    // Warnmatrix inklusive Standard; nach Katalogstand zwischengespeichert.
+    $stackConfig['warnings'] = game_stack_warning_matrix($stackBlockPalettes, $stackSkyPalettes);
+    $stackAnprobe = [
+        'choices' => $stackChoices,
+        'current' => $stackCurrent,
+        'config' => $stackConfig,
+        'visibility' => game_stack_visibility($stackMergePalette(
+            $stackChoices['blocks'][$stackCurrent['blocks']],
+            $stackChoices['sky'][$stackCurrent['sky']]
+        )),
+        'texts' => $stackTexts,
+    ];
+}
+
 page_header([
     'title' => 'Punkte-Shop – ' . APP_NAME,
     'css'   => ['assets/css/cosmetics.css'],
+    'js'    => ($tab === 'looks' && $lookGame === 'stack') ? ['assets/js/look-preview.js'] : [],
     'nav'   => 'shop',
 ]);
 ?>
@@ -477,7 +577,7 @@ page_header([
 
     <?php if ($tab === 'looks'): ?>
     <section class="shop-note">
-      <strong>Spiel-Looks:</strong> Farben für Vogel, Röhren, Himmel und andere Spielelemente. Jedes Teil gibt es einzeln oder im Set. Verdiente Looks schaltest du nur über Boss-Siege und Erfolge frei. Looks ändern nur Farben – nie die Spielregeln.
+      <strong>Spiel-Looks:</strong> Farben für Vogel, Röhren, Himmel und andere Spielelemente. Jedes Teil gibt es einzeln oder im Set. Verdiente Looks schaltest du nur über Boss-Siege und Erfolge frei. Looks ändern nur Farben – nie die Spielregeln. Bei Stack Tower kannst du Block- und Himmel-Look vor dem Kauf in der Anprobe kombinieren und eine Kontrastwarnung sehen.
     </section>
     <?php elseif ($tab === 'hints'): ?>
     <section class="shop-note">
@@ -572,6 +672,66 @@ page_header([
       <p class="looks-lock-note"><?= icon('lock', 12) ?> <span>Schalte zuerst <a href="<?= url(game_path($gameKey)) ?>"><?= e((string)$gameInfo['name']) ?></a> frei. Erst danach kannst du seine Looks kaufen und anlegen.</span></p>
       <?php endif; ?>
 
+      <?php if ($gameKey === 'stack' && $stackAnprobe !== null):
+          $try = $stackAnprobe;
+          $tryWarn = empty($try['visibility']['ok']);
+          $tryBlocksName = (string)($try['choices']['blocks'][$try['current']['blocks']]['name'] ?? 'Standard-Blöcke');
+          $trySkyName = (string)($try['choices']['sky'][$try['current']['sky']]['name'] ?? 'Standard-Himmel');
+          $tryConfigJson = json_encode($try['config'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+      ?>
+      <section class="look-try" id="anprobe" data-look-preview="<?= e((string)$tryConfigJson) ?>" aria-labelledby="look-try-title">
+        <div class="look-try-head">
+          <h3 class="looks-subtitle" id="look-try-title" tabindex="-1">Anprobe <span>kostenlos</span></h3>
+          <p>Block- und Himmel-Look zusammen im echten Spielbild ansehen. Die Anprobe ändert nichts an deinem Konto.</p>
+        </div>
+        <div class="look-try-body">
+          <div class="look-try-stage">
+            <canvas class="look-try-canvas" id="look-try-canvas" width="360" height="640" role="img"
+                    aria-label="Anprobe: <?= e($tryBlocksName) ?> mit <?= e($trySkyName) ?>"
+                    data-warn="<?= $tryWarn ? '1' : '0' ?>">Dein Browser kann die Anprobe nicht als Bild anzeigen.</canvas>
+          </div>
+          <div class="look-try-panel">
+            <form class="look-try-form" method="get" action="<?= e(url('shop.php')) ?>#anprobe">
+              <input type="hidden" name="tab" value="looks">
+              <input type="hidden" name="game" value="stack">
+              <label class="look-try-field" for="look-try-blocks">
+                <span>Blöcke</span>
+                <select class="input" id="look-try-blocks" name="try_blocks" data-try-blocks>
+                  <option value=""<?= $try['current']['blocks'] === '' ? ' selected' : '' ?>>Standard</option>
+                  <?php foreach (['Kaufbar', 'Verdient'] as $groupLabel): ?>
+                  <optgroup label="<?= e($groupLabel) ?>">
+                    <?php foreach ($try['choices']['blocks'] as $choiceKey => $choice): if (($choice['group'] ?? '') !== $groupLabel) continue; ?>
+                    <option value="<?= e((string)$choiceKey) ?>"<?= $try['current']['blocks'] === (string)$choiceKey ? ' selected' : '' ?>><?= e((string)($choice['label'] ?? $choice['name'])) ?></option>
+                    <?php endforeach; ?>
+                  </optgroup>
+                  <?php endforeach; ?>
+                </select>
+              </label>
+              <label class="look-try-field" for="look-try-sky">
+                <span>Himmel</span>
+                <select class="input" id="look-try-sky" name="try_sky" data-try-sky>
+                  <option value=""<?= $try['current']['sky'] === '' ? ' selected' : '' ?>>Standard</option>
+                  <?php foreach (['Kaufbar', 'Verdient'] as $groupLabel): ?>
+                  <optgroup label="<?= e($groupLabel) ?>">
+                    <?php foreach ($try['choices']['sky'] as $choiceKey => $choice): if (($choice['group'] ?? '') !== $groupLabel) continue; ?>
+                    <option value="<?= e((string)$choiceKey) ?>"<?= $try['current']['sky'] === (string)$choiceKey ? ' selected' : '' ?>><?= e((string)($choice['label'] ?? $choice['name'])) ?></option>
+                    <?php endforeach; ?>
+                  </optgroup>
+                  <?php endforeach; ?>
+                </select>
+              </label>
+              <noscript><button class="btn btn-secondary btn-sm" type="submit">Anprobe laden</button></noscript>
+            </form>
+            <div class="look-try-status <?= $tryWarn ? 'is-warn' : 'is-ok' ?>" data-try-status data-warn="<?= $tryWarn ? '1' : '0' ?>" role="status" aria-live="polite">
+              <span class="look-try-badge" data-try-badge><?= e($tryWarn ? $try['texts']['warn_badge'] : $try['texts']['ok_badge']) ?></span>
+              <span class="look-try-text" data-try-text><?= e($tryWarn ? $try['texts']['warn_text'] : $try['texts']['ok_text']) ?></span>
+            </div>
+            <p class="look-try-hint">„Anprobe“ auf einer Karte zeigt den Look direkt hier. Verdiente Looks lassen sich ebenfalls ansehen.</p>
+          </div>
+        </div>
+      </section>
+      <?php endif; ?>
+
       <?php if ($gameSets): ?>
       <h3 class="looks-subtitle">Sets <span><?= count($gameSets) ?></span></h3>
       <?= shop_set_shelf($gameSets, $userId, $equipped, $level, $balance, $focusSet, $gameLocked, $notice !== '' || $error !== '') ?>
@@ -590,6 +750,9 @@ page_header([
             $locked = $level < (int)($item['min_level'] ?? 1);
             $tooPoor = !$isOwned && $balance < (int)($item['price'] ?? 0);
             $slotLabel = (string)($gameInfo['slots'][(string)($item['slot'] ?? '')] ?? '');
+            $tryLink = ($gameKey === 'stack' && $stackAnprobe !== null)
+                ? shop_look_try_link($item, $stackAnprobe['current'])
+                : '';
         ?>
         <article class="card looks-card<?= $isOwned ? ' is-owned' : '' ?><?= $isEquipped ? ' is-equipped' : '' ?>" id="item-<?= e((string)$key) ?>">
           <div class="looks-preview"><?= store_cosmetic_preview($item) ?></div>
@@ -633,6 +796,7 @@ page_header([
                 </button>
               </form>
               <?php endif; ?>
+              <?= $tryLink ?>
             </div>
           </div>
         </article>
@@ -650,6 +814,9 @@ page_header([
                 ? store_flappy_visibility_error($userId, $item)
                 : null;
             $slotLabel = (string)($gameInfo['slots'][(string)($item['slot'] ?? '')] ?? '');
+            $tryLink = ($gameKey === 'stack' && $stackAnprobe !== null)
+                ? shop_look_try_link($item, $stackAnprobe['current'])
+                : '';
         ?>
         <article class="card looks-card looks-earned-card<?= $isOwned ? ' is-owned' : '' ?><?= $isEquipped ? ' is-equipped' : '' ?>" id="item-<?= e((string)$key) ?>">
           <div class="looks-preview"><?= store_cosmetic_preview($item) ?></div>
@@ -685,7 +852,10 @@ page_header([
                 <button class="btn btn-secondary btn-sm" type="submit"<?= $visibilityError !== null ? ' disabled' : '' ?>>Anlegen</button>
               </form>
               <?php endif; ?>
+              <?= $tryLink ?>
             </div>
+            <?php elseif ($tryLink !== ''): ?>
+            <div class="looks-actions"><?= $tryLink ?></div>
             <?php endif; ?>
           </div>
         </article>

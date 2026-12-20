@@ -521,6 +521,88 @@ foreach (['stack_sky_storm' => 'Gewitterhimmel', 'stack_sky_expert' => 'Tiefraum
     );
 }
 
+echo "\nStack Tower: Anprobe und Sichtbarkeit der Looks\n";
+$stackDefaults = game_cosmetic_default_palette('stack');
+lc_assert('Stack: Standard-Palette passt zum Canvas',
+    $stackDefaults === [
+        'block_hue_shift' => 0, 'block_saturation' => 1,
+        'sky_inner' => '#5fd0ff', 'sky_mid' => '#2aa7ee', 'sky_outer' => '#0b3d91',
+    ]);
+lc_assert('Stack: Blockflächen folgen drawBlock (Standard)',
+    game_stack_block_faces($stackDefaults, 232) === [
+        lc_hsl_hex(232, 48, 32), lc_hsl_hex(232, 52, 43), lc_hsl_hex(232, 62, 64),
+    ]);
+lc_assert('Stack: Blockflächen verschieben Farbton und runden Sättigung',
+    game_stack_block_faces(['block_hue_shift' => 300, 'block_saturation' => 1.12], 232) === [
+        lc_hsl_hex(172, 54, 32), lc_hsl_hex(172, 58, 43), lc_hsl_hex(172, 69, 64),
+    ]);
+lc_assert('Stack: Farbabstand ΔE misst Schwarz gegen Weiß mit 100',
+    abs(game_palette_delta_e('#000000', '#ffffff') - 100.0) < 0.01
+    && game_palette_delta_e('#2aa7ee', '#2AA7EE') === 0.0);
+lc_assert('Stack: Himmelsfarbe trifft den Verlauf an Mitte und Rand',
+    game_stack_sky_color($stackDefaults, 180.0, 256.0) === '#5fd0ff'
+    && game_stack_sky_color($stackDefaults, 180.0, 1340.0) === '#0b3d91');
+$stackDefaultVisibility = game_stack_visibility($stackDefaults);
+lc_assert(sprintf('Stack: Standard-Look ist lesbar (%.2f ΔE, mindestens %.0f)', $stackDefaultVisibility['min'], GAME_STACK_MIN_VISIBILITY),
+    $stackDefaultVisibility['ok'] === true
+    && $stackDefaultVisibility['min'] >= GAME_STACK_MIN_VISIBILITY
+    && preg_match('/^#[0-9a-f]{6}$/', $stackDefaultVisibility['face']) === 1
+    && preg_match('/^#[0-9a-f]{6}$/', $stackDefaultVisibility['sky']) === 1);
+lc_assert('Stack: ungültige Himmelsfarbe gilt als nicht lesbar',
+    game_stack_visibility(['sky_inner' => 'kein-hex'])['ok'] === false);
+
+$stackBlocksPalettes = ['' => []];
+$stackSkyPalettes = ['' => []];
+foreach ($items as $itemKey => $catalogItem) {
+    if (($catalogItem['game_key'] ?? '') !== 'stack') continue;
+    $slotName = (string)($catalogItem['slot'] ?? '');
+    if ($slotName === 'blocks') $stackBlocksPalettes[(string)$itemKey] = (array)($catalogItem['palette'] ?? []);
+    elseif ($slotName === 'sky') $stackSkyPalettes[(string)$itemKey] = (array)($catalogItem['palette'] ?? []);
+}
+$stackWarningPairs = [];
+$stackVisibilityOk = true;
+foreach ($stackBlocksPalettes as $blocksKey => $blocksPalette) {
+    foreach ($stackSkyPalettes as $skyKey => $skyPalette) {
+        $warning = game_stack_combination_warning($blocksPalette, $skyPalette);
+        if ($warning !== null) {
+            $stackWarningPairs[] = $blocksKey . '|' . $skyKey;
+            if (!str_contains($warning, 'schlecht lesbar')) $stackVisibilityOk = false;
+        }
+        // Standard in einem Slot darf nie warnen; Ergebnis und Funktion müssen
+        // übereinstimmen und Stichprobenwerte im gültigen Hex-Format liefern.
+        if (($blocksKey === '' || $skyKey === '') && $warning !== null) $stackVisibilityOk = false;
+        $visibility = game_stack_visibility(array_merge($stackDefaults, $blocksPalette, $skyPalette));
+        if ($visibility['ok'] !== ($warning === null)
+            || preg_match('/^#[0-9a-f]{6}$/', $visibility['face']) !== 1
+            || preg_match('/^#[0-9a-f]{6}$/', $visibility['sky']) !== 1) {
+            $stackVisibilityOk = false;
+        }
+    }
+}
+sort($stackWarningPairs);
+lc_assert('Stack: alle Kombinationen mit Standard-Look sind lesbar', $stackVisibilityOk);
+lc_assert('Stack: die drei schwächsten Farbpaare warnen (Boss/Polar, Eis/Polar, Phönix/Abend)',
+    $stackWarningPairs === [
+        'stack_blocks_boss|stack_sky_ice',
+        'stack_blocks_ice|stack_sky_ice',
+        'stack_blocks_phoenix|stack_sky_sunset',
+    ], implode(', ', $stackWarningPairs));
+$stackMatrix = game_stack_warning_matrix($stackBlocksPalettes, $stackSkyPalettes);
+$stackMatrixPairs = array_map(static fn(array $pair): string => $pair[0] . '|' . $pair[1], $stackMatrix);
+sort($stackMatrixPairs);
+lc_assert('Stack: zwischengespeicherte Warnmatrix liefert dieselben drei Paare',
+    $stackMatrixPairs === $stackWarningPairs
+    && game_stack_warning_matrix($stackBlocksPalettes, $stackSkyPalettes) === $stackMatrix,
+    implode(', ', $stackMatrixPairs));
+$lookPreviewJs = (string)file_get_contents(APP_ROOT . '/assets/js/look-preview.js');
+lc_assert('Stack: Anprobe-Skript nutzt dieselbe Farbtonfolge wie das Spiel',
+    str_contains($stackJs, 'return 232 + ((level * 13 + (S.seed % 29)) % 46);')
+    && str_contains($lookPreviewJs, 'return 232 + ((level * 13 + ((seed || 0) % 29)) % 46);'));
+lc_assert('Stack: Anprobe-Skript zeichnet Himmel, Blockflächen und Kopf wie das Spiel',
+    str_contains($lookPreviewJs, 'gradient.addColorStop(0.45, p.sky_mid);')
+    && str_contains($lookPreviewJs, "'hsl(' + hue + ' ' + Math.round(48 * saturation) + '% 32%)'")
+    && str_contains($lookPreviewJs, "ctx.fillText('Dein Turm', VW / 2, 44);"));
+
 echo "\nCSS-Verdrahtung\n";
 preg_match('/\.gp-tictactoe \.ttt-mark-x\s*\{([^}]*)\}/', $css, $tttRule);
 lc_assert('Tic-Tac-Toe X behält den Text-Clip', str_contains($tttRule[1] ?? '', 'background-clip: text'));
@@ -775,6 +857,19 @@ $hintColor = lc_resolve_var(lc_css_property($ruleBody('.looks-overview-hint'), '
 lc_check('Looks-Kachel: Anzahl auf der Kachel', $countsColor, $surface, 4.5);
 lc_check('Looks-Kachel: Sperrhinweis auf der Kachel', $lockColor, $surface, 4.5);
 lc_check('Looks-Übersicht: Hinweistext auf dem Seitengrund', $hintColor, $pageBg, 4.5);
+
+// Stack-Anprobe: Einleitung, Feldbeschriftung, Statustext und Hinweis.
+$tryTagColor = lc_resolve_var(lc_css_property($ruleBody('.look-try-head .looks-subtitle span'), 'color'), $rootVars);
+$tryTitleColor = lc_resolve_var(lc_css_property($ruleBody('.look-try-head p'), 'color'), $rootVars);
+$tryHintColor = lc_resolve_var(lc_css_property($ruleBody('.look-try-hint'), 'color'), $rootVars);
+$tryFieldColor = lc_resolve_var(lc_css_property($ruleBody('.look-try-field'), 'color'), $rootVars);
+$tryStatusColor = lc_resolve_var(lc_css_property($ruleBody('.look-try-status'), 'color'), $rootVars);
+$surface2 = lc_css_var($rootVars, '--surface-2') ?? '#23262e';
+lc_check('Stack-Anprobe: Zusatz „kostenlos“ neben der Überschrift', $tryTagColor, $surface, 4.5);
+lc_check('Stack-Anprobe: Einleitungstext auf der Karte', $tryTitleColor, $surface, 4.5);
+lc_check('Stack-Anprobe: Hinweis unter der Auswahl', $tryHintColor, $surface, 4.5);
+lc_check('Stack-Anprobe: Beschriftung der Auswahlfelder', $tryFieldColor, $surface, 4.5);
+lc_check('Stack-Anprobe: Statustext auf der Statusfläche', $tryStatusColor, $surface2, 4.5);
 
 echo "\nLook-Farben: {$checks} Prüfungen, {$failures} Fehler.\n";
 exit($failures === 0 ? 0 : 1);

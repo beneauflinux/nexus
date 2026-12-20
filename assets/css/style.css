@@ -4312,6 +4312,79 @@ body.consent-open { overflow: hidden; }
 .looks-actions { margin-top: 6px; }
 .looks-actions form { margin: 0; }
 .looks-actions .btn { width: 100%; padding-inline: 8px; }
+.looks-actions .looks-try-link { margin-top: 6px; }
+.shop-set-actions .shop-set-try { flex: 0 0 auto; }
+
+/* Anprobe: Stack Tower mit Block- und Himmel-Look im echten Spielbild.
+   Kein eigenes scroll-margin-top: html scroll-padding-top hält bereits
+   Abstand zur Kopfzeile, sonst landet der Anker doppelt so tief. */
+.look-try {
+  margin: 18px 0 26px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.look-try-head { margin-bottom: 12px; }
+.look-try-head .looks-subtitle { margin: 0 0 4px; }
+.look-try-head .looks-subtitle span { color: var(--text-dim); }
+.look-try-head p { margin: 0; color: var(--text-dim); font-size: .84rem; line-height: 1.5; }
+.look-try-body {
+  display: grid;
+  grid-template-columns: minmax(170px, 216px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.look-try-stage { min-width: 0; }
+.look-try-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 9 / 16;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #0b3d91;
+}
+.look-try-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.look-try-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.look-try-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-dim);
+  font-size: .78rem;
+  font-weight: 700;
+}
+.look-try-field select { width: 100%; min-width: 0; }
+.look-try-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-size: .8rem;
+  line-height: 1.45;
+}
+.look-try-status.is-ok { border-color: rgba(54, 211, 153, .45); background: var(--green-soft); }
+.look-try-status.is-warn { border-color: rgba(240, 180, 91, .45); background: var(--amber-soft); }
+.look-try-badge {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: .68rem;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.look-try-status.is-ok .look-try-badge { background: rgba(54, 211, 153, .18); color: var(--green); }
+.look-try-status.is-warn .look-try-badge { background: rgba(240, 180, 91, .2); color: var(--amber); }
+.look-try-text { flex: 1 1 160px; }
+.look-try-hint { margin: 0; color: var(--text-dim); font-size: .76rem; line-height: 1.45; }
 .looks-warning {
   margin: 0;
   padding: 7px 9px;
@@ -4520,6 +4593,14 @@ body.consent-open { overflow: hidden; }
   .looks-overview-card { padding: 9px; gap: 8px; }
   .looks-overview-card .looks-game-art { flex-basis: 38px; width: 38px; height: 38px; }
   .look-preview { padding: 8px; }
+  .look-try { padding: 12px; }
+  .look-try-body { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .look-try-stage { width: min(100%, 216px); }
+  .look-try-panel { width: 100%; }
+  .look-try-form { grid-template-columns: minmax(0, 1fr); }
+  .look-try-field select { min-height: 44px; }
+  .look-try-status { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .look-try-text { flex: 0 0 auto; align-self: stretch; }
 }
 
 @media (prefers-reduced-motion: reduce) {

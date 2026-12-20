@@ -1014,6 +1014,136 @@ try {
         && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "stack.sky"', [$stackLookUser['id']]) === 'stack_sky_forest',
         json_encode($r));
 
+    // Anprobe für Stack Tower: echte Vorschau vor dem Kauf samt Warnmatrix.
+    $stackClient = new StoreClient($baseUrl);
+    st_check('Login Stack-Anprobe-Konto', $stackClient->login($stackLookUser['username'], $stackLookUser['password']), $stackClient->error());
+    $stackShop = $stackClient->request('GET', '/shop.php?tab=looks&game=stack')['body'];
+    $anprobePos = strpos($stackShop, 'id="anprobe"');
+    $looksGridPos = strpos($stackShop, 'class="looks-grid"');
+    st_check('Stack-Looks zeigen die Anprobe vor den Karten',
+        $anprobePos !== false && $looksGridPos !== false && $anprobePos < $looksGridPos
+        && str_contains($stackShop, 'data-look-preview="')
+        && str_contains($stackShop, 'id="look-try-canvas"')
+        && str_contains($stackShop, 'data-try-blocks')
+        && str_contains($stackShop, 'data-try-sky')
+        && str_contains($stackShop, 'assets/js/look-preview.js')
+        && str_contains($stackShop, '<noscript>'),
+        'Anprobe unvollständig');
+    st_check('Anprobe startet mit dem angelegten Wald-Set und „Gut lesbar“',
+        preg_match('/<option value="stack_blocks_forest" selected>Wald-Blöcke<\/option>/u', $stackShop) === 1
+        && preg_match('/<option value="stack_sky_forest" selected>Waldhimmel<\/option>/u', $stackShop) === 1
+        && str_contains($stackShop, 'look-try-status is-ok')
+        && str_contains($stackShop, '>Gut lesbar</span>')
+        && str_contains($stackShop, 'Blöcke und Himmel heben sich klar ab.')
+        && str_contains($stackShop, 'aria-label="Anprobe: Wald-Blöcke mit Waldhimmel"'),
+        'Startzustand der Anprobe falsch');
+
+    $stackConfig = [];
+    if (preg_match('/id="anprobe" data-look-preview="([^"]*)"/', $stackShop, $configMatch) === 1) {
+        $decodedConfig = json_decode(html_entity_decode($configMatch[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'), true);
+        if (is_array($decodedConfig)) $stackConfig = $decodedConfig;
+    }
+    $stackPalettes = ['blocks' => ['' => []], 'sky' => ['' => []]];
+    foreach ($gameCosmetics as $itemKey => $item) {
+        if (($item['game_key'] ?? '') !== 'stack') continue;
+        $itemSlot = (string)($item['slot'] ?? '');
+        if (isset($stackPalettes[$itemSlot])) $stackPalettes[$itemSlot][(string)$itemKey] = (array)($item['palette'] ?? []);
+    }
+    $expectedStackWarnings = [];
+    $matrixMatches = true;
+    foreach ($stackPalettes['blocks'] as $blocksKey => $blocksPalette) {
+        foreach ($stackPalettes['sky'] as $skyKey => $skyPalette) {
+            $warn = game_stack_combination_warning($blocksPalette, $skyPalette) !== null;
+            if ($warn) $expectedStackWarnings[] = $blocksKey . '|' . $skyKey;
+            if ($warn !== in_array([$blocksKey, $skyKey], $stackConfig['warnings'] ?? [], true)) $matrixMatches = false;
+        }
+    }
+    st_check('Anprobe-Matrix deckt alle 9×8 Kombinationen und warnt vor den drei schwächsten Paaren',
+        $matrixMatches
+        && count($stackConfig['blocks'] ?? []) === 9 && count($stackConfig['sky'] ?? []) === 8
+        && ($stackConfig['game'] ?? '') === 'stack'
+        && ($stackConfig['blocks']['']['palette'] ?? null) === []
+        && ($stackConfig['sky']['']['palette'] ?? null) === []
+        && ($stackConfig['blocks']['stack_blocks_boss']['palette']['block_hue_shift'] ?? null) === 300
+        && ($stackConfig['sky']['stack_sky_ice']['palette']['sky_inner'] ?? '') === '#38bdf8'
+        && ($stackConfig['texts']['warn_badge'] ?? '') === 'Schlecht lesbar'
+        && count($stackConfig['warnings'] ?? []) === 3
+        && in_array(['stack_blocks_boss', 'stack_sky_ice'], $stackConfig['warnings'], true)
+        && in_array(['stack_blocks_ice', 'stack_sky_ice'], $stackConfig['warnings'], true)
+        && in_array(['stack_blocks_phoenix', 'stack_sky_sunset'], $stackConfig['warnings'], true)
+        && !in_array(['stack_blocks_forest', 'stack_sky_forest'], $stackConfig['warnings'], true)
+        && !in_array(['', ''], $stackConfig['warnings'], true),
+        json_encode($expectedStackWarnings));
+
+    $tryWarn = $stackClient->request('GET', '/shop.php?tab=looks&game=stack&try_blocks=stack_blocks_boss&try_sky=stack_sky_ice')['body'];
+    st_check('Anprobe warnt mit GET-Auswahl vor schlechter Kombination',
+        preg_match('/<option value="stack_blocks_boss" selected>Boss-Blöcke<\/option>/u', $tryWarn) === 1
+        && preg_match('/<option value="stack_sky_ice" selected>Polarhimmel<\/option>/u', $tryWarn) === 1
+        && str_contains($tryWarn, 'look-try-status is-warn')
+        && str_contains($tryWarn, 'data-warn="1"')
+        && str_contains($tryWarn, '>Schlecht lesbar</span>')
+        && str_contains($tryWarn, 'Diese Kombination ist schlecht lesbar.')
+        && str_contains($tryWarn, 'aria-label="Anprobe: Boss-Blöcke mit Polarhimmel"')
+        && !str_contains($tryWarn, '>Gut lesbar</span>'),
+        'Warnzustand fehlt');
+    $tryStandard = $stackClient->request('GET', '/shop.php?tab=looks&game=stack&try_blocks=&try_sky=')['body'];
+    st_check('Leere GET-Auswahl überschreibt das Angelegte mit Standard-Looks',
+        substr_count($tryStandard, '<option value="" selected>Standard</option>') === 2
+        && str_contains($tryStandard, 'look-try-status is-ok')
+        && str_contains($tryStandard, 'aria-label="Anprobe: Standard-Blöcke mit Standard-Himmel"')
+        && !str_contains($tryStandard, '<option value="stack_blocks_forest" selected>'),
+        'Standard-Auswahl fehlt');
+    $tryForeign = $stackClient->request('GET', '/shop.php?tab=looks&game=stack&try_blocks=stack_blocks_neon&try_sky=flappy_sky_night')['body'];
+    st_check('Fremder Himmel-Schlüssel in der Anprobe wird ignoriert',
+        preg_match('/<option value="stack_blocks_neon" selected>Neon-Blöcke<\/option>/u', $tryForeign) === 1
+        && preg_match('/<option value="stack_sky_forest" selected>Waldhimmel<\/option>/u', $tryForeign) === 1
+        && str_contains($tryForeign, 'look-try-status is-ok')
+        && !str_contains($tryForeign, 'flappy_sky_night'),
+        'Fallback auf den angelegten Look fehlt');
+
+    $bossCard = st_shop_card($stackShop, 'stack_blocks_boss');
+    st_check('Stack-Karte bietet Anprobe mit aktuellem Himmel',
+        $bossCard !== ''
+        && str_contains($bossCard, 'data-try-slot="blocks"')
+        && str_contains($bossCard, 'data-try-item="stack_blocks_boss"')
+        && str_contains($bossCard, 'try_blocks=stack_blocks_boss&amp;try_sky=stack_sky_forest#anprobe')
+        && str_contains($bossCard, 'aria-label="Anprobe: Boss-Blöcke"'),
+        'Anprobe-Link auf Block-Karte fehlt');
+    $iceSkyCard = st_shop_card($stackShop, 'stack_sky_ice');
+    st_check('Himmel-Karte bietet Anprobe mit aktuellem Block-Look',
+        $iceSkyCard !== ''
+        && str_contains($iceSkyCard, 'data-try-slot="sky"')
+        && str_contains($iceSkyCard, 'data-try-item="stack_sky_ice"')
+        && str_contains($iceSkyCard, 'try_blocks=stack_blocks_forest&amp;try_sky=stack_sky_ice#anprobe')
+        && str_contains($iceSkyCard, 'aria-label="Anprobe: Polarhimmel"'),
+        'Anprobe-Link auf Himmel-Karte fehlt');
+    $masterCard = st_shop_card($stackShop, 'stack_blocks_master');
+    st_check('Auch gesperrte verdiente Stack-Looks lassen sich anproben',
+        $masterCard !== ''
+        && str_contains($masterCard, 'data-try-slot="blocks"')
+        && str_contains($masterCard, 'try_blocks=stack_blocks_master&amp;try_sky=stack_sky_forest#anprobe')
+        && !user_owns((int)$stackLookUser['id'], 'stack_blocks_master'),
+        'Anprobe-Link auf verdienter Karte fehlt');
+    $forestSetCard = st_shop_card($stackShop, 'set_stack_forest', 'set-');
+    st_check('Stack-Set-Karte bietet Anprobe des ganzen Sets',
+        $forestSetCard !== ''
+        && str_contains($forestSetCard, 'data-try-slot="set"')
+        && str_contains($forestSetCard, 'data-try-blocks="stack_blocks_forest"')
+        && str_contains($forestSetCard, 'data-try-sky="stack_sky_forest"')
+        && str_contains($forestSetCard, 'try_blocks=stack_blocks_forest&amp;try_sky=stack_sky_forest#anprobe')
+        && str_contains($forestSetCard, 'aria-label="Anprobe: Wald-Set"'),
+        'Anprobe-Link auf Set-Karte fehlt');
+    st_check('Anprobe kauft und rüstet nichts aus',
+        !user_owns((int)$stackLookUser['id'], 'stack_blocks_boss')
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "stack.blocks"', [$stackLookUser['id']]) === 'stack_blocks_forest'
+        && st_spent($stackLookUser['id']) === 590);
+    $flappyForStack = $stackClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
+    st_check('Andere Spiele haben keine Stack-Anprobe',
+        !str_contains($flappyForStack, 'id="anprobe"')
+        && !str_contains($flappyForStack, 'data-try-slot=')
+        && !str_contains($flappyForStack, 'look-preview.js'),
+        'Anprobe erscheint bei fremdem Spiel');
+
     $noGameLookUser = st_user('looknogame', 0, 30);
     $createdIds[] = $noGameLookUser['id'];
     foreach (['flappy_bird_neon', 'flappy_pipes_neon', 'flappy_sky_night'] as $blockedLookKey) {

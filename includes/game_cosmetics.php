@@ -961,6 +961,10 @@ function game_cosmetic_default_palette(string $gameKey): array
             'paddle_left' => '#34d399', 'paddle_right' => '#fbbf24', 'paddle_edge' => '#0b1220',
             'ball' => '#f8fafc', 'ball_edge' => '#0b1220',
         ],
+        'stack' => [
+            'block_hue_shift' => 0, 'block_saturation' => 1,
+            'sky_inner' => '#5fd0ff', 'sky_mid' => '#2aa7ee', 'sky_outer' => '#0b3d91',
+        ],
         default => [],
     };
 }
@@ -1068,6 +1072,264 @@ function game_flappy_visibility(array $palette): array
         'bird' => $bird, 'bird_at' => $birdAt,
         'pipes' => $pipes, 'pipes_at' => $pipeAt,
     ];
+}
+
+const GAME_STACK_MIN_VISIBILITY = 19.0;
+
+/** Mischt zwei Hex-Farben linear wie ein Canvas-Verlauf. */
+function game_palette_mix(string $from, string $to, float $mix): string
+{
+    $mix = max(0.0, min(1.0, $mix));
+    $a = ltrim($from, '#');
+    $b = ltrim($to, '#');
+    if (preg_match('/^[0-9a-f]{6}$/i', $a) !== 1 || preg_match('/^[0-9a-f]{6}$/i', $b) !== 1) return '#000000';
+    $out = '#';
+    for ($channel = 0; $channel < 3; $channel++) {
+        $start = hexdec(substr($a, $channel * 2, 2));
+        $end = hexdec(substr($b, $channel * 2, 2));
+        $out .= str_pad(dechex((int)round($start + ($end - $start) * $mix)), 2, '0', STR_PAD_LEFT);
+    }
+    return strtolower($out);
+}
+
+/** HSL-Farbe als Hex-Wert, wie sie der Stack-Canvas mit hsl(h sat% l%) zeichnet. */
+function game_palette_hsl_hex(float $hue, float $saturationPercent, float $lightnessPercent): string
+{
+    $h = fmod($hue + 360.0, 360.0);
+    $s = max(0.0, min(100.0, $saturationPercent)) / 100.0;
+    $l = max(0.0, min(100.0, $lightnessPercent)) / 100.0;
+    $c = (1.0 - abs(2.0 * $l - 1.0)) * $s;
+    $x = $c * (1.0 - abs(fmod($h / 60.0, 2.0) - 1.0));
+    $m = $l - $c / 2.0;
+    if ($h < 60) [$r, $g, $b] = [$c, $x, 0.0];
+    elseif ($h < 120) [$r, $g, $b] = [$x, $c, 0.0];
+    elseif ($h < 180) [$r, $g, $b] = [0.0, $c, $x];
+    elseif ($h < 240) [$r, $g, $b] = [0.0, $x, $c];
+    elseif ($h < 300) [$r, $g, $b] = [$x, 0.0, $c];
+    else [$r, $g, $b] = [$c, 0.0, $x];
+    return sprintf('#%02x%02x%02x', (int)round(($r + $m) * 255), (int)round(($g + $m) * 255), (int)round(($b + $m) * 255));
+}
+
+/** CIELAB-Wert einer Hex-Farbe (Lichtart D65) für Farbabstände. */
+function game_palette_lab(string $hex): array
+{
+    static $cache = [];
+    $key = strtolower(trim($hex));
+    if (isset($cache[$key])) return $cache[$key];
+    if (preg_match('/^#[0-9a-f]{6}$/', $key) !== 1) return [0.0, 0.0, 0.0];
+    $linear = [];
+    foreach ([0, 2, 4] as $offset) {
+        $channel = hexdec(substr($key, 1 + $offset, 2)) / 255.0;
+        $linear[] = $channel <= 0.03928 ? $channel / 12.92 : (($channel + 0.055) / 1.055) ** 2.4;
+    }
+    [$r, $g, $b] = $linear;
+    $x = (0.4124564 * $r + 0.3575761 * $g + 0.1804375 * $b) / 0.95047;
+    $y = 0.2126729 * $r + 0.7151522 * $g + 0.0721750 * $b;
+    $z = (0.0193339 * $r + 0.1191920 * $g + 0.9503041 * $b) / 1.08883;
+    $f = static fn(float $t): float => $t > 0.008856 ? $t ** (1.0 / 3.0) : 7.787 * $t + 16.0 / 116.0;
+    [$fx, $fy, $fz] = [$f($x), $f($y), $f($z)];
+    $lab = [116.0 * $fy - 16.0, 500.0 * ($fx - $fy), 200.0 * ($fy - $fz)];
+    $cache[$key] = $lab;
+    return $lab;
+}
+
+/** Farbabstand zweier Hex-Farben (CIELAB ΔE76, 0 = gleich). */
+function game_palette_delta_e(string $a, string $b): float
+{
+    [$l1, $a1, $b1] = game_palette_lab($a);
+    [$l2, $a2, $b2] = game_palette_lab($b);
+    return sqrt(($l1 - $l2) ** 2 + ($a1 - $a2) ** 2 + ($b1 - $b2) ** 2);
+}
+
+/** Himmelsfarbe des Stack-Tower-Canvas an einer Stelle (Hochformat 360×640). */
+function game_stack_sky_color(array $palette, float $x, float $y, float $viewW = 360.0, float $viewH = 640.0): string
+{
+    $inner = (string)($palette['sky_inner'] ?? '');
+    $mid = (string)($palette['sky_mid'] ?? '');
+    $outer = (string)($palette['sky_outer'] ?? '');
+    foreach ([$inner, $mid, $outer] as $color) {
+        if (preg_match('/^#[0-9a-f]{6}$/i', $color) !== 1) return '#000000';
+    }
+    $cx = $viewW / 2.0;
+    $cy = $viewH * 0.40;
+    $radius = $viewH * 0.85;
+    $distance = sqrt(($x - $cx) ** 2 + ($y - $cy) ** 2);
+    $t = max(0.0, min(1.0, ($distance - 10.0) / max(1.0, $radius - 10.0)));
+    return $t <= 0.45
+        ? game_palette_mix($inner, $mid, $t / 0.45)
+        : game_palette_mix($mid, $outer, ($t - 0.45) / 0.55);
+}
+
+/** Die drei Blockflächen (links, rechts, oben) wie drawBlock in games/stack/game.js. */
+function game_stack_block_faces(array $palette, int $baseHue): array
+{
+    $shift = (float)($palette['block_hue_shift'] ?? 0);
+    $saturation = max(0.1, (float)($palette['block_saturation'] ?? 1));
+    $hue = fmod($baseHue + $shift + 360.0, 360.0);
+    return [
+        game_palette_hsl_hex($hue, (float)round(48 * $saturation), 32.0),
+        game_palette_hsl_hex($hue, (float)round(52 * $saturation), 43.0),
+        game_palette_hsl_hex($hue, (float)round(62 * $saturation), 64.0),
+    ];
+}
+
+/**
+ * Prüft, ob sich Stack-Blöcke überall vom Himmel abheben.
+ *
+ * Gemessen wird der kleinste Farbabstand (CIELAB ΔE) zwischen Himmel und der
+ * besten der drei Blockflächen über alle 46 Blockfarbtöne (232..277) und
+ * Stichproben im Turmbereich. ΔE erfasst auch reine Farbton-Unterschiede;
+ * eine reine Helligkeitsregel würde helle Himmel wie Wald oder Polar ablehnen,
+ * obwohl sich die Blöcke dort klar abheben.
+ *
+ * @return array{ok:bool,min:float,hue:int,x:float,y:float,face:string,sky:string}
+ */
+function game_stack_visibility(array $palette): array
+{
+    static $cache = [];
+    static $skySamples = [];
+    static $faceLabs = [];
+    $defaults = game_cosmetic_default_palette('stack');
+    $palette = array_merge($defaults, $palette);
+    $shift = (float)$palette['block_hue_shift'];
+    $saturation = max(0.1, (float)$palette['block_saturation']);
+    $inner = strtolower((string)$palette['sky_inner']);
+    $mid = strtolower((string)$palette['sky_mid']);
+    $outer = strtolower((string)$palette['sky_outer']);
+    $invalid = ['ok' => false, 'min' => 0.0, 'hue' => 0, 'x' => 0.0, 'y' => 0.0, 'face' => '', 'sky' => ''];
+    foreach ([$inner, $mid, $outer] as $color) {
+        if (preg_match('/^#[0-9a-f]{6}$/', $color) !== 1) return $invalid;
+    }
+    $cacheKey = sprintf('%.4f|%.4f|%s|%s|%s', $shift, $saturation, $inner, $mid, $outer);
+    if (isset($cache[$cacheKey])) return $cache[$cacheKey];
+
+    // Himmel und Blockflächen hängen nur von ihrem jeweiligen Look ab;
+    // einmal berechnet, teilen sich alle Kombinationen die Stichproben.
+    $skyKey = $inner . '|' . $mid . '|' . $outer;
+    if (!isset($skySamples[$skyKey])) {
+        $palette['sky_inner'] = $inner;
+        $palette['sky_mid'] = $mid;
+        $palette['sky_outer'] = $outer;
+        $list = [];
+        foreach ([110.0, 140.0, 170.0, 200.0, 230.0, 260.0] as $x) {
+            foreach ([260.0, 300.0, 340.0, 380.0, 420.0, 460.0, 500.0, 540.0, 580.0, 610.0, 638.0] as $y) {
+                $hex = game_stack_sky_color($palette, $x, $y);
+                $list[] = ['x' => $x, 'y' => $y, 'hex' => $hex, 'lab' => game_palette_lab($hex)];
+            }
+        }
+        $skySamples[$skyKey] = $list;
+    }
+    $faceKey = sprintf('%.4f|%.4f', $shift, $saturation);
+    if (!isset($faceLabs[$faceKey])) {
+        $byHue = [];
+        for ($offset = 0; $offset <= 45; $offset++) {
+            $hue = 232 + $offset;
+            $colors = game_stack_block_faces(['block_hue_shift' => $shift, 'block_saturation' => $saturation], $hue);
+            $byHue[] = ['hue' => $hue, 'colors' => $colors, 'labs' => array_map('game_palette_lab', $colors)];
+        }
+        $faceLabs[$faceKey] = $byHue;
+    }
+
+    $samples = $skySamples[$skyKey];
+    $minimumSq = INF;
+    $worst = null;
+    foreach ($faceLabs[$faceKey] as $entry) {
+        [$f0, $f1, $f2] = $entry['labs'];
+        foreach ($samples as $sample) {
+            [$sl, $sa, $sb] = $sample['lab'];
+            $d0 = ($f0[0] - $sl) ** 2 + ($f0[1] - $sa) ** 2 + ($f0[2] - $sb) ** 2;
+            $d1 = ($f1[0] - $sl) ** 2 + ($f1[1] - $sa) ** 2 + ($f1[2] - $sb) ** 2;
+            $d2 = ($f2[0] - $sl) ** 2 + ($f2[1] - $sa) ** 2 + ($f2[2] - $sb) ** 2;
+            if ($d1 > $d0) { $best = $d1; $index = 1; } else { $best = $d0; $index = 0; }
+            if ($d2 > $best) { $best = $d2; $index = 2; }
+            if ($best < $minimumSq) {
+                $minimumSq = $best;
+                $worst = [
+                    'hue' => $entry['hue'], 'x' => $sample['x'], 'y' => $sample['y'],
+                    'face' => $entry['colors'][$index], 'sky' => $sample['hex'],
+                ];
+            }
+        }
+    }
+
+    $minimum = sqrt((float)$minimumSq);
+    $result = [
+        'ok' => $minimum >= GAME_STACK_MIN_VISIBILITY,
+        'min' => round($minimum, 2),
+        'hue' => (int)$worst['hue'], 'x' => (float)$worst['x'], 'y' => (float)$worst['y'],
+        'face' => (string)$worst['face'], 'sky' => (string)$worst['sky'],
+    ];
+    $cache[$cacheKey] = $result;
+    return $result;
+}
+
+/** Texte der Stack-Anprobe; Server und Skript nutzen dieselben Worte. */
+function game_stack_visibility_texts(): array
+{
+    return [
+        'ok_badge' => 'Gut lesbar',
+        'ok_text' => 'Blöcke und Himmel heben sich klar ab.',
+        'warn_badge' => 'Schlecht lesbar',
+        'warn_text' => 'Diese Kombination ist schlecht lesbar. Die Blöcke heben sich zu wenig vom Himmel ab. Wähle einen anderen Block- oder Himmel-Look.',
+    ];
+}
+
+/** Warnung für eine Block/Himmel-Kombination; null, wenn sie lesbar ist. */
+function game_stack_combination_warning(array $blocksPalette, array $skyPalette): ?string
+{
+    $palette = array_merge(game_cosmetic_default_palette('stack'), $blocksPalette, $skyPalette);
+    return game_stack_visibility($palette)['ok'] ? null : game_stack_visibility_texts()['warn_text'];
+}
+
+/**
+ * Warnmatrix der Stack-Anprobe: alle Paare aus Block- und Himmel-Paletten,
+ * die laut game_stack_visibility() schlecht lesbar sind. Das Ergebnis hängt
+ * nur von Katalogstand, Schwelle und Messverfahren ab und wird deshalb in
+ * storage/cache zwischengespeichert; bei veraltetem Stand oder Schreibfehler
+ * wird neu gerechnet.
+ *
+ * @param array<string, array> $blocksPalettes Schlüssel => Palette
+ * @param array<string, array> $skyPalettes    Schlüssel => Palette
+ * @return array<int, array{0:string, 1:string}>
+ */
+function game_stack_warning_matrix(array $blocksPalettes, array $skyPalettes): array
+{
+    $signature = hash('sha256', (string)json_encode([
+        'method' => 'stack-visibility-v1',
+        'threshold' => GAME_STACK_MIN_VISIBILITY,
+        'blocks' => $blocksPalettes,
+        'sky' => $skyPalettes,
+    ]));
+    $file = APP_ROOT . '/storage/cache/stack-visibility.json';
+    $cached = is_file($file) ? json_decode((string)@file_get_contents($file), true) : null;
+    if (is_array($cached) && ($cached['signature'] ?? '') === $signature && is_array($cached['warnings'] ?? null)) {
+        $pairs = [];
+        foreach ($cached['warnings'] as $pair) {
+            if (!is_array($pair) || !isset($pair[0], $pair[1]) || !is_string($pair[0]) || !is_string($pair[1])) {
+                $pairs = null;
+                break;
+            }
+            $pairs[] = [$pair[0], $pair[1]];
+        }
+        if ($pairs !== null) return $pairs;
+    }
+
+    $defaults = game_cosmetic_default_palette('stack');
+    $warnings = [];
+    foreach ($blocksPalettes as $blocksKey => $blocksPalette) {
+        foreach ($skyPalettes as $skyKey => $skyPalette) {
+            $palette = array_merge($defaults, (array)$blocksPalette, (array)$skyPalette);
+            if (!game_stack_visibility($palette)['ok']) {
+                $warnings[] = [(string)$blocksKey, (string)$skyKey];
+            }
+        }
+    }
+    $dir = dirname($file);
+    if (!is_dir($dir)) @mkdir($dir, 0775, true);
+    if (is_dir($dir)) {
+        @file_put_contents($file, (string)json_encode(['signature' => $signature, 'warnings' => $warnings]), LOCK_EX);
+    }
+    return $warnings;
 }
 
 /** Sets der Spiel-Looks. Jedes Set enthält nur kaufbare Teile eines Spiels. */
