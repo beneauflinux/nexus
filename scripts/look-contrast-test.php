@@ -74,6 +74,39 @@ function lc_merged_css(array $items, array $keys): array
     return [$css, $tone];
 }
 
+/** Mischt zwei Hex-Farben linear wie ein Canvas-Verlauf. */
+function lc_mix_hex(string $from, string $to, float $mix): string
+{
+    $mix = max(0.0, min(1.0, $mix));
+    $a = ltrim($from, '#');
+    $b = ltrim($to, '#');
+    $out = '#';
+    for ($channel = 0; $channel < 3; $channel++) {
+        $start = hexdec(substr($a, $channel * 2, 2));
+        $end = hexdec(substr($b, $channel * 2, 2));
+        $out .= str_pad(dechex((int)round($start + ($end - $start) * $mix)), 2, '0', STR_PAD_LEFT);
+    }
+    return $out;
+}
+
+/** HSL-Farbe aus dem Stack-Canvas als Hex-Wert. */
+function lc_hsl_hex(float $hue, float $saturation, float $lightness): string
+{
+    $h = fmod($hue + 360.0, 360.0);
+    $s = $saturation / 100.0;
+    $l = $lightness / 100.0;
+    $c = (1.0 - abs(2.0 * $l - 1.0)) * $s;
+    $x = $c * (1.0 - abs(fmod($h / 60.0, 2.0) - 1.0));
+    $m = $l - $c / 2.0;
+    if ($h < 60) [$r, $g, $b] = [$c, $x, 0.0];
+    elseif ($h < 120) [$r, $g, $b] = [$x, $c, 0.0];
+    elseif ($h < 180) [$r, $g, $b] = [0.0, $c, $x];
+    elseif ($h < 240) [$r, $g, $b] = [0.0, $x, $c];
+    elseif ($h < 300) [$r, $g, $b] = [$x, 0.0, $c];
+    else [$r, $g, $b] = [$c, 0.0, $x];
+    return sprintf('#%02x%02x%02x', (int)round(($r + $m) * 255), (int)round(($g + $m) * 255), (int)round(($b + $m) * 255));
+}
+
 function lc_assert(string $label, bool $ok): void
 {
     global $failures, $checks;
@@ -398,6 +431,67 @@ foreach ($sudokuCombos as [$label, $gridKey, $numbersKey, $expectedTone]) {
         : lc_css_color($comboCss, 'accent-on-light') ?? lc_css_color($comboCss, 'accent');
     lc_check("Sudoku {$label}: Zahl", $numberColor, lc_css_color($comboCss, 'board-surface'), 4.5);
     lc_check("Sudoku {$label}: Vorgabe", $givenColor, lc_css_color($comboCss, 'board-bg'), 4.5);
+}
+
+echo "\nStack Tower: HUD-Schrift auf neuen Himmeln\n";
+// Canvas 360x640 (game.js): Verlauf um (180, 256), Innenradius 10, Außenradius 544.
+$stackSkyAt = static function (array $palette, float $y): string {
+    $inner = (string)($palette['sky_inner'] ?? '');
+    $mid = (string)($palette['sky_mid'] ?? '');
+    $outer = (string)($palette['sky_outer'] ?? '');
+    $t = max(0.0, min(1.0, (abs($y - 256.0) - 10.0) / (544.0 - 10.0)));
+    return $t <= 0.45
+        ? lc_mix_hex($inner, $mid, $t / 0.45)
+        : lc_mix_hex($mid, $outer, ($t - 0.45) / 0.55);
+};
+// Dunkler Kopf-Verlauf über den ersten 124 px, Deckkraft 0,62 abfallend auf 0.
+$stackBackgroundAt = static function (array $palette, float $y) use ($stackSkyAt): string {
+    $shade = 0.62 * max(0.0, 1.0 - $y / 124.0);
+    return lc_mix_hex($stackSkyAt($palette, $y), '#030a1e', $shade);
+};
+$stackTextOn = static function (array $palette, float $y, float $alpha) use ($stackBackgroundAt): string {
+    return lc_mix_hex($stackBackgroundAt($palette, $y), '#ffffff', $alpha);
+};
+$stackSkies = [
+    'stack_sky_forest' => 'Waldhimmel',
+    'stack_sky_ice' => 'Polarhimmel',
+    'stack_sky_storm' => 'Gewitterhimmel',
+    'stack_sky_expert' => 'Tiefraum-Himmel',
+];
+foreach ($stackSkies as $skyKey => $skyName) {
+    $palette = (array)($items[$skyKey]['palette'] ?? []);
+    lc_check("Stack {$skyName}: Überschrift „Dein Turm“", $stackTextOn($palette, 44, 0.94), $stackBackgroundAt($palette, 44), 4.5);
+    lc_check("Stack {$skyName}: Blockzahl", $stackTextOn($palette, 88, 1.0), $stackBackgroundAt($palette, 88), 3.0);
+    lc_check("Stack {$skyName}: Serien-Hinweis", $stackTextOn($palette, 112, 0.95), $stackBackgroundAt($palette, 112), 3.0);
+}
+
+// Die dunklen neuen Himmel dürfen die blauen Standardblöcke nicht verschlucken.
+// Ein Block zeigt drei Flächen mit eigener Helligkeit; für die Silhouette genügt
+// eine klar abgesetzte Fläche. Deshalb gilt hier 2:1 statt der 3:1 für Grafiken.
+foreach (['stack_sky_storm' => 'Gewitterhimmel', 'stack_sky_expert' => 'Tiefraum-Himmel'] as $skyKey => $skyName) {
+    $palette = (array)($items[$skyKey]['palette'] ?? []);
+    $minimumVisible = INF;
+    // Alle 46 möglichen Grundfarbtöne der Standardblöcke (232..277) prüfen.
+    for ($offset = 0; $offset <= 45; $offset++) {
+        $baseHue = 232 + $offset;
+        $faces = [
+            lc_hsl_hex($baseHue, 48, 32),
+            lc_hsl_hex($baseHue, 52, 43),
+            lc_hsl_hex($baseHue, 62, 64),
+        ];
+        foreach ([300.0, 340.0, 380.0, 420.0, 460.0, 500.0, 540.0, 580.0, 620.0] as $y) {
+            $sky = $stackSkyAt($palette, $y);
+            $bestFace = 0.0;
+            foreach ($faces as $faceColor) {
+                $bestFace = max($bestFace, lc_ratio($faceColor, $sky));
+            }
+            $minimumVisible = min($minimumVisible, $bestFace);
+        }
+    }
+    lc_assert(
+        sprintf('Stack %s: Standardblöcke bleiben sichtbar (%.2f:1, mindestens 2,0:1)', $skyName, $minimumVisible),
+        $minimumVisible >= 2.0
+    );
 }
 
 echo "\nCSS-Verdrahtung\n";

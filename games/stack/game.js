@@ -1016,8 +1016,13 @@
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, view.w, 124);
 
+    // Dunkler Schatten hält die weiße Schrift auch auf hellen Himmeln lesbar.
+    ctx.save();
     ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(255, 255, 255, .85)';
+    ctx.shadowColor = 'rgba(3, 10, 30, .75)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 1;
+    ctx.fillStyle = 'rgba(255, 255, 255, .94)';
     ctx.font = '600 15px Inter, system-ui, sans-serif';
     ctx.fillText('Dein Turm', view.w / 2, 44);
     ctx.fillStyle = '#ffffff';
@@ -1027,7 +1032,7 @@
     // Serie bis zur nächsten Plattform-Vergrößerung
     const growNeed = S.cfg.grow_streak || 0;
     if (growNeed > 0 && S.streak > 0 && (S.phase === 'running' || S.phase === 'starting')) {
-      ctx.fillStyle = 'rgba(255, 255, 255, .78)';
+      ctx.fillStyle = 'rgba(255, 255, 255, .95)';
       ctx.font = '600 14px Inter, system-ui, sans-serif';
       ctx.fillText('Serie ' + S.streak + '/' + growNeed + ' · Plattform wächst', view.w / 2, 112);
     }
@@ -1040,10 +1045,13 @@
       ctx.fillText('Plattform größer', view.w / 2, 146);
       ctx.globalAlpha = 1;
     }
+    ctx.restore();
 
     if (S.phase === 'idle' || S.phase === 'starting') {
       // Im freien Himmel über dem Grundblock, damit der Turm sichtbar bleibt.
       const hintY = 112;
+      ctx.save();
+      ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(4, 12, 32, .55)';
       ctx.fillRect(view.w / 2 - 130, hintY, 260, 76);
       ctx.fillStyle = '#ffffff';
@@ -1052,6 +1060,7 @@
       ctx.fillStyle = 'rgba(255, 255, 255, .75)';
       ctx.font = '500 14px Inter, sans-serif';
       ctx.fillText('startet den Turm', view.w / 2, hintY + 56);
+      ctx.restore();
     }
   }
 
