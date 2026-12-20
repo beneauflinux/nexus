@@ -414,11 +414,15 @@ try {
     $normal = pr_play($client, 'medium');
     $normalSubmit = (array)($normal['submit'] ?? []);
     $normalReplay = (array)($normal['replay'] ?? []);
+    // Bit 1 (Rallye mit 15 Treffern) hängt vom zufälligen Seed ab; Bit 2
+    // (Boss-Meister) darf in einer normalen Runde nie gesetzt sein.
+    $normalFlags = (int)($normalSubmit['flags'] ?? -1);
     pr_check('Normale Runde wird gewertet (7:0, 45 Punkte, Bestwert = eigene Punkte)',
         !empty($normalSubmit['ok']) && ($normalSubmit['won'] ?? false) === true
         && (int)($normalSubmit['points'] ?? 0) === 45 && (int)($normalSubmit['xp'] ?? 0) === 45
         && (int)($normalSubmit['score_value'] ?? 0) === 7
-        && (int)($normalSubmit['flags'] ?? 0) === 0,
+        && $normalFlags === (int)($normalReplay['flags'] ?? -2)
+        && ($normalFlags & ~1) === 0,
         json_encode($normalSubmit));
     pr_check('Bestwerte werden je Stufe zurückgegeben',
         (int)($normalSubmit['bests']['medium'] ?? -1) === 7
