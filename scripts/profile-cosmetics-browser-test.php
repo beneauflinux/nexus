@@ -1016,8 +1016,10 @@ try {
         . ' if (location.hash !== "#erfolg-' . $firstPickId . '" || location.search.indexOf("erfolg=' . $firstPickId . '") === -1) return false;'
         . ' var group = card.closest("details");'
         . ' var r = card.getBoundingClientRect();'
+        // Der Sprung scrollt weich (scroll-behavior: smooth). Erst wenn die Karte
+        // ganz im Fenster steht, ist die Animation fertig und der Zustand stabil.
         . ' return card.classList.contains("is-target") && !!(group && group.open)'
-        . ' && r.top >= -1 && r.top < window.innerHeight && r.bottom > 0; })()',
+        . ' && r.top >= 0 && r.bottom <= window.innerHeight + 1; })()',
         15,
         'Sprung zur Erfolgskarte'
     ));
