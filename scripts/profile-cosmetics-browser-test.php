@@ -162,6 +162,33 @@ try {
     $buy = store_buy_set(db_row('SELECT * FROM users WHERE id = ?', [$userId]), 'set_fable');
     pb_check('Testkonto kauft das Märchenwald-Set', !empty($buy['ok']), (string)($buy['error'] ?? ''));
 
+    // Trophäen-Vitrine: drei freigeschaltete Erfolge, darunter der längste Name.
+    $trophyPickRows = dbq('SELECT id, name FROM achievements ORDER BY sort_order, id LIMIT 2')->fetchAll();
+    $trophyLongRow = null;
+    if (count($trophyPickRows) === 2) {
+        $trophyLongRow = db_row(
+            'SELECT id, name FROM achievements WHERE id NOT IN (?, ?) ORDER BY CHAR_LENGTH(name) DESC, id LIMIT 1',
+            [(int)$trophyPickRows[0]['id'], (int)$trophyPickRows[1]['id']]
+        );
+    }
+    if (count($trophyPickRows) === 2 && $trophyLongRow) $trophyPickRows[] = $trophyLongRow;
+    $trophyExpectedNames = array_map(static fn(array $row): string => (string)$row['name'], $trophyPickRows);
+    if (count($trophyPickRows) === 3) {
+        foreach ($trophyPickRows as $trophyPos => $trophyRow) {
+            dbq(
+                'INSERT IGNORE INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, NOW())',
+                [$userId, (int)$trophyRow['id']]
+            );
+            dbq(
+                'INSERT INTO user_trophy_showcase (user_id, achievement_id, position) VALUES (?, ?, ?)',
+                [$userId, (int)$trophyRow['id'], $trophyPos + 1]
+            );
+        }
+    }
+    pb_check('Testkonto zeigt drei Erfolge in der Trophäen-Vitrine',
+        count($trophyPickRows) === 3
+        && (int)db_val('SELECT COUNT(*) FROM user_trophy_showcase WHERE user_id = ?', [$userId]) === 3);
+
     $port = chrome_test_free_port();
     $profile = sys_get_temp_dir() . '/nx_profile_cosmetics_' . bin2hex(random_bytes(4));
     $log = sys_get_temp_dir() . '/nx_profile_cosmetics.log';
@@ -240,6 +267,59 @@ try {
         (int)($desktop['scrollWidth'] ?? 0) <= (int)($desktop['innerWidth'] ?? 0) + 1,
         $desktopDetail);
 
+    $desktopTrophies = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.querySelector(".profile-head .profile-trophies");'
+        . ' if (!section) return null;'
+        . ' var grid = section.querySelector(".trophy-vitrine");'
+        . ' var tiles = Array.prototype.slice.call(section.querySelectorAll(".trophy-tile-link"));'
+        . ' var names = tiles.map(function (a) { var n = a.querySelector(".trophy-name"); return n ? n.textContent.trim() : ""; });'
+        . ' var titles = tiles.map(function (a) { return a.getAttribute("title") || ""; });'
+        . ' var hrefs = tiles.map(function (a) { return a.getAttribute("href") || ""; });'
+        . ' var emblemSizes = tiles.map(function (a) { var e = a.querySelector(".trophy-emblem"); return e ? parseFloat(getComputedStyle(e).fontSize) : 0; });'
+        . ' var first = tiles[0] || null;'
+        . ' var hit = null;'
+        . ' if (first) { var r = first.getBoundingClientRect(); hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); }'
+        . ' var cs = grid ? getComputedStyle(grid) : null;'
+        . ' var longTile = tiles.reduce(function (best, a) {'
+        . '   var n = a.querySelector(".trophy-name");'
+        . '   return n && (!best || n.textContent.length > best.textContent.length) ? n : best;'
+        . ' }, null);'
+        . ' var kicker = section.querySelector(".profile-trophies-kicker");'
+        . ' return {'
+        . '   inHead: !!section.closest(".profile-head"),'
+        . '   kicker: kicker ? kicker.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '   count: tiles.length,'
+        . '   names: names,'
+        . '   titles: titles,'
+        . '   hrefs: hrefs,'
+        . '   emblemSizes: emblemSizes,'
+        . '   columns: cs ? cs.gridTemplateColumns.trim().split(/\\s+/).length : 0,'
+        . '   hitInTrophy: !!(hit && hit.closest && hit.closest(".profile-trophies")),'
+        . '   longFits: longTile ? (longTile.scrollWidth <= longTile.clientWidth + 1) : false'
+        . ' };'
+        . '})()'
+    );
+    pb_check('Trophäen-Vitrine steht groß im Profilkopf',
+        is_array($desktopTrophies)
+        && !empty($desktopTrophies['inHead'])
+        && str_contains((string)($desktopTrophies['kicker'] ?? ''), 'Trophäen-Vitrine')
+        && (int)($desktopTrophies['count'] ?? 0) === 3
+        && ($desktopTrophies['names'] ?? []) === $trophyExpectedNames
+        && count(array_filter(
+            (array)($desktopTrophies['emblemSizes'] ?? []),
+            static fn($size): bool => (float)$size >= 28.0
+        )) === 3
+        && ($desktopTrophies['hrefs'] ?? []) === ['#achievements', '#achievements', '#achievements']
+        && count(array_filter(
+            (array)($desktopTrophies['titles'] ?? []),
+            static fn($title): bool => str_contains((string)$title, 'Freigeschaltet am')
+        )) === 3
+        && (int)($desktopTrophies['columns'] ?? 0) === 3
+        && !empty($desktopTrophies['hitInTrophy'])
+        && !empty($desktopTrophies['longFits']),
+        json_encode($desktopTrophies, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
     $fallback = $cdp->evaluate(
         '(function () {'
         . ' var card = document.querySelector(".profile-card");'
@@ -283,6 +363,35 @@ try {
     pb_check('Mobiles Theme nutzt den stärkeren Verlauf',
         str_contains((string)$mobile['cardBg'], 'linear-gradient'),
         $mobileDetail);
+
+    $mobileTrophies = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.querySelector(".profile-trophies");'
+        . ' if (!section) return null;'
+        . ' var grid = section.querySelector(".trophy-vitrine");'
+        . ' var tiles = Array.prototype.slice.call(section.querySelectorAll(".trophy-tile"));'
+        . ' var rects = tiles.map(function (t) { var r = t.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });'
+        . ' var links = Array.prototype.slice.call(section.querySelectorAll(".trophy-tile-link"));'
+        . ' var names = Array.prototype.slice.call(section.querySelectorAll(".trophy-name"));'
+        . ' var cs = grid ? getComputedStyle(grid) : null;'
+        . ' return {'
+        . '   columns: cs ? cs.gridTemplateColumns.trim().split(/\\s+/).length : 0,'
+        . '   rects: rects,'
+        . '   stacked: rects.length === 3 && rects[1].top >= rects[0].bottom - 0.5 && rects[2].top >= rects[1].bottom - 0.5,'
+        . '   inBounds: rects.length === 3 && rects.every(function (r) { return r.left >= -1 && r.right <= window.innerWidth + 1; }),'
+        . '   linksFit: links.every(function (a) { return a.scrollWidth <= a.clientWidth + 1; }),'
+        . '   namesFit: names.every(function (n) { return n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().right <= window.innerWidth + 1; })'
+        . ' };'
+        . '})()'
+    );
+    pb_check('Trophäen-Vitrine stapelt sich bei 320 px ohne Überlauf',
+        is_array($mobileTrophies)
+        && (int)($mobileTrophies['columns'] ?? 0) === 1
+        && !empty($mobileTrophies['stacked'])
+        && !empty($mobileTrophies['inBounds'])
+        && !empty($mobileTrophies['linksFit'])
+        && !empty($mobileTrophies['namesFit']),
+        json_encode($mobileTrophies, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
     echo "Reduzierte Bewegung\n";
     $cdp->call('Emulation.setEmulatedMedia', [
@@ -388,6 +497,73 @@ try {
         && str_contains((string)($editor['themePreviewBg'] ?? ''), 'rgba(')
         && !empty($editor['themePreviewLabel']),
         json_encode($editor, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $editorTrophies = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.getElementById("trophy-vitrine");'
+        . ' if (!section) return null;'
+        . ' var selects = Array.prototype.slice.call(section.querySelectorAll("select")).filter(function (s) { return s.name === "trophies[]"; });'
+        . ' var form = section.querySelector("form");'
+        . ' var actionInput = form ? form.querySelector("input[name=action]") : null;'
+        . ' var text = section.textContent.replace(/\\s+/g, " ").trim();'
+        . ' return {'
+        . '   selectCount: selects.length,'
+        . '   values: selects.map(function (s) { return s.value; }),'
+        . '   optionCount: selects.length ? selects[0].querySelectorAll("option").length : 0,'
+        . '   action: actionInput ? actionInput.value : "",'
+        . '   csrf: !!(form && form.querySelector("input[name=csrf_token]")),'
+        . '   text: text'
+        . ' };'
+        . '})()'
+    );
+    $expectedTrophyIds = array_map(static fn(array $row): string => (string)(int)$row['id'], $trophyPickRows);
+    pb_check('Profil-Editor zeigt die Trophäen-Vitrine mit drei Auswahlfeldern',
+        is_array($editorTrophies)
+        && (int)($editorTrophies['selectCount'] ?? 0) === 3
+        && array_map('strval', (array)($editorTrophies['values'] ?? [])) === $expectedTrophyIds
+        && (int)($editorTrophies['optionCount'] ?? 0) === 4
+        && ($editorTrophies['action'] ?? '') === 'trophy_showcase'
+        && !empty($editorTrophies['csrf'])
+        && str_contains((string)($editorTrophies['text'] ?? ''), 'Trophäen-Vitrine')
+        && str_contains((string)($editorTrophies['text'] ?? ''), 'Platz 1')
+        && str_contains((string)($editorTrophies['text'] ?? ''), 'Platz 3')
+        && str_contains((string)($editorTrophies['text'] ?? ''), 'bis zu drei')
+        && str_contains((string)($editorTrophies['text'] ?? ''), $trophyExpectedNames[2] ?? ''),
+        json_encode($editorTrophies, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // Doppelte Auswahl absichtlich am Ende des Dialogs absenden: Die Fehlermeldung
+    // muss nach dem Redirect oben sichtbar sein und darf nicht weggescrollt werden.
+    try {
+        $cdp->evaluate(
+            '(function () {'
+            . ' var section = document.getElementById("trophy-vitrine");'
+            . ' var box = document.querySelector(".profile-edit-box");'
+            . ' if (!section || !box) return "fehlt";'
+            . ' var selects = Array.prototype.slice.call(section.querySelectorAll("select")).filter(function (s) { return s.name === "trophies[]"; });'
+            . ' var button = section.querySelector("button[type=submit]");'
+            . ' if (selects.length < 2 || !button) return "form fehlt";'
+            . ' selects[0].value = selects[1].value;'
+            . ' box.scrollTop = box.scrollHeight;'
+            . ' button.click();'
+            . ' return "ok";'
+            . '})()'
+        );
+    } catch (Throwable $e) {
+        // Die Navigation kann den Ausführungskontext schon geschlossen haben.
+    }
+    pb_check('Abgelehnte Vitrine zeigt die Fehlermeldung sichtbar im Editor', chrome_test_wait(
+        $cdp,
+        '(function () { var box = document.querySelector("#profile-edit.open .profile-edit-box");'
+        . ' var alert = box ? box.querySelector(".alert-error[role=alert]") : null;'
+        . ' if (!alert) return false;'
+        . ' var ar = alert.getBoundingClientRect(); var br = box.getBoundingClientRect();'
+        . ' return document.readyState === "complete" && box.scrollTop === 0'
+        . ' && ar.top >= br.top - 1 && ar.bottom <= br.bottom + 1; })()',
+        15,
+        'Vitrine-Fehlermeldung'
+    ));
+    pb_check('Abgelehnte Vitrine lässt die gespeicherte Auswahl unverändert',
+        trophy_showcase_ids($userId) === array_map('intval', array_column($trophyPickRows, 'id')));
 
     $cdp->navigate($baseUrl . '/shop.php?tab=style', '/shop.php');
     $shop = $cdp->evaluate(

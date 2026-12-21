@@ -14,7 +14,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS multiplayer_matches, game_participants, game_invitations,
   newsletter_campaign_recipients, newsletter_campaigns, newsletter_subscribers, game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts, contact_requests, password_resets,
   remember_tokens, friendships, xp_transactions, point_transactions, game_sessions,
-  user_showcase, user_consumables, user_cosmetic_equipment, user_entitlements, user_game_settings, store_catalog_overrides,
+  user_trophy_showcase, user_showcase, user_consumables, user_cosmetic_equipment, user_entitlements, user_game_settings, store_catalog_overrides,
   wordle_daily_words, wordle_words,
   chess_rating_history, chess_ratings, game_saves, game_scores, games, user_stats, users,
   analytics_pageviews, analytics_daily, user_quest_claims, schema_migrations;
@@ -525,6 +525,22 @@ CREATE TABLE user_achievements (
   CONSTRAINT fk_ua_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
   CONSTRAINT fk_ua_ach  FOREIGN KEY (achievement_id) REFERENCES achievements (id) ON DELETE CASCADE,
   KEY idx_ua_ach (achievement_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Trophäen-Vitrine: bis zu drei gewählte Erfolge im Profilkopf
+-- --------------------------------------------------------------------------
+CREATE TABLE user_trophy_showcase (
+  user_id        INT UNSIGNED NOT NULL,
+  achievement_id INT UNSIGNED NOT NULL,
+  position       TINYINT UNSIGNED NOT NULL,
+  updated_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, position),
+  UNIQUE KEY uq_trophy_achievement (user_id, achievement_id),
+  KEY idx_trophy_achievement (achievement_id),
+  CONSTRAINT fk_trophy_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_trophy_unlocked FOREIGN KEY (user_id, achievement_id)
+    REFERENCES user_achievements (user_id, achievement_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------------------------

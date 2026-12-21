@@ -232,6 +232,7 @@ $tests = [
     ['Passwort-Reset',      'scripts/password-reset-test.php'],
     ['Labyrinth-Serverprüfung', 'scripts/maze-test.php'],
     ['Shop & Premium-Gates', 'scripts/store-test.php'],
+    ['Trophäen-Vitrine',    'scripts/trophy-showcase-test.php'],
     ['Wörtle-Wörter (Admin)', 'scripts/wordle-admin-test.php'],
     ['Wörtle (Browser)',    'scripts/wordle-browser-test.php'],
     ['Spielzeit',           'scripts/playtime-test.php'],

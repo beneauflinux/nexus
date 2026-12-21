@@ -441,6 +441,158 @@ function current_game_key(): ?string
     return $folderMap[$folder] ?? $folder;
 }
 
+// ------------------------------------------------------- Trophäen-Vitrine
+
+/** Höchstzahl der Erfolge in der Trophäen-Vitrine. */
+const TROPHY_SHOWCASE_LIMIT = 3;
+
+/** Ist die Tabelle für die Trophäen-Vitrine vorhanden? */
+function trophy_showcase_ready(): bool
+{
+    return db_table_exists('user_trophy_showcase');
+}
+
+/**
+ * Gewählte Erfolgs-IDs in Vitrinen-Reihenfolge.
+ * Nicht mehr freigeschaltete Einträge fehlen.
+ *
+ * @return list<int>
+ */
+function trophy_showcase_ids(int $userId): array
+{
+    if ($userId <= 0 || !trophy_showcase_ready()) return [];
+    $ids = dbq(
+        'SELECT t.achievement_id
+           FROM user_trophy_showcase t
+           JOIN user_achievements ua ON ua.user_id = t.user_id AND ua.achievement_id = t.achievement_id
+          WHERE t.user_id = ?
+          ORDER BY t.position, t.achievement_id
+          LIMIT ' . TROPHY_SHOWCASE_LIMIT,
+        [$userId]
+    )->fetchAll(PDO::FETCH_COLUMN);
+    return array_values(array_map('intval', $ids));
+}
+
+/**
+ * Bis zu drei gewählte Erfolge für die Anzeige im Profilkopf.
+ *
+ * @param list<array<string,mixed>>|null $games Spieleliste (game_key, name); null lädt sie aus der Datenbank.
+ * @return list<array<string,mixed>>
+ */
+function trophy_showcase_items(int $userId, ?array $games = null): array
+{
+    if ($userId <= 0 || !trophy_showcase_ready()) return [];
+    $items = dbq(
+        'SELECT a.id, a.ach_key, a.name, a.description, a.icon, a.condition_type,
+                ua.unlocked_at, t.position
+           FROM user_trophy_showcase t
+           JOIN user_achievements ua ON ua.user_id = t.user_id AND ua.achievement_id = t.achievement_id
+           JOIN achievements a ON a.id = t.achievement_id
+          WHERE t.user_id = ?
+          ORDER BY t.position, t.achievement_id
+          LIMIT ' . TROPHY_SHOWCASE_LIMIT,
+        [$userId]
+    )->fetchAll();
+    if (!$items) return [];
+
+    if ($games === null) {
+        $games = dbq('SELECT game_key, name FROM games')->fetchAll();
+    }
+    $gameNames = [];
+    foreach ($games as $game) {
+        $gameNames[(string)$game['game_key']] = (string)$game['name'];
+    }
+    foreach ($items as &$item) {
+        $gameKey = achievement_game_key((string)$item['condition_type']);
+        $item['id'] = (int)$item['id'];
+        $item['position'] = (int)$item['position'];
+        $item['game_name'] = $gameKey !== null && isset($gameNames[$gameKey])
+            ? $gameNames[$gameKey]
+            : 'Allgemein';
+    }
+    unset($item);
+    return $items;
+}
+
+/**
+ * Trophäen-Vitrine speichern (höchstens drei freigeschaltete Erfolge).
+ * Leere Werte entfernen den Platz; die Reihenfolge der übrigen bleibt erhalten.
+ *
+ * @param array<int|string,mixed> $rawIds
+ * @return array{ok:bool,message?:string,error?:string}
+ */
+function trophy_showcase_save(int $userId, array $rawIds): array
+{
+    if ($userId <= 0) {
+        return ['ok' => false, 'error' => 'Dafür musst du angemeldet sein.'];
+    }
+    if (!trophy_showcase_ready()) {
+        return ['ok' => false, 'error' => 'Die Trophäen-Vitrine ist noch nicht eingerichtet. Bitte den Administrator informieren.'];
+    }
+
+    $ids = [];
+    foreach ($rawIds as $raw) {
+        if ($raw === null || $raw === '') continue;
+        if (is_int($raw)) {
+            $id = $raw;
+        } elseif (is_string($raw) && preg_match('/^\d+$/', trim($raw)) === 1) {
+            $id = (int)trim($raw);
+        } else {
+            return ['ok' => false, 'error' => 'Ungültige Auswahl in der Trophäen-Vitrine.'];
+        }
+        if ($id === 0) continue;
+        if ($id < 0) {
+            return ['ok' => false, 'error' => 'Ungültige Auswahl in der Trophäen-Vitrine.'];
+        }
+        if (in_array($id, $ids, true)) {
+            return ['ok' => false, 'error' => 'Jeder Erfolg kann nur einmal in der Trophäen-Vitrine stehen.'];
+        }
+        $ids[] = $id;
+    }
+
+    if (count($ids) > TROPHY_SHOWCASE_LIMIT) {
+        return ['ok' => false, 'error' => 'Wähle höchstens drei Erfolge für die Trophäen-Vitrine.'];
+    }
+
+    if ($ids !== []) {
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $owned = dbq(
+            'SELECT achievement_id FROM user_achievements WHERE user_id = ? AND achievement_id IN (' . $placeholders . ')',
+            array_merge([$userId], $ids)
+        )->fetchAll(PDO::FETCH_COLUMN);
+        $ownedMap = array_fill_keys(array_map('intval', $owned), true);
+        foreach ($ids as $id) {
+            if (!isset($ownedMap[$id])) {
+                return ['ok' => false, 'error' => 'Wähle nur Erfolge, die du freigeschaltet hast.'];
+            }
+        }
+    }
+
+    $pdo = db();
+    try {
+        $pdo->beginTransaction();
+        $pdo->prepare('DELETE FROM user_trophy_showcase WHERE user_id = ?')->execute([$userId]);
+        if ($ids !== []) {
+            $insert = $pdo->prepare(
+                'INSERT INTO user_trophy_showcase (user_id, achievement_id, position) VALUES (?, ?, ?)'
+            );
+            foreach ($ids as $index => $id) {
+                $insert->execute([$userId, $id, $index + 1]);
+            }
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('[GamingPlatform] Trophäen-Vitrine speichern: ' . $e->getMessage());
+        return ['ok' => false, 'error' => 'Die Trophäen-Vitrine konnte nicht gespeichert werden. Bitte später erneut versuchen.'];
+    }
+
+    return [
+        'ok' => true,
+        'message' => $ids === [] ? 'Trophäen-Vitrine geleert.' : 'Trophäen-Vitrine gespeichert.',
+    ];
+}
+
 /**
  * Einklappbare Erfolgsübersicht (Spielseiten).
  * Ohne game_key wird die aktuell geöffnete Spielseite verwendet.

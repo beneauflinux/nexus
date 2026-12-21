@@ -2455,6 +2455,79 @@ select.input { cursor: pointer; }
 .profile-pin:hover { border-color: var(--border-strong); color: var(--text); }
 .profile-pin-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
 
+/* Trophäen-Vitrine im Profilkopf */
+.profile-trophies {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin-top: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--pt-line);
+}
+.profile-trophies-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 9px;
+  color: var(--amber);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.trophy-vitrine {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.trophy-tile { min-width: 0; }
+.trophy-tile-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 12px 14px;
+  border: 1px solid rgba(240, 180, 91, 0.34);
+  border-radius: var(--radius-sm);
+  background: rgba(240, 180, 91, 0.08);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.trophy-tile-link:hover,
+.trophy-tile-link:focus-visible {
+  border-color: rgba(240, 180, 91, 0.7);
+  background: rgba(240, 180, 91, 0.14);
+}
+.trophy-emblem {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border: 1px solid rgba(240, 180, 91, 0.32);
+  border-radius: 50%;
+  background: rgba(10, 12, 16, 0.42);
+  font-size: 1.9rem;
+  line-height: 1;
+}
+.trophy-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.trophy-name {
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.trophy-game { color: var(--text-dim); font-size: 0.7rem; line-height: 1.25; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .trophy-vitrine { grid-template-columns: 1fr; }
+  .trophy-tile-link { padding: 10px 12px; }
+  .trophy-emblem { width: 46px; height: 46px; font-size: 1.65rem; }
+}
+
 .chess-elo-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--border); }
 .chess-elo-item { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; background: var(--bg-soft); }
 .chess-elo-item span { color: var(--muted); font-size: 0.68rem; }
@@ -2577,6 +2650,14 @@ select.input { cursor: pointer; }
 .pe-avatar { min-width: 84px; }
 .pe-showcase-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pe-showcase-form select { max-width: 280px; }
+.pe-trophy-hint { margin: -2px 0 10px; font-size: 0.8rem; }
+.pe-trophy-form { display: grid; justify-items: start; gap: 10px; }
+.pe-trophy-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }
+.pe-trophy-field { display: grid; gap: 4px; min-width: 0; color: var(--text-dim); font-size: 0.72rem; font-weight: 600; }
+.pe-trophy-field select { width: 100%; min-width: 0; }
+@media (max-width: 640px) {
+  .pe-trophy-grid { grid-template-columns: 1fr; }
+}
 
 /* 1v1-Spielwahl (Profil & Freundesliste) */
 .challenge-picker-box {

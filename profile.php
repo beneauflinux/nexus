@@ -126,6 +126,10 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $result = store_set_showcase_game((int)$me['id'], (int)($_POST['game_id'] ?? 0));
         if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Lieblingsspiel gespeichert.');
         else $error = (string)($result['error'] ?? 'Lieblingsspiel konnte nicht gespeichert werden.');
+    } elseif ($action === 'trophy_showcase') {
+        $result = trophy_showcase_save((int)$me['id'], (array)($_POST['trophies'] ?? []));
+        if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Trophäen-Vitrine gespeichert.');
+        else $error = (string)($result['error'] ?? 'Trophäen-Vitrine konnte nicht gespeichert werden.');
     } elseif ($action === 'cosmetic_equip') {
         $result = store_equip_cosmetic($me, (string)($_POST['item'] ?? ''));
         if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Ausgerüstet.');
@@ -257,6 +261,10 @@ if ($showcaseEquipped) {
     if ($isOwn) $showcaseGameId = store_showcase_game_id((int)$profile['id']);
 }
 
+// Trophäen-Vitrine: bis zu drei gewählte Erfolge für den Profilkopf.
+$trophyShowcase = trophy_showcase_items((int)$profile['id'], $games);
+$trophyShowcaseIds = array_map('intval', array_column($trophyShowcase, 'id'));
+
 $hintAssistKeys = store_hint_assisted_game_keys();
 $bests = [];
 foreach ($games as $g) {
@@ -381,8 +389,8 @@ $profileClasses = trim('profile-view ' . ($themeClass !== '' ? 'has-theme ' . $t
 
 // Editor-Meldungen erscheinen im offenen Editor, sonst oben auf der Seite.
 $alerts = '';
-if ($notice) $alerts .= '<div class="alert alert-success">' . icon('check', 15) . ' ' . e($notice) . '</div>';
-if ($error) $alerts .= '<div class="alert alert-error">' . icon('alert', 15) . ' ' . e($error) . '</div>';
+if ($notice) $alerts .= '<div class="alert alert-success" role="status">' . icon('check', 15) . ' ' . e($notice) . '</div>';
+if ($error) $alerts .= '<div class="alert alert-error" role="alert">' . icon('alert', 15) . ' ' . e($error) . '</div>';
 
 page_header([
     'title' => e($profile['username']) . ' – Profil | ' . APP_NAME,
@@ -461,6 +469,33 @@ page_header([
                         <button class="btn btn-primary" id="btn-add-friend" data-uid="<?= (int)$profile['id'] ?>">+ Freund hinzufügen</button>
                     <?php endif; ?>
                 </div>
+                <?php endif; ?>
+                <?php if ($trophyShowcase): ?>
+                <section class="profile-trophies" aria-label="Trophäen-Vitrine">
+                    <span class="profile-trophies-kicker"><?= icon('trophy', 12) ?> Trophäen-Vitrine</span>
+                    <ol class="trophy-vitrine">
+                        <?php foreach ($trophyShowcase as $trophy):
+                            $trophyIcon = trim((string)($trophy['icon'] ?? ''));
+                            $trophyUnlockedTs = strtotime((string)$trophy['unlocked_at']);
+                            $trophyDate = $trophyUnlockedTs ? date('d.m.Y', $trophyUnlockedTs) : '';
+                            $trophyMeta = (string)$trophy['description']
+                                . ($trophyDate !== '' ? ' · Freigeschaltet am ' . $trophyDate : '');
+                            $trophyLine = (string)$trophy['game_name']
+                                . ($trophyDate !== '' ? ' · ' . $trophyDate : '');
+                        ?>
+                        <li class="trophy-tile">
+                            <a class="trophy-tile-link" href="#achievements" title="<?= e($trophyMeta) ?>">
+                                <span class="trophy-emblem" aria-hidden="true"><?= $trophyIcon !== '' ? e($trophyIcon) : icon('trophy', 28) ?></span>
+                                <span class="trophy-text">
+                                    <strong class="trophy-name"><?= e((string)$trophy['name']) ?></strong>
+                                    <span class="trophy-game"><?= e($trophyLine) ?></span>
+                                    <span class="sr-only"><?= e((string)$trophy['description']) ?></span>
+                                </span>
+                            </a>
+                        </li>
+                        <?php endforeach; ?>
+                    </ol>
+                </section>
                 <?php endif; ?>
             </div>
         </div>
@@ -1098,13 +1133,27 @@ page_header([
             }
             $ownsShowcase = isset($ownedKeys['showcase_pin']);
             $hasOwnedExtras = $ownsShowcase || $showcaseEquipped || $ownedBySlot !== [];
+            $trophyOptions = [];
+            foreach ($achOverview['groups'] as $trophyGroup) {
+                $trophyGroupItems = [];
+                foreach ($trophyGroup['items'] as $trophyItem) {
+                    if (!empty($trophyItem['unlocked'])) $trophyGroupItems[] = $trophyItem;
+                }
+                if ($trophyGroupItems) {
+                    $trophyOptions[] = ['name' => (string)$trophyGroup['name'], 'items' => $trophyGroupItems];
+                }
+            }
+            $trophySlots = [];
+            for ($trophyIndex = 0; $trophyIndex < TROPHY_SHOWCASE_LIMIT; $trophyIndex++) {
+                $trophySlots[] = $trophyShowcaseIds[$trophyIndex] ?? 0;
+            }
         ?>
         <div class="modal-backdrop profile-edit-backdrop<?= $editOpen ? ' open' : '' ?>" id="profile-edit" role="dialog" aria-modal="true" aria-labelledby="profile-edit-title"<?= $editOpen ? '' : ' aria-hidden="true" inert' ?>>
           <div class="modal-box profile-edit-box">
             <div class="profile-edit-head">
               <div>
                 <h3 id="profile-edit-title">Profil bearbeiten</h3>
-                <p class="text-muted" style="margin:4px 0 0; font-size:.88rem;">Wähle aus, was du aus deinen freigeschalteten Kosmetik-Artikeln tragen möchtest.</p>
+                <p class="text-muted" style="margin:4px 0 0; font-size:.88rem;">Wähle Kosmetik für dein Profil und bis zu drei Erfolge für deine Trophäen-Vitrine.</p>
               </div>
               <a class="btn btn-ghost btn-sm" href="<?= url('profile.php') ?>" data-profile-edit-close aria-label="Schließen"><?= icon('close', 15) ?></a>
             </div>
@@ -1212,6 +1261,39 @@ page_header([
             </section>
             <?php endif; ?>
 
+            <section class="pe-section" id="trophy-vitrine">
+              <h4><?= icon('trophy', 14) ?> Trophäen-Vitrine</h4>
+              <?php if (!trophy_showcase_ready()): ?>
+              <p class="text-muted pe-trophy-hint">Die Trophäen-Vitrine ist noch nicht eingerichtet. Bitte den Administrator informieren.</p>
+              <?php elseif ((int)$achOverview['unlocked'] > 0): ?>
+              <p class="text-muted pe-trophy-hint">Du hast <?= (int)$achOverview['unlocked'] ?> von <?= (int)$achOverview['total'] ?> Erfolgen freigeschaltet. Wähle bis zu drei für deinen Profilkopf – Platz 1 steht links.</p>
+              <form method="post" action="<?= url('profile.php') ?>" class="pe-trophy-form">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="trophy_showcase">
+                <div class="pe-trophy-grid">
+                  <?php foreach ($trophySlots as $trophySlotIndex => $trophySelectedId): ?>
+                  <label class="pe-trophy-field">
+                    <span>Platz <?= $trophySlotIndex + 1 ?></span>
+                    <select class="input" name="trophies[]" aria-label="Erfolg für Platz <?= $trophySlotIndex + 1 ?>">
+                      <option value="0" <?= $trophySelectedId === 0 ? 'selected' : '' ?>>Kein Erfolg</option>
+                      <?php foreach ($trophyOptions as $trophyOptionGroup): ?>
+                      <optgroup label="<?= e($trophyOptionGroup['name']) ?>">
+                        <?php foreach ($trophyOptionGroup['items'] as $trophyOption): ?>
+                        <option value="<?= (int)$trophyOption['id'] ?>" <?= $trophySelectedId === (int)$trophyOption['id'] ? 'selected' : '' ?>><?= e((string)$trophyOption['name']) ?></option>
+                        <?php endforeach; ?>
+                      </optgroup>
+                      <?php endforeach; ?>
+                    </select>
+                  </label>
+                  <?php endforeach; ?>
+                </div>
+                <button type="submit" class="btn btn-secondary btn-sm">Vitrine speichern</button>
+              </form>
+              <?php else: ?>
+              <p class="text-muted pe-trophy-hint">Schließe zuerst ein Spiel ab, um Erfolge zu erhalten. Danach kannst du hier bis zu drei für deine Vitrine auswählen. <a href="<?= url('games.php') ?>">Zu den Spielen</a></p>
+              <?php endif; ?>
+            </section>
+
             <?php if (!$hasOwnedExtras): ?>
             <p class="text-muted" style="font-size:.85rem; margin:16px 0 0;">
               Noch keine freigeschalteten Extras – Rahmen, Themes, Titel und Namenseffekte findest du im
@@ -1283,15 +1365,19 @@ document.getElementById('btn-add-friend')?.addEventListener('click', async funct
         document.body.style.overflow = 'hidden';
         // Nach einem Ausrüsten leitet das Formular neu auf ?edit=1 um: Die
         // Scrollposition des Dialogs wird deshalb kurz zwischengespeichert.
+        // Bei einer Meldung steht der Hinweis oben im Dialog; dann nicht ans
+        // Formular zurückspringen, sonst bleibt die Meldung unsichtbar.
+        const alertBox = overlay.querySelector('.alert');
         let hashTarget = null;
-        if (location.hash.length > 1) {
+        if (!alertBox && location.hash.length > 1) {
             const candidate = document.getElementById(location.hash.slice(1));
             if (candidate && overlay.contains(candidate)) hashTarget = candidate;
         }
         try {
             const saved = sessionStorage.getItem(scrollKey);
             sessionStorage.removeItem(scrollKey);
-            if (saved !== null && !hashTarget && box) box.scrollTop = parseInt(saved, 10) || 0;
+            if (alertBox && box) box.scrollTop = 0;
+            else if (saved !== null && !hashTarget && box) box.scrollTop = parseInt(saved, 10) || 0;
         } catch (e) {}
         if (hashTarget && box) {
             // Deep-Link (z. B. von games.php) direkt zum Lieblingsspiel führen.
