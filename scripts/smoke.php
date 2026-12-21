@@ -245,7 +245,6 @@ function smoke_wordle_round(SmokeClient $client, bool $daily = false): array
     $token = (string)($start['token'] ?? '');
     if ($token === '') return ['ok' => false, 'error' => $start['error'] ?? 'kein Token'];
 
-    $startedAt = microtime(true);
     $answer = smoke_wordle_answer($token);
     $guess = $client->api('POST', '/api/wordle-guess.php', ['token' => $token, 'guess' => $answer]);
     if (($guess['ok'] ?? false) !== true) return ['ok' => false, 'error' => $guess['error'] ?? 'Vermutung abgelehnt'];
@@ -253,7 +252,8 @@ function smoke_wordle_round(SmokeClient $client, bool $daily = false): array
     // Genau der Aufruf, mit dem die Wörtle-Seite einen offenen Versuch lädt.
     $stateRes = $client->api('POST', '/api/wordle-guess.php', ['token' => $token]);
 
-    wait_round($startedAt);
+    // Direkt einreichen: Wörtle hat keine Mindestdauer, ein Sieg im ersten
+    // Versuch nach wenigen Sekunden muss gewertet werden.
     $result = $client->api('POST', '/api/submit-score.php', ['token' => $token, 'result' => []]);
     $result['wordle_state'] = $stateRes;
     return $result;
@@ -4166,6 +4166,9 @@ try {
     check('Runde eingereicht', ($round['ok'] ?? false) === true, (string)($round['error'] ?? ''));
     check('Punkte vergeben', (int)($round['points'] ?? 0) === 120, 'points=' . ($round['points'] ?? 'fehlt'));
     check('XP vergeben', (int)($round['xp'] ?? 0) === 60, 'xp=' . ($round['xp'] ?? 'fehlt'));
+    $wordleAchKeys = array_column(is_array($round['achievements'] ?? null) ? $round['achievements'] : [], 'key');
+    check('Erfolg „Direkttreffer“ für den ersten Versuch freigeschaltet',
+        in_array('wordle_one', $wordleAchKeys, true), json_encode($wordleAchKeys));
     check('Normale Runde meldet kein Tageslimit',
         ($round['daily_cap']['reached'] ?? null) === false,
         'daily_cap=' . json_encode($round['daily_cap'] ?? null));

@@ -83,7 +83,7 @@ page_header([
         <li><span><strong>Grün</strong>: Buchstabe an der richtigen Stelle.</span></li>
         <li><span><strong>Gelb</strong>: Buchstabe kommt im Wort vor, aber woanders.</span></li>
         <li><span><strong>Grau</strong>: Buchstabe kommt nicht vor.</span></li>
-        <li><span>Mehr Versuche übrig heißt mehr Punkte: gelöst in 1 bis 6 Versuchen zählt 60 bis 20 Punkte.</span></li>
+        <li><span>Mehr Versuche übrig heißt mehr Punkte: gelöst in 1 bis 6 Versuchen zählt 120 bis 40 Punkte.</span></li>
         <li><span>Beim Tagesrätsel spielen alle dasselbe Wort – ein Versuch pro Tag, Rangliste nach wenigsten Versuchen.</span></li>
       </ul>
       <p class="wd-tip"><?= icon("info", 13) ?> Die Lösung liegt nur auf dem Server; jede Vermutung wird dort gegen das Wort geprüft.</p>

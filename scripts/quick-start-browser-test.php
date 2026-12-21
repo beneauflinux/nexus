@@ -896,9 +896,6 @@ try {
     $wordleGuesses = ['abend', 'adler', 'akten', 'album', 'alter', 'ampel'];
     $wordleRowsOk = true;
     foreach ($wordleGuesses as $index => $guess) {
-        // Wörtle wertet erst ab drei Sekunden Rundenzeit; sonst schlägt die
-        // Wertung fehl und der Schnellstart wird nicht ausgelöst.
-        if ($index === count($wordleGuesses) - 1) sleep(4);
         $wordleRowsOk = qsb_wordle_submit_guess($cdp, $guess, $index + 1);
         if (!$wordleRowsOk) break;
     }
@@ -1043,7 +1040,6 @@ try {
 
     $wordleOffRowsOk = true;
     foreach ($wordleGuesses as $index => $guess) {
-        if ($index === count($wordleGuesses) - 1) sleep(4);
         $wordleOffRowsOk = qsb_wordle_submit_guess($cdp, $guess, $index + 1);
         if (!$wordleOffRowsOk) break;
     }
@@ -1110,12 +1106,15 @@ try {
         $wordleUnscoredReady,
         json_encode(['geklickt' => $wordleUnscoredPrimary, 'zustand' => qsb_wordle_state($cdp)], JSON_UNESCAPED_UNICODE));
     if ($wordleUnscoredReady) {
-        $cdp->evaluate('window.Platform.submitResult = async function () { return null; };');
+        $cdp->evaluate(
+            'window.__qsbSubmitResult = window.Platform.submitResult;'
+            . ' window.Platform.submitResult = async function () {'
+            . '   window.Platform.lastSubmitError = "Netzwerkfehler – bist du online?"; return null; };'
+        );
         $wordleUnscoredSet = qsb_wordle_set_answer($userId, 'zebra');
         $wordleUnscoredRows = $wordleUnscoredSet;
         if ($wordleUnscoredSet) {
             foreach ($wordleGuesses as $index => $guess) {
-                if ($index === count($wordleGuesses) - 1) sleep(4);
                 $wordleUnscoredRows = qsb_wordle_submit_guess($cdp, $guess, $index + 1);
                 if (!$wordleUnscoredRows) break;
             }
@@ -1139,6 +1138,59 @@ try {
             && str_contains((string)($wordleUnscoredItems[1] ?? ''), 'BIRNE')
             && str_contains((string)($wordleUnscoredItems[2] ?? ''), 'APFEL'),
             json_encode($wordleUnscoredState, JSON_UNESCAPED_UNICODE));
+
+        $wordleUnscoredHubState = $cdp->evaluate(
+            '(function () {'
+            . ' var hub = document.querySelector(".result-hub-backdrop");'
+            . ' if (!hub) return {};'
+            . ' var note = hub.querySelector(".result-hub-note");'
+            . ' var buttons = Array.prototype.slice.call(hub.querySelectorAll(".result-hub-actions .btn"));'
+            . ' return {'
+            . '   note: note && !note.hidden ? note.textContent.trim() : "",'
+            . '   buttons: buttons.map(function (b) { return b.textContent.trim(); }),'
+            . '   primary: buttons.filter(function (b) { return b.classList.contains("btn-primary"); })'
+            . '     .map(function (b) { return b.textContent.trim(); })'
+            . ' };'
+            . '})()'
+        );
+        qsb_check('Wörtle: fehlgeschlagene Wertung nennt den Grund und bietet erneutes Senden',
+            str_contains((string)($wordleUnscoredHubState['note'] ?? ''), 'Die Wertung konnte nicht gespeichert werden.')
+            && str_contains((string)($wordleUnscoredHubState['note'] ?? ''), 'Netzwerkfehler')
+            && ($wordleUnscoredHubState['primary'] ?? []) === ['Wertung erneut senden']
+            && in_array('Neue Runde', is_array($wordleUnscoredHubState['buttons'] ?? null) ? $wordleUnscoredHubState['buttons'] : [], true),
+            json_encode($wordleUnscoredHubState, JSON_UNESCAPED_UNICODE));
+
+        // Wertung wiederherstellen und über den Knopf im Hub erfolgreich nachholen.
+        $wordleUnscoredSession = qsb_active_session($userId, 'wordle');
+        $wordleRetryClicked = $cdp->evaluate(
+            '(function () { Platform.submitResult = window.__qsbSubmitResult;'
+            . ' var b = document.querySelector(".result-hub-backdrop .result-hub-actions .btn-primary");'
+            . ' if (!b) return false; b.click(); return true; })()'
+        );
+        $wordleRetryDone = $wordleRetryClicked && $wordleUnscoredSession > 0 && qsb_wait_db(
+            fn() => qsb_session_status($wordleUnscoredSession) === 'finished',
+            10
+        );
+        $wordleRetryHub = $wordleRetryDone && chrome_test_wait(
+            $cdp,
+            '(function () {'
+            . ' var hub = document.querySelector(".result-hub-backdrop");'
+            . ' var reward = hub ? hub.querySelector(".result-hub-reward") : null;'
+            . ' return !!hub && !!reward && !reward.hidden && reward.textContent.indexOf("+10 Punkte") !== -1;'
+            . '})()',
+            6,
+            'Wörtle Wertung nachgeholt'
+        );
+        $wordleRetryState = qsb_wordle_state($cdp);
+        qsb_check('Wörtle: erneutes Senden rechnet die Runde ab und zeigt die Belohnung',
+            $wordleRetryDone && $wordleRetryHub
+            && (string)($wordleRetryState['hubTitle'] ?? '') === 'Leider nicht gelöst'
+            && str_contains((string)($wordleRetryState['hubSub'] ?? ''), 'Lösung: zebra'),
+            json_encode([
+                'session' => $wordleUnscoredSession,
+                'geklickt' => $wordleRetryClicked,
+                'zustand' => $wordleRetryState,
+            ], JSON_UNESCAPED_UNICODE));
     }
 
     // Bei einem Ladefehler muss der Verlauf einen Fehler nennen statt eine

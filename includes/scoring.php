@@ -275,10 +275,14 @@ function evaluate_and_award(string $token, array $result): array
         $session['score_direction'] = (string)$game['score_direction'];
 
         if ($session['status'] !== 'active') {
-            // Gleiswerk ist idempotent: Eine verlorene Antwort nach dem
-            // Abschluss darf den Endstand nicht unerreichbar machen.
+            // Gleiswerk und Wörtle sind idempotent: Eine verlorene Antwort nach
+            // dem Abschluss darf den Endstand nicht unerreichbar machen.
             if ((string)$session['game_key'] === 'connect-tracks') {
                 $replay = connect_tracks_replay_award($session, $user);
+                $pdo->rollBack();
+                if ($replay !== null) return $replay;
+            } elseif ((string)$session['game_key'] === 'wordle') {
+                $replay = wordle_replay_award($session);
                 $pdo->rollBack();
                 if ($replay !== null) return $replay;
             } else {
@@ -410,10 +414,33 @@ function evaluate_and_award(string $token, array $result): array
         // Finale Werte (inkl. Achievement-Boni) für die Antwort laden
         $final = db_row('SELECT total_points, total_xp, level FROM user_stats WHERE user_id = ?', [$user['id']]);
 
-        // Den tatsächlich abgerechneten Gleiswerk-Endstand erst jetzt ablegen:
+        // Den tatsächlich abgerechneten Endstand erst jetzt ablegen:
         // Achievements und Level-Up gehören ebenfalls zur angezeigten Belohnung
         // und müssen bei einer Wiederholung ohne neue Gutschrift identisch sein.
-        if ((string)$session['game_key'] === 'connect-tracks') {
+        if ((string)$session['game_key'] === 'wordle') {
+            $wordleState = json_decode((string)($session['state_json'] ?? ''), true);
+            if (is_array($wordleState)) {
+                $wordleState['settled_award'] = [
+                    'won'           => (bool)($eval['won'] ?? false),
+                    'assisted'      => (int)($eval['assisted'] ?? 0),
+                    'score_value'   => (int)($eval['score_value'] ?? 0),
+                    'points'        => (int)$eval['points'],
+                    'xp'            => (int)$eval['xp'],
+                    'run_points'    => $earnedPoints,
+                    'run_xp'        => $earnedXp,
+                    'level'         => (int)$final['level'],
+                    'old_level'     => (int)$oldLevel,
+                    'level_up'      => (int)$final['level'] > (int)$oldLevel,
+                    'personal_best' => (bool)$recordBroken,
+                    'achievements'  => array_values($newAchievements),
+                    'daily_result'  => $dailyResult,
+                    'daily_cap'     => $eval['daily_cap'] ?? null,
+                    'reason'        => (string)$eval['reason'],
+                ];
+                $pdo->prepare('UPDATE game_sessions SET state_json = ? WHERE id = ?')
+                    ->execute([json_encode($wordleState, JSON_UNESCAPED_UNICODE), (int)$session['id']]);
+            }
+        } elseif ((string)$session['game_key'] === 'connect-tracks') {
             $settledState = connect_tracks_state($session['state_json'] ?? null);
             if ($settledState !== null) {
                 $settledState['settled_award'] = [
@@ -2804,6 +2831,42 @@ function score_pong(array $session, array $result, int $serverDuration): array
 }
 
 /**
+ * Bereits abgerechnete Wörtle-Runde erneut beantworten.
+ *
+ * Geht nur die Antwort auf den ersten Abschluss verloren, bekommt der Client
+ * beim erneuten Senden den gespeicherten Endstand, ohne eine zweite Gutschrift
+ * oder weitere Erfolge. Ohne gespeicherten Endstand bleibt es beim 409.
+ */
+function wordle_replay_award(array $session): ?array
+{
+    $state = json_decode((string)($session['state_json'] ?? ''), true);
+    if (!is_array($state) || !is_array($state['settled_award'] ?? null)) return null;
+    $settled = $state['settled_award'];
+    $achievements = is_array($settled['achievements'] ?? null)
+        ? array_values(array_filter($settled['achievements'], 'is_array'))
+        : [];
+    return [
+        'ok'             => true,
+        'duplicate'      => true,
+        'won'            => (bool)($settled['won'] ?? false),
+        'assisted'       => (int)($settled['assisted'] ?? 0),
+        'score_value'    => (int)($settled['score_value'] ?? 0),
+        'points'         => (int)($settled['points'] ?? 0),
+        'xp'             => (int)($settled['xp'] ?? 0),
+        'run_points'     => (int)($settled['run_points'] ?? 0),
+        'run_xp'         => (int)($settled['run_xp'] ?? 0),
+        'level'          => (int)($settled['level'] ?? 1),
+        'old_level'      => (int)($settled['old_level'] ?? 1),
+        'level_up'       => (bool)($settled['level_up'] ?? false),
+        'personal_best'  => (bool)($settled['personal_best'] ?? false),
+        'achievements'   => $achievements,
+        'daily_result'   => $settled['daily_result'] ?? null,
+        'daily_cap'      => is_array($settled['daily_cap'] ?? null) ? $settled['daily_cap'] : null,
+        'reason'         => (string)($settled['reason'] ?? ''),
+    ];
+}
+
+/**
  * Wörtle: Worträtsel mit sechs Versuchen.
  *
  * Die Versuche stehen ausschließlich im serverseitigen Zustand
@@ -2829,7 +2892,10 @@ function score_wordle(array $session, array $result, int $serverDuration): array
     if (!$guesses) {
         json_error('Ohne Versuch lässt sich die Runde nicht werten.', 409);
     }
-    if ($serverDuration < 3) json_error('Ergebnis zu schnell eingereicht.');
+    // Keine Mindestdauer: Lösung und Versuche führt der Server, jede Vermutung
+    // wird dort geprüft. Ein Treffer im ersten Versuch nach wenigen Sekunden
+    // (etwa „apfel“ direkt nach dem Schnellstart) ist ein gültiger Glückstreffer
+    // und darf nicht an einer Anti-Cheat-Grenze scheitern.
 
     if (!empty($state['daily'])) {
         $challenge = daily_challenge('wordle');

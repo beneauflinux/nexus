@@ -344,7 +344,6 @@ try {
     wa_check('Getrennte Umlaute und Großschreibung werden normalisiert',
         wordle_clean_word("MU\u{0308}SLI") === 'müsli');
 
-    sleep(4);
     $submit = $clientUser->api('POST', '/api/submit-score.php', ['token' => $token, 'result' => []]);
     $detail = json_decode((string)db_val(
         'SELECT detail FROM game_scores WHERE user_id = ? ORDER BY id DESC LIMIT 1',

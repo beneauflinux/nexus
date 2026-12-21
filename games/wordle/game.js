@@ -353,7 +353,7 @@
     updateControls();
 
     if (S.status === 'won') {
-      setMessage('Gelöst in ' + S.rows.length + ' Versuchen.');
+      setMessage('Gelöst in ' + S.rows.length + (S.rows.length === 1 ? ' Versuch.' : ' Versuchen.'));
     } else if (S.status === 'lost') {
       setMessage('Leider nicht gelöst.');
     } else {
@@ -362,28 +362,73 @@
     }
   }
 
+  /**
+   * Wertung einreichen. Scheitert sie, bleibt das Token erhalten, damit
+   * derselbe Versuch erneut gesendet werden kann.
+   */
+  async function sendScore() {
+    if (!S.token) return { awarded: null, tokenKept: false };
+    let awarded = null;
+    try { awarded = await P.submitResult(S.token, {}); } catch (e) { awarded = null; }
+    if (awarded) S.token = null;
+    return { awarded: awarded, tokenKept: !awarded && !!S.token };
+  }
+
   async function finishRun(res) {
     setKeysEnabled(false);
-    const awarded = S.token ? await P.submitResult(S.token, {}) : null;
-    S.token = null;
-    showResult(res, awarded);
+    const outcome = await sendScore();
+    showResult({ status: res.status, answer: res.answer }, outcome);
     loadHistory();
   }
 
-  function showResult(res, awarded) {
+  async function retrySubmit() {
+    if (S.busy || !S.token) return;
+    S.busy = true;
+    const outcome = await sendScore();
+    S.busy = false;
+    showResult({ status: S.status, answer: S.answer }, outcome);
+    loadHistory();
+  }
+
+  /** Fehler, bei denen ein erneuter Wertungsversuch nicht helfen kann. */
+  function isFinalSubmitError(message) {
+    return /abgelaufen|bereits abgerechnet|nicht serverseitig gestartet|Sitzung nicht gefunden|lässt sich die Runde nicht werten|gehört nicht zur Tages-Challenge/i.test(message);
+  }
+
+  function showResult(res, outcome) {
+    const awarded = outcome ? outcome.awarded : null;
     const solved = res.status === 'won';
     const attempts = S.rows.length;
     const answer = res.answer ? String(res.answer) : '';
     const subtitle = answer
       ? 'Lösung: ' + answer
       : (solved ? 'Rätsel gelöst.' : 'Leider nicht gelöst.');
+    const submitFailed = !!(outcome && outcome.tokenKept);
+    const submitError = submitFailed ? String(P.lastSubmitError || '').trim() : '';
+    const alreadySettled = submitFailed && /bereits abgerechnet/i.test(submitError);
+    const canRetry = submitFailed && !isFinalSubmitError(submitError);
+    let note = '';
+    if (alreadySettled) {
+      note = 'Diese Runde wurde bereits gewertet.';
+    } else if (submitFailed) {
+      note = 'Die Wertung konnte nicht gespeichert werden.' + (submitError ? ' ' + submitError : '');
+    }
 
-    // Enter startet über die Hauptaktion direkt die nächste Runde.
-    const actions = [{
+    // Enter startet über die Hauptaktion direkt die nächste Runde. Scheiterte
+    // die Wertung, wird zuerst das erneute Senden angeboten.
+    const actions = [];
+    if (canRetry) {
+      actions.push({
+        label: 'Wertung erneut senden',
+        variant: 'primary',
+        onClick: retrySubmit,
+      });
+    }
+    actions.push({
       label: S.daily ? 'Frei spielen' : 'Neue Runde',
-      variant: 'primary',
+      variant: canRetry ? 'ghost' : 'primary',
       onClick: function () { startRun(false); },
-    }];
+    });
 
     Result.show({
       gameKey: 'wordle',
@@ -402,7 +447,7 @@
         { label: 'Modus', value: S.daily ? 'Tagesrätsel' : 'Frei' },
       ],
       rewardHtml: Result.rewardHtml(awarded),
-      note: (!P.isGuest && !awarded) ? 'Die Wertung konnte nicht gespeichert werden.' : '',
+      note: note,
       quickStart: !S.daily && (P.isGuest || !!awarded),
       quickStartDelay: 350,
       quickStartReducedDelay: 90,

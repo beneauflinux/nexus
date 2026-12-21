@@ -426,7 +426,7 @@ Unter **Admin → 🎮 Spiele** wählst du ein Spiel aus. Bisher hat nur Wörtle
 - **Umlaute im Spiel:** Die Bildschirmtastatur folgt dem deutschen QWERTZ-Layout: `ü` rechts neben `p`, `ö` und `ä` rechts neben `l`. Auch die physische Tastatur und Großbuchstaben funktionieren. Muster und Längenprüfung arbeiten mit `mbstring`, Umlaute zählen als ein Zeichen.
 - **Feste Lösung:** Beim Rundenstart wird die Lösung im Session-Zustand gespeichert. Eine Listenänderung beeinflusst laufende Runden nicht. Das Tagesrätsel schreibt sein Wort in `wordle_daily_words` fest, damit alle Spieler desselben Tages dasselbe Wort behalten.
 - **Einrichtung:** `database/migrate-wordle-admin.sql` legt `wordle_words` und `wordle_daily_words` an (`php scripts/migrate.php`). Frische Installationen erhalten beide Tabellen über `database/database.sql`; die Wörter werden beim ersten Zugriff befüllt.
-- **Wörtle-Belohnung:** Gelöst in 1–6 Versuchen gibt es 120/100/84/68/52/40 Punkte, nicht gelöst 10 Punkte. Die XP entsprechen der Hälfte der Punkte (aufgerundet): 60/50/42/34/26/20 bzw. 5 XP.
+- **Wörtle-Belohnung:** Gelöst in 1–6 Versuchen gibt es 120/100/84/68/52/40 Punkte, nicht gelöst 10 Punkte. Die XP entsprechen der Hälfte der Punkte (aufgerundet): 60/50/42/34/26/20 bzw. 5 XP. Eine Mindestdauer gibt es nicht: Lösung und Vermutungen liegen auf dem Server, deshalb zählt auch ein Treffer im ersten Versuch nach wenigen Sekunden.
 
 ## Zeitzone
 
