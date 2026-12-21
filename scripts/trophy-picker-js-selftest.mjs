@@ -2,12 +2,12 @@
  * NEXUS Arcade – Browserlogik-Test für die Trophäen-Auswahl
  * ============================================================================
  * Prüft ohne Browser und ohne Server die Regeln des Editors:
- *   - Hinzufügen füllt Platz 1 bis 3, ein vierter Erfolg wird abgelehnt,
+ *   - Einsetzen füllt den gewählten Platz und ersetzt dort einen Erfolg,
  *   - doppelte Erfolge werden abgelehnt,
- *   - Entfernen schließt die Lücke, unbekannte IDs werden abgelehnt,
- *   - Tauschen verschiebt Nachbarn, Ränder und ungültige Aktionen bleiben klar,
- *   - die Suche filtert Groß-/Kleinschreibung unabhängig und ignoriert Leerraum,
- *   - die Eingabeliste wird nicht verändert.
+ *   - Leeren lässt eine Lücke; die anderen Plätze rücken nicht nach,
+ *   - nicht gekaufte Plätze und eine fehlende Vitrine lehnen Aktionen ab,
+ *   - ungültige Aktionen ändern nichts, die Eingabeliste bleibt unverändert,
+ *   - die Suche filtert Groß-/Kleinschreibung unabhängig und ignoriert Leerraum.
  *
  * Die Regeln und Meldungen entsprechen trophy_showcase_apply_action() in PHP.
  *
@@ -35,63 +35,66 @@ globalThis.document = {
   readyState: 'loading',
   addEventListener() {},
   getElementById() { return null; },
+  querySelector() { return null; },
 };
 await import(pathToFileURL(join(root, 'assets', 'js', 'trophy-picker.js')).href);
 const picker = globalThis.NexusTrophyPicker;
 check(!!picker && typeof picker.applyAction === 'function' && typeof picker.matches === 'function',
   'Skript stellt applyAction und matches bereit');
 
-const apply = picker ? picker.applyAction : () => ({ ok: false, ids: [], error: 'fehlt' });
+const apply = picker ? picker.applyAction : () => ({ ok: false, slots: [0, 0, 0], error: 'fehlt' });
+const eq = (slots, expected) => JSON.stringify(slots) === JSON.stringify(expected);
 
-// ---------------------------------------------------------------- Hinzufügen
-let res = apply([], 'pick:11');
-check(res.ok && JSON.stringify(res.ids) === '[11]', 'Hinzufügen füllt Platz 1', JSON.stringify(res));
-res = apply(res.ids, 'pick:12');
-check(res.ok && JSON.stringify(res.ids) === '[11,12]', 'Hinzufügen füllt Platz 2', JSON.stringify(res));
-res = apply(res.ids, 'pick:13');
-check(res.ok && JSON.stringify(res.ids) === '[11,12,13]', 'Hinzufügen füllt Platz 3', JSON.stringify(res));
-const fullInput = [11, 12, 13];
-res = apply(fullInput, 'pick:14');
-check(!res.ok && res.error === 'Die Vitrine ist voll. Entferne zuerst einen Erfolg.'
-  && JSON.stringify(res.ids) === '[11,12,13]', 'Vierter Erfolg wird mit Hinweis abgelehnt', JSON.stringify(res));
+// ---------------------------------------------------------------- Einsetzen
+let res = apply([0, 0, 0], 'pick:1:11', 3);
+check(res.ok && eq(res.slots, [11, 0, 0]), 'Einsetzen belegt Platz 1', JSON.stringify(res));
+res = apply(res.slots, 'pick:2:12', 3);
+check(res.ok && eq(res.slots, [11, 12, 0]), 'Einsetzen belegt Platz 2', JSON.stringify(res));
+res = apply(res.slots, 'pick:3:13', 3);
+check(res.ok && eq(res.slots, [11, 12, 13]), 'Einsetzen belegt Platz 3', JSON.stringify(res));
 
-res = apply([11, 12], 'pick:12');
+res = apply([11, 12, 13], 'pick:2:14', 3);
+check(res.ok && eq(res.slots, [11, 14, 13]), 'Einsetzen ersetzt den Erfolg auf dem Platz', JSON.stringify(res));
+
+res = apply([11, 12, 0], 'pick:1:11', 3);
+check(!res.ok && res.error === 'Dieser Erfolg steht bereits auf Platz 1.'
+  && eq(res.slots, [11, 12, 0]), 'Derselbe Erfolg auf demselben Platz wird abgelehnt', JSON.stringify(res));
+res = apply([11, 12, 0], 'pick:3:11', 3);
 check(!res.ok && res.error === 'Dieser Erfolg steht bereits in deiner Vitrine.'
-  && JSON.stringify(res.ids) === '[11,12]', 'Doppelter Erfolg wird abgelehnt', JSON.stringify(res));
+  && eq(res.slots, [11, 12, 0]), 'Doppelter Erfolg auf einem anderen Platz wird abgelehnt', JSON.stringify(res));
 
-// ---------------------------------------------------------------- Entfernen
+// ---------------------------------------------------------------- Gekaufte Plätze
+res = apply([0, 0, 0], 'pick:2:12', 1);
+check(!res.ok && res.error === 'Platz 2 ist nicht freigeschaltet. Kaufe ihn im Shop.'
+  && eq(res.slots, [0, 0, 0]), 'Nicht gekaufter Platz 2 wird abgelehnt', JSON.stringify(res));
+res = apply([0, 0, 0], 'pick:1:11', 0);
+check(!res.ok && res.error === 'Dafür brauchst du die Trophäen-Vitrine aus dem Shop.'
+  && eq(res.slots, [0, 0, 0]), 'Ohne Vitrine wird Einsetzen abgelehnt', JSON.stringify(res));
+
+// ---------------------------------------------------------------- Leeren ohne Nachrücken
 const beforeRemove = [11, 12, 13];
-res = apply(beforeRemove, 'remove:12');
-check(res.ok && JSON.stringify(res.ids) === '[11,13]', 'Entfernen schließt die Lücke', JSON.stringify(res));
-check(JSON.stringify(beforeRemove) === '[11,12,13]', 'Eingabeliste bleibt unverändert', JSON.stringify(beforeRemove));
-res = apply([11, 13], 'pick:12');
-check(res.ok && JSON.stringify(res.ids) === '[11,13,12]', 'Neuer Erfolg landet auf dem freien Platz 3', JSON.stringify(res));
-res = apply([11, 12], 'remove:99');
-check(!res.ok && res.error === 'Dieser Erfolg steht nicht in deiner Vitrine.', 'Entfernen eines nicht gewählten Erfolgs wird abgelehnt', JSON.stringify(res));
-
-// ---------------------------------------------------------------- Tauschen
-res = apply([11, 12], 'move:2:left');
-check(res.ok && JSON.stringify(res.ids) === '[12,11]', 'Nach links tauscht den linken Nachbarn', JSON.stringify(res));
-res = apply([11, 12], 'move:1:right');
-check(res.ok && JSON.stringify(res.ids) === '[12,11]', 'Nach rechts tauscht den rechten Nachbarn', JSON.stringify(res));
-res = apply([11, 12, 13], 'move:3:left');
-check(res.ok && JSON.stringify(res.ids) === '[11,13,12]', 'Platz 3 tauscht mit Platz 2', JSON.stringify(res));
-res = apply([11, 12, 13], 'move:2:right');
-check(res.ok && JSON.stringify(res.ids) === '[11,13,12]', 'Platz 2 tauscht mit Platz 3', JSON.stringify(res));
-res = apply([11, 12], 'move:1:left');
-check(res.ok && JSON.stringify(res.ids) === '[11,12]', 'Am linken Rand ändert sich nichts', JSON.stringify(res));
-res = apply([11, 12], 'move:2:right');
-check(res.ok && JSON.stringify(res.ids) === '[11,12]', 'Am rechten Rand ändert sich nichts', JSON.stringify(res));
-res = apply([11], 'move:3:left');
-check(res.ok && JSON.stringify(res.ids) === '[11]', 'Leerer Nachbarplatz ändert nichts', JSON.stringify(res));
+res = apply(beforeRemove, 'remove:1', 3);
+check(res.ok && eq(res.slots, [0, 12, 13]), 'Leeren von Platz 1 lässt Platz 2 und 3 stehen', JSON.stringify(res));
+check(eq(beforeRemove, [11, 12, 13]), 'Eingabeliste bleibt unverändert', JSON.stringify(beforeRemove));
+res = apply([11, 12, 13], 'remove:2', 3);
+check(res.ok && eq(res.slots, [11, 0, 13]), 'Leeren von Platz 2 lässt eine Lücke', JSON.stringify(res));
+res = apply([11, 0, 13], 'pick:2:12', 3);
+check(res.ok && eq(res.slots, [11, 12, 13]), 'Neuer Erfolg füllt die Lücke auf Platz 2', JSON.stringify(res));
+res = apply([11, 0, 13], 'remove:2', 3);
+check(!res.ok && res.error === 'Auf Platz 2 steht kein Erfolg.' && eq(res.slots, [11, 0, 13]),
+  'Leeren eines freien Platzes wird abgelehnt', JSON.stringify(res));
+res = apply([11, 0, 0], 'remove:2', 1);
+check(!res.ok && res.error === 'Platz 2 ist nicht freigeschaltet. Kaufe ihn im Shop.'
+  && eq(res.slots, [11, 0, 0]), 'Leeren eines nicht gekauften Platzes wird abgelehnt', JSON.stringify(res));
 
 // ---------------------------------------------------------------- Ungültiges
-const invalidActions = ['', 'foo', 'pick', 'pick:0', 'pick:abc', 'pick:-1', 'pick:1:2', 'remove:0', 'remove:abc',
-  'move', 'move:0:left', 'move:4:left', 'move:1:up', 'move:abc:left', 'move:1', 'move:1:left:x'];
+const invalidActions = ['', 'foo', 'pick', 'pick:0:5', 'pick:4:5', 'pick:1:0', 'pick:1:abc', 'pick:abc:5',
+  'pick:1', 'pick:1:2:3', 'remove', 'remove:0', 'remove:4', 'remove:abc', 'remove:1:x',
+  'move:2:left', 'move:1:right'];
 let allInvalidRejected = true;
 for (const action of invalidActions) {
-  const r = apply([11, 12], action);
-  if (r.ok || r.error !== 'Ungültige Aktion für die Trophäen-Vitrine.' || JSON.stringify(r.ids) !== '[11,12]') {
+  const r = apply([11, 12, 0], action, 3);
+  if (r.ok || r.error !== 'Ungültige Aktion für die Trophäen-Vitrine.' || !eq(r.slots, [11, 12, 0])) {
     allInvalidRejected = false;
     console.log('    ungültig durchgelassen: ' + JSON.stringify(action) + ' -> ' + JSON.stringify(r));
   }

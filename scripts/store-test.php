@@ -382,16 +382,28 @@ try {
     $globalStatic = array_filter($static, fn($i) => !store_is_game_cosmetic($i));
     $keys = array_keys($static);
     st_check('Katalogschlüssel sind eindeutig', count($keys) === count(array_unique($keys)));
-    st_check('Globaler Katalog enthält alle 7 Style-Slots', array_values(array_unique(array_column(
+    st_check('Globaler Katalog enthält alle 8 Style-Slots', array_values(array_unique(array_column(
         array_filter($globalStatic, fn($i) => $i['kind'] === 'cosmetic'),
         'slot'
-    ))) === ['avatar_color', 'avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'showcase']);
-    $slots = ['avatar_color', 'avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'showcase'];
+    ))) === ['avatar_color', 'avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'showcase', 'trophy_showcase']);
+    $slots = ['avatar_color', 'avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'showcase', 'trophy_showcase'];
     $slotRegistry = store_profile_slots();
-    st_check('Slot-Registry führt sieben Profil-Slots in fester Reihenfolge',
+    st_check('Slot-Registry führt acht Profil-Slots in fester Reihenfolge',
         array_keys($slotRegistry) === $slots
         && $slotRegistry['profile_decor']['label'] === 'Profil-Deko'
-        && $slotRegistry['profile_decor']['shop_label'] === 'Profil-Deko');
+        && $slotRegistry['profile_decor']['shop_label'] === 'Profil-Deko'
+        && $slotRegistry['trophy_showcase']['shop_label'] === 'Trophäen-Vitrine'
+        && $slotRegistry['trophy_showcase']['editor'] === false
+        && $slotRegistry['trophy_showcase']['reward_type'] === 'trophy');
+    st_check('Trophäen-Vitrine und Plätze haben Preis, Level und Voraussetzung',
+        store_item('trophy_showcase')['price'] === 250 && store_item('trophy_showcase')['min_level'] === 6
+        && store_item('trophy_slot_2')['price'] === 600 && store_item('trophy_slot_2')['min_level'] === 12
+        && store_item('trophy_slot_3')['price'] === 1100 && store_item('trophy_slot_3')['min_level'] === 20
+        && store_item('trophy_slot_2')['requires'] === 'trophy_showcase'
+        && store_item('trophy_slot_3')['requires'] === 'trophy_slot_2'
+        && !empty(store_item('trophy_showcase')['no_equip'])
+        && !empty(store_item('trophy_slot_2')['no_equip'])
+        && !empty(store_item('trophy_slot_3')['no_equip']));
     st_check('Kontextlabel nutzt die Slot-Registry',
         store_cosmetic_context_label(store_static_item('decor_bonsai')) === 'Profil-Deko'
         && store_cosmetic_context_label(store_static_item('avatar_deepsea')) === 'Avatarfarbe');

@@ -887,6 +887,13 @@ page_header([
           $isEquipped = shop_is_equipped($item, $equipped);
           $locked = $level < (int)($item['min_level'] ?? 1);
           $tooPoor = !$isOwned && $balance < (int)($item['price'] ?? 0);
+          $requiresKey = trim((string)($item['requires'] ?? ''));
+          $missingRequirement = !$isOwned && $requiresKey !== '' && !isset($owned[$requiresKey]);
+          $requiredName = '';
+          if ($missingRequirement) {
+              $requiredItem = store_item($requiresKey);
+              $requiredName = $requiredItem !== null ? (string)($requiredItem['name'] ?? $requiresKey) : $requiresKey;
+          }
       ?>
       <article class="card shop-card<?= $isOwned ? ' is-owned' : '' ?><?= $isEquipped ? ' is-equipped' : '' ?>" id="item-<?= e($key) ?>">
         <div class="shop-card-preview">
@@ -948,6 +955,20 @@ page_header([
                   <input type="hidden" name="item" value="<?= e($key) ?>">
                   <button class="btn btn-primary btn-sm" type="submit" <?= $locked || $tooPoor ? 'disabled' : '' ?>>
                     <?= $locked ? 'Gesperrt' : ($tooPoor ? 'Zu wenig Punkte' : 'Freischalten') ?>
+                  </button>
+                </form>
+              <?php endif; ?>
+            <?php elseif (!empty($item['no_equip'])): ?>
+              <strong><?= nf((int)$item['price']) ?> Punkte</strong>
+              <?php if ($isOwned): ?>
+                <span class="shop-set-state"><?= icon('check', 12) ?> Freigeschaltet</span>
+              <?php else: ?>
+                <form method="post" action="<?= url('shop.php') ?>">
+                  <?= csrf_field() ?>
+                  <input type="hidden" name="action" value="buy">
+                  <input type="hidden" name="item" value="<?= e($key) ?>">
+                  <button class="btn btn-primary btn-sm" type="submit" <?= $locked || $tooPoor || $missingRequirement ? 'disabled' : '' ?>>
+                    <?= $locked ? 'Gesperrt' : ($missingRequirement ? 'Braucht ' . e($requiredName) : ($tooPoor ? 'Zu wenig Punkte' : 'Kaufen')) ?>
                   </button>
                 </form>
               <?php endif; ?>

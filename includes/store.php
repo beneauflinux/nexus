@@ -47,6 +47,7 @@ function store_profile_slots(): array
         'title'         => ['label' => 'Titel', 'shop_label' => 'Titel', 'icon' => 'spark', 'empty' => 'Kein Titel', 'editor' => true, 'reward_type' => 'title', 'reward_label' => 'Titel'],
         'name_effect'   => ['label' => 'Nameneffekt', 'shop_label' => 'Nameneffekte', 'icon' => 'bolt', 'empty' => 'Kein Effekt', 'editor' => true, 'reward_type' => 'effect', 'reward_label' => 'Namenseffekt'],
         'showcase'      => ['label' => 'Lieblingsspiel-Pin', 'shop_label' => 'Schaufenster', 'icon' => 'target', 'empty' => 'Kein Pin', 'editor' => false, 'reward_type' => 'showcase', 'reward_label' => 'Schaufenster'],
+        'trophy_showcase' => ['label' => 'Trophäen-Vitrine', 'shop_label' => 'Trophäen-Vitrine', 'icon' => 'trophy', 'empty' => 'Keine Vitrine', 'editor' => false, 'reward_type' => 'trophy', 'reward_label' => 'Trophäen-Vitrine'],
     ];
 }
 
@@ -521,6 +522,25 @@ function store_global_cosmetic_catalog(): array
             'key' => 'showcase_pin', 'kind' => 'cosmetic', 'slot' => 'showcase',
             'name' => 'Lieblingsspiel-Pin', 'description' => 'Zeigt dein gewähltes Lieblingsspiel im Profil und oben in der Spiele-Bibliothek.',
             'price' => 250, 'min_level' => 6, 'icon' => '📌',
+        ],
+
+        // ---------------------------------------------------- Trophäen-Vitrine
+        // Einmalige Freischaltungen ohne Ausrüsten: Platz 1 steckt in der
+        // Vitrine selbst, Platz 2 und 3 kosten extra und brauchen mehr Level.
+        'trophy_showcase' => [
+            'key' => 'trophy_showcase', 'kind' => 'cosmetic', 'slot' => 'trophy_showcase',
+            'name' => 'Trophäen-Vitrine', 'description' => 'Zeigt einen gewählten Erfolg groß in deinem Profil. Platz 1 ist dabei.',
+            'price' => 250, 'min_level' => 6, 'icon' => '🏆', 'no_equip' => true,
+        ],
+        'trophy_slot_2' => [
+            'key' => 'trophy_slot_2', 'kind' => 'cosmetic', 'slot' => 'trophy_showcase',
+            'name' => 'Vitrine: Platz 2', 'description' => 'Zweiter Platz in deiner Trophäen-Vitrine. Setzt die Trophäen-Vitrine voraus.',
+            'price' => 600, 'min_level' => 12, 'icon' => '🥈', 'no_equip' => true, 'requires' => 'trophy_showcase',
+        ],
+        'trophy_slot_3' => [
+            'key' => 'trophy_slot_3', 'kind' => 'cosmetic', 'slot' => 'trophy_showcase',
+            'name' => 'Vitrine: Platz 3', 'description' => 'Dritter Platz in deiner Trophäen-Vitrine. Setzt Platz 2 voraus.',
+            'price' => 1100, 'min_level' => 20, 'icon' => '🥉', 'no_equip' => true, 'requires' => 'trophy_slot_2',
         ],
     ];
 }
@@ -1031,6 +1051,9 @@ function store_cosmetic_preview(array $item): string
     }
     if ($slot === 'title') {
         return '<span class="profile-title">' . e((string)($item['title_text'] ?? $item['name'])) . '</span>';
+    }
+    if ($slot === 'trophy_showcase') {
+        return '<span class="shop-item-icon" aria-hidden="true">' . icon('trophy', 26) . '</span>';
     }
     $fallback = match ((string)($item['kind'] ?? '')) {
         'game' => 'gamepad',
@@ -1923,6 +1946,12 @@ function store_buy_entitlement(array $user, string $itemKey): array
     }
 
     $userId = (int)$user['id'];
+    $requiresKey = trim((string)($item['requires'] ?? ''));
+    if ($requiresKey !== '' && !user_owns($userId, $requiresKey)) {
+        $requiredItem = store_item($requiresKey);
+        $requiredName = $requiredItem !== null ? (string)($requiredItem['name'] ?? $requiresKey) : $requiresKey;
+        return ['ok' => false, 'error' => 'Dafür brauchst du zuerst: ' . $requiredName . '.'];
+    }
     $accessError = store_game_look_access_error($userId, $item);
     if ($accessError !== null) return ['ok' => false, 'error' => $accessError];
     if (($item['kind'] ?? '') === 'boss' && !empty($item['game_id'])) {
@@ -1939,8 +1968,9 @@ function store_buy_entitlement(array $user, string $itemKey): array
     }
     // Einzelne Looks werden beim Kauf direkt angelegt. Ist die Kombination
     // unlesbar, bleibt der Look abgelegt und kann später mit einem passenden
-    // Himmel angelegt werden.
-    $visibilityError = ($item['kind'] ?? '') === 'cosmetic'
+    // Himmel angelegt werden. Dauerhafte Freischaltungen (Vitrine) werden nie
+    // ausgerüstet.
+    $visibilityError = ($item['kind'] ?? '') === 'cosmetic' && empty($item['no_equip'])
         ? store_flappy_visibility_error($userId, $item)
         : null;
 
@@ -1965,7 +1995,7 @@ function store_buy_entitlement(array $user, string $itemKey): array
              VALUES (?, ?, ?, ?, NOW())'
         )->execute([$userId, $itemKey, (string)$item['kind'], (int)$item['price']]);
 
-        if (($item['kind'] ?? '') === 'cosmetic' && $visibilityError === null) {
+        if (($item['kind'] ?? '') === 'cosmetic' && empty($item['no_equip']) && $visibilityError === null) {
             store_equip_internal($pdo, $userId, $item);
         }
 
@@ -2233,7 +2263,7 @@ function store_set_visibility_error(int $userId, array $set): ?string
 function store_equip_cosmetic(array $user, string $itemKey): array
 {
     $item = store_static_item($itemKey);
-    if (!$item || ($item['kind'] ?? '') !== 'cosmetic') {
+    if (!$item || ($item['kind'] ?? '') !== 'cosmetic' || !empty($item['no_equip'])) {
         return ['ok' => false, 'error' => 'Dieser Artikel ist nicht ausrüstbar.'];
     }
     $userId = (int)$user['id'];
@@ -2276,6 +2306,18 @@ function store_unequip_cosmetic(array $user, string $slot): array
         if ($slotItem === null) return ['ok' => false, 'error' => 'Unbekannter Slot.'];
     } elseif (!in_array($slot, $valid, true)) {
         return ['ok' => false, 'error' => 'Unbekannter Slot.'];
+    } else {
+        // Rein freischaltende Slots (z. B. die Trophäen-Vitrine) werden nie ausgerüstet.
+        $equippable = false;
+        foreach (store_global_catalog() as $candidate) {
+            if ((string)($candidate['kind'] ?? '') === 'cosmetic'
+                && (string)($candidate['slot'] ?? '') === $slot
+                && empty($candidate['no_equip'])) {
+                $equippable = true;
+                break;
+            }
+        }
+        if (!$equippable) return ['ok' => false, 'error' => 'Unbekannter Slot.'];
     }
 
     $pdo = db();

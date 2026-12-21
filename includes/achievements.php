@@ -443,8 +443,14 @@ function current_game_key(): ?string
 
 // ------------------------------------------------------- Trophäen-Vitrine
 
-/** Höchstzahl der Erfolge in der Trophäen-Vitrine. */
+/** Höchstzahl der Erfolge in der Trophäen-Vitrine und höchster Platz. */
 const TROPHY_SHOWCASE_LIMIT = 3;
+
+/** Shop-Artikel, der die Trophäen-Vitrine mit Platz 1 freischaltet. */
+const TROPHY_SHOWCASE_ITEM_KEY = 'trophy_showcase';
+
+/** Shop-Artikel für Platz 2 und 3 (Platz => Artikel-Schlüssel). */
+const TROPHY_SHOWCASE_SLOT_ITEMS = [2 => 'trophy_slot_2', 3 => 'trophy_slot_3'];
 
 /** Mindestzahl aktiver Spielkonten, ab der ein Erfolg als „Selten“ gilt. */
 const ACHIEVEMENT_RARITY_MIN_PLAYERS = 20;
@@ -458,80 +464,162 @@ function trophy_showcase_ready(): bool
     return db_table_exists('user_trophy_showcase');
 }
 
+/** Meldung, wenn die Trophäen-Vitrine nicht gekauft ist. */
+function trophy_showcase_missing_message(): string
+{
+    return 'Dafür brauchst du die Trophäen-Vitrine aus dem Shop.';
+}
+
+/** Meldung für einen nicht gekauften Platz. */
+function trophy_showcase_slot_locked_message(int $slot): string
+{
+    return 'Platz ' . $slot . ' ist nicht freigeschaltet. Kaufe ihn im Shop.';
+}
+
+/** Meldung, wenn alle verfügbaren Plätze belegt sind. */
+function trophy_showcase_full_message(int $availableSlots): string
+{
+    if ($availableSlots < TROPHY_SHOWCASE_LIMIT) {
+        return 'Alle deine Vitrinen-Plätze sind belegt. Weitere Plätze gibt es im Shop.';
+    }
+    return 'Die Vitrine ist voll. Entferne zuerst einen Erfolg.';
+}
+
 /**
- * Gewählte Erfolgs-IDs in Vitrinen-Reihenfolge.
+ * Wie viele Vitrinen-Plätze hat der Spieler? 0 = Vitrine nicht gekauft.
+ * Die Vitrine bringt Platz 1 mit; Platz 2 und 3 kommen als eigene Käufe dazu.
+ */
+function trophy_showcase_owned_slots(int $userId): int
+{
+    if ($userId <= 0) return 0;
+    if (!user_owns($userId, TROPHY_SHOWCASE_ITEM_KEY)) return 0;
+    $slots = 1;
+    foreach (TROPHY_SHOWCASE_SLOT_ITEMS as $slot => $itemKey) {
+        if (user_owns($userId, $itemKey)) $slots = max($slots, $slot);
+    }
+    return min(TROPHY_SHOWCASE_LIMIT, $slots);
+}
+
+/**
+ * Belegte Erfolge je Platz (1 bis 3), 0 = frei. Plätze über dem gekauften
+ * Stand bleiben leer. Ein gelöschter Platz rückt die anderen nicht nach.
+ *
+ * @return array<int,int>
+ */
+function trophy_showcase_slots(int $userId): array
+{
+    $slots = [];
+    for ($slot = 1; $slot <= TROPHY_SHOWCASE_LIMIT; $slot++) $slots[$slot] = 0;
+    $limit = trophy_showcase_owned_slots($userId);
+    if ($limit <= 0 || !trophy_showcase_ready()) return $slots;
+    $rows = dbq(
+        'SELECT t.position, t.achievement_id
+           FROM user_trophy_showcase t
+           JOIN user_achievements ua ON ua.user_id = t.user_id AND ua.achievement_id = t.achievement_id
+          WHERE t.user_id = ? AND t.position <= ?
+          ORDER BY t.position, t.achievement_id',
+        [$userId, $limit]
+    )->fetchAll();
+    foreach ($rows as $row) {
+        $position = (int)$row['position'];
+        $id = (int)$row['achievement_id'];
+        if ($position >= 1 && $position <= $limit && $id > 0 && !in_array($id, $slots, true)) {
+            $slots[$position] = $id;
+        }
+    }
+    return $slots;
+}
+
+/**
+ * Gewählte Erfolgs-IDs in Platz-Reihenfolge (ohne leere Plätze).
  * Nicht mehr freigeschaltete Einträge fehlen.
  *
  * @return list<int>
  */
 function trophy_showcase_ids(int $userId): array
 {
-    if ($userId <= 0 || !trophy_showcase_ready()) return [];
-    $ids = dbq(
-        'SELECT t.achievement_id
-           FROM user_trophy_showcase t
-           JOIN user_achievements ua ON ua.user_id = t.user_id AND ua.achievement_id = t.achievement_id
-          WHERE t.user_id = ?
-          ORDER BY t.position, t.achievement_id
-          LIMIT ' . TROPHY_SHOWCASE_LIMIT,
-        [$userId]
-    )->fetchAll(PDO::FETCH_COLUMN);
-    return array_values(array_map('intval', $ids));
+    return array_values(array_filter(trophy_showcase_slots($userId)));
 }
 
 /**
- * Wendet eine Vitrinen-Aktion auf eine geordnete ID-Liste an.
- * Reine Rechenfunktion ohne Datenbank; die Besitzprüfung macht trophy_showcase_save().
+ * Vereinheitlicht eine Platz-Zuordnung (Platz 1 bis 3 => Erfolgs-ID).
+ * Ungültige Werte und doppelte IDs werden verworfen.
  *
- * Aktionen: pick:<id>, remove:<id>, move:<platz>:<left|right>.
- *
- * @param list<int> $ids
- * @return array{ok:bool,ids:list<int>,error:string}
+ * @param array<int|string,mixed> $slots
+ * @return array<int,int>
  */
-function trophy_showcase_apply_action(array $ids, string $action): array
+function trophy_showcase_normalize_slots(array $slots): array
 {
-    $current = array_values(array_map('intval', $ids));
+    $out = [];
+    for ($slot = 1; $slot <= TROPHY_SHOWCASE_LIMIT; $slot++) $out[$slot] = 0;
+    $seen = [];
+    foreach ($slots as $key => $raw) {
+        $slot = (int)$key;
+        if ($slot < 1 || $slot > TROPHY_SHOWCASE_LIMIT) continue;
+        if (is_int($raw)) {
+            $id = $raw;
+        } elseif (is_string($raw) && preg_match('/^\d+$/', trim($raw)) === 1) {
+            $id = (int)trim($raw);
+        } else {
+            $id = 0;
+        }
+        if ($id <= 0 || isset($seen[$id])) continue;
+        $out[$slot] = $id;
+        $seen[$id] = true;
+    }
+    return $out;
+}
+
+/**
+ * Wendet eine Vitrinen-Aktion auf eine Platz-Zuordnung an.
+ * Reine Rechenfunktion ohne Datenbank; Besitz und Freischaltung prüft trophy_showcase_save().
+ *
+ * Aktionen: pick:<platz>:<id> (setzen oder ersetzen), remove:<platz> (leeren).
+ * Ein leerer Platz bleibt leer; die anderen Plätze rücken nicht nach.
+ *
+ * @param array<int|string,mixed> $slots Platz 1 bis 3 => Erfolgs-ID (0 = frei)
+ * @return array{ok:bool,slots:array<int,int>,error:string}
+ */
+function trophy_showcase_apply_action(array $slots, string $action, int $maxSlots = TROPHY_SHOWCASE_LIMIT): array
+{
+    $current = trophy_showcase_normalize_slots($slots);
+    $limit = max(0, min(TROPHY_SHOWCASE_LIMIT, $maxSlots));
     $invalid = 'Ungültige Aktion für die Trophäen-Vitrine.';
     $fail = static function (string $message) use ($current): array {
-        return ['ok' => false, 'ids' => $current, 'error' => $message];
+        return ['ok' => false, 'slots' => $current, 'error' => $message];
     };
     $parts = explode(':', trim($action));
     $kind = $parts[0] ?? '';
 
-    if ($kind === 'pick' || $kind === 'remove') {
-        if (count($parts) !== 2 || preg_match('/^\d+$/', $parts[1]) !== 1) return $fail($invalid);
-        $id = (int)$parts[1];
-        if ($id <= 0) return $fail($invalid);
-        $index = array_search($id, $current, true);
-        if ($kind === 'pick') {
-            if ($index !== false) return $fail('Dieser Erfolg steht bereits in deiner Vitrine.');
-            if (count($current) >= TROPHY_SHOWCASE_LIMIT) {
-                return $fail('Die Vitrine ist voll. Entferne zuerst einen Erfolg.');
-            }
-            $current[] = $id;
-            return ['ok' => true, 'ids' => array_values($current), 'error' => ''];
-        }
-        if ($index === false) return $fail('Dieser Erfolg steht nicht in deiner Vitrine.');
-        array_splice($current, $index, 1);
-        return ['ok' => true, 'ids' => array_values($current), 'error' => ''];
-    }
-
-    if ($kind === 'move') {
-        if (count($parts) !== 3 || preg_match('/^\d+$/', $parts[1]) !== 1) return $fail($invalid);
-        $slot = (int)$parts[1];
-        $dir = $parts[2];
-        if ($slot < 1 || $slot > TROPHY_SHOWCASE_LIMIT || ($dir !== 'left' && $dir !== 'right')) {
+    if ($kind === 'pick') {
+        if (count($parts) !== 3
+            || preg_match('/^\d+$/', $parts[1]) !== 1
+            || preg_match('/^\d+$/', $parts[2]) !== 1) {
             return $fail($invalid);
         }
-        $from = $slot - 1;
-        $to = $dir === 'left' ? $from - 1 : $from + 1;
-        if ($from >= count($current) || $to < 0 || $to >= count($current)) {
-            return ['ok' => true, 'ids' => array_values($current), 'error' => ''];
+        $slot = (int)$parts[1];
+        $id = (int)$parts[2];
+        if ($slot < 1 || $slot > TROPHY_SHOWCASE_LIMIT || $id <= 0) return $fail($invalid);
+        if ($limit < 1) return $fail(trophy_showcase_missing_message());
+        if ($slot > $limit) return $fail(trophy_showcase_slot_locked_message($slot));
+        $existing = array_search($id, $current, true);
+        if ($existing !== false) {
+            if ((int)$existing === $slot) return $fail('Dieser Erfolg steht bereits auf Platz ' . $slot . '.');
+            return $fail('Dieser Erfolg steht bereits in deiner Vitrine.');
         }
-        $swap = $current[$from];
-        $current[$from] = $current[$to];
-        $current[$to] = $swap;
-        return ['ok' => true, 'ids' => array_values($current), 'error' => ''];
+        $current[$slot] = $id;
+        return ['ok' => true, 'slots' => $current, 'error' => ''];
+    }
+
+    if ($kind === 'remove') {
+        if (count($parts) !== 2 || preg_match('/^\d+$/', $parts[1]) !== 1) return $fail($invalid);
+        $slot = (int)$parts[1];
+        if ($slot < 1 || $slot > TROPHY_SHOWCASE_LIMIT) return $fail($invalid);
+        if ($limit < 1) return $fail(trophy_showcase_missing_message());
+        if ($slot > $limit) return $fail(trophy_showcase_slot_locked_message($slot));
+        if (($current[$slot] ?? 0) <= 0) return $fail('Auf Platz ' . $slot . ' steht kein Erfolg.');
+        $current[$slot] = 0;
+        return ['ok' => true, 'slots' => $current, 'error' => ''];
     }
 
     return $fail($invalid);
@@ -539,6 +627,7 @@ function trophy_showcase_apply_action(array $ids, string $action): array
 
 /**
  * Einen Erfolg direkt aus der Erfolgsliste in die Vitrine legen oder entfernen.
+ * Hinzufügen belegt den ersten freien Platz; Entfernen lässt eine Lücke.
  *
  * @return array{ok:bool,message?:string,error?:string}
  */
@@ -550,6 +639,10 @@ function trophy_showcase_pick(int $userId, int $achievementId, string $op): arra
     if (!trophy_showcase_ready()) {
         return ['ok' => false, 'error' => 'Die Trophäen-Vitrine ist noch nicht eingerichtet. Bitte den Administrator informieren.'];
     }
+    $availableSlots = trophy_showcase_owned_slots($userId);
+    if ($availableSlots <= 0) {
+        return ['ok' => false, 'error' => trophy_showcase_missing_message()];
+    }
     if ($achievementId <= 0) {
         return ['ok' => false, 'error' => 'Ungültige Auswahl in der Trophäen-Vitrine.'];
     }
@@ -557,15 +650,44 @@ function trophy_showcase_pick(int $userId, int $achievementId, string $op): arra
     if ($op !== 'add' && $op !== 'remove') {
         return ['ok' => false, 'error' => 'Ungültige Aktion für die Trophäen-Vitrine.'];
     }
-    $current = trophy_showcase_ids($userId);
-    $applied = trophy_showcase_apply_action($current, ($op === 'add' ? 'pick:' : 'remove:') . $achievementId);
+    $slots = trophy_showcase_slots($userId);
+    if ($op === 'add') {
+        if (in_array($achievementId, $slots, true)) {
+            return ['ok' => false, 'error' => 'Dieser Erfolg steht bereits in deiner Vitrine.'];
+        }
+        // Freischaltung zuerst prüfen, damit auch eine volle Vitrine den richtigen Hinweis gibt.
+        $ownedCount = (int)db_val(
+            'SELECT COUNT(*) FROM user_achievements WHERE user_id = ? AND achievement_id = ?',
+            [$userId, $achievementId]
+        );
+        if ($ownedCount <= 0) {
+            return ['ok' => false, 'error' => 'Wähle nur Erfolge, die du freigeschaltet hast.'];
+        }
+        $targetSlot = 0;
+        for ($slot = 1; $slot <= $availableSlots; $slot++) {
+            if (($slots[$slot] ?? 0) <= 0) {
+                $targetSlot = $slot;
+                break;
+            }
+        }
+        if ($targetSlot <= 0) {
+            return ['ok' => false, 'error' => trophy_showcase_full_message($availableSlots)];
+        }
+        $applied = trophy_showcase_apply_action($slots, 'pick:' . $targetSlot . ':' . $achievementId, $availableSlots);
+    } else {
+        $targetSlot = (int)array_search($achievementId, $slots, true);
+        if ($targetSlot <= 0) {
+            return ['ok' => false, 'error' => 'Dieser Erfolg steht nicht in deiner Vitrine.'];
+        }
+        $applied = trophy_showcase_apply_action($slots, 'remove:' . $targetSlot, $availableSlots);
+    }
     if (empty($applied['ok'])) {
         return ['ok' => false, 'error' => (string)$applied['error']];
     }
-    $saved = trophy_showcase_save($userId, $applied['ids']);
+    $saved = trophy_showcase_save($userId, $applied['slots']);
     if (empty($saved['ok'])) return $saved;
     if ($op === 'add') {
-        $position = (int)array_search($achievementId, $applied['ids'], true) + 1;
+        $position = (int)array_search($achievementId, $applied['slots'], true);
         return ['ok' => true, 'message' => 'In die Vitrine aufgenommen (Platz ' . $position . ').'];
     }
     return ['ok' => true, 'message' => 'Aus der Vitrine entfernt.'];
@@ -618,7 +740,8 @@ function achievement_rarity(int $achievementId, array $stats): array
 }
 
 /**
- * Bis zu drei gewählte Erfolge für die Anzeige im Profilkopf.
+ * Gewählte Erfolge für die Anzeige im Profilkopf (nur gekaufte Plätze).
+ * position ist der feste Platz 1 bis 3; leere Plätze fehlen in der Liste.
  *
  * @param list<array<string,mixed>>|null $games Spieleliste (game_key, name); null lädt sie aus der Datenbank.
  * @param array{players?:int,unlocked?:array<int,int>}|null $rarityStats Vorab geladene Seltenheitszahlen; null lädt sie.
@@ -626,17 +749,18 @@ function achievement_rarity(int $achievementId, array $stats): array
  */
 function trophy_showcase_items(int $userId, ?array $games = null, ?array $rarityStats = null): array
 {
-    if ($userId <= 0 || !trophy_showcase_ready()) return [];
+    $limit = trophy_showcase_owned_slots($userId);
+    if ($userId <= 0 || !trophy_showcase_ready() || $limit <= 0) return [];
     $items = dbq(
         'SELECT a.id, a.ach_key, a.name, a.description, a.icon, a.condition_type,
                 ua.unlocked_at, t.position
            FROM user_trophy_showcase t
            JOIN user_achievements ua ON ua.user_id = t.user_id AND ua.achievement_id = t.achievement_id
            JOIN achievements a ON a.id = t.achievement_id
-          WHERE t.user_id = ?
+          WHERE t.user_id = ? AND t.position <= ?
           ORDER BY t.position, t.achievement_id
           LIMIT ' . TROPHY_SHOWCASE_LIMIT,
-        [$userId]
+        [$userId, $limit]
     )->fetchAll();
     if (!$items) return [];
 
@@ -669,13 +793,15 @@ function trophy_showcase_items(int $userId, ?array $games = null, ?array $rarity
 }
 
 /**
- * Trophäen-Vitrine speichern (höchstens drei freigeschaltete Erfolge).
- * Leere Werte entfernen den Platz; die Reihenfolge der übrigen bleibt erhalten.
+ * Trophäen-Vitrine speichern (höchstens drei freigeschaltete Erfolge auf
+ * gekauften Plätzen). Eingabe als Liste (Index 0 => Platz 1) oder als
+ * Zuordnung Platz => Wert. 0 oder '' lässt den Platz leer; die übrigen
+ * Plätze behalten ihre Nummer.
  *
- * @param array<int|string,mixed> $rawIds
+ * @param array<int|string,mixed> $rawSlots
  * @return array{ok:bool,message?:string,error?:string}
  */
-function trophy_showcase_save(int $userId, array $rawIds): array
+function trophy_showcase_save(int $userId, array $rawSlots): array
 {
     if ($userId <= 0) {
         return ['ok' => false, 'error' => 'Dafür musst du angemeldet sein.'];
@@ -683,9 +809,22 @@ function trophy_showcase_save(int $userId, array $rawIds): array
     if (!trophy_showcase_ready()) {
         return ['ok' => false, 'error' => 'Die Trophäen-Vitrine ist noch nicht eingerichtet. Bitte den Administrator informieren.'];
     }
+    $availableSlots = trophy_showcase_owned_slots($userId);
+    if ($availableSlots <= 0) {
+        return ['ok' => false, 'error' => trophy_showcase_missing_message()];
+    }
+    if (count($rawSlots) > TROPHY_SHOWCASE_LIMIT) {
+        return ['ok' => false, 'error' => 'Wähle höchstens drei Erfolge für die Trophäen-Vitrine.'];
+    }
 
-    $ids = [];
-    foreach ($rawIds as $raw) {
+    $slots = [];
+    for ($slot = 1; $slot <= TROPHY_SHOWCASE_LIMIT; $slot++) $slots[$slot] = 0;
+    $isList = $rawSlots === [] || array_keys($rawSlots) === range(0, count($rawSlots) - 1);
+    foreach ($rawSlots as $key => $raw) {
+        $slot = $isList ? ((int)$key + 1) : (int)$key;
+        if ($slot < 1 || $slot > TROPHY_SHOWCASE_LIMIT) {
+            return ['ok' => false, 'error' => 'Ungültige Auswahl in der Trophäen-Vitrine.'];
+        }
         if ($raw === null || $raw === '') continue;
         if (is_int($raw)) {
             $id = $raw;
@@ -698,16 +837,16 @@ function trophy_showcase_save(int $userId, array $rawIds): array
         if ($id < 0) {
             return ['ok' => false, 'error' => 'Ungültige Auswahl in der Trophäen-Vitrine.'];
         }
-        if (in_array($id, $ids, true)) {
+        if (in_array($id, $slots, true)) {
             return ['ok' => false, 'error' => 'Jeder Erfolg kann nur einmal in der Trophäen-Vitrine stehen.'];
         }
-        $ids[] = $id;
+        if ($slot > $availableSlots) {
+            return ['ok' => false, 'error' => trophy_showcase_slot_locked_message($slot)];
+        }
+        $slots[$slot] = $id;
     }
 
-    if (count($ids) > TROPHY_SHOWCASE_LIMIT) {
-        return ['ok' => false, 'error' => 'Wähle höchstens drei Erfolge für die Trophäen-Vitrine.'];
-    }
-
+    $ids = array_values(array_filter($slots));
     if ($ids !== []) {
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
         $owned = dbq(
@@ -730,8 +869,8 @@ function trophy_showcase_save(int $userId, array $rawIds): array
             $insert = $pdo->prepare(
                 'INSERT INTO user_trophy_showcase (user_id, achievement_id, position) VALUES (?, ?, ?)'
             );
-            foreach ($ids as $index => $id) {
-                $insert->execute([$userId, $id, $index + 1]);
+            foreach ($slots as $slot => $id) {
+                if ($id > 0) $insert->execute([$userId, $id, $slot]);
             }
         }
         $pdo->commit();

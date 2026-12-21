@@ -2,59 +2,68 @@
   'use strict';
 
   var LIMIT = 3;
-  var TEXT_FULL = 'Die Vitrine ist voll. Entferne zuerst einen Erfolg.';
   var TEXT_INVALID = 'Ungültige Aktion für die Trophäen-Vitrine.';
+  var TEXT_NO_SHOWCASE = 'Dafür brauchst du die Trophäen-Vitrine aus dem Shop.';
 
-  function cleanIds(ids) {
-    var out = [];
-    if (!ids || !ids.length) return out;
-    for (var i = 0; i < ids.length; i++) {
-      var n = parseInt(ids[i], 10);
-      if (!isNaN(n) && n > 0) out.push(n);
+  function slotLockedText(slot) {
+    return 'Platz ' + slot + ' ist nicht freigeschaltet. Kaufe ihn im Shop.';
+  }
+
+  /** Drei Plätze, Index 0 = Platz 1; 0 bedeutet frei. */
+  function cleanSlots(slots) {
+    var out = [0, 0, 0];
+    var seen = {};
+    if (!slots) return out;
+    for (var i = 0; i < LIMIT; i++) {
+      var n = parseInt(slots[i], 10);
+      if (!isNaN(n) && n > 0 && !seen[n]) {
+        out[i] = n;
+        seen[n] = true;
+      }
     }
     return out;
   }
 
   /**
-   * Wendet eine Aktion auf die geordnete ID-Liste an.
+   * Wendet eine Aktion auf die drei festen Plätze an.
    * Gleiche Regeln und Texte wie trophy_showcase_apply_action() in PHP.
+   *
+   * Aktionen: pick:<platz>:<id> (setzen oder ersetzen), remove:<platz> (leeren).
    */
-  function applyAction(ids, action) {
-    var current = cleanIds(ids).slice();
-    function fail(message) { return { ok: false, ids: current, error: message }; }
+  function applyAction(slots, action, maxSlots) {
+    var limit = typeof maxSlots === 'number' && maxSlots >= 0 ? Math.min(LIMIT, Math.floor(maxSlots)) : LIMIT;
+    var current = cleanSlots(slots);
+    function fail(message) { return { ok: false, slots: current, error: message }; }
     var parts = String(action || '').trim().split(':');
     var kind = parts[0] || '';
-    if (kind === 'pick' || kind === 'remove') {
-      if (parts.length !== 2 || !/^\d+$/.test(parts[1])) return fail(TEXT_INVALID);
-      var id = parseInt(parts[1], 10);
-      if (!(id > 0)) return fail(TEXT_INVALID);
-      var index = current.indexOf(id);
-      if (kind === 'pick') {
-        if (index !== -1) return fail('Dieser Erfolg steht bereits in deiner Vitrine.');
-        if (current.length >= LIMIT) return fail(TEXT_FULL);
-        current.push(id);
-        return { ok: true, ids: current, error: '' };
-      }
-      if (index === -1) return fail('Dieser Erfolg steht nicht in deiner Vitrine.');
-      current.splice(index, 1);
-      return { ok: true, ids: current, error: '' };
-    }
-    if (kind === 'move') {
-      if (parts.length !== 3 || !/^\d+$/.test(parts[1]) || (parts[2] !== 'left' && parts[2] !== 'right')) {
-        return fail(TEXT_INVALID);
-      }
+
+    if (kind === 'pick') {
+      if (parts.length !== 3 || !/^\d+$/.test(parts[1]) || !/^\d+$/.test(parts[2])) return fail(TEXT_INVALID);
       var slot = parseInt(parts[1], 10);
-      if (slot < 1 || slot > LIMIT) return fail(TEXT_INVALID);
-      var from = slot - 1;
-      var to = parts[2] === 'left' ? from - 1 : from + 1;
-      if (from >= current.length || to < 0 || to >= current.length) {
-        return { ok: true, ids: current, error: '' };
+      var id = parseInt(parts[2], 10);
+      if (slot < 1 || slot > LIMIT || !(id > 0)) return fail(TEXT_INVALID);
+      if (limit < 1) return fail(TEXT_NO_SHOWCASE);
+      if (slot > limit) return fail(slotLockedText(slot));
+      var existing = current.indexOf(id);
+      if (existing !== -1) {
+        if (existing === slot - 1) return fail('Dieser Erfolg steht bereits auf Platz ' + slot + '.');
+        return fail('Dieser Erfolg steht bereits in deiner Vitrine.');
       }
-      var swap = current[from];
-      current[from] = current[to];
-      current[to] = swap;
-      return { ok: true, ids: current, error: '' };
+      current[slot - 1] = id;
+      return { ok: true, slots: current, error: '' };
     }
+
+    if (kind === 'remove') {
+      if (parts.length !== 2 || !/^\d+$/.test(parts[1])) return fail(TEXT_INVALID);
+      var rslot = parseInt(parts[1], 10);
+      if (rslot < 1 || rslot > LIMIT) return fail(TEXT_INVALID);
+      if (limit < 1) return fail(TEXT_NO_SHOWCASE);
+      if (rslot > limit) return fail(slotLockedText(rslot));
+      if (!current[rslot - 1]) return fail('Auf Platz ' + rslot + ' steht kein Erfolg.');
+      current[rslot - 1] = 0;
+      return { ok: true, slots: current, error: '' };
+    }
+
     return fail(TEXT_INVALID);
   }
 
@@ -65,17 +74,23 @@
   }
 
   function init() {
-    var section = document.getElementById('trophy-vitrine');
+    var section = document.querySelector('[data-trophy-vitrine]');
     var form = document.getElementById('trophy-vitrine-form');
     if (!section || !form) return;
     var slotsList = document.getElementById('trophy-vitrine-slots');
     var statusEl = document.getElementById('trophy-vitrine-status');
     var countEl = document.getElementById('trophy-vitrine-count');
+    var picker = section.querySelector('[data-trophy-picker]');
+    var pickerTitle = document.getElementById('trophy-picker-title');
     var search = section.querySelector('[data-trophy-search]');
     var emptyEl = document.getElementById('trophy-picker-empty');
     var hiddenInputs = form.querySelectorAll('[data-trophy-hidden]');
     var cards = Array.prototype.slice.call(section.querySelectorAll('[data-trophy-card]'));
-    if (!slotsList || !statusEl || !hiddenInputs.length || !cards.length) return;
+    if (!slotsList || !statusEl || !picker || !hiddenInputs.length || hiddenInputs.length < LIMIT || !cards.length) return;
+
+    var maxSlots = parseInt(section.getAttribute('data-trophy-max-slots'), 10);
+    if (!(maxSlots >= 1)) maxSlots = LIMIT;
+    if (maxSlots > LIMIT) maxSlots = LIMIT;
 
     var items = {};
     cards.forEach(function (card) {
@@ -93,12 +108,21 @@
       };
     });
 
-    var state = [];
-    for (var h = 0; h < hiddenInputs.length; h++) {
-      var value = parseInt(hiddenInputs[h].value, 10);
-      if (value > 0 && state.indexOf(value) === -1 && items[value]) state.push(value);
+    var slotButtons = {};
+    for (var sb = 1; sb <= LIMIT; sb++) {
+      var li = slotsList.querySelector('.pe-trophy-slot[data-slot="' + sb + '"]');
+      var btn = li ? li.querySelector('[data-trophy-slot-open="' + sb + '"]') : null;
+      if (btn) slotButtons[sb] = btn;
     }
-    if (state.length > LIMIT) state = state.slice(0, LIMIT);
+
+    var state = [0, 0, 0];
+    for (var h = 0; h < LIMIT; h++) {
+      var value = parseInt(hiddenInputs[h].value, 10);
+      if (value > 0 && items[value] && state.indexOf(value) === -1) state[h] = value;
+    }
+
+    var activeSlot = parseInt(section.getAttribute('data-trophy-active-slot'), 10);
+    if (!(activeSlot >= 1 && activeSlot <= maxSlots)) activeSlot = 0;
 
     function el(tag, className, text) {
       var node = document.createElement(tag);
@@ -108,96 +132,117 @@
     }
 
     function renderSlots() {
-      while (slotsList.firstChild) slotsList.removeChild(slotsList.firstChild);
       for (var i = 0; i < LIMIT; i++) {
-        var li = el('li', 'pe-trophy-slot');
-        li.setAttribute('data-slot', String(i + 1));
+        var slotNum = i + 1;
+        var slotBtn = slotButtons[slotNum];
+        if (!slotBtn) continue;
         var item = state[i] && items[state[i]] ? items[state[i]] : null;
+        while (slotBtn.firstChild) slotBtn.removeChild(slotBtn.firstChild);
+        slotBtn.appendChild(el('span', 'pe-trophy-slot-num', 'Platz ' + slotNum));
         if (!item) {
-          var empty = el('div', 'pe-trophy-slot-empty');
-          empty.appendChild(el('strong', '', 'Platz ' + (i + 1)));
-          empty.appendChild(el('span', '', 'frei'));
-          li.appendChild(empty);
-          slotsList.appendChild(li);
-          continue;
+          var empty = el('span', 'pe-trophy-slot-empty');
+          var plus = el('span', 'pe-trophy-slot-plus', '+');
+          plus.setAttribute('aria-hidden', 'true');
+          empty.appendChild(plus);
+          empty.appendChild(document.createTextNode('Erfolg wählen'));
+          slotBtn.appendChild(empty);
+        } else {
+          var main = el('span', 'pe-trophy-slot-main');
+          var emblem = el('span', 'trophy-emblem', item.icon || '🏆');
+          emblem.setAttribute('aria-hidden', 'true');
+          main.appendChild(emblem);
+          var textWrap = el('span', 'trophy-text');
+          textWrap.appendChild(el('strong', 'trophy-name', item.name));
+          textWrap.appendChild(el('span', 'trophy-game', item.game + (item.date ? ' · ' + item.date : '')));
+          if (item.rare) textWrap.appendChild(el('span', 'trophy-rare', 'Selten'));
+          main.appendChild(textWrap);
+          slotBtn.appendChild(main);
         }
-        var tile = el('div', 'pe-trophy-slot-tile');
-        var emblem = el('span', 'trophy-emblem', item.icon || '🏆');
-        emblem.setAttribute('aria-hidden', 'true');
-        tile.appendChild(emblem);
-        var textWrap = el('span', 'trophy-text');
-        textWrap.appendChild(el('strong', 'trophy-name', item.name));
-        textWrap.appendChild(el('span', 'trophy-game', item.game + (item.date ? ' · ' + item.date : '')));
-        textWrap.appendChild(el('span', 'pe-trophy-slot-desc', item.desc));
-        if (item.rarity) {
-          var rarityEl = el('span', 'pe-trophy-slot-rarity', item.rarity);
-          if (item.rare) {
-            rarityEl.appendChild(document.createTextNode(' · '));
-            rarityEl.appendChild(el('span', 'pe-trophy-rare-text', 'Selten'));
-          }
-          textWrap.appendChild(rarityEl);
-        }
-        tile.appendChild(textWrap);
-        li.appendChild(tile);
-
-        var actions = el('div', 'pe-trophy-slot-actions');
-        var left = el('button', 'btn btn-ghost btn-sm', '←');
-        left.type = 'submit';
-        left.name = 'trophy_action';
-        left.value = 'move:' + (i + 1) + ':left';
-        left.setAttribute('data-trophy-move', 'left');
-        left.setAttribute('aria-label', item.name + ' nach links verschieben');
-        left.disabled = i === 0;
-        actions.appendChild(left);
-        var right = el('button', 'btn btn-ghost btn-sm', '→');
-        right.type = 'submit';
-        right.name = 'trophy_action';
-        right.value = 'move:' + (i + 1) + ':right';
-        right.setAttribute('data-trophy-move', 'right');
-        right.setAttribute('aria-label', item.name + ' nach rechts verschieben');
-        right.disabled = i >= state.length - 1;
-        actions.appendChild(right);
-        var remove = el('button', 'btn btn-ghost btn-sm', 'Entfernen');
-        remove.type = 'submit';
-        remove.name = 'trophy_action';
-        remove.value = 'remove:' + item.id;
-        remove.setAttribute('data-trophy-pick', 'remove');
-        remove.setAttribute('data-id', String(item.id));
-        remove.setAttribute('aria-label', item.name + ' aus der Vitrine entfernen');
-        actions.appendChild(remove);
-        li.appendChild(actions);
-        slotsList.appendChild(li);
+        slotBtn.classList.toggle('is-filled', !!item);
+        slotBtn.setAttribute('aria-label', 'Platz ' + slotNum + ': ' + (item ? item.name + ' – Erfolg wählen' : 'Erfolg wählen'));
       }
     }
 
     function renderHidden() {
-      for (var i = 0; i < hiddenInputs.length; i++) {
+      for (var i = 0; i < LIMIT; i++) {
         hiddenInputs[i].value = String(state[i] || 0);
       }
     }
 
+    function renderCount() {
+      if (!countEl) return;
+      var used = 0;
+      for (var i = 0; i < LIMIT; i++) if (state[i] > 0) used++;
+      countEl.textContent = used + ' von ' + maxSlots + ' Plätzen belegt';
+    }
+
+    function renderSlotStates() {
+      for (var s = 1; s <= LIMIT; s++) {
+        var slotBtn = slotButtons[s];
+        if (!slotBtn) continue;
+        var isActive = s === activeSlot;
+        slotBtn.classList.toggle('is-active', isActive);
+        slotBtn.setAttribute('aria-expanded', isActive ? 'true' : 'false');
+      }
+    }
+
     function renderCards() {
-      var full = state.length >= LIMIT;
       for (var c = 0; c < cards.length; c++) {
         var card = cards[c];
         var id = parseInt(card.getAttribute('data-id'), 10);
         var pos = state.indexOf(id) + 1;
         card.classList.toggle('is-picked', pos > 0);
-        var badge = card.querySelector('[data-trophy-badge]');
-        var badgeText = card.querySelector('[data-trophy-badge-text]');
-        if (badge) badge.hidden = pos === 0;
-        if (badgeText) badgeText.textContent = pos > 0 ? 'Platz ' + pos + ' in der Vitrine' : '';
-        var addBtn = card.querySelector('[data-trophy-pick="add"]');
-        var removeBtn = card.querySelector('[data-trophy-pick="remove"]');
-        if (addBtn) {
-          addBtn.hidden = pos > 0;
-          addBtn.disabled = pos === 0 && full;
-          if (addBtn.disabled) addBtn.setAttribute('title', TEXT_FULL);
-          else addBtn.removeAttribute('title');
+        card.classList.toggle('is-current', activeSlot > 0 && pos === activeSlot);
+        var cardBtn = card.querySelector('[data-trophy-card-action]');
+        if (!cardBtn) continue;
+        var textEl = cardBtn.querySelector('[data-trophy-card-action-text]');
+        var name = card.getAttribute('data-name') || '';
+        if (activeSlot < 1) {
+          cardBtn.hidden = true;
+          continue;
         }
-        if (removeBtn) removeBtn.hidden = pos === 0;
+        cardBtn.hidden = false;
+        if (pos === activeSlot) {
+          cardBtn.disabled = false;
+          cardBtn.value = 'remove:' + activeSlot;
+          if (textEl) textEl.textContent = 'Entfernen';
+          cardBtn.setAttribute('aria-label', name + ' aus Platz ' + activeSlot + ' entfernen');
+          cardBtn.removeAttribute('title');
+        } else if (pos > 0) {
+          cardBtn.disabled = true;
+          cardBtn.value = 'pick:' + activeSlot + ':' + id;
+          if (textEl) textEl.textContent = 'Belegt Platz ' + pos;
+          cardBtn.setAttribute('aria-label', name + ' steht bereits auf Platz ' + pos + ' in deiner Vitrine');
+          cardBtn.setAttribute('title', 'Dieser Erfolg steht bereits in deiner Vitrine.');
+        } else {
+          cardBtn.disabled = false;
+          cardBtn.value = 'pick:' + activeSlot + ':' + id;
+          if (textEl) textEl.textContent = 'In Platz ' + activeSlot + ' legen';
+          cardBtn.setAttribute('aria-label', name + ' in Platz ' + activeSlot + ' legen');
+          cardBtn.removeAttribute('title');
+        }
       }
-      if (countEl) countEl.textContent = state.length + ' von ' + LIMIT + ' Plätzen belegt';
+    }
+
+    function applyFilter() {
+      if (!search) return;
+      var query = search.value;
+      var totalVisible = 0;
+      var groups = Array.prototype.slice.call(section.querySelectorAll('[data-trophy-group]'));
+      groups.forEach(function (group) {
+        var groupCards = Array.prototype.slice.call(group.querySelectorAll('[data-trophy-card]'));
+        var visible = 0;
+        groupCards.forEach(function (card) {
+          var show = matches(card.getAttribute('data-search') || '', query);
+          card.hidden = !show;
+          if (show) visible++;
+        });
+        group.hidden = visible === 0;
+        var count = group.querySelector('[data-trophy-group-count]');
+        if (count) count.textContent = visible === groupCards.length ? '(' + visible + ')' : '(' + visible + ' von ' + groupCards.length + ')';
+        totalVisible += visible;
+      });
+      if (emptyEl) emptyEl.hidden = totalVisible > 0;
     }
 
     function setStatus(message, isError) {
@@ -206,92 +251,127 @@
       else statusEl.classList.remove('is-error');
     }
 
-    function refocus(action) {
-      var parts = String(action || '').split(':');
-      var target = null;
-      if (parts[0] === 'pick' || parts[0] === 'remove') {
-        var id = parseInt(parts[1], 10);
-        var card = section.querySelector('[data-trophy-card][data-id="' + id + '"]');
-        if (card) target = card.querySelector(parts[0] === 'pick' ? '[data-trophy-pick="remove"]' : '[data-trophy-pick="add"]');
-      } else if (parts[0] === 'move') {
-        var slot = parseInt(parts[1], 10);
-        var newIndex = (slot - 1) + (parts[2] === 'left' ? -1 : 1);
-        var li = slotsList.children[newIndex];
-        if (li) {
-          target = li.querySelector('[data-trophy-move="' + parts[2] + '"]:not([disabled])')
-            || li.querySelector('button:not([disabled])');
-        }
-      }
-      if (target && !target.disabled && typeof target.focus === 'function') {
-        try { target.focus(); } catch (e) {}
+    function focusSlot(slot) {
+      var slotBtn = slotButtons[slot];
+      if (slotBtn && typeof slotBtn.focus === 'function') {
+        try { slotBtn.focus(); } catch (e) {}
       }
     }
 
-    function handleAction(action) {
-      var result = applyAction(state, action);
+    function focusCardAction(id) {
+      var card = section.querySelector('[data-trophy-card][data-id="' + id + '"]');
+      var cardBtn = card ? card.querySelector('[data-trophy-card-action]') : null;
+      if (cardBtn && !cardBtn.disabled && !cardBtn.hidden && typeof cardBtn.focus === 'function') {
+        try { cardBtn.focus(); } catch (e) {}
+      }
+    }
+
+    function renderPicker() {
+      renderSlotStates();
+      renderCards();
+      if (activeSlot < 1) {
+        picker.hidden = true;
+        return;
+      }
+      picker.hidden = false;
+      if (pickerTitle) pickerTitle.textContent = 'Erfolg für Platz ' + activeSlot + ' wählen';
+    }
+
+    function openSlot(slot) {
+      if (!(slot >= 1 && slot <= maxSlots)) return;
+      activeSlot = slot;
+      renderPicker();
+      applyFilter();
+      if (pickerTitle && typeof pickerTitle.focus === 'function') {
+        try { pickerTitle.focus(); } catch (e) {}
+      }
+    }
+
+    function closePicker() {
+      var lastSlot = activeSlot;
+      activeSlot = 0;
+      // Suche und Deep-Link-Parameter beim Schließen zurücksetzen.
+      if (search) search.value = '';
+      if (window.history && typeof window.history.replaceState === 'function'
+          && window.location.search.indexOf('trophy_slot=') !== -1) {
+        try {
+          window.history.replaceState(null, '', window.location.pathname + '?edit=1' + window.location.hash);
+        } catch (e) {}
+      }
+      renderPicker();
+      applyFilter();
+      if (lastSlot > 0) focusSlot(lastSlot);
+    }
+
+    function handleAction(action, trigger) {
+      var result = applyAction(state, action, maxSlots);
       if (!result.ok) {
         setStatus(result.error || TEXT_INVALID, true);
         return;
       }
-      state = result.ids;
+      var previous = state;
+      var parts = String(action).split(':');
+      var slotNum = parseInt(parts[1], 10);
+      state = result.slots;
       renderSlots();
       renderHidden();
-      renderCards();
-      var parts = String(action).split(':');
-      var message = '';
+      renderCount();
       if (parts[0] === 'pick') {
-        message = 'In die Vitrine aufgenommen (Platz ' + (state.indexOf(parseInt(parts[1], 10)) + 1) + ').';
-      } else if (parts[0] === 'remove') {
-        message = 'Aus der Vitrine entfernt.';
-      } else if (parts[0] === 'move') {
-        message = 'Reihenfolge geändert.';
+        setStatus('In die Vitrine aufgenommen (Platz ' + slotNum + ').', false);
+        closePicker();
+        return;
       }
-      setStatus(message, false);
-      refocus(action);
+      setStatus('Aus der Vitrine entfernt.', false);
+      renderPicker();
+      applyFilter();
+      var removedId = parseInt(trigger && trigger.getAttribute ? trigger.getAttribute('data-id') : '', 10);
+      if (!(removedId > 0)) {
+        for (var k = 0; k < LIMIT; k++) {
+          if (previous[k] > 0 && state[k] !== previous[k]) removedId = previous[k];
+        }
+      }
+      if (removedId > 0) focusCardAction(removedId);
     }
 
     section.addEventListener('click', function (event) {
       var target = event.target;
-      var btn = target && target.closest ? target.closest('[data-trophy-move], [data-trophy-pick]') : null;
-      if (!btn || !section.contains(btn) || btn.disabled) return;
-      var action = '';
-      if (btn.hasAttribute('data-trophy-move')) {
-        var li = btn.closest('.pe-trophy-slot');
-        var slotNum = li ? parseInt(li.getAttribute('data-slot'), 10) : 0;
-        if (slotNum > 0) action = 'move:' + slotNum + ':' + btn.getAttribute('data-trophy-move');
-      } else {
-        var pickId = parseInt(btn.getAttribute('data-id'), 10);
-        if (pickId > 0) action = (btn.getAttribute('data-trophy-pick') === 'remove' ? 'remove:' : 'pick:') + pickId;
+      if (!target || !target.closest) return;
+      var slotLink = target.closest('[data-trophy-slot-open]');
+      if (slotLink && section.contains(slotLink)) {
+        event.preventDefault();
+        openSlot(parseInt(slotLink.getAttribute('data-trophy-slot-open'), 10));
+        return;
       }
-      if (!action) return;
-      event.preventDefault();
-      handleAction(action);
+      var closeBtn = target.closest('[data-trophy-picker-close]');
+      if (closeBtn && section.contains(closeBtn)) {
+        event.preventDefault();
+        closePicker();
+        return;
+      }
+      var cardBtn = target.closest('[data-trophy-card-action]');
+      if (cardBtn && section.contains(cardBtn)) {
+        if (cardBtn.disabled || cardBtn.hidden) return;
+        var action = cardBtn.value || '';
+        if (!action) return;
+        event.preventDefault();
+        handleAction(action, cardBtn);
+      }
     });
 
-    if (search) {
-      search.removeAttribute('hidden');
-      var applyFilter = function () {
-        var query = search.value;
-        var totalVisible = 0;
-        var groups = Array.prototype.slice.call(section.querySelectorAll('[data-trophy-group]'));
-        groups.forEach(function (group) {
-          var groupCards = Array.prototype.slice.call(group.querySelectorAll('[data-trophy-card]'));
-          var visible = 0;
-          groupCards.forEach(function (card) {
-            var show = matches(card.getAttribute('data-search') || '', query);
-            card.hidden = !show;
-            if (show) visible++;
-          });
-          group.hidden = visible === 0;
-          var count = group.querySelector('[data-trophy-group-count]');
-          if (count) count.textContent = visible === groupCards.length ? '(' + visible + ')' : '(' + visible + ' von ' + groupCards.length + ')';
-          totalVisible += visible;
-        });
-        if (emptyEl) emptyEl.hidden = totalVisible > 0;
-      };
-      search.addEventListener('input', applyFilter);
-      applyFilter();
-    }
+    section.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && activeSlot > 0) {
+        event.preventDefault();
+        closePicker();
+      }
+    });
+
+    if (search) search.addEventListener('input', applyFilter);
+
+    renderSlots();
+    renderHidden();
+    renderCount();
+    renderPicker();
+    applyFilter();
   }
 
   if (typeof window !== 'undefined') {

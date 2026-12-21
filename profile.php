@@ -134,30 +134,19 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Lieblingsspiel gespeichert.');
         else $error = (string)($result['error'] ?? 'Lieblingsspiel konnte nicht gespeichert werden.');
     } elseif ($action === 'trophy_showcase') {
-        $trophyRaw = (array)($_POST['trophies'] ?? []);
         $trophyAction = trim((string)($_POST['trophy_action'] ?? ''));
         if ($trophyAction !== '') {
-            // Ohne JavaScript: Karten- und Tauschknöpfe senden ihre Aktion mit.
-            $trophyIds = [];
-            $trophyIdsValid = true;
-            foreach ($trophyRaw as $trophyRawId) {
-                if ($trophyRawId === null || $trophyRawId === '') continue;
-                if (is_int($trophyRawId) || (is_string($trophyRawId) && preg_match('/^\d+$/', trim($trophyRawId)) === 1)) {
-                    $trophyIdValue = (int)$trophyRawId;
-                    if ($trophyIdValue > 0) $trophyIds[] = $trophyIdValue;
-                    continue;
-                }
-                $trophyIdsValid = false;
-                break;
-            }
-            $applied = $trophyIdsValid
-                ? trophy_showcase_apply_action($trophyIds, $trophyAction)
-                : ['ok' => false, 'error' => 'Ungültige Auswahl in der Trophäen-Vitrine.'];
+            // Ohne JavaScript: Platz-Knopf sendet seine Aktion mit und speichert sofort.
+            $applied = trophy_showcase_apply_action(
+                trophy_showcase_slots((int)$me['id']),
+                $trophyAction,
+                trophy_showcase_owned_slots((int)$me['id'])
+            );
             $result = !empty($applied['ok'])
-                ? trophy_showcase_save((int)$me['id'], $applied['ids'])
+                ? trophy_showcase_save((int)$me['id'], $applied['slots'])
                 : ['ok' => false, 'error' => (string)($applied['error'] ?? 'Ungültige Aktion für die Trophäen-Vitrine.')];
         } else {
-            $result = trophy_showcase_save((int)$me['id'], $trophyRaw);
+            $result = trophy_showcase_save((int)$me['id'], (array)($_POST['trophies'] ?? []));
         }
         if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Trophäen-Vitrine gespeichert.');
         else $error = (string)($result['error'] ?? 'Trophäen-Vitrine konnte nicht gespeichert werden.');
@@ -302,12 +291,28 @@ if ($showcaseEquipped) {
     if ($isOwn) $showcaseGameId = store_showcase_game_id((int)$profile['id']);
 }
 
-// Trophäen-Vitrine: bis zu drei gewählte Erfolge für den Profilkopf.
+// Trophäen-Vitrine: gekaufte Plätze (0 = nicht gekauft), feste Platznummern.
 $rarityStats = achievement_rarity_stats();
+$trophyShowcaseAvailable = trophy_showcase_owned_slots((int)$profile['id']);
+$trophyShowcaseOwned = $trophyShowcaseAvailable > 0;
+$trophyShowcaseSlots = trophy_showcase_slots((int)$profile['id']);
 $trophyShowcase = trophy_showcase_items((int)$profile['id'], $games, $rarityStats);
-$trophyShowcaseIds = array_map('intval', array_column($trophyShowcase, 'id'));
-$trophyShowcaseMap = array_flip($trophyShowcaseIds);
-$trophyShowcaseFull = count($trophyShowcaseIds) >= TROPHY_SHOWCASE_LIMIT;
+$trophyShowcaseIds = array_values(array_filter($trophyShowcaseSlots));
+$trophyShowcaseMap = [];
+foreach ($trophyShowcase as $trophyShowcaseEntry) {
+    $trophyShowcaseMap[(int)$trophyShowcaseEntry['id']] = (int)$trophyShowcaseEntry['position'];
+}
+$trophyShowcaseFull = $trophyShowcaseOwned && count($trophyShowcaseIds) >= $trophyShowcaseAvailable;
+$trophyFullTitle = trophy_showcase_full_message($trophyShowcaseAvailable);
+$trophyEditorSlot = 0;
+if ($isOwn && $editOpen && $trophyShowcaseOwned) {
+    // Ohne JavaScript öffnet der Platz-Link die Erfolgsliste direkt über die URL.
+    $rawTrophySlot = $_GET['trophy_slot'] ?? null;
+    $candidateTrophySlot = is_scalar($rawTrophySlot) ? (int)$rawTrophySlot : 0;
+    if ($candidateTrophySlot >= 1 && $candidateTrophySlot <= $trophyShowcaseAvailable) {
+        $trophyEditorSlot = $candidateTrophySlot;
+    }
+}
 
 $hintAssistKeys = store_hint_assisted_game_keys();
 $bests = [];
@@ -1112,9 +1117,9 @@ page_header([
                     <div class="card-head">
                         <div>
                             <h2>Erfolge</h2>
-                            <p class="card-sub"><?= (int)$achOverview['unlocked'] ?> von <?= (int)$achOverview['total'] ?> freigeschaltet<?php if ($isOwn && trophy_showcase_ready() && (int)$achOverview['unlocked'] > 0): ?> · Vitrine: <?= count($trophyShowcaseIds) ?> von <?= TROPHY_SHOWCASE_LIMIT ?> Plätzen belegt<?php endif; ?></p>
+                            <p class="card-sub"><?= (int)$achOverview['unlocked'] ?> von <?= (int)$achOverview['total'] ?> freigeschaltet<?php if ($isOwn && $trophyShowcaseOwned && (int)$achOverview['unlocked'] > 0): ?> · Vitrine: <?= count($trophyShowcaseIds) ?> von <?= $trophyShowcaseAvailable ?> Plätzen belegt<?php endif; ?></p>
                         </div>
-                        <?php if ($isOwn && trophy_showcase_ready() && (int)$achOverview['unlocked'] > 0): ?>
+                        <?php if ($isOwn && $trophyShowcaseOwned && (int)$achOverview['unlocked'] > 0): ?>
                         <a class="btn btn-ghost btn-sm" href="<?= url('profile.php?edit=1') ?>#trophy-vitrine"><?= icon('trophy', 13) ?> Vitrine bearbeiten</a>
                         <?php endif; ?>
                     </div>
@@ -1147,10 +1152,11 @@ page_header([
                                     $isTarget = $targetShowcaseId === $achId;
                                     $achRewards = achievement_reward_catalog_items((string)$a['ach_key']);
                                     $achRarity = achievement_rarity($achId, $rarityStats);
-                                    $achTrophyPos = isset($trophyShowcaseMap[$achId]) ? $trophyShowcaseMap[$achId] + 1 : 0;
+                                    $achTrophyPos = (int)($trophyShowcaseMap[$achId] ?? 0);
+                                    $achIcon = trim((string)($a['icon'] ?? ''));
                                 ?>
                                 <div class="ach-card <?= $unlocked ? '' : 'locked' ?><?= $isTarget ? ' is-target' : '' ?>" id="erfolg-<?= $achId ?>"<?= $isTarget ? ' tabindex="-1"' : '' ?> title="<?= $unlocked ? 'Freigeschaltet am ' . date('d.m.Y', strtotime($unlockedMap[$achId])) : 'Noch gesperrt' ?>">
-                                    <div class="ach-icon" aria-hidden="true"><?= $unlocked ? icon('trophy', 16) : icon('lock', 15) ?></div>
+                                    <div class="ach-icon" aria-hidden="true"><?= $achIcon !== '' ? e($achIcon) : ($unlocked ? icon('trophy', 16) : icon('lock', 15)) ?></div>
                                     <div class="ach-body">
                                         <?php if ($alerts !== '' && $flashContext === 'achievements' && $error === '' && $isTarget): ?><?= $alerts ?><?php endif; ?>
                                         <h4><?= e($a['name']) ?></h4>
@@ -1169,7 +1175,7 @@ page_header([
                                         ?>
                                         <a class="ach-reward" href="<?= e($achRewardHref) ?>" title="Kosmetik-Belohnung im Shop ansehen"><?= icon('spark', 10) ?> <?= e((string)($achReward['name'] ?? $achRewardKey)) ?></a>
                                         <?php endforeach; ?>
-                                        <?php if ($isOwn && $unlocked && trophy_showcase_ready()): ?>
+                                        <?php if ($isOwn && $unlocked && trophy_showcase_ready() && $trophyShowcaseOwned): ?>
                                         <div class="ach-vitrine-actions">
                                             <?php if ($achTrophyPos > 0): ?>
                                             <span class="ach-vitrine-state"><?= icon('trophy', 11) ?> Platz <?= $achTrophyPos ?> in der Vitrine</span>
@@ -1186,7 +1192,7 @@ page_header([
                                                 <input type="hidden" name="action" value="trophy_pick">
                                                 <input type="hidden" name="achievement_id" value="<?= $achId ?>">
                                                 <input type="hidden" name="op" value="add">
-                                                <button type="submit" class="btn btn-ghost btn-sm" aria-label="<?= e((string)$a['name']) ?> in die Vitrine legen"<?= $trophyShowcaseFull ? ' disabled title="Die Vitrine ist voll. Entferne zuerst einen Erfolg."' : '' ?>><?= icon('trophy', 12) ?> In die Vitrine</button>
+                                                <button type="submit" class="btn btn-ghost btn-sm" aria-label="<?= e((string)$a['name']) ?> in die Vitrine legen"<?= $trophyShowcaseFull ? ' disabled title="' . e($trophyFullTitle) . '"' : '' ?>><?= icon('trophy', 12) ?> In die Vitrine</button>
                                             </form>
                                             <?php endif; ?>
                                         </div>
@@ -1239,9 +1245,9 @@ page_header([
                     $trophyOptions[] = ['name' => (string)$trophyGroup['name'], 'items' => $trophyGroupItems];
                 }
             }
-            $trophySlots = [];
-            for ($trophyIndex = 0; $trophyIndex < TROPHY_SHOWCASE_LIMIT; $trophyIndex++) {
-                $trophySlots[] = $trophyShowcaseIds[$trophyIndex] ?? 0;
+            $trophyUpgradeItems = [];
+            foreach (TROPHY_SHOWCASE_SLOT_ITEMS as $trophySlotNum => $trophySlotKey) {
+                $trophyUpgradeItems[$trophySlotNum] = store_item($trophySlotKey);
             }
             $trophyShowcaseById = [];
             foreach ($trophyShowcase as $trophyShowcaseItem) {
@@ -1253,7 +1259,7 @@ page_header([
             <div class="profile-edit-head">
               <div>
                 <h3 id="profile-edit-title">Profil bearbeiten</h3>
-                <p class="text-muted" style="margin:4px 0 0; font-size:.88rem;">Wähle Kosmetik für dein Profil und bis zu drei Erfolge für deine Trophäen-Vitrine.</p>
+                <p class="text-muted" style="margin:4px 0 0; font-size:.88rem;">Wähle Kosmetik für dein Profil und deine Erfolge für die Trophäen-Vitrine.</p>
               </div>
               <a class="btn btn-ghost btn-sm" href="<?= url('profile.php') ?>" data-profile-edit-close aria-label="Schließen"><?= icon('close', 15) ?></a>
             </div>
@@ -1361,68 +1367,84 @@ page_header([
             </section>
             <?php endif; ?>
 
-            <section class="pe-section" id="trophy-vitrine">
+            <section class="pe-section" id="trophy-vitrine"<?= ($trophyShowcaseOwned && (int)$achOverview['unlocked'] > 0) ? ' data-trophy-vitrine data-trophy-max-slots="' . (int)$trophyShowcaseAvailable . '" data-trophy-active-slot="' . (int)$trophyEditorSlot . '"' : '' ?>>
               <h4><?= icon('trophy', 14) ?> Trophäen-Vitrine</h4>
               <?php if (!trophy_showcase_ready()): ?>
               <p class="text-muted pe-trophy-hint">Die Trophäen-Vitrine ist noch nicht eingerichtet. Bitte den Administrator informieren.</p>
+              <?php elseif (!$trophyShowcaseOwned): ?>
+              <div class="pe-trophy-locked">
+                <p class="text-muted pe-trophy-hint">Zeige deine Erfolge groß in deinem Profil. Die Trophäen-Vitrine kaufst du im Shop – Platz 1 ist dabei. Platz 2 und 3 schaltest du mit höherem Level frei.</p>
+                <a class="btn btn-secondary btn-sm" href="<?= url('shop.php?tab=style') ?>#item-<?= e(TROPHY_SHOWCASE_ITEM_KEY) ?>"><?= icon('store', 13) ?> Im Shop ansehen</a>
+              </div>
               <?php elseif ((int)$achOverview['unlocked'] > 0): ?>
-              <p class="text-muted pe-trophy-hint">Du hast <?= (int)$achOverview['unlocked'] ?> von <?= (int)$achOverview['total'] ?> Erfolgen freigeschaltet. Wähle bis zu drei für deinen Profilkopf – Platz 1 steht links. Mit „Vitrine speichern“ übernimmst du deine Änderungen.</p>
+              <p class="text-muted pe-trophy-hint">Tippe auf einen Platz und wähle dann einen Erfolg. Mit „Vitrine speichern“ übernimmst du deine Änderungen.</p>
               <form method="post" action="<?= url('profile.php') ?>" class="pe-trophy-form" id="trophy-vitrine-form">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="trophy_showcase">
-                <input type="hidden" name="trophies[]" value="<?= (int)($trophySlots[0] ?? 0) ?>" data-trophy-hidden>
-                <input type="hidden" name="trophies[]" value="<?= (int)($trophySlots[1] ?? 0) ?>" data-trophy-hidden>
-                <input type="hidden" name="trophies[]" value="<?= (int)($trophySlots[2] ?? 0) ?>" data-trophy-hidden>
+                <input type="hidden" name="trophies[]" value="<?= (int)($trophyShowcaseSlots[1] ?? 0) ?>" data-trophy-hidden>
+                <input type="hidden" name="trophies[]" value="<?= (int)($trophyShowcaseSlots[2] ?? 0) ?>" data-trophy-hidden>
+                <input type="hidden" name="trophies[]" value="<?= (int)($trophyShowcaseSlots[3] ?? 0) ?>" data-trophy-hidden>
                 <div class="pe-trophy-slots-wrap">
                   <div class="pe-trophy-slots-head">
                     <span class="pe-trophy-slots-title">Deine Vitrine</span>
-                    <span class="pe-trophy-count" id="trophy-vitrine-count"><?= count($trophyShowcase) ?> von <?= TROPHY_SHOWCASE_LIMIT ?> Plätzen belegt</span>
+                    <span class="pe-trophy-count" id="trophy-vitrine-count"><?= count($trophyShowcaseIds) ?> von <?= $trophyShowcaseAvailable ?> Plätzen belegt</span>
                   </div>
                   <ol class="pe-trophy-slots" id="trophy-vitrine-slots">
-                    <?php for ($trophySlotIndex = 0; $trophySlotIndex < TROPHY_SHOWCASE_LIMIT; $trophySlotIndex++):
-                        $slotId = (int)($trophySlots[$trophySlotIndex] ?? 0);
+                    <?php for ($trophySlotIndex = 1; $trophySlotIndex <= TROPHY_SHOWCASE_LIMIT; $trophySlotIndex++):
+                        $slotId = (int)($trophyShowcaseSlots[$trophySlotIndex] ?? 0);
                         $slotItem = $slotId > 0 ? ($trophyShowcaseById[$slotId] ?? null) : null;
-                        $slotCount = count($trophyShowcase);
+                        if ($trophySlotIndex > $trophyShowcaseAvailable):
+                            $lockItem = $trophyUpgradeItems[$trophySlotIndex] ?? null;
+                            $lockKey = (string)($lockItem['key'] ?? (TROPHY_SHOWCASE_SLOT_ITEMS[$trophySlotIndex] ?? ('trophy_slot_' . $trophySlotIndex)));
+                            $lockHref = url('shop.php?tab=style') . '#item-' . rawurlencode($lockKey);
                     ?>
-                    <li class="pe-trophy-slot" data-slot="<?= $trophySlotIndex + 1 ?>">
-                      <?php if ($slotItem):
-                          $slotIcon = trim((string)($slotItem['icon'] ?? ''));
-                          $slotDateTs = strtotime((string)$slotItem['unlocked_at']);
-                          $slotDate = $slotDateTs ? date('d.m.Y', $slotDateTs) : '';
-                          $slotLine = (string)$slotItem['game_name'] . ($slotDate !== '' ? ' · ' . $slotDate : '');
-                          $slotRarity = (string)($slotItem['rarity_text'] ?? '');
-                          $slotName = (string)$slotItem['name'];
-                      ?>
-                      <div class="pe-trophy-slot-tile">
-                        <span class="trophy-emblem" aria-hidden="true"><?= $slotIcon !== '' ? e($slotIcon) : icon('trophy', 24) ?></span>
-                        <span class="trophy-text">
-                          <strong class="trophy-name"><?= e($slotName) ?></strong>
-                          <span class="trophy-game"><?= e($slotLine) ?></span>
-                          <span class="pe-trophy-slot-desc"><?= e((string)$slotItem['description']) ?></span>
-                          <?php if ($slotRarity !== ''): ?><span class="pe-trophy-slot-rarity"><?= e($slotRarity) ?><?php if (!empty($slotItem['rare'])): ?> · <span class="pe-trophy-rare-text">Selten</span><?php endif; ?></span><?php endif; ?>
+                    <li class="pe-trophy-slot is-locked" data-slot="<?= $trophySlotIndex ?>">
+                      <div class="pe-trophy-slot-locked">
+                        <span class="pe-trophy-slot-lock" aria-hidden="true"><?= icon('lock', 15) ?></span>
+                        <span class="pe-trophy-slot-locked-text">
+                          <strong>Platz <?= $trophySlotIndex ?></strong>
+                          <?php if ($lockItem !== null): ?><span>ab Level <?= (int)$lockItem['min_level'] ?> · <?= nf((int)$lockItem['price']) ?> P.</span><?php else: ?><span>nicht freigeschaltet</span><?php endif; ?>
                         </span>
+                        <a class="btn btn-ghost btn-sm" href="<?= e($lockHref) ?>">Im Shop</a>
                       </div>
-                      <div class="pe-trophy-slot-actions">
-                        <button type="submit" name="trophy_action" value="move:<?= $trophySlotIndex + 1 ?>:left" class="btn btn-ghost btn-sm" data-trophy-move="left" aria-label="<?= e($slotName) ?> nach links verschieben"<?= $trophySlotIndex === 0 ? ' disabled' : '' ?>>←</button>
-                        <button type="submit" name="trophy_action" value="move:<?= $trophySlotIndex + 1 ?>:right" class="btn btn-ghost btn-sm" data-trophy-move="right" aria-label="<?= e($slotName) ?> nach rechts verschieben"<?= $trophySlotIndex >= $slotCount - 1 ? ' disabled' : '' ?>>→</button>
-                        <button type="submit" name="trophy_action" value="remove:<?= $slotId ?>" class="btn btn-ghost btn-sm" data-trophy-pick="remove" data-id="<?= $slotId ?>" aria-label="<?= e($slotName) ?> aus der Vitrine entfernen">Entfernen</button>
-                      </div>
-                      <?php else: ?>
-                      <div class="pe-trophy-slot-empty">
-                        <strong>Platz <?= $trophySlotIndex + 1 ?></strong>
-                        <span>frei</span>
-                      </div>
-                      <?php endif; ?>
                     </li>
-                    <?php endfor; ?>
+                    <?php else:
+                        $slotName = $slotItem ? (string)$slotItem['name'] : '';
+                        $slotIcon = $slotItem ? trim((string)($slotItem['icon'] ?? '')) : '';
+                        $slotDateTs = $slotItem ? strtotime((string)$slotItem['unlocked_at']) : false;
+                        $slotDate = $slotDateTs ? date('d.m.Y', $slotDateTs) : '';
+                        $slotLine = $slotItem ? (string)$slotItem['game_name'] . ($slotDate !== '' ? ' · ' . $slotDate : '') : '';
+                        $slotActive = $trophyEditorSlot === $trophySlotIndex;
+                    ?>
+                    <li class="pe-trophy-slot" data-slot="<?= $trophySlotIndex ?>">
+                      <a class="pe-trophy-slot-btn<?= $slotItem ? ' is-filled' : '' ?><?= $slotActive ? ' is-active' : '' ?>" href="<?= url('profile.php?edit=1&trophy_slot=' . $trophySlotIndex) ?>#trophy-vitrine" data-trophy-slot-open="<?= $trophySlotIndex ?>" aria-expanded="<?= $slotActive ? 'true' : 'false' ?>" aria-controls="trophy-picker" aria-label="Platz <?= $trophySlotIndex ?>: <?= $slotItem ? e($slotName) . ' – Erfolg wählen' : 'Erfolg wählen' ?>">
+                        <span class="pe-trophy-slot-num">Platz <?= $trophySlotIndex ?></span>
+                        <?php if ($slotItem): ?>
+                        <span class="pe-trophy-slot-main">
+                          <span class="trophy-emblem" aria-hidden="true"><?= $slotIcon !== '' ? e($slotIcon) : icon('trophy', 20) ?></span>
+                          <span class="trophy-text">
+                            <strong class="trophy-name"><?= e($slotName) ?></strong>
+                            <span class="trophy-game"><?= e($slotLine) ?></span>
+                            <?php if (!empty($slotItem['rare'])): ?><span class="trophy-rare">Selten</span><?php endif; ?>
+                          </span>
+                        </span>
+                        <?php else: ?>
+                        <span class="pe-trophy-slot-empty"><span class="pe-trophy-slot-plus" aria-hidden="true">+</span> Erfolg wählen</span>
+                        <?php endif; ?>
+                      </a>
+                    </li>
+                    <?php endif; endfor; ?>
                   </ol>
                 </div>
-                <p class="pe-trophy-status" id="trophy-vitrine-status" role="status" aria-live="polite"></p>
               </form>
-              <div class="pe-trophy-picker-wrap">
+              <p class="pe-trophy-status" id="trophy-vitrine-status" role="status" aria-live="polite"></p>
+              <div class="pe-trophy-picker-wrap" id="trophy-picker" data-trophy-picker<?= $trophyEditorSlot > 0 ? '' : ' hidden' ?>>
                 <div class="pe-trophy-picker-head">
-                  <h5>Erfolg wählen</h5>
-                  <input type="search" class="input pe-trophy-search" id="trophy-picker-search" placeholder="Erfolg suchen …" aria-label="Erfolge durchsuchen" aria-controls="trophy-picker-groups" data-trophy-search hidden>
+                  <h5 id="trophy-picker-title" tabindex="-1"><?= $trophyEditorSlot > 0 ? 'Erfolg für Platz ' . $trophyEditorSlot . ' wählen' : 'Erfolg wählen' ?></h5>
+                  <div class="pe-trophy-picker-tools">
+                    <input type="search" class="input pe-trophy-search" id="trophy-picker-search" placeholder="Erfolg suchen …" aria-label="Erfolge durchsuchen" aria-controls="trophy-picker-groups" data-trophy-search>
+                    <a class="btn btn-ghost btn-sm" href="<?= url('profile.php?edit=1') ?>#trophy-vitrine" data-trophy-picker-close>Schließen</a>
+                  </div>
                 </div>
                 <div class="pe-trophy-picker-groups" id="trophy-picker-groups">
                   <?php foreach ($trophyOptions as $trophyOptionGroup): ?>
@@ -1431,13 +1453,37 @@ page_header([
                     <div class="ach-grid pe-trophy-grid">
                       <?php foreach ($trophyOptionGroup['items'] as $trophyOption):
                           $optionId = (int)$trophyOption['id'];
-                          $optionPos = isset($trophyShowcaseMap[$optionId]) ? $trophyShowcaseMap[$optionId] + 1 : 0;
+                          $optionPos = (int)($trophyShowcaseMap[$optionId] ?? 0);
                           $optionIcon = trim((string)($trophyOption['icon'] ?? ''));
                           $optionUnlockedTs = isset($unlockedMap[$optionId]) ? strtotime((string)$unlockedMap[$optionId]) : false;
                           $optionDate = $optionUnlockedTs ? date('d.m.Y', $optionUnlockedTs) : '';
                           $optionLine = (string)$trophyOptionGroup['name'] . ($optionDate !== '' ? ' · ' . $optionDate : '');
                           $optionRarity = achievement_rarity($optionId, $rarityStats);
                           $optionSearch = mb_strtolower((string)$trophyOption['name'] . ' ' . (string)$trophyOption['description'] . ' ' . (string)$trophyOptionGroup['name']);
+                          // Ohne JavaScript gilt der serverseitig geöffnete Platz; mit Skript
+                          // aktualisiert trophy-picker.js Knopf, Text und Wert je Platz.
+                          $cardBtnHidden = $trophyEditorSlot <= 0;
+                          $cardBtnDisabled = false;
+                          $cardBtnValue = '';
+                          $cardBtnText = 'In Platz legen';
+                          $cardBtnLabel = '';
+                          if ($trophyEditorSlot > 0) {
+                              if ($optionPos === $trophyEditorSlot) {
+                                  $cardBtnValue = 'remove:' . $trophyEditorSlot;
+                                  $cardBtnText = 'Entfernen';
+                                  $cardBtnLabel = (string)$trophyOption['name'] . ' aus Platz ' . $trophyEditorSlot . ' entfernen';
+                              } else {
+                                  $cardBtnValue = 'pick:' . $trophyEditorSlot . ':' . $optionId;
+                                  if ($optionPos > 0) {
+                                      $cardBtnDisabled = true;
+                                      $cardBtnText = 'Belegt Platz ' . $optionPos;
+                                      $cardBtnLabel = (string)$trophyOption['name'] . ' steht bereits auf Platz ' . $optionPos . ' in deiner Vitrine';
+                                  } else {
+                                      $cardBtnText = 'In Platz ' . $trophyEditorSlot . ' legen';
+                                      $cardBtnLabel = (string)$trophyOption['name'] . ' in Platz ' . $trophyEditorSlot . ' legen';
+                                  }
+                              }
+                          }
                       ?>
                       <article class="ach-card pe-trophy-card<?= $optionPos > 0 ? ' is-picked' : '' ?>" data-trophy-card data-id="<?= $optionId ?>" data-name="<?= e((string)$trophyOption['name']) ?>" data-icon="<?= e($optionIcon) ?>" data-game="<?= e((string)$trophyOptionGroup['name']) ?>" data-date="<?= e($optionDate) ?>" data-desc="<?= e((string)$trophyOption['description']) ?>" data-rarity="<?= e($optionRarity['text']) ?>" data-rare="<?= !empty($optionRarity['rare']) ? '1' : '0' ?>" data-search="<?= e($optionSearch) ?>">
                         <div class="ach-icon" aria-hidden="true"><?= $optionIcon !== '' ? e($optionIcon) : icon('trophy', 16) ?></div>
@@ -1450,9 +1496,7 @@ page_header([
                             <?php if ($optionRarity['rare']): ?><span class="ach-rare-badge">Selten</span><?php endif; ?>
                           </div>
                           <div class="ach-vitrine-actions pe-trophy-card-actions">
-                            <span class="ach-vitrine-state" data-trophy-badge<?= $optionPos > 0 ? '' : ' hidden' ?>><?= icon('trophy', 11) ?> <span data-trophy-badge-text>Platz <?= $optionPos > 0 ? $optionPos : 1 ?> in der Vitrine</span></span>
-                            <button type="submit" form="trophy-vitrine-form" name="trophy_action" value="pick:<?= $optionId ?>" class="btn btn-ghost btn-sm" data-trophy-pick="add" data-id="<?= $optionId ?>" aria-label="<?= e((string)$trophyOption['name']) ?> in die Vitrine legen"<?= $optionPos === 0 && $trophyShowcaseFull ? ' disabled title="Die Vitrine ist voll. Entferne zuerst einen Erfolg."' : '' ?><?= $optionPos > 0 ? ' hidden' : '' ?>><?= icon('trophy', 12) ?> In die Vitrine</button>
-                            <button type="submit" form="trophy-vitrine-form" name="trophy_action" value="remove:<?= $optionId ?>" class="btn btn-ghost btn-sm" data-trophy-pick="remove" data-id="<?= $optionId ?>" aria-label="<?= e((string)$trophyOption['name']) ?> aus der Vitrine entfernen"<?= $optionPos > 0 ? '' : ' hidden' ?>>Entfernen</button>
+                            <button type="submit" form="trophy-vitrine-form" name="trophy_action" value="<?= e($cardBtnValue) ?>" class="btn btn-ghost btn-sm" data-trophy-card-action data-id="<?= $optionId ?>" aria-label="<?= e($cardBtnLabel) ?>"<?= $cardBtnHidden ? ' hidden' : '' ?><?= $cardBtnDisabled ? ' disabled title="Dieser Erfolg steht bereits in deiner Vitrine."' : '' ?>><?= icon('trophy', 12) ?> <span data-trophy-card-action-text><?= e($cardBtnText) ?></span></button>
                           </div>
                         </div>
                       </article>
@@ -1467,7 +1511,12 @@ page_header([
                 <button type="submit" form="trophy-vitrine-form" class="btn btn-secondary btn-sm"><?= icon('save', 13) ?> Vitrine speichern</button>
               </div>
               <?php else: ?>
-              <p class="text-muted pe-trophy-hint">Schließe zuerst ein Spiel ab, um Erfolge zu erhalten. Danach kannst du hier bis zu drei für deine Vitrine auswählen. <a href="<?= url('games.php') ?>">Zu den Spielen</a></p>
+              <?php
+              $trophyEmptyChoice = $trophyShowcaseAvailable <= 1
+                  ? 'einen Erfolg'
+                  : ($trophyShowcaseAvailable === 2 ? 'bis zu zwei Erfolge' : 'bis zu drei Erfolge');
+              ?>
+              <p class="text-muted pe-trophy-hint">Schließe zuerst ein Spiel ab, um Erfolge zu erhalten. Danach kannst du hier <?= $trophyEmptyChoice ?> für deine Vitrine auswählen. <a href="<?= url('games.php') ?>">Zu den Spielen</a></p>
               <?php endif; ?>
             </section>
 
@@ -1587,6 +1636,8 @@ document.getElementById('btn-add-friend')?.addEventListener('click', async funct
         });
     });
     document.addEventListener('keydown', function (event) {
+        // Die Erfolgsliste im Editor schließt zuerst mit Escape und markiert das Event.
+        if (event.defaultPrevented) return;
         if (!overlay.classList.contains('open')) return;
         if (event.key === 'Escape') { setOpen(false); return; }
         if (event.key !== 'Tab') return;
