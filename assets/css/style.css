@@ -1729,6 +1729,31 @@ select.input { cursor: pointer; }
 .ach-card .ach-reward { display: inline-flex; align-items: center; gap: 4px; margin: 4px 4px 0 0; padding: 2px 7px; border: 1px solid rgba(240, 180, 91, .3); border-radius: 999px; background: var(--amber-soft); color: var(--amber); font-size: 0.64rem; font-weight: 600; text-decoration: none; }
 .ach-card .ach-reward:hover { border-color: rgba(240, 180, 91, .6); background: rgba(240, 180, 91, .16); }
 .ach-card .ach-reward:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.ach-card { scroll-margin-top: 92px; }
+.ach-card .ach-body { flex: 1; min-width: 0; }
+.ach-card .alert { margin: 0 0 8px; padding: 8px 10px; font-size: 0.78rem; }
+.ach-card.is-target { border-color: rgba(240, 180, 91, 0.8); background: rgba(240, 180, 91, 0.07); }
+.ach-card.is-target:focus { outline: none; }
+.ach-card.is-target:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.ach-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; }
+.ach-meta .ach-xp { margin-top: 0; }
+.ach-rarity { color: var(--text-dim); font-size: 0.68rem; line-height: 1.35; }
+.ach-rare-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid rgba(240, 180, 91, 0.4);
+  border-radius: 999px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.ach-vitrine-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.ach-vitrine-actions form { margin: 0; }
+.ach-vitrine-state { display: inline-flex; align-items: center; gap: 4px; color: var(--amber); font-size: 0.68rem; font-weight: 700; }
 
 .ach-strip-wrap { max-width: 1100px; margin: 18px auto 0; }
 .ach-strip {
@@ -2522,6 +2547,19 @@ select.input { cursor: pointer; }
   overflow-wrap: anywhere;
 }
 .trophy-game { color: var(--text-dim); font-size: 0.7rem; line-height: 1.25; overflow-wrap: anywhere; }
+.trophy-rare {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 1px 6px;
+  border: 1px solid rgba(240, 180, 91, 0.4);
+  border-radius: 999px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
 @media (max-width: 720px) {
   .trophy-vitrine { grid-template-columns: 1fr; }
   .trophy-tile-link { padding: 10px 12px; }
@@ -2651,12 +2689,45 @@ select.input { cursor: pointer; }
 .pe-showcase-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pe-showcase-form select { max-width: 280px; }
 .pe-trophy-hint { margin: -2px 0 10px; font-size: 0.8rem; }
-.pe-trophy-form { display: grid; justify-items: start; gap: 10px; }
-.pe-trophy-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }
-.pe-trophy-field { display: grid; gap: 4px; min-width: 0; color: var(--text-dim); font-size: 0.72rem; font-weight: 600; }
-.pe-trophy-field select { width: 100%; min-width: 0; }
+.pe-trophy-form { display: grid; gap: 12px; width: 100%; }
+.pe-trophy-slots-wrap { display: grid; gap: 8px; min-width: 0; }
+.pe-trophy-slots-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pe-trophy-slots-title { font-size: 0.8rem; font-weight: 700; }
+.pe-trophy-count { color: var(--text-dim); font-size: 0.72rem; }
+.pe-trophy-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.pe-trophy-slot { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pe-trophy-slot-tile { display: flex; align-items: flex-start; gap: 10px; height: 100%; padding: 10px; border: 1px solid rgba(240, 180, 91, 0.34); border-radius: var(--radius-sm); background: rgba(240, 180, 91, 0.08); }
+.pe-trophy-slot-tile .trophy-emblem { width: 42px; height: 42px; font-size: 1.5rem; }
+.pe-trophy-slot-tile .trophy-name { font-size: 0.86rem; }
+.pe-trophy-slot-desc { color: var(--text-dim); font-size: 0.7rem; line-height: 1.35; overflow-wrap: anywhere; }
+.pe-trophy-slot-rarity { color: var(--text-dim); font-size: 0.66rem; line-height: 1.3; overflow-wrap: anywhere; }
+.pe-trophy-rare-text { color: var(--amber); font-weight: 700; }
+.pe-trophy-slot-empty { display: grid; place-items: center; align-content: center; gap: 2px; min-height: 84px; padding: 10px; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); color: var(--text-dim); font-size: 0.74rem; text-align: center; }
+.pe-trophy-slot-empty strong { color: var(--text); font-family: var(--font-display); font-size: 0.86rem; }
+.pe-trophy-slot-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.pe-trophy-slot-actions .btn { padding: 5px 9px; }
+.pe-trophy-status { margin: 0; min-height: 1.25em; color: var(--green); font-size: 0.78rem; }
+.pe-trophy-status.is-error { color: var(--red); }
+.pe-trophy-picker-wrap { display: grid; gap: 8px; width: 100%; min-width: 0; margin-top: 12px; }
+.pe-trophy-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pe-trophy-picker-head h5 { margin: 0; font-size: 0.86rem; }
+.pe-trophy-search { width: min(260px, 100%); min-width: 0; max-width: 100%; }
+.pe-trophy-picker-groups { display: grid; gap: 12px; min-width: 0; }
+.pe-trophy-pickgroup { display: grid; gap: 7px; min-width: 0; }
+.pe-trophy-pickgroup-name { margin: 0; color: var(--text-dim); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.pe-trophy-pickgroup-count { color: var(--muted); font-weight: 600; }
+.pe-trophy-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 9px; }
+.pe-trophy-card { padding: 11px; min-width: 0; background: var(--bg-soft); }
+.pe-trophy-card.is-picked { border-color: rgba(54, 211, 153, 0.5); background: var(--green-soft); }
+.pe-trophy-card h4,
+.pe-trophy-card p { overflow-wrap: anywhere; }
+.pe-trophy-card-actions { margin-top: 8px; }
+.pe-trophy-card-actions .btn { padding: 5px 9px; }
+.pe-trophy-empty { margin: 0; font-size: 0.8rem; }
+.pe-trophy-actions { display: flex; justify-content: flex-start; margin-top: 12px; }
 @media (max-width: 640px) {
-  .pe-trophy-grid { grid-template-columns: 1fr; }
+  .pe-trophy-slots { grid-template-columns: 1fr; }
+  .pe-trophy-slot-actions .btn { min-height: 38px; }
 }
 
 /* 1v1-Spielwahl (Profil & Freundesliste) */

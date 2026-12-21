@@ -446,6 +446,12 @@ function current_game_key(): ?string
 /** Höchstzahl der Erfolge in der Trophäen-Vitrine. */
 const TROPHY_SHOWCASE_LIMIT = 3;
 
+/** Mindestzahl aktiver Spielkonten, ab der ein Erfolg als „Selten“ gilt. */
+const ACHIEVEMENT_RARITY_MIN_PLAYERS = 20;
+
+/** Höchster Anteil in Prozent, bis zu dem ein Erfolg als selten gilt. */
+const ACHIEVEMENT_RARE_MAX_PERCENT = 10;
+
 /** Ist die Tabelle für die Trophäen-Vitrine vorhanden? */
 function trophy_showcase_ready(): bool
 {
@@ -474,12 +480,151 @@ function trophy_showcase_ids(int $userId): array
 }
 
 /**
+ * Wendet eine Vitrinen-Aktion auf eine geordnete ID-Liste an.
+ * Reine Rechenfunktion ohne Datenbank; die Besitzprüfung macht trophy_showcase_save().
+ *
+ * Aktionen: pick:<id>, remove:<id>, move:<platz>:<left|right>.
+ *
+ * @param list<int> $ids
+ * @return array{ok:bool,ids:list<int>,error:string}
+ */
+function trophy_showcase_apply_action(array $ids, string $action): array
+{
+    $current = array_values(array_map('intval', $ids));
+    $invalid = 'Ungültige Aktion für die Trophäen-Vitrine.';
+    $fail = static function (string $message) use ($current): array {
+        return ['ok' => false, 'ids' => $current, 'error' => $message];
+    };
+    $parts = explode(':', trim($action));
+    $kind = $parts[0] ?? '';
+
+    if ($kind === 'pick' || $kind === 'remove') {
+        if (count($parts) !== 2 || preg_match('/^\d+$/', $parts[1]) !== 1) return $fail($invalid);
+        $id = (int)$parts[1];
+        if ($id <= 0) return $fail($invalid);
+        $index = array_search($id, $current, true);
+        if ($kind === 'pick') {
+            if ($index !== false) return $fail('Dieser Erfolg steht bereits in deiner Vitrine.');
+            if (count($current) >= TROPHY_SHOWCASE_LIMIT) {
+                return $fail('Die Vitrine ist voll. Entferne zuerst einen Erfolg.');
+            }
+            $current[] = $id;
+            return ['ok' => true, 'ids' => array_values($current), 'error' => ''];
+        }
+        if ($index === false) return $fail('Dieser Erfolg steht nicht in deiner Vitrine.');
+        array_splice($current, $index, 1);
+        return ['ok' => true, 'ids' => array_values($current), 'error' => ''];
+    }
+
+    if ($kind === 'move') {
+        if (count($parts) !== 3 || preg_match('/^\d+$/', $parts[1]) !== 1) return $fail($invalid);
+        $slot = (int)$parts[1];
+        $dir = $parts[2];
+        if ($slot < 1 || $slot > TROPHY_SHOWCASE_LIMIT || ($dir !== 'left' && $dir !== 'right')) {
+            return $fail($invalid);
+        }
+        $from = $slot - 1;
+        $to = $dir === 'left' ? $from - 1 : $from + 1;
+        if ($from >= count($current) || $to < 0 || $to >= count($current)) {
+            return ['ok' => true, 'ids' => array_values($current), 'error' => ''];
+        }
+        $swap = $current[$from];
+        $current[$from] = $current[$to];
+        $current[$to] = $swap;
+        return ['ok' => true, 'ids' => array_values($current), 'error' => ''];
+    }
+
+    return $fail($invalid);
+}
+
+/**
+ * Einen Erfolg direkt aus der Erfolgsliste in die Vitrine legen oder entfernen.
+ *
+ * @return array{ok:bool,message?:string,error?:string}
+ */
+function trophy_showcase_pick(int $userId, int $achievementId, string $op): array
+{
+    if ($userId <= 0) {
+        return ['ok' => false, 'error' => 'Dafür musst du angemeldet sein.'];
+    }
+    if (!trophy_showcase_ready()) {
+        return ['ok' => false, 'error' => 'Die Trophäen-Vitrine ist noch nicht eingerichtet. Bitte den Administrator informieren.'];
+    }
+    if ($achievementId <= 0) {
+        return ['ok' => false, 'error' => 'Ungültige Auswahl in der Trophäen-Vitrine.'];
+    }
+    $op = trim($op);
+    if ($op !== 'add' && $op !== 'remove') {
+        return ['ok' => false, 'error' => 'Ungültige Aktion für die Trophäen-Vitrine.'];
+    }
+    $current = trophy_showcase_ids($userId);
+    $applied = trophy_showcase_apply_action($current, ($op === 'add' ? 'pick:' : 'remove:') . $achievementId);
+    if (empty($applied['ok'])) {
+        return ['ok' => false, 'error' => (string)$applied['error']];
+    }
+    $saved = trophy_showcase_save($userId, $applied['ids']);
+    if (empty($saved['ok'])) return $saved;
+    if ($op === 'add') {
+        $position = (int)array_search($achievementId, $applied['ids'], true) + 1;
+        return ['ok' => true, 'message' => 'In die Vitrine aufgenommen (Platz ' . $position . ').'];
+    }
+    return ['ok' => true, 'message' => 'Aus der Vitrine entfernt.'];
+}
+
+/**
+ * Freischaltzahlen aller Erfolge für die Seltenheitsanzeige.
+ * Grundlage sind aktive Spielkonten ohne Testkennzeichen.
+ *
+ * @return array{players:int,unlocked:array<int,int>}
+ */
+function achievement_rarity_stats(): array
+{
+    $players = (int)db_val('SELECT COUNT(*) FROM users WHERE is_active = 1 AND is_test = 0');
+    $rows = dbq(
+        'SELECT ua.achievement_id, COUNT(*) AS unlocked
+           FROM user_achievements ua
+           JOIN users u ON u.id = ua.user_id AND u.is_active = 1 AND u.is_test = 0
+          GROUP BY ua.achievement_id'
+    )->fetchAll();
+    $unlocked = [];
+    foreach ($rows as $row) {
+        $unlocked[(int)$row['achievement_id']] = (int)$row['unlocked'];
+    }
+    return ['players' => $players, 'unlocked' => $unlocked];
+}
+
+/**
+ * Seltenheit eines Erfolgs aus den vorab geladenen Zahlen.
+ *
+ * @param array{players?:int,unlocked?:array<int,int>} $stats
+ * @return array{unlocked_count:int,player_count:int,percent:int,rare:bool,text:string}
+ */
+function achievement_rarity(int $achievementId, array $stats): array
+{
+    $players = max(0, (int)($stats['players'] ?? 0));
+    $unlocked = max(0, (int)($stats['unlocked'][$achievementId] ?? 0));
+    if ($players > 0 && $unlocked > $players) $unlocked = $players;
+    $percent = $players > 0 ? (int)round($unlocked * 100 / $players) : 0;
+    // Exakt prüfen, damit 10,4 % (gerundet 10 %) nicht als selten gelten.
+    $rare = $players >= ACHIEVEMENT_RARITY_MIN_PLAYERS
+        && $unlocked * 100 <= $players * ACHIEVEMENT_RARE_MAX_PERCENT;
+    return [
+        'unlocked_count' => $unlocked,
+        'player_count'   => $players,
+        'percent'        => $percent,
+        'rare'           => $rare,
+        'text'           => $players > 0 ? $unlocked . ' von ' . $players . ' Spielern' : '',
+    ];
+}
+
+/**
  * Bis zu drei gewählte Erfolge für die Anzeige im Profilkopf.
  *
  * @param list<array<string,mixed>>|null $games Spieleliste (game_key, name); null lädt sie aus der Datenbank.
+ * @param array{players?:int,unlocked?:array<int,int>}|null $rarityStats Vorab geladene Seltenheitszahlen; null lädt sie.
  * @return list<array<string,mixed>>
  */
-function trophy_showcase_items(int $userId, ?array $games = null): array
+function trophy_showcase_items(int $userId, ?array $games = null, ?array $rarityStats = null): array
 {
     if ($userId <= 0 || !trophy_showcase_ready()) return [];
     $items = dbq(
@@ -498,6 +643,9 @@ function trophy_showcase_items(int $userId, ?array $games = null): array
     if ($games === null) {
         $games = dbq('SELECT game_key, name FROM games')->fetchAll();
     }
+    if ($rarityStats === null) {
+        $rarityStats = achievement_rarity_stats();
+    }
     $gameNames = [];
     foreach ($games as $game) {
         $gameNames[(string)$game['game_key']] = (string)$game['name'];
@@ -509,6 +657,12 @@ function trophy_showcase_items(int $userId, ?array $games = null): array
         $item['game_name'] = $gameKey !== null && isset($gameNames[$gameKey])
             ? $gameNames[$gameKey]
             : 'Allgemein';
+        $rarity = achievement_rarity((int)$item['id'], $rarityStats);
+        $item['unlocked_count'] = $rarity['unlocked_count'];
+        $item['player_count'] = $rarity['player_count'];
+        $item['percent'] = $rarity['percent'];
+        $item['rare'] = $rarity['rare'];
+        $item['rarity_text'] = $rarity['text'];
     }
     unset($item);
     return $items;

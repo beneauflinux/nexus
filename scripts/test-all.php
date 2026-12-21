@@ -233,6 +233,7 @@ $tests = [
     ['Labyrinth-Serverprüfung', 'scripts/maze-test.php'],
     ['Shop & Premium-Gates', 'scripts/store-test.php'],
     ['Trophäen-Vitrine',    'scripts/trophy-showcase-test.php'],
+    ['Trophäen-Auswahl (JS)', 'scripts/trophy-picker-js-selftest.mjs'],
     ['Wörtle-Wörter (Admin)', 'scripts/wordle-admin-test.php'],
     ['Wörtle (Browser)',    'scripts/wordle-browser-test.php'],
     ['Spielzeit',           'scripts/playtime-test.php'],

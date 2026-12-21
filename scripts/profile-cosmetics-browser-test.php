@@ -162,12 +162,12 @@ try {
     $buy = store_buy_set(db_row('SELECT * FROM users WHERE id = ?', [$userId]), 'set_fable');
     pb_check('Testkonto kauft das Märchenwald-Set', !empty($buy['ok']), (string)($buy['error'] ?? ''));
 
-    // Trophäen-Vitrine: drei freigeschaltete Erfolge, darunter der längste Name.
-    $trophyPickRows = dbq('SELECT id, name FROM achievements ORDER BY sort_order, id LIMIT 2')->fetchAll();
+    // Trophäen-Vitrine: drei freigeschaltete Erfolge in der Vitrine, ein vierter für die Auswahl.
+    $trophyPickRows = dbq('SELECT id, name, description, icon FROM achievements ORDER BY sort_order, id LIMIT 2')->fetchAll();
     $trophyLongRow = null;
     if (count($trophyPickRows) === 2) {
         $trophyLongRow = db_row(
-            'SELECT id, name FROM achievements WHERE id NOT IN (?, ?) ORDER BY CHAR_LENGTH(name) DESC, id LIMIT 1',
+            'SELECT id, name, description, icon FROM achievements WHERE id NOT IN (?, ?) ORDER BY CHAR_LENGTH(name) DESC, id LIMIT 1',
             [(int)$trophyPickRows[0]['id'], (int)$trophyPickRows[1]['id']]
         );
     }
@@ -185,9 +185,41 @@ try {
             );
         }
     }
-    pb_check('Testkonto zeigt drei Erfolge in der Trophäen-Vitrine',
+    $trophyPickIds = array_map(static fn(array $row): int => (int)$row['id'], $trophyPickRows);
+    $trophyPickNames = array_map(static fn(array $row): string => (string)$row['name'], $trophyPickRows);
+    $trophyPickDescs = array_map(static fn(array $row): string => (string)$row['description'], $trophyPickRows);
+    $trophyPickIcons = array_map(static fn(array $row): string => (string)$row['icon'], $trophyPickRows);
+    $trophyExtraRow = count($trophyPickRows) === 3
+        ? db_row(
+            'SELECT id, name, description, icon FROM achievements WHERE id NOT IN (?, ?, ?) ORDER BY sort_order, id LIMIT 1',
+            $trophyPickIds
+        )
+        : null;
+    $trophyExtraId = (int)($trophyExtraRow['id'] ?? 0);
+    $trophyExtraName = (string)($trophyExtraRow['name'] ?? '');
+    $trophyExtraDesc = (string)($trophyExtraRow['description'] ?? '');
+    $trophyExtraIcon = (string)($trophyExtraRow['icon'] ?? '');
+    if ($trophyExtraRow) {
+        dbq(
+            'INSERT IGNORE INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, NOW())',
+            [$userId, $trophyExtraId]
+        );
+    }
+    $rarityStatsNow = achievement_rarity_stats();
+    $trophyRarityTexts = array_map(
+        static fn(int $id): string => achievement_rarity($id, $rarityStatsNow)['text'],
+        $trophyPickIds
+    );
+    $trophyRareCount = count(array_filter(
+        $trophyPickIds,
+        static fn(int $id): bool => achievement_rarity($id, $rarityStatsNow)['rare']
+    ));
+    $trophyExtraRarity = achievement_rarity($trophyExtraId, $rarityStatsNow);
+    pb_check('Testkonto hat vier freigeschaltete Erfolge, drei davon in der Vitrine',
         count($trophyPickRows) === 3
-        && (int)db_val('SELECT COUNT(*) FROM user_trophy_showcase WHERE user_id = ?', [$userId]) === 3);
+        && $trophyExtraId > 0
+        && (int)db_val('SELECT COUNT(*) FROM user_trophy_showcase WHERE user_id = ?', [$userId]) === 3
+        && (int)db_val('SELECT COUNT(*) FROM user_achievements WHERE user_id = ?', [$userId]) === 4);
 
     $port = chrome_test_free_port();
     $profile = sys_get_temp_dir() . '/nx_profile_cosmetics_' . bin2hex(random_bytes(4));
@@ -296,10 +328,25 @@ try {
         . '   emblemSizes: emblemSizes,'
         . '   columns: cs ? cs.gridTemplateColumns.trim().split(/\\s+/).length : 0,'
         . '   hitInTrophy: !!(hit && hit.closest && hit.closest(".profile-trophies")),'
-        . '   longFits: longTile ? (longTile.scrollWidth <= longTile.clientWidth + 1) : false'
+        . '   longFits: longTile ? (longTile.scrollWidth <= longTile.clientWidth + 1) : false,'
+        . '   rareBadges: section.querySelectorAll(".trophy-rare").length'
         . ' };'
         . '})()'
     );
+    $desktopTrophyHrefsOk = count($desktopTrophies['hrefs'] ?? []) === 3;
+    foreach (($desktopTrophies['hrefs'] ?? []) as $trophyHrefIndex => $trophyHref) {
+        $trophyHrefId = $trophyPickIds[$trophyHrefIndex] ?? 0;
+        if (!is_string($trophyHref) || !str_ends_with($trophyHref, 'profile.php?erfolg=' . $trophyHrefId . '#erfolg-' . $trophyHrefId)) {
+            $desktopTrophyHrefsOk = false;
+        }
+    }
+    $desktopTrophyTitlesOk = count($desktopTrophies['titles'] ?? []) === 3;
+    foreach (($desktopTrophies['titles'] ?? []) as $trophyTitleIndex => $trophyTitle) {
+        if (!str_contains((string)$trophyTitle, 'Freigeschaltet am')
+            || !str_contains((string)$trophyTitle, $trophyRarityTexts[$trophyTitleIndex] ?? '___')) {
+            $desktopTrophyTitlesOk = false;
+        }
+    }
     pb_check('Trophäen-Vitrine steht groß im Profilkopf',
         is_array($desktopTrophies)
         && !empty($desktopTrophies['inHead'])
@@ -310,11 +357,9 @@ try {
             (array)($desktopTrophies['emblemSizes'] ?? []),
             static fn($size): bool => (float)$size >= 28.0
         )) === 3
-        && ($desktopTrophies['hrefs'] ?? []) === ['#achievements', '#achievements', '#achievements']
-        && count(array_filter(
-            (array)($desktopTrophies['titles'] ?? []),
-            static fn($title): bool => str_contains((string)$title, 'Freigeschaltet am')
-        )) === 3
+        && $desktopTrophyHrefsOk
+        && $desktopTrophyTitlesOk
+        && (int)($desktopTrophies['rareBadges'] ?? -1) === $trophyRareCount
         && (int)($desktopTrophies['columns'] ?? 0) === 3
         && !empty($desktopTrophies['hitInTrophy'])
         && !empty($desktopTrophies['longFits']),
@@ -502,47 +547,322 @@ try {
         '(function () {'
         . ' var section = document.getElementById("trophy-vitrine");'
         . ' if (!section) return null;'
-        . ' var selects = Array.prototype.slice.call(section.querySelectorAll("select")).filter(function (s) { return s.name === "trophies[]"; });'
-        . ' var form = section.querySelector("form");'
-        . ' var actionInput = form ? form.querySelector("input[name=action]") : null;'
-        . ' var text = section.textContent.replace(/\\s+/g, " ").trim();'
-        . ' return {'
-        . '   selectCount: selects.length,'
-        . '   values: selects.map(function (s) { return s.value; }),'
-        . '   optionCount: selects.length ? selects[0].querySelectorAll("option").length : 0,'
-        . '   action: actionInput ? actionInput.value : "",'
+        . ' var form = document.getElementById("trophy-vitrine-form");'
+        . ' var slots = Array.prototype.slice.call(section.querySelectorAll(".pe-trophy-slot"));'
+        . ' var slotItems = slots.map(function (li) {'
+        . '   var tile = li.querySelector(".pe-trophy-slot-tile");'
+        . '   var empty = li.querySelector(".pe-trophy-slot-empty");'
+        . '   var icon = tile ? tile.querySelector(".trophy-emblem") : null;'
+        . '   var name = tile ? tile.querySelector(".trophy-name") : null;'
+        . '   var desc = tile ? tile.querySelector(".pe-trophy-slot-desc") : null;'
+        . '   var rarity = tile ? tile.querySelector(".pe-trophy-slot-rarity") : null;'
+        . '   var buttons = Array.prototype.map.call(li.querySelectorAll("button"), function (b) {'
+        . '     return { text: b.textContent.trim(), disabled: !!b.disabled, action: b.value || "", label: b.getAttribute("aria-label") || "" };'
+        . '   });'
+        . '   return { empty: !!empty, emptyText: empty ? empty.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '     name: name ? name.textContent.trim() : "", desc: desc ? desc.textContent.trim() : "",'
+        . '     icon: icon ? icon.textContent.trim() : "", rarity: rarity ? rarity.textContent.replace(/\\s+/g, " ").trim() : "", buttons: buttons };'
+        . ' });'
+        . ' var cards = Array.prototype.slice.call(section.querySelectorAll("[data-trophy-card]"));'
+        . ' var cardInfo = cards.map(function (c) {'
+        . '   var icon = c.querySelector(".ach-icon");'
+        . '   var h4 = c.querySelector("h4");'
+        . '   var p = c.querySelector("p");'
+        . '   var rarity = c.querySelector(".ach-rarity");'
+        . '   var add = c.querySelector("[data-trophy-pick=add]");'
+        . '   var remove = c.querySelector("[data-trophy-pick=remove]");'
+        . '   var badge = c.querySelector("[data-trophy-badge]");'
+        . '   return { id: parseInt(c.getAttribute("data-id"), 10), picked: c.classList.contains("is-picked"),'
+        . '     icon: icon ? icon.textContent.trim() : "", name: h4 ? h4.textContent.trim() : "", desc: p ? p.textContent.trim() : "",'
+        . '     rarity: rarity ? rarity.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '     addHidden: add ? add.hidden : null, addDisabled: add ? add.disabled : null, addTitle: add ? (add.getAttribute("title") || "") : "",'
+        . '     removeHidden: remove ? remove.hidden : null, badgeHidden: badge ? badge.hidden : null,'
+        . '     badge: badge ? badge.textContent.replace(/\\s+/g, " ").trim() : "" };'
+        . ' });'
+        . ' var hidden = Array.prototype.map.call(form ? form.querySelectorAll("[data-trophy-hidden]") : [], function (i) { return i.value; });'
+        . ' var search = section.querySelector("[data-trophy-search]");'
+        . ' var status = document.getElementById("trophy-vitrine-status");'
+        . ' var count = document.getElementById("trophy-vitrine-count");'
+        . ' return { hasForm: !!form, selects: section.querySelectorAll("select").length,'
+        . '   hidden: hidden, slotCount: slots.length, slots: slotItems, cardCount: cards.length, cards: cardInfo,'
+        . '   searchVisible: !!(search && !search.hidden), statusRole: status ? status.getAttribute("role") : "",'
+        . '   countText: count ? count.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '   action: form ? (form.querySelector("input[name=action]") || {}).value : "",'
         . '   csrf: !!(form && form.querySelector("input[name=csrf_token]")),'
-        . '   text: text'
+        . '   text: section.textContent.replace(/\\s+/g, " ").trim() };'
+        . '})()'
+    );
+    $editorCardsById = [];
+    foreach ((array)($editorTrophies['cards'] ?? []) as $editorCardInfo) {
+        $editorCardsById[(int)$editorCardInfo['id']] = $editorCardInfo;
+    }
+    $editorSlotsOk = is_array($editorTrophies)
+        && ($editorTrophies['slotCount'] ?? 0) === 3
+        && ($editorTrophies['hidden'] ?? []) === array_map('strval', $trophyPickIds)
+        && ($editorTrophies['slots'][0]['name'] ?? '') === $trophyPickNames[0]
+        && ($editorTrophies['slots'][1]['name'] ?? '') === $trophyPickNames[1]
+        && ($editorTrophies['slots'][2]['name'] ?? '') === $trophyPickNames[2]
+        && ($editorTrophies['slots'][0]['desc'] ?? '') === $trophyPickDescs[0]
+        && ($editorTrophies['slots'][1]['desc'] ?? '') === $trophyPickDescs[1]
+        && ($editorTrophies['slots'][2]['desc'] ?? '') === $trophyPickDescs[2]
+        && ($editorTrophies['slots'][0]['icon'] ?? '') === $trophyPickIcons[0]
+        && ($editorTrophies['slots'][1]['icon'] ?? '') === $trophyPickIcons[1]
+        && ($editorTrophies['slots'][0]['buttons'][0]['disabled'] ?? false) === true
+        && ($editorTrophies['slots'][0]['buttons'][1]['disabled'] ?? true) === false
+        && ($editorTrophies['slots'][2]['buttons'][0]['disabled'] ?? true) === false
+        && ($editorTrophies['slots'][2]['buttons'][1]['disabled'] ?? false) === true
+        && ($editorTrophies['slots'][2]['buttons'][2]['text'] ?? '') === 'Entfernen'
+        && str_contains((string)($editorTrophies['slots'][2]['buttons'][2]['label'] ?? ''), $trophyPickNames[2]);
+    pb_check('Profil-Editor zeigt Platz-Kacheln mit Icon, Name und Beschreibung statt Auswahlfeldern',
+        is_array($editorTrophies)
+        && !empty($editorTrophies['hasForm'])
+        && (int)($editorTrophies['selects'] ?? -1) === 0
+        && ($editorTrophies['action'] ?? '') === 'trophy_showcase'
+        && !empty($editorTrophies['csrf'])
+        && !empty($editorTrophies['searchVisible'])
+        && ($editorTrophies['statusRole'] ?? '') === 'status'
+        && str_contains((string)($editorTrophies['countText'] ?? ''), '3 von 3')
+        && str_contains((string)($editorTrophies['text'] ?? ''), 'Vitrine speichern')
+        && str_contains((string)($editorTrophies['text'] ?? ''), 'Erfolg wählen')
+        && $editorSlotsOk,
+        json_encode($editorTrophies, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    pb_check('Profil-Editor zeigt alle Erfolge als Karten mit Icon, Beschreibung und Seltenheit',
+        is_array($editorTrophies)
+        && (int)($editorTrophies['cardCount'] ?? 0) === 4
+        && count($editorCardsById) === 4
+        && ($editorCardsById[$trophyPickIds[0]]['picked'] ?? false) === true
+        && ($editorCardsById[$trophyPickIds[1]]['picked'] ?? false) === true
+        && ($editorCardsById[$trophyPickIds[2]]['picked'] ?? false) === true
+        && ($editorCardsById[$trophyExtraId]['picked'] ?? true) === false
+        && ($editorCardsById[$trophyExtraId]['icon'] ?? '') === $trophyExtraIcon
+        && ($editorCardsById[$trophyExtraId]['name'] ?? '') === $trophyExtraName
+        && ($editorCardsById[$trophyExtraId]['desc'] ?? '') === $trophyExtraDesc
+        && ($editorCardsById[$trophyPickIds[1]]['desc'] ?? '') === $trophyPickDescs[1]
+        && str_contains((string)($editorCardsById[$trophyExtraId]['rarity'] ?? ''), $trophyExtraRarity['text'])
+        && ($editorCardsById[$trophyExtraId]['addHidden'] ?? false) === false
+        && ($editorCardsById[$trophyExtraId]['addDisabled'] ?? false) === true
+        && str_contains((string)($editorCardsById[$trophyExtraId]['addTitle'] ?? ''), 'Vitrine ist voll')
+        && ($editorCardsById[$trophyPickIds[0]]['addHidden'] ?? false) === true
+        && ($editorCardsById[$trophyPickIds[0]]['removeHidden'] ?? true) === false
+        && ($editorCardsById[$trophyPickIds[0]]['badgeHidden'] ?? true) === false
+        && str_contains((string)($editorCardsById[$trophyPickIds[0]]['badge'] ?? ''), 'Platz 1 in der Vitrine')
+        && ($editorCardsById[$trophyPickIds[2]]['badgeHidden'] ?? true) === false
+        && str_contains((string)($editorCardsById[$trophyPickIds[2]]['badge'] ?? ''), 'Platz 3 in der Vitrine'),
+        json_encode($editorTrophies, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $removeClicked = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.getElementById("trophy-vitrine");'
+        . ' var cards = section ? section.querySelectorAll("[data-trophy-card]") : [];'
+        . ' var target = null;'
+        . ' for (var i = 0; i < cards.length; i++) { if (parseInt(cards[i].getAttribute("data-id"), 10) === ' . $trophyPickIds[2] . ') target = cards[i]; }'
+        . ' var btn = target ? target.querySelector("[data-trophy-pick=remove]") : null;'
+        . ' if (!btn || btn.disabled || btn.hidden) return "fehlt";'
+        . ' btn.click(); return "ok";'
+        . '})()'
+    );
+    $afterRemove = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.getElementById("trophy-vitrine");'
+        . ' var form = document.getElementById("trophy-vitrine-form");'
+        . ' var hidden = Array.prototype.map.call(form ? form.querySelectorAll("[data-trophy-hidden]") : [], function (i) { return i.value; });'
+        . ' var slots = Array.prototype.map.call(section.querySelectorAll(".pe-trophy-slot"), function (li) {'
+        . '   var name = li.querySelector(".trophy-name");'
+        . '   var empty = li.querySelector(".pe-trophy-slot-empty");'
+        . '   return { name: name ? name.textContent.trim() : "", empty: !!empty, emptyText: empty ? empty.textContent.replace(/\\s+/g, " ").trim() : "" };'
+        . ' });'
+        . ' var status = document.getElementById("trophy-vitrine-status");'
+        . ' var cards = section.querySelectorAll("[data-trophy-card]");'
+        . ' var addBtn = null;'
+        . ' for (var i = 0; i < cards.length; i++) { if (parseInt(cards[i].getAttribute("data-id"), 10) === ' . $trophyPickIds[2] . ') addBtn = cards[i].querySelector("[data-trophy-pick=add]"); }'
+        . ' return { hidden: hidden, slots: slots, status: status ? status.textContent.trim() : "",'
+        . '   statusError: status ? status.classList.contains("is-error") : null,'
+        . '   focusAdd: !!(addBtn && document.activeElement === addBtn),'
+        . '   count: (document.getElementById("trophy-vitrine-count") || {}).textContent || "" };'
+        . '})()'
+    );
+    pb_check('Entfernen im Editor aktualisiert Vorschau, verborgene Felder und Statusmeldung',
+        $removeClicked === 'ok'
+        && ($afterRemove['hidden'] ?? []) === [(string)$trophyPickIds[0], (string)$trophyPickIds[1], '0']
+        && ($afterRemove['slots'][2]['empty'] ?? false) === true
+        && str_contains((string)($afterRemove['slots'][2]['emptyText'] ?? ''), 'Platz 3')
+        && ($afterRemove['status'] ?? '') === 'Aus der Vitrine entfernt.'
+        && ($afterRemove['statusError'] ?? true) === false
+        && !empty($afterRemove['focusAdd'])
+        && str_contains((string)($afterRemove['count'] ?? ''), '2 von 3'),
+        json_encode([$removeClicked, $afterRemove], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $addClicked = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.getElementById("trophy-vitrine");'
+        . ' var cards = section ? section.querySelectorAll("[data-trophy-card]") : [];'
+        . ' var btn = null;'
+        . ' for (var i = 0; i < cards.length; i++) { if (parseInt(cards[i].getAttribute("data-id"), 10) === ' . $trophyExtraId . ') btn = cards[i].querySelector("[data-trophy-pick=add]"); }'
+        . ' if (!btn || btn.disabled || btn.hidden) return "fehlt";'
+        . ' btn.click(); return "ok";'
+        . '})()'
+    );
+    $afterAdd = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.getElementById("trophy-vitrine");'
+        . ' var form = document.getElementById("trophy-vitrine-form");'
+        . ' var slots = section.querySelectorAll(".pe-trophy-slot");'
+        . ' var hidden = Array.prototype.map.call(form ? form.querySelectorAll("[data-trophy-hidden]") : [], function (i) { return i.value; });'
+        . ' var names = Array.prototype.map.call(section.querySelectorAll(".pe-trophy-slot .trophy-name"), function (n) { return n.textContent.trim(); });'
+        . ' var desc = slots.length > 2 ? slots[2].querySelector(".pe-trophy-slot-desc") : null;'
+        . ' var status = document.getElementById("trophy-vitrine-status");'
+        . ' var cards = section.querySelectorAll("[data-trophy-card]");'
+        . ' var extraCard = null; var freedCard = null;'
+        . ' for (var i = 0; i < cards.length; i++) {'
+        . '   var cid = parseInt(cards[i].getAttribute("data-id"), 10);'
+        . '   if (cid === ' . $trophyExtraId . ') extraCard = cards[i];'
+        . '   if (cid === ' . $trophyPickIds[2] . ') freedCard = cards[i];'
+        . ' }'
+        . ' var extraAdd = extraCard ? extraCard.querySelector("[data-trophy-pick=add]") : null;'
+        . ' var freedAdd = freedCard ? freedCard.querySelector("[data-trophy-pick=add]") : null;'
+        . ' var extraBadge = extraCard ? extraCard.querySelector("[data-trophy-badge]") : null;'
+        . ' return { hidden: hidden, names: names, desc: desc ? desc.textContent.trim() : "",'
+        . '   status: status ? status.textContent.trim() : "",'
+        . '   extraPicked: extraCard ? extraCard.classList.contains("is-picked") : null,'
+        . '   extraAddHidden: extraAdd ? extraAdd.hidden : null, extraAddDisabled: extraAdd ? extraAdd.disabled : null,'
+        . '   freedAddDisabled: freedAdd ? freedAdd.disabled : null,'
+        . '   badge: extraBadge ? extraBadge.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '   badgeHidden: extraBadge ? extraBadge.hidden : null };'
+        . '})()'
+    );
+    pb_check('Hinzufügen im Editor füllt Platz 3 mit Icon und Beschreibung in der Vorschau',
+        $addClicked === 'ok'
+        && ($afterAdd['hidden'] ?? []) === [(string)$trophyPickIds[0], (string)$trophyPickIds[1], (string)$trophyExtraId]
+        && ($afterAdd['names'] ?? []) === [$trophyPickNames[0], $trophyPickNames[1], $trophyExtraName]
+        && ($afterAdd['desc'] ?? '') === $trophyExtraDesc
+        && ($afterAdd['status'] ?? '') === 'In die Vitrine aufgenommen (Platz 3).'
+        && !empty($afterAdd['extraPicked'])
+        && ($afterAdd['extraAddHidden'] ?? false) === true
+        && ($afterAdd['badgeHidden'] ?? true) === false
+        && str_contains((string)($afterAdd['badge'] ?? ''), 'Platz 3 in der Vitrine')
+        && ($afterAdd['freedAddDisabled'] ?? false) === true,
+        json_encode([$addClicked, $afterAdd], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $moveClicked = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.getElementById("trophy-vitrine");'
+        . ' var slots = section ? section.querySelectorAll(".pe-trophy-slot") : [];'
+        . ' var btn = slots.length > 2 ? slots[2].querySelector("[data-trophy-move=left]") : null;'
+        . ' if (!btn || btn.disabled) return "fehlt";'
+        . ' btn.click(); return "ok";'
+        . '})()'
+    );
+    $afterMove = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.getElementById("trophy-vitrine");'
+        . ' var form = document.getElementById("trophy-vitrine-form");'
+        . ' var hidden = Array.prototype.map.call(form ? form.querySelectorAll("[data-trophy-hidden]") : [], function (i) { return i.value; });'
+        . ' var names = Array.prototype.map.call(section.querySelectorAll(".pe-trophy-slot .trophy-name"), function (n) { return n.textContent.trim(); });'
+        . ' var status = document.getElementById("trophy-vitrine-status");'
+        . ' var cards = section.querySelectorAll("[data-trophy-card]");'
+        . ' var badges = {};'
+        . ' for (var i = 0; i < cards.length; i++) { var b = cards[i].querySelector("[data-trophy-badge-text]"); badges[cards[i].getAttribute("data-id")] = b ? b.textContent.trim() : ""; }'
+        . ' return { hidden: hidden, names: names, status: status ? status.textContent.trim() : "", badges: badges };'
+        . '})()'
+    );
+    pb_check('Tauschen im Editor ändert Reihenfolge und Platz-Abzeichen sofort',
+        $moveClicked === 'ok'
+        && ($afterMove['hidden'] ?? []) === [(string)$trophyPickIds[0], (string)$trophyExtraId, (string)$trophyPickIds[1]]
+        && ($afterMove['names'] ?? []) === [$trophyPickNames[0], $trophyExtraName, $trophyPickNames[1]]
+        && ($afterMove['status'] ?? '') === 'Reihenfolge geändert.'
+        && ($afterMove['badges'][(string)$trophyExtraId] ?? '') === 'Platz 2 in der Vitrine'
+        && ($afterMove['badges'][(string)$trophyPickIds[1]] ?? '') === 'Platz 3 in der Vitrine',
+        json_encode([$moveClicked, $afterMove], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $afterSearch = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.getElementById("trophy-vitrine");'
+        . ' var search = section.querySelector("[data-trophy-search]");'
+        . ' var empty = document.getElementById("trophy-picker-empty");'
+        . ' if (!search || !empty) return null;'
+        . ' var cards = Array.prototype.slice.call(section.querySelectorAll("[data-trophy-card]"));'
+        . ' var groups = Array.prototype.slice.call(section.querySelectorAll("[data-trophy-group]"));'
+        . ' var visibleIds = function () { return cards.filter(function (c) { return !c.hidden; }).map(function (c) { return parseInt(c.getAttribute("data-id"), 10); }); };'
+        . ' var visibleGroups = function () { return groups.filter(function (g) { return !g.hidden; }).length; };'
+        . ' search.value = ' . json_encode($trophyExtraName) . ';'
+        . ' search.dispatchEvent(new Event("input", { bubbles: true }));'
+        . ' var one = { visible: visibleIds(), emptyHidden: empty.hidden, groups: visibleGroups() };'
+        . ' search.value = "zzzzzz";'
+        . ' search.dispatchEvent(new Event("input", { bubbles: true }));'
+        . ' var none = { visible: visibleIds(), emptyHidden: empty.hidden, groups: visibleGroups() };'
+        . ' search.value = "";'
+        . ' search.dispatchEvent(new Event("input", { bubbles: true }));'
+        . ' var all = { visible: visibleIds().length, emptyHidden: empty.hidden, groups: visibleGroups() };'
+        . ' return { one: one, none: none, all: all };'
+        . '})()'
+    );
+    pb_check('Suche im Editor filtert Karten nach Name und blendet leere Gruppen aus',
+        is_array($afterSearch)
+        && ($afterSearch['one']['visible'] ?? []) === [$trophyExtraId]
+        && ($afterSearch['one']['emptyHidden'] ?? false) === true
+        && ($afterSearch['one']['groups'] ?? 0) >= 1
+        && ($afterSearch['none']['visible'] ?? ['x']) === []
+        && ($afterSearch['none']['emptyHidden'] ?? true) === false
+        && ($afterSearch['none']['groups'] ?? 1) === 0
+        && ($afterSearch['all']['visible'] ?? 0) === 4
+        && ($afterSearch['all']['emptyHidden'] ?? false) === true
+        && ($afterSearch['all']['groups'] ?? 0) >= 1,
+        json_encode($afterSearch, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    try {
+        $cdp->evaluate(
+            '(function () {'
+            . ' var btn = document.querySelector(".pe-trophy-actions button[type=submit]");'
+            . ' if (!btn) return "fehlt";'
+            . ' btn.click(); return "ok";'
+            . '})()'
+        );
+    } catch (Throwable $e) {
+        // Die Navigation kann den Ausführungskontext schon geschlossen haben.
+    }
+    pb_check('Vitrine speichern im Editor zeigt die Meldung oben im Editor', chrome_test_wait(
+        $cdp,
+        '(function () { var box = document.querySelector("#profile-edit.open .profile-edit-box");'
+        . ' var alert = box ? box.querySelector(".alert-success[role=status]") : null;'
+        . ' if (!alert) return false;'
+        . ' var ar = alert.getBoundingClientRect(); var br = box.getBoundingClientRect();'
+        . ' return document.readyState === "complete" && box.scrollTop === 0'
+        . ' && ar.top >= br.top - 1 && ar.bottom <= br.bottom + 1'
+        . ' && alert.textContent.indexOf("Trophäen-Vitrine gespeichert.") !== -1; })()',
+        15,
+        'Vitrine gespeichert'
+    ));
+    $expectedTrophyOrder = [$trophyPickIds[0], $trophyExtraId, $trophyPickIds[1]];
+    pb_check('Gespeicherte Reihenfolge aus Vorschau und Tausch steht in der Datenbank',
+        trophy_showcase_ids($userId) === $expectedTrophyOrder,
+        json_encode(trophy_showcase_ids($userId)));
+    $savedOrder = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.getElementById("trophy-vitrine");'
+        . ' if (!section) return null;'
+        . ' return {'
+        . '   names: Array.prototype.map.call(section.querySelectorAll(".pe-trophy-slot .trophy-name"), function (n) { return n.textContent.trim(); }),'
+        . '   hidden: Array.prototype.map.call(document.querySelectorAll("#trophy-vitrine-form [data-trophy-hidden]"), function (i) { return i.value; })'
         . ' };'
         . '})()'
     );
-    $expectedTrophyIds = array_map(static fn(array $row): string => (string)(int)$row['id'], $trophyPickRows);
-    pb_check('Profil-Editor zeigt die Trophäen-Vitrine mit drei Auswahlfeldern',
-        is_array($editorTrophies)
-        && (int)($editorTrophies['selectCount'] ?? 0) === 3
-        && array_map('strval', (array)($editorTrophies['values'] ?? [])) === $expectedTrophyIds
-        && (int)($editorTrophies['optionCount'] ?? 0) === 4
-        && ($editorTrophies['action'] ?? '') === 'trophy_showcase'
-        && !empty($editorTrophies['csrf'])
-        && str_contains((string)($editorTrophies['text'] ?? ''), 'Trophäen-Vitrine')
-        && str_contains((string)($editorTrophies['text'] ?? ''), 'Platz 1')
-        && str_contains((string)($editorTrophies['text'] ?? ''), 'Platz 3')
-        && str_contains((string)($editorTrophies['text'] ?? ''), 'bis zu drei')
-        && str_contains((string)($editorTrophies['text'] ?? ''), $trophyExpectedNames[2] ?? ''),
-        json_encode($editorTrophies, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    pb_check('Editor zeigt nach dem Speichern die neue Reihenfolge',
+        is_array($savedOrder)
+        && ($savedOrder['names'] ?? []) === [$trophyPickNames[0], $trophyExtraName, $trophyPickNames[1]]
+        && ($savedOrder['hidden'] ?? []) === array_map('strval', $expectedTrophyOrder),
+        json_encode($savedOrder, JSON_UNESCAPED_UNICODE));
 
-    // Doppelte Auswahl absichtlich am Ende des Dialogs absenden: Die Fehlermeldung
+    // Doppelte Auswahl über manipulierte verborgene Felder absenden: Die Fehlermeldung
     // muss nach dem Redirect oben sichtbar sein und darf nicht weggescrollt werden.
     try {
         $cdp->evaluate(
             '(function () {'
-            . ' var section = document.getElementById("trophy-vitrine");'
+            . ' var form = document.getElementById("trophy-vitrine-form");'
             . ' var box = document.querySelector(".profile-edit-box");'
-            . ' if (!section || !box) return "fehlt";'
-            . ' var selects = Array.prototype.slice.call(section.querySelectorAll("select")).filter(function (s) { return s.name === "trophies[]"; });'
-            . ' var button = section.querySelector("button[type=submit]");'
-            . ' if (selects.length < 2 || !button) return "form fehlt";'
-            . ' selects[0].value = selects[1].value;'
+            . ' var hidden = form ? form.querySelectorAll("[data-trophy-hidden]") : [];'
+            . ' var button = document.querySelector(".pe-trophy-actions button[type=submit]");'
+            . ' if (hidden.length < 3 || !button || !box) return "form fehlt";'
+            . ' hidden[2].value = hidden[1].value;'
             . ' box.scrollTop = box.scrollHeight;'
             . ' button.click();'
             . ' return "ok";'
@@ -558,12 +878,282 @@ try {
         . ' if (!alert) return false;'
         . ' var ar = alert.getBoundingClientRect(); var br = box.getBoundingClientRect();'
         . ' return document.readyState === "complete" && box.scrollTop === 0'
-        . ' && ar.top >= br.top - 1 && ar.bottom <= br.bottom + 1; })()',
+        . ' && ar.top >= br.top - 1 && ar.bottom <= br.bottom + 1'
+        . ' && alert.textContent.indexOf("nur einmal") !== -1; })()',
         15,
         'Vitrine-Fehlermeldung'
     ));
     pb_check('Abgelehnte Vitrine lässt die gespeicherte Auswahl unverändert',
-        trophy_showcase_ids($userId) === array_map('intval', array_column($trophyPickRows, 'id')));
+        trophy_showcase_ids($userId) === $expectedTrophyOrder);
+
+    // Editor bei 320 px: einspaltige Vorschau, Karten und Dialog ohne Überlauf.
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 320, 'height' => 720, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    pb_check('Profil-Editor lädt bei 320 px neu', pb_reload($cdp));
+    usleep(300000);
+    $smallEditor = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.getElementById("trophy-vitrine");'
+        . ' if (!section) return null;'
+        . ' var slots = Array.prototype.slice.call(section.querySelectorAll(".pe-trophy-slot"));'
+        . ' var rects = slots.map(function (li) { var r = li.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });'
+        . ' var cards = Array.prototype.slice.call(section.querySelectorAll("[data-trophy-card]"));'
+        . ' var grid = section.querySelector(".pe-trophy-slots");'
+        . ' var cs = grid ? getComputedStyle(grid) : null;'
+        . ' var box = document.querySelector(".profile-edit-box");'
+        . ' return {'
+        . '   scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth,'
+        . '   columns: cs ? cs.gridTemplateColumns.trim().split(/\\s+/).length : 0,'
+        . '   stacked: rects.length === 3 && rects[1].top >= rects[0].bottom - 0.5 && rects[2].top >= rects[1].bottom - 0.5,'
+        . '   slotsInBounds: rects.length === 3 && rects.every(function (r) { return r.left >= -1 && r.right <= window.innerWidth + 1; }),'
+        . '   cardsInBounds: cards.length === 4 && cards.every(function (c) { var r = c.getBoundingClientRect(); return r.left >= -1 && r.right <= window.innerWidth + 1 && c.scrollWidth <= c.clientWidth + 1; }),'
+        . '   boxFits: box ? box.scrollWidth <= box.clientWidth + 1 : false'
+        . ' };'
+        . '})()'
+    );
+    pb_check('Profil-Editor mit Kartenauswahl läuft bei 320 px nicht über',
+        is_array($smallEditor)
+        && (int)($smallEditor['scrollWidth'] ?? 999) <= 321
+        && (int)($smallEditor['columns'] ?? 0) === 1
+        && !empty($smallEditor['stacked'])
+        && !empty($smallEditor['slotsInBounds'])
+        && !empty($smallEditor['cardsInBounds'])
+        && !empty($smallEditor['boxFits']),
+        json_encode($smallEditor, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 1100, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+
+    // Eigenes Profil: direkte Auswahl, Sprungziel und Seltenheit in der Erfolgsliste.
+    $cdp->navigate($baseUrl . '/profile.php', '/profile.php');
+    pb_check('Profil zeigt nach dem Speichern die neue Vitrine', chrome_test_wait(
+        $cdp,
+        'document.readyState === "complete" && document.querySelectorAll(".profile-head .profile-trophies .trophy-tile").length === 3',
+        15,
+        'Profil mit neuer Vitrine'
+    ));
+    usleep(300000);
+    $ownProfileState = $cdp->evaluate(
+        '(function () {'
+        . ' var achCard = document.getElementById("achievements");'
+        . ' var section = document.querySelector(".profile-head .profile-trophies");'
+        . ' if (!achCard || !section) return null;'
+        . ' var tiles = Array.prototype.slice.call(section.querySelectorAll(".trophy-tile-link"));'
+        . ' function cardById(id) {'
+        . '   var cards = achCard.querySelectorAll(".ach-card");'
+        . '   for (var i = 0; i < cards.length; i++) { if (cards[i].id === "erfolg-" + id) return cards[i]; }'
+        . '   return null;'
+        . ' }'
+        . ' function cardState(id) {'
+        . '   var c = cardById(id);'
+        . '   if (!c) return null;'
+        . '   var form = c.querySelector("form");'
+        . '   var button = form ? form.querySelector("button") : null;'
+        . '   var op = form ? form.querySelector("input[name=op]") : null;'
+        . '   var rarity = c.querySelector(".ach-rarity");'
+        . '   var desc = c.querySelector("p");'
+        . '   var badge = c.querySelector(".ach-vitrine-state");'
+        . '   var group = c.closest("details");'
+        . '   return { op: op ? op.value : "", button: button ? button.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '     buttonDisabled: button ? button.disabled : null, buttonTitle: button ? (button.getAttribute("title") || "") : "",'
+        . '     badge: badge ? badge.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '     rarity: rarity ? rarity.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '     desc: desc ? desc.textContent.trim() : "", groupOpen: group ? group.open : null };'
+        . ' }'
+        . ' return {'
+        . '   names: tiles.map(function (a) { var n = a.querySelector(".trophy-name"); return n ? n.textContent.trim() : ""; }),'
+        . '   hrefs: tiles.map(function (a) { return a.getAttribute("href") || ""; }),'
+        . '   editLink: Array.prototype.some.call(achCard.querySelectorAll("a"), function (a) { return (a.getAttribute("href") || "").indexOf("edit=1") !== -1; }),'
+        . '   pick0: cardState(' . $trophyPickIds[0] . '),'
+        . '   pick1: cardState(' . $trophyPickIds[1] . '),'
+        . '   pick2: cardState(' . $trophyPickIds[2] . '),'
+        . '   extra: cardState(' . $trophyExtraId . ')'
+        . ' };'
+        . '})()'
+    );
+    $ownHrefsOk = is_array($ownProfileState) && count($ownProfileState['hrefs'] ?? []) === 3;
+    foreach ((array)($ownProfileState['hrefs'] ?? []) as $ownHrefIndex => $ownHref) {
+        $ownHrefId = $expectedTrophyOrder[$ownHrefIndex] ?? 0;
+        if (!str_ends_with((string)$ownHref, 'profile.php?erfolg=' . $ownHrefId . '#erfolg-' . $ownHrefId)) $ownHrefsOk = false;
+    }
+    pb_check('Eigenes Profil zeigt Vitrine und Erfolgskarten mit direkter Auswahl', (
+        is_array($ownProfileState)
+        && ($ownProfileState['names'] ?? []) === [$trophyPickNames[0], $trophyExtraName, $trophyPickNames[1]]
+        && $ownHrefsOk
+        && !empty($ownProfileState['editLink'])
+        && ($ownProfileState['pick0']['op'] ?? '') === 'remove'
+        && str_contains((string)($ownProfileState['pick0']['badge'] ?? ''), 'Platz 1 in der Vitrine')
+        && str_contains((string)($ownProfileState['pick0']['rarity'] ?? ''), $trophyRarityTexts[0])
+        && ($ownProfileState['pick0']['desc'] ?? '') === $trophyPickDescs[0]
+        && ($ownProfileState['pick0']['groupOpen'] ?? true) === false
+        && ($ownProfileState['pick1']['op'] ?? '') === 'remove'
+        && str_contains((string)($ownProfileState['pick1']['badge'] ?? ''), 'Platz 3 in der Vitrine')
+        && ($ownProfileState['pick2']['op'] ?? '') === 'add'
+        && ($ownProfileState['pick2']['buttonDisabled'] ?? false) === true
+        && str_contains((string)($ownProfileState['pick2']['buttonTitle'] ?? ''), 'Vitrine ist voll')
+        && str_contains((string)($ownProfileState['extra']['badge'] ?? ''), 'Platz 2 in der Vitrine')
+        && str_contains((string)($ownProfileState['extra']['rarity'] ?? ''), $trophyExtraRarity['text'])
+    ), json_encode($ownProfileState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // Klick auf die erste Vitrinen-Kachel führt zur Erfolgskarte.
+    try {
+        $cdp->evaluate(
+            '(function () {'
+            . ' var a = document.querySelector(".profile-head .profile-trophies .trophy-tile-link");'
+            . ' if (!a) return "fehlt";'
+            . ' a.click(); return "ok";'
+            . '})()'
+        );
+    } catch (Throwable $e) {
+        // Die Navigation kann den Ausführungskontext schon geschlossen haben.
+    }
+    $firstPickId = $trophyPickIds[0];
+    pb_check('Klick auf die Vitrinen-Kachel öffnet die Erfolgsgruppe und hebt die Karte hervor', chrome_test_wait(
+        $cdp,
+        '(function () { var card = document.getElementById("erfolg-' . $firstPickId . '");'
+        . ' if (!card || document.readyState !== "complete") return false;'
+        . ' if (location.hash !== "#erfolg-' . $firstPickId . '" || location.search.indexOf("erfolg=' . $firstPickId . '") === -1) return false;'
+        . ' var group = card.closest("details");'
+        . ' var r = card.getBoundingClientRect();'
+        . ' return card.classList.contains("is-target") && !!(group && group.open)'
+        . ' && r.top >= -1 && r.top < window.innerHeight && r.bottom > 0; })()',
+        15,
+        'Sprung zur Erfolgskarte'
+    ));
+    $targetState = $cdp->evaluate(
+        '(function () {'
+        . ' var card = document.getElementById("erfolg-' . $firstPickId . '");'
+        . ' if (!card) return null;'
+        . ' var group = card.closest("details");'
+        . ' var r = card.getBoundingClientRect();'
+        . ' return { active: document.activeElement === card, top: r.top, bottom: r.bottom, innerHeight: window.innerHeight,'
+        . '   open: !!(group && group.open), target: card.classList.contains("is-target"),'
+        . '   openGroups: document.querySelectorAll("details.ach-group[open]").length };'
+        . '})()'
+    );
+    pb_check('Sprungziel öffnet nur die Zielgruppe, setzt den Fokus und zeigt die Karte im Fenster',
+        is_array($targetState)
+        && !empty($targetState['target'])
+        && !empty($targetState['open'])
+        && (int)($targetState['openGroups'] ?? 0) === 1
+        && !empty($targetState['active'])
+        && (float)($targetState['top'] ?? -1) >= 0
+        && (float)($targetState['bottom'] ?? 99999) <= (float)($targetState['innerHeight'] ?? 0) + 1,
+        json_encode($targetState));
+
+    // Direkt aus der Erfolgsliste entfernen und wieder aufnehmen.
+    try {
+        $cdp->evaluate(
+            '(function () {'
+            . ' var card = document.getElementById("erfolg-' . $trophyPickIds[1] . '");'
+            . ' var form = card ? card.querySelector("form") : null;'
+            . ' var btn = form ? form.querySelector("button") : null;'
+            . ' var op = form ? form.querySelector("input[name=op]") : null;'
+            . ' if (!btn || !op || op.value !== "remove" || btn.disabled) return "fehlt";'
+            . ' btn.click(); return "ok";'
+            . '})()'
+        );
+    } catch (Throwable $e) {
+        // Die Navigation kann den Ausführungskontext schon geschlossen haben.
+    }
+    pb_check('Erfolgsliste entfernt den Erfolg und meldet es in der Erfolgskarte', chrome_test_wait(
+        $cdp,
+        '(function () { var card = document.getElementById("erfolg-' . $trophyPickIds[1] . '");'
+        . ' var alert = document.querySelector("#achievements .alert-success[role=status]");'
+        . ' if (!card || !alert || document.readyState !== "complete") return false;'
+        . ' var group = card.closest("details");'
+        . ' var r = card.getBoundingClientRect();'
+        . ' var ar = alert.getBoundingClientRect();'
+        . ' return alert.textContent.indexOf("Aus der Vitrine entfernt.") !== -1'
+        . ' && alert.closest(".ach-card") === card'
+        . ' && ar.top >= -1 && ar.bottom <= window.innerHeight + 1 && r.bottom > 0'
+        . ' && location.search.indexOf("erfolg=' . $trophyPickIds[1] . '") !== -1'
+        . ' && location.hash === "#erfolg-' . $trophyPickIds[1] . '"'
+        . ' && !!(group && group.open); })()',
+        15,
+        'Direkt entfernt'
+    ));
+    $afterListRemove = $cdp->evaluate(
+        '(function () {'
+        . ' var card = document.getElementById("erfolg-' . $trophyPickIds[1] . '");'
+        . ' var form = card ? card.querySelector("form") : null;'
+        . ' var btn = form ? form.querySelector("button") : null;'
+        . ' var op = form ? form.querySelector("input[name=op]") : null;'
+        . ' var badge = card ? card.querySelector(".ach-vitrine-state") : null;'
+        . ' var tiles = document.querySelectorAll(".profile-head .profile-trophies .trophy-tile");'
+        . ' var alert = document.querySelector("#achievements .alert-success[role=status]");'
+        . ' return { op: op ? op.value : "", button: btn ? btn.textContent.replace(/\\s+/g, " ").trim() : "", disabled: btn ? btn.disabled : null,'
+        . '   hasBadge: !!badge, tiles: tiles.length, alertInCard: !!(alert && alert.closest("#achievements")),'
+        . '   active: !!(card && document.activeElement === card) };'
+        . '})()'
+    );
+    pb_check('Entfernen über die Liste aktualisiert Karte, Kopf, Fokus und Datenbank', (
+        is_array($afterListRemove)
+        && ($afterListRemove['op'] ?? '') === 'add'
+        && ($afterListRemove['button'] ?? '') === 'In die Vitrine'
+        && ($afterListRemove['disabled'] ?? true) === false
+        && ($afterListRemove['hasBadge'] ?? true) === false
+        && (int)($afterListRemove['tiles'] ?? 0) === 2
+        && !empty($afterListRemove['alertInCard'])
+        && !empty($afterListRemove['active'])
+        && trophy_showcase_ids($userId) === [$trophyPickIds[0], $trophyExtraId]
+    ), json_encode([$afterListRemove, trophy_showcase_ids($userId)], JSON_UNESCAPED_UNICODE));
+
+    try {
+        $cdp->evaluate(
+            '(function () {'
+            . ' var card = document.getElementById("erfolg-' . $trophyPickIds[1] . '");'
+            . ' var form = card ? card.querySelector("form") : null;'
+            . ' var btn = form ? form.querySelector("button") : null;'
+            . ' var op = form ? form.querySelector("input[name=op]") : null;'
+            . ' if (!btn || !op || op.value !== "add" || btn.disabled) return "fehlt";'
+            . ' btn.click(); return "ok";'
+            . '})()'
+        );
+    } catch (Throwable $e) {
+        // Die Navigation kann den Ausführungskontext schon geschlossen haben.
+    }
+    pb_check('Erfolgsliste nimmt den Erfolg wieder auf Platz 3 auf', chrome_test_wait(
+        $cdp,
+        '(function () { var card = document.getElementById("erfolg-' . $trophyPickIds[1] . '");'
+        . ' var alert = document.querySelector("#achievements .alert-success[role=status]");'
+        . ' if (!card || !alert || document.readyState !== "complete") return false;'
+        . ' var ar = alert.getBoundingClientRect();'
+        . ' return alert.textContent.indexOf("In die Vitrine aufgenommen (Platz 3).") !== -1'
+        . ' && alert.closest(".ach-card") === card'
+        . ' && ar.top >= -1 && ar.bottom <= window.innerHeight + 1'
+        . ' && location.search.indexOf("erfolg=' . $trophyPickIds[1] . '") !== -1'
+        . ' && location.hash === "#erfolg-' . $trophyPickIds[1] . '"; })()',
+        15,
+        'Wieder aufgenommen'
+    ));
+    $afterListAdd = $cdp->evaluate(
+        '(function () {'
+        . ' var card = document.getElementById("erfolg-' . $trophyPickIds[1] . '");'
+        . ' var form = card ? card.querySelector("form") : null;'
+        . ' var btn = form ? form.querySelector("button") : null;'
+        . ' var op = form ? form.querySelector("input[name=op]") : null;'
+        . ' var badge = card ? card.querySelector(".ach-vitrine-state") : null;'
+        . ' var tiles = Array.prototype.map.call(document.querySelectorAll(".profile-head .profile-trophies .trophy-tile .trophy-name"), function (n) { return n.textContent.trim(); });'
+        . ' var fullCard = document.getElementById("erfolg-' . $trophyPickIds[2] . '");'
+        . ' var fullBtn = fullCard ? fullCard.querySelector("form button") : null;'
+        . ' return { op: op ? op.value : "", badge: badge ? badge.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '   badgeHidden: badge ? badge.hidden : null, tiles: tiles,'
+        . '   fullDisabled: fullBtn ? fullBtn.disabled : null,'
+        . '   fullTitle: fullBtn ? (fullBtn.getAttribute("title") || "") : "" };'
+        . '})()'
+    );
+    pb_check('Aufnehmen über die Liste stellt Vitrine, Abzeichen und Sperre wieder her', (
+        is_array($afterListAdd)
+        && ($afterListAdd['op'] ?? '') === 'remove'
+        && str_contains((string)($afterListAdd['badge'] ?? ''), 'Platz 3 in der Vitrine')
+        && ($afterListAdd['badgeHidden'] ?? true) === false
+        && ($afterListAdd['tiles'] ?? []) === [$trophyPickNames[0], $trophyExtraName, $trophyPickNames[1]]
+        && ($afterListAdd['fullDisabled'] ?? false) === true
+        && str_contains((string)($afterListAdd['fullTitle'] ?? ''), 'Vitrine ist voll')
+        && trophy_showcase_ids($userId) === $expectedTrophyOrder
+    ), json_encode([$afterListAdd, trophy_showcase_ids($userId)], JSON_UNESCAPED_UNICODE));
 
     $cdp->navigate($baseUrl . '/shop.php?tab=style', '/shop.php');
     $shop = $cdp->evaluate(
