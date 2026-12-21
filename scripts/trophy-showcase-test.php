@@ -22,8 +22,10 @@
  *     ?erfolg=<id> zur Erfolgskarte und Seltenheitszahlen (nur aktive
  *     Spielkonten ohne Testkennzeichen).
  *   - Editor: drei kompakte Platz-Kacheln, Platz antippen öffnet die Liste aller
- *     Erfolge mit Icon und Beschreibung, Suche, gesperrte Plätze mit Shop-Link
- *     und Sprung zu #trophy-vitrine.
+ *     Erfolge mit Icon und Beschreibung, Suche, Filtern (Alle, Selten, Neueste,
+ *     Spiel) und Sortierung; gesperrte Plätze zeigen Preis, Mindestlevel und
+ *     Fehlbetrag und lassen sich direkt im Editor kaufen (Feld trophy_buy_slot
+ *     im Vitrinen-Formular, Auswahl wird mitgespeichert).
  *
  * Aufruf:
  *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/trophy-showcase-test.php [URL]
@@ -179,6 +181,17 @@ function ts_card_button(string $html, int $achievementId): string
     if ($btnStart === false) return '';
     $btnEnd = strpos($html, '</button>', $btnStart);
     return $btnEnd === false ? '' : substr($html, $btnStart, $btnEnd - $btnStart + 9);
+}
+
+/** Karten-Ausschnitt einer Erfolgskarte im Editor. */
+function ts_trophy_card(string $html, int $achievementId): string
+{
+    $cardStart = strpos($html, 'data-trophy-card data-id="' . $achievementId . '"');
+    if ($cardStart === false) return '';
+    $start = strrpos(substr($html, 0, $cardStart), '<article');
+    $end = strpos($html, '</article>', $cardStart);
+    if ($start === false || $end === false) return '';
+    return substr($html, $start, $end - $start + 10);
 }
 
 /** Steht die Meldung einmalig als Alert in der Erfolgskarte? */
@@ -369,7 +382,11 @@ try {
         );
     };
     $unlockA($a1, '2026-01-02 10:00:00');
-    foreach ([$a2, $a3, $a4] as $ach) $unlockA($ach);
+    foreach ([$a2, $a3] as $ach) $unlockA($ach);
+    // a4 ist frisch freigeschaltet und zählt damit zum Filter „Neueste“.
+    $a4UnlockedAt = date('Y-m-d H:i:s');
+    $a4UnlockedTs = (int)strtotime($a4UnlockedAt);
+    $unlockA($a4, $a4UnlockedAt);
     dbq('INSERT INTO user_achievements (user_id, achievement_id) VALUES (?, ?)', [$bId, (int)$foreignAch['id']]);
 
     // ---------------------------------------------------------- 3. Helfer
@@ -602,11 +619,11 @@ try {
         !empty($act['ok']) && $act['slots'] === [1 => (int)$a4['id'], 2 => (int)$a2['id'], 3 => (int)$a3['id']]);
     $act = trophy_showcase_apply_action([1 => (int)$a1['id'], 2 => 0, 3 => 0], 'pick:2:' . (int)$a2['id'], 1);
     ts_check('Aktion auf nicht gekauften Platz 2 wird abgelehnt',
-        empty($act['ok']) && ($act['error'] ?? '') === 'Platz 2 ist nicht freigeschaltet. Kaufe ihn im Shop.'
+        empty($act['ok']) && ($act['error'] ?? '') === 'Platz 2 ist nicht freigeschaltet. Kaufe ihn im Profil-Editor.'
         && $act['slots'] === [1 => (int)$a1['id'], 2 => 0, 3 => 0], json_encode($act, JSON_UNESCAPED_UNICODE));
     $act = trophy_showcase_apply_action([1 => (int)$a1['id'], 2 => 0, 3 => 0], 'remove:2', 1);
     ts_check('Aktion remove auf nicht gekauften Platz 2 wird abgelehnt',
-        empty($act['ok']) && ($act['error'] ?? '') === 'Platz 2 ist nicht freigeschaltet. Kaufe ihn im Shop.');
+        empty($act['ok']) && ($act['error'] ?? '') === 'Platz 2 ist nicht freigeschaltet. Kaufe ihn im Profil-Editor.');
     $act = trophy_showcase_apply_action($fullSlots, 'remove:2', 0);
     ts_check('Aktion ohne gekaufte Vitrine wird mit Hinweis abgelehnt',
         empty($act['ok']) && ($act['error'] ?? '') === trophy_showcase_missing_message());
@@ -961,10 +978,19 @@ try {
     $clientEmpty = new TrophyClient($baseUrl);
     ts_check('Konto ohne Erfolge kann sich anmelden', $clientEmpty->login($emptyUser['username'], TROPHY_TEST_PASSWORD));
     $emptyEditor = $clientEmpty->get('/profile.php?edit=1')['body'];
-    ts_check('Editor ohne Erfolge nennt die Zahl der gekauften Plätze',
+    $emptyEditorSection = ts_section($emptyEditor, 'id="trophy-vitrine"');
+    ts_check('Editor ohne Erfolge nennt die Zahl der gekauften Plätze und zeigt gesperrte Plätze mit Kaufknopf',
         str_contains($emptyEditor, 'Danach kannst du hier einen Erfolg für deine Vitrine auswählen.')
-        && !str_contains($emptyEditor, 'bis zu drei') && !str_contains($emptyEditor, 'bis zu zwei'),
-        substr($emptyEditor, max(0, (int)strpos($emptyEditor, 'Schließe zuerst ein Spiel ab')), 220));
+        && !str_contains($emptyEditor, 'bis zu drei') && !str_contains($emptyEditor, 'bis zu zwei')
+        && $emptyEditorSection !== ''
+        && !str_contains($emptyEditorSection, 'data-trophy-vitrine')
+        && substr_count($emptyEditorSection, 'data-trophy-slot-open=') === 0
+        && str_contains($emptyEditorSection, 'Noch keine Erfolge')
+        && substr_count($emptyEditorSection, 'pe-trophy-slot is-locked') === 2
+        && substr_count($emptyEditorSection, 'name="trophy_buy_slot" value="2"') === 1
+        && substr_count($emptyEditorSection, 'name="trophy_buy_slot" value="3"') === 1
+        && substr_count($emptyEditorSection, 'pe-trophy-slot-buy" disabled') === 2,
+        substr($emptyEditorSection, 0, 800));
 
     $save = $clientA->postForm('/profile.php', [
         'action'   => 'trophy_showcase',
@@ -1064,7 +1090,21 @@ try {
         && str_contains($editorSection, 'data-trophy-active-slot="0"')
         && substr_count($editorSection, 'name="trophies[]"') === 3
         && substr_count($editorSection, 'data-trophy-hidden') === 3
-        && substr_count($editorSection, '<select') === 0
+        && substr_count($editorSection, '<select') === 2
+        && str_contains($editorSection, 'role="group" aria-label="Erfolge filtern"')
+        && str_contains($editorSection, 'data-trophy-filter="all" aria-pressed="true">Alle</button>')
+        && str_contains($editorSection, 'data-trophy-filter="rare" aria-pressed="false"')
+        && str_contains($editorSection, 'data-trophy-filter="recent" aria-pressed="false"')
+        && str_contains($editorSection, 'data-trophy-game aria-label="Nach Spiel filtern"')
+        && str_contains($editorSection, 'data-trophy-sort aria-label="Erfolge sortieren"')
+        && str_contains($editorSection, '<option value="">Alle Spiele</option>')
+        && str_contains($editorSection, '<option value="Allgemein">Allgemein</option>')
+        && str_contains($editorSection, '<option value="default">Standard</option>')
+        && str_contains($editorSection, '<option value="rarest">Seltenste zuerst</option>')
+        && str_contains($editorSection, '<option value="newest">Neueste zuerst</option>')
+        && str_contains($editorSection, '<option value="oldest">Älteste zuerst</option>')
+        && str_contains($editorSection, '<option value="name">Name A–Z</option>')
+        && str_contains($editorSection, 'Keine Erfolge passen zu Suche und Filtern.')
         && str_contains($editorSection, 'name="action" value="trophy_showcase"')
         && str_contains($editorSection, 'name="csrf_token"')
         && substr_count($editorSection, 'data-trophy-slot-open=') === 3
@@ -1111,6 +1151,21 @@ try {
         && !str_contains($editorSection, e((string)$foreignAch['name'])),
         'fehlend=' . implode(', ', $missingUnlocked));
 
+    $a4EditorCard = ts_trophy_card($editorSection, (int)$a4['id']);
+    $a1EditorCard = ts_trophy_card($editorSection, (int)$a1['id']);
+    $a4RarityNow = achievement_rarity((int)$a4['id'], achievement_rarity_stats());
+    ts_check('Erfolgsliste kennzeichnet Seltenheit, Freischaltdatum und Neu-Filter je Karte',
+        $a4EditorCard !== '' && $a1EditorCard !== ''
+        && str_contains($a4EditorCard, 'data-recent="1"')
+        && str_contains($a4EditorCard, 'data-unlocked-ts="' . $a4UnlockedTs . '"')
+        && str_contains($a4EditorCard, 'data-rarity-pct="' . (int)$a4RarityNow['percent'] . '"')
+        && str_contains($a4EditorCard, 'data-rarity-count="' . (int)$a4RarityNow['unlocked_count'] . '"')
+        && str_contains($a1EditorCard, 'data-recent="0"')
+        && str_contains($a1EditorCard, 'data-unlocked-ts="' . (int)strtotime('2026-01-02 10:00:00') . '"')
+        && str_contains($editorSection, 'data-trophy-group data-game="Allgemein"')
+        && str_contains($editorSection, 'data-trophy-group data-game="'),
+        json_encode([$a4EditorCard, $a1EditorCard], JSON_UNESCAPED_UNICODE));
+
     $editorSlot2 = $clientA->get('/profile.php?edit=1&trophy_slot=2')['body'];
     $slot2Section = ts_section($editorSlot2, 'id="trophy-vitrine"');
     $slot2PickerOpen = $slot2Section !== ''
@@ -1150,25 +1205,221 @@ try {
         && str_contains($slot0Section, 'data-trophy-active-slot="0"')
         && str_contains($slot0Section, 'id="trophy-picker" data-trophy-picker hidden'));
 
-    // Spieler B hat nur einen Platz: gesperrte Kacheln führen in den Shop.
+    // Spieler B hat nur einen Platz und Level 1: gesperrte Kacheln zeigen den
+    // Fehlbetrag und bieten den Direktkauf an (Knopf deaktiviert).
     $editorBSection = ts_section($clientB->get('/profile.php?edit=1')['body'], 'id="trophy-vitrine"');
-    ts_check('Editor sperrt Platz 2 und 3 ohne Kauf und verlinkt in den Shop',
+    preg_match('/<form[^>]*id="trophy-vitrine-form".*?<\/form>/s', $editorBSection, $editorBMainForm);
+    $editorBMainFormHtml = $editorBMainForm[0] ?? '';
+    ts_check('Editor zeigt gesperrte Plätze mit fehlendem Level/Punkten und Kaufknopf',
         $editorBSection !== ''
         && str_contains($editorBSection, 'data-trophy-max-slots="1"')
         && substr_count($editorBSection, 'data-trophy-slot-open=') === 1
         && substr_count($editorBSection, 'pe-trophy-slot is-locked') === 2
         && str_contains($editorBSection, 'ab Level 12 · 600 P.')
         && str_contains($editorBSection, 'ab Level 20 · 1.100 P.')
-        && str_contains($editorBSection, 'shop.php?tab=style#item-trophy_slot_2')
-        && str_contains($editorBSection, 'shop.php?tab=style#item-trophy_slot_3')
-        && substr_count($editorBSection, '>Im Shop</a>') === 2
+        && str_contains($editorBSection, 'Noch 11 Level · noch 600 Punkte')
+        && str_contains($editorBSection, 'Braucht zuerst: Vitrine: Platz 2')
+        && str_contains($editorBSection, 'Noch 19 Level · noch 1.100 Punkte')
+        && substr_count($editorBSection, 'name="trophy_buy_slot" value="2"') === 1
+        && substr_count($editorBSection, 'name="trophy_buy_slot" value="3"') === 1
+        && substr_count($editorBSection, 'class="btn btn-primary btn-sm pe-trophy-slot-buy" disabled') === 2
+        && substr_count($editorBSection, '>Gesperrt</button>') === 2
+        && !str_contains($editorBSection, 'shop.php?tab=style#item-trophy_slot')
+        && !str_contains($editorBSection, '>Im Shop</a>')
         && str_contains($editorBSection, '1 von 1 Plätzen belegt'));
+    ts_check('Kaufknöpfe liegen im Vitrinen-Formular ohne verschachtelte Formulare',
+        $editorBMainFormHtml !== ''
+        && substr_count($editorBMainFormHtml, '<form') === 1
+        && substr_count($editorBMainFormHtml, 'name="trophy_buy_slot"') === 2
+        && str_contains($editorBMainFormHtml, 'name="trophies[]"')
+        && substr_count($editorBMainFormHtml, 'name="csrf_token"') === 1
+        && substr_count($editorBSection, '<form') === 1,
+        $editorBMainFormHtml);
     $editorBLocked = ts_section($clientB->get('/profile.php?edit=1&trophy_slot=2')['body'], 'id="trophy-vitrine"');
     ts_check('Gesperrter Platz lässt sich nicht über die URL öffnen',
         $editorBLocked !== ''
         && !str_contains($editorBLocked, 'data-trophy-active-slot="2"')
         && str_contains($editorBLocked, 'id="trophy-picker" data-trophy-picker hidden')
         && !str_contains($editorBLocked, 'Erfolg für Platz 2 wählen'));
+
+    // Direktkauf im Profil-Editor: Fehlbeträge, Level, Punkte, Voraussetzung.
+    $buyer = ts_user('slotbuy');
+    $createdUserIds[] = $buyer['id'];
+    $buyerId = $buyer['id'];
+    dbq('UPDATE user_stats SET total_points = 5000, total_xp = ?, level = ? WHERE user_id = ?', [xp_for_level(12), 12, $buyerId]);
+    ts_grant($buyerId, 'trophy_showcase');
+    dbq(
+        'INSERT INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, NOW())',
+        [$buyerId, (int)$a1['id']]
+    );
+    $clientBuyer = new TrophyClient($baseUrl);
+    ts_check('Kauf-Konto für den Editor kann sich anmelden', $clientBuyer->login($buyer['username'], TROPHY_TEST_PASSWORD));
+    $buyPost = static function (int $slot, array $trophies = [0, 0, 0]): array {
+        return ['action' => 'trophy_showcase', 'trophies' => $trophies, 'trophy_buy_slot' => $slot];
+    };
+
+    $buyerEditor1 = ts_section($clientBuyer->get('/profile.php?edit=1')['body'], 'id="trophy-vitrine"');
+    ts_check('Gesperrter Platz 2 ist ab Level 12 und genug Punkten direkt kaufbar',
+        $buyerEditor1 !== ''
+        && str_contains($buyerEditor1, 'data-trophy-max-slots="1"')
+        && substr_count($buyerEditor1, 'pe-trophy-slot is-locked') === 2
+        && str_contains($buyerEditor1, '<button type="submit" name="trophy_buy_slot" value="2" class="btn btn-primary btn-sm pe-trophy-slot-buy" aria-label="Vitrine: Platz 2 – Kaufen">Kaufen</button>')
+        && str_contains($buyerEditor1, 'Braucht zuerst: Vitrine: Platz 2')
+        && str_contains($buyerEditor1, 'Noch 8 Level')
+        && !str_contains($buyerEditor1, 'noch 1.100 Punkte')
+        && str_contains($buyerEditor1, 'class="btn btn-primary btn-sm pe-trophy-slot-buy" disabled aria-label="Vitrine: Platz 3 – Gesperrt">Gesperrt</button>'),
+        $buyerEditor1);
+
+    $buyerBalanceStart = user_points_balance($buyerId);
+    $buyInvalid1 = $clientBuyer->postForm('/profile.php', $buyPost(1));
+    $buyInvalid4 = $clientBuyer->postForm('/profile.php', $buyPost(4));
+    $buyInvalidSection = ts_section($buyInvalid1['body'], 'id="trophy-vitrine"');
+    ts_check('Direktkauf lehnt ungültige Platznummern ab',
+        $buyInvalid1['code'] === 200 && $buyInvalid4['code'] === 200
+        && str_contains($buyInvalidSection, 'alert-error')
+        && str_contains($buyInvalidSection, 'Diesen Vitrinen-Platz gibt es nicht.')
+        && str_contains(ts_section($buyInvalid4['body'], 'id="trophy-vitrine"'), 'Diesen Vitrinen-Platz gibt es nicht.')
+        && user_points_balance($buyerId) === $buyerBalanceStart
+        && trophy_showcase_owned_slots($buyerId) === 1,
+        $buyInvalidSection);
+
+    $buyNoCsrf = $clientBuyer->postForm('/profile.php', $buyPost(2), true, false);
+    ts_check('Direktkauf ohne CSRF-Token wird abgelehnt',
+        $buyNoCsrf['code'] === 403
+        && user_points_balance($buyerId) === $buyerBalanceStart
+        && !user_owns($buyerId, 'trophy_slot_2'));
+
+    $crossBuy = $clientB->postForm('/profile.php?u=' . rawurlencode($buyer['username']), $buyPost(2));
+    $guestBuy = $guest->postForm('/profile.php?u=' . rawurlencode($buyer['username']), $buyPost(2));
+    ts_check('Fremdes Profil und Gast lösen keinen Platz-Kauf aus',
+        $crossBuy['code'] === 200 && $guestBuy['code'] === 200
+        && user_points_balance($buyerId) === $buyerBalanceStart
+        && !user_owns($buyerId, 'trophy_slot_2'));
+
+    $levelBuy = $clientB->postForm('/profile.php', $buyPost(2, [$foreignAch['id'], 0, 0]));
+    ts_check('Direktkauf verlangt das Mindestlevel',
+        $levelBuy['code'] === 200
+        && str_contains(ts_section($levelBuy['body'], 'id="trophy-vitrine"'), 'Dafür brauchst du Level 12.')
+        && !user_owns($bId, 'trophy_slot_2')
+        && trophy_showcase_owned_slots($bId) === 1
+        && trophy_showcase_ids($bId) === [(int)$foreignAch['id']]);
+
+    $buySlot3Low = $clientBuyer->postForm('/profile.php', $buyPost(3));
+    $slot3LowSection = ts_section($buySlot3Low['body'], 'id="trophy-vitrine"');
+    ts_check('Direktkauf von Platz 3 verlangt zuerst Level 20',
+        $buySlot3Low['code'] === 200
+        && str_contains($slot3LowSection, 'alert-error')
+        && str_contains($slot3LowSection, 'Dafür brauchst du Level 20.')
+        && !user_owns($buyerId, 'trophy_slot_3')
+        && trophy_showcase_owned_slots($buyerId) === 1
+        && user_points_balance($buyerId) === $buyerBalanceStart,
+        $slot3LowSection);
+
+    // Level 20 erreicht, aber Platz 2 fehlt: Knopf nennt die Voraussetzung.
+    dbq('UPDATE user_stats SET total_points = 5000, total_xp = ?, level = ? WHERE user_id = ?', [xp_for_level(20), 20, $buyerId]);
+    $buyerEditor20 = ts_section($clientBuyer->get('/profile.php?edit=1')['body'], 'id="trophy-vitrine"');
+    ts_check('Platz 3 ohne Platz 2 nennt bei genug Level die Voraussetzung im Knopf und sperrt den Kauf',
+        !str_contains($buyerEditor20, 'Braucht zuerst: Vitrine: Platz 2')
+        && !str_contains($buyerEditor20, 'Noch 8 Level')
+        && !str_contains($buyerEditor20, 'Noch 1.100 Punkte')
+        && str_contains($buyerEditor20, 'class="btn btn-primary btn-sm pe-trophy-slot-buy" disabled aria-label="Vitrine: Platz 3 – Braucht Vitrine: Platz 2">Braucht Vitrine: Platz 2</button>')
+        && str_contains($buyerEditor20, '<button type="submit" name="trophy_buy_slot" value="2" class="btn btn-primary btn-sm pe-trophy-slot-buy" aria-label="Vitrine: Platz 2 – Kaufen">Kaufen</button>'),
+        $buyerEditor20);
+    $buySlot3Early = $clientBuyer->postForm('/profile.php', $buyPost(3));
+    $slot3EarlySection = ts_section($buySlot3Early['body'], 'id="trophy-vitrine"');
+    ts_check('Direktkauf von Platz 3 ohne Platz 2 wird mit Voraussetzungs-Hinweis abgelehnt',
+        $buySlot3Early['code'] === 200
+        && str_contains($slot3EarlySection, 'alert-error')
+        && str_contains($slot3EarlySection, 'Dafür brauchst du zuerst: Vitrine: Platz 2.')
+        && substr_count($buySlot3Early['body'], 'Dafür brauchst du zuerst: Vitrine: Platz 2.') === 1
+        && !user_owns($buyerId, 'trophy_slot_3')
+        && trophy_showcase_owned_slots($buyerId) === 1
+        && user_points_balance($buyerId) === $buyerBalanceStart,
+        $slot3EarlySection);
+
+    // Ungespeicherte Auswahl im Formular: Platz 1 mit a1 belegt, dann Platz 2 kaufen.
+    $buySlot2 = $clientBuyer->postForm('/profile.php', $buyPost(2, [$a1['id'], 0, 0]));
+    $slot2BoughtSection = ts_section($buySlot2['body'], 'id="trophy-vitrine"');
+    ts_check('Platz 2 lässt sich direkt im Profil-Editor kaufen und speichert die Auswahl mit',
+        $buySlot2['code'] === 200
+        && user_owns($buyerId, 'trophy_slot_2')
+        && trophy_showcase_owned_slots($buyerId) === 2
+        && user_points_balance($buyerId) === $buyerBalanceStart - 600
+        && trophy_showcase_slots($buyerId) === [1 => (int)$a1['id'], 2 => 0, 3 => 0]
+        && str_contains($slot2BoughtSection, 'data-trophy-max-slots="2"')
+        && str_contains($slot2BoughtSection, 'alert-success')
+        && str_contains($slot2BoughtSection, 'Vitrine: Platz 2 freigeschaltet.')
+        && substr_count($buySlot2['body'], 'Vitrine: Platz 2 freigeschaltet.') === 1
+        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = ?', [$buyerId, 'trophy_showcase']) === 0,
+        $slot2BoughtSection);
+
+    $buyerEditor2 = ts_section($clientBuyer->get('/profile.php?edit=1')['body'], 'id="trophy-vitrine"');
+    ts_check('Nach dem Kauf ist Platz 2 offen und Platz 3 ohne Voraussetzung direkt kaufbar',
+        $buyerEditor2 !== ''
+        && str_contains($buyerEditor2, 'data-trophy-max-slots="2"')
+        && substr_count($buyerEditor2, 'data-trophy-slot-open=') === 2
+        && substr_count($buyerEditor2, 'pe-trophy-slot is-locked') === 1
+        && !str_contains($buyerEditor2, 'name="trophy_buy_slot" value="2"')
+        && str_contains($buyerEditor2, 'name="trophy_buy_slot" value="3"')
+        && !str_contains($buyerEditor2, 'Braucht zuerst: Vitrine: Platz 2')
+        && !str_contains($buyerEditor2, 'pe-trophy-slot-missing')
+        && str_contains($buyerEditor2, '<button type="submit" name="trophy_buy_slot" value="3" class="btn btn-primary btn-sm pe-trophy-slot-buy" aria-label="Vitrine: Platz 3 – Kaufen">Kaufen</button>'),
+        $buyerEditor2);
+
+    // Level 20, aber nur 600 Punkte: 500 Punkte fehlen für Platz 3.
+    dbq('UPDATE user_stats SET total_points = 5000, points_spent = 4400, total_xp = ?, level = ? WHERE user_id = ?', [xp_for_level(20), 20, $buyerId]);
+    $buyerEditor3 = ts_section($clientBuyer->get('/profile.php?edit=1')['body'], 'id="trophy-vitrine"');
+    ts_check('Platz 3 zeigt bei zu wenig Punkten den Fehlbetrag und sperrt den Kaufknopf',
+        str_contains($buyerEditor3, 'Noch 500 Punkte')
+        && !str_contains($buyerEditor3, 'Noch 8 Level')
+        && str_contains($buyerEditor3, 'class="btn btn-primary btn-sm pe-trophy-slot-buy" disabled aria-label="Vitrine: Platz 3 – Zu wenig Punkte">Zu wenig Punkte</button>'),
+        $buyerEditor3);
+    $buyPoor = $clientBuyer->postForm('/profile.php', $buyPost(3, [$a1['id'], 0, 0]));
+    $buyPoorSection = ts_section($buyPoor['body'], 'id="trophy-vitrine"');
+    ts_check('Direktkauf mit zu wenig Punkten wird abgelehnt und nennt den Fehlbetrag',
+        $buyPoor['code'] === 200
+        && str_contains($buyPoorSection, 'alert-error')
+        && str_contains($buyPoorSection, 'Nicht genug Punkte. Dir fehlen 500.')
+        && !user_owns($buyerId, 'trophy_slot_3')
+        && user_points_balance($buyerId) === 600
+        && trophy_showcase_slots($buyerId) === [1 => (int)$a1['id'], 2 => 0, 3 => 0],
+        $buyPoorSection);
+
+    // Genug Punkte: Platz 3 kaufen.
+    dbq('UPDATE user_stats SET total_points = 5600, points_spent = 4400, total_xp = ?, level = ? WHERE user_id = ?', [xp_for_level(20), 20, $buyerId]);
+    $buyerEditor4 = ts_section($clientBuyer->get('/profile.php?edit=1')['body'], 'id="trophy-vitrine"');
+    ts_check('Platz 3 ist mit genug Level und Punkten direkt kaufbar',
+        str_contains($buyerEditor4, '<button type="submit" name="trophy_buy_slot" value="3" class="btn btn-primary btn-sm pe-trophy-slot-buy" aria-label="Vitrine: Platz 3 – Kaufen">Kaufen</button>')
+        && !str_contains($buyerEditor4, 'pe-trophy-slot-missing')
+        && !str_contains($buyerEditor4, 'disabled'),
+        $buyerEditor4);
+    $buySlot3 = $clientBuyer->postForm('/profile.php', $buyPost(3, [$a1['id'], 0, 0]));
+    $slot3BoughtSection = ts_section($buySlot3['body'], 'id="trophy-vitrine"');
+    ts_check('Platz 3 lässt sich direkt im Profil-Editor kaufen',
+        $buySlot3['code'] === 200
+        && user_owns($buyerId, 'trophy_slot_3')
+        && trophy_showcase_owned_slots($buyerId) === 3
+        && user_points_balance($buyerId) === 100
+        && trophy_showcase_slots($buyerId) === [1 => (int)$a1['id'], 2 => 0, 3 => 0]
+        && str_contains($slot3BoughtSection, 'data-trophy-max-slots="3"')
+        && str_contains($slot3BoughtSection, 'alert-success')
+        && str_contains($slot3BoughtSection, 'Vitrine: Platz 3 freigeschaltet.')
+        && substr_count($buySlot3['body'], 'Vitrine: Platz 3 freigeschaltet.') === 1
+        && substr_count($slot3BoughtSection, 'pe-trophy-slot is-locked') === 0
+        && substr_count($slot3BoughtSection, 'pe-trophy-slot-buy') === 0
+        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = ?', [$buyerId, 'trophy_showcase']) === 0,
+        $slot3BoughtSection);
+    $buyerEditor5 = ts_section($clientBuyer->get('/profile.php?edit=1')['body'], 'id="trophy-vitrine"');
+    ts_check('Nach beiden Käufen hat der Editor drei offene Plätze ohne Kaufknöpfe',
+        substr_count($buyerEditor5, 'data-trophy-slot-open=') === 3
+        && substr_count($buyerEditor5, 'pe-trophy-slot is-locked') === 0
+        && !str_contains($buyerEditor5, 'trophy_buy_slot'),
+        $buyerEditor5);
+    $buyOwnedAgain = $clientBuyer->postForm('/profile.php', $buyPost(2, [$a1['id'], 0, 0]));
+    ts_check('Bereits gekaufter Platz lässt sich nicht erneut kaufen',
+        str_contains(ts_section($buyOwnedAgain['body'], 'id="trophy-vitrine"'), 'Diesen Artikel besitzt du bereits.')
+        && user_points_balance($buyerId) === 100
+        && trophy_showcase_slots($buyerId) === [1 => (int)$a1['id'], 2 => 0, 3 => 0]);
 
     // Konto ohne Vitrine: nur Hinweis und Shop-Link, keine Auswahl im Profil.
     $clientNone = new TrophyClient($baseUrl);

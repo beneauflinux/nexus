@@ -4,9 +4,10 @@
   var LIMIT = 3;
   var TEXT_INVALID = 'Ungültige Aktion für die Trophäen-Vitrine.';
   var TEXT_NO_SHOWCASE = 'Dafür brauchst du die Trophäen-Vitrine aus dem Shop.';
+  var FILTERS = ['all', 'rare', 'recent'];
 
   function slotLockedText(slot) {
-    return 'Platz ' + slot + ' ist nicht freigeschaltet. Kaufe ihn im Shop.';
+    return 'Platz ' + slot + ' ist nicht freigeschaltet. Kaufe ihn im Profil-Editor.';
   }
 
   /** Drei Plätze, Index 0 = Platz 1; 0 bedeutet frei. */
@@ -73,6 +74,57 @@
     return String(text || '').toLowerCase().indexOf(q) !== -1;
   }
 
+  /**
+   * Filtert Karten nach Suche, Schnellfilter und Spiel.
+   * cards: [{ search, game, rare, recent }]; options: { query, filter, game }.
+   * filter: 'all' | 'rare' | 'recent' (Neueste = in den letzten 30 Tagen).
+   */
+  function filterCards(cards, options) {
+    var opts = options || {};
+    var query = opts.query || '';
+    var filter = FILTERS.indexOf(opts.filter) !== -1 ? opts.filter : 'all';
+    var game = opts.game || '';
+    return (cards || []).filter(function (card) {
+      if (!card) return false;
+      if (filter === 'rare' && !card.rare) return false;
+      if (filter === 'recent' && !card.recent) return false;
+      if (game !== '' && card.game !== game) return false;
+      return matches(card.search, query);
+    });
+  }
+
+  /**
+   * Sortiert eine Kopie der Liste; die Eingabe bleibt unverändert.
+   * 'default' behält die Reihenfolge, 'rarest' sortiert nach Seltenheit
+   * (kleinster Spieleranteil zuerst), 'newest'/'oldest' nach Freischaltdatum,
+   * 'name' alphabetisch.
+   */
+  function sortCards(cards, sortKey) {
+    var list = (cards || []).slice();
+    function byOrder(a, b) { return (a.order || 0) - (b.order || 0); }
+    function byName(a, b) {
+      return String(a.name || '').localeCompare(String(b.name || ''), 'de') || byOrder(a, b);
+    }
+    if (sortKey === 'rarest') {
+      list.sort(function (a, b) {
+        return ((a.rarityPercent || 0) - (b.rarityPercent || 0))
+          || ((a.rarityCount || 0) - (b.rarityCount || 0))
+          || byName(a, b);
+      });
+    } else if (sortKey === 'newest') {
+      list.sort(function (a, b) {
+        return ((b.unlockedTs || 0) - (a.unlockedTs || 0)) || byOrder(a, b);
+      });
+    } else if (sortKey === 'oldest') {
+      list.sort(function (a, b) {
+        return ((a.unlockedTs || 0) - (b.unlockedTs || 0)) || byOrder(a, b);
+      });
+    } else if (sortKey === 'name') {
+      list.sort(byName);
+    }
+    return list;
+  }
+
   function init() {
     var section = document.querySelector('[data-trophy-vitrine]');
     var form = document.getElementById('trophy-vitrine-form');
@@ -84,6 +136,9 @@
     var pickerTitle = document.getElementById('trophy-picker-title');
     var search = section.querySelector('[data-trophy-search]');
     var emptyEl = document.getElementById('trophy-picker-empty');
+    var gameSelect = section.querySelector('[data-trophy-game]');
+    var sortSelect = section.querySelector('[data-trophy-sort]');
+    var filterButtons = Array.prototype.slice.call(section.querySelectorAll('[data-trophy-filter]'));
     var hiddenInputs = form.querySelectorAll('[data-trophy-hidden]');
     var cards = Array.prototype.slice.call(section.querySelectorAll('[data-trophy-card]'));
     if (!slotsList || !statusEl || !picker || !hiddenInputs.length || hiddenInputs.length < LIMIT || !cards.length) return;
@@ -92,11 +147,12 @@
     if (!(maxSlots >= 1)) maxSlots = LIMIT;
     if (maxSlots > LIMIT) maxSlots = LIMIT;
 
-    var items = {};
-    cards.forEach(function (card) {
+    var cardModels = cards.map(function (card, index) {
       var id = parseInt(card.getAttribute('data-id'), 10);
-      if (!(id > 0)) return;
-      items[id] = {
+      return {
+        el: card,
+        groupEl: card.closest ? card.closest('[data-trophy-group]') : null,
+        order: index,
         id: id,
         name: card.getAttribute('data-name') || '',
         icon: card.getAttribute('data-icon') || '',
@@ -104,9 +160,17 @@
         date: card.getAttribute('data-date') || '',
         desc: card.getAttribute('data-desc') || '',
         rarity: card.getAttribute('data-rarity') || '',
-        rare: card.getAttribute('data-rare') === '1'
+        rare: card.getAttribute('data-rare') === '1',
+        recent: card.getAttribute('data-recent') === '1',
+        rarityPercent: parseInt(card.getAttribute('data-rarity-pct'), 10) || 0,
+        rarityCount: parseInt(card.getAttribute('data-rarity-count'), 10) || 0,
+        unlockedTs: parseInt(card.getAttribute('data-unlocked-ts'), 10) || 0,
+        search: card.getAttribute('data-search') || ''
       };
-    });
+    }).filter(function (model) { return model.id > 0 && model.el && model.groupEl; });
+
+    var items = {};
+    cardModels.forEach(function (model) { items[model.id] = model; });
 
     var slotButtons = {};
     for (var sb = 1; sb <= LIMIT; sb++) {
@@ -120,6 +184,8 @@
       var value = parseInt(hiddenInputs[h].value, 10);
       if (value > 0 && items[value] && state.indexOf(value) === -1) state[h] = value;
     }
+
+    var filterState = { filter: 'all', game: '', sort: 'default' };
 
     var activeSlot = parseInt(section.getAttribute('data-trophy-active-slot'), 10);
     if (!(activeSlot >= 1 && activeSlot <= maxSlots)) activeSlot = 0;
@@ -186,6 +252,16 @@
       }
     }
 
+    function renderFilterControls() {
+      filterButtons.forEach(function (btn) {
+        var active = (btn.getAttribute('data-trophy-filter') || '') === filterState.filter;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      if (gameSelect && gameSelect.value !== filterState.game) gameSelect.value = filterState.game;
+      if (sortSelect && sortSelect.value !== filterState.sort) sortSelect.value = filterState.sort;
+    }
+
     function renderCards() {
       for (var c = 0; c < cards.length; c++) {
         var card = cards[c];
@@ -225,22 +301,27 @@
     }
 
     function applyFilter() {
-      if (!search) return;
-      var query = search.value;
-      var totalVisible = 0;
+      var query = search ? search.value : '';
+      var visible = filterCards(cardModels, { query: query, filter: filterState.filter, game: filterState.game });
+      var visibleIds = {};
+      visible.forEach(function (model) { visibleIds[model.id] = true; });
+      var sorted = sortCards(cardModels, filterState.sort);
       var groups = Array.prototype.slice.call(section.querySelectorAll('[data-trophy-group]'));
+      var totalVisible = 0;
       groups.forEach(function (group) {
-        var groupCards = Array.prototype.slice.call(group.querySelectorAll('[data-trophy-card]'));
-        var visible = 0;
-        groupCards.forEach(function (card) {
-          var show = matches(card.getAttribute('data-search') || '', query);
-          card.hidden = !show;
-          if (show) visible++;
+        var groupModels = sorted.filter(function (model) { return model.groupEl === group; });
+        var total = groupModels.length;
+        var shown = 0;
+        groupModels.forEach(function (model) {
+          var show = !!visibleIds[model.id];
+          model.el.hidden = !show;
+          if (show) shown++;
+          if (model.el.parentNode) model.el.parentNode.appendChild(model.el);
         });
-        group.hidden = visible === 0;
+        group.hidden = shown === 0;
         var count = group.querySelector('[data-trophy-group-count]');
-        if (count) count.textContent = visible === groupCards.length ? '(' + visible + ')' : '(' + visible + ' von ' + groupCards.length + ')';
-        totalVisible += visible;
+        if (count) count.textContent = shown === total ? '(' + shown + ')' : '(' + shown + ' von ' + total + ')';
+        totalVisible += shown;
       });
       if (emptyEl) emptyEl.hidden = totalVisible > 0;
     }
@@ -290,8 +371,12 @@
     function closePicker() {
       var lastSlot = activeSlot;
       activeSlot = 0;
-      // Suche und Deep-Link-Parameter beim Schließen zurücksetzen.
+      // Suche, Filter und Deep-Link-Parameter beim Schließen zurücksetzen.
       if (search) search.value = '';
+      filterState.filter = 'all';
+      filterState.game = '';
+      filterState.sort = 'default';
+      renderFilterControls();
       if (window.history && typeof window.history.replaceState === 'function'
           && window.location.search.indexOf('trophy_slot=') !== -1) {
         try {
@@ -342,6 +427,14 @@
         openSlot(parseInt(slotLink.getAttribute('data-trophy-slot-open'), 10));
         return;
       }
+      var filterBtn = target.closest('[data-trophy-filter]');
+      if (filterBtn && section.contains(filterBtn)) {
+        var nextFilter = filterBtn.getAttribute('data-trophy-filter') || 'all';
+        filterState.filter = FILTERS.indexOf(nextFilter) !== -1 ? nextFilter : 'all';
+        renderFilterControls();
+        applyFilter();
+        return;
+      }
       var closeBtn = target.closest('[data-trophy-picker-close]');
       if (closeBtn && section.contains(closeBtn)) {
         event.preventDefault();
@@ -366,16 +459,31 @@
     });
 
     if (search) search.addEventListener('input', applyFilter);
+    if (gameSelect) gameSelect.addEventListener('change', function () {
+      filterState.game = gameSelect.value || '';
+      applyFilter();
+    });
+    if (sortSelect) sortSelect.addEventListener('change', function () {
+      filterState.sort = sortSelect.value || 'default';
+      applyFilter();
+    });
 
     renderSlots();
     renderHidden();
     renderCount();
+    renderFilterControls();
     renderPicker();
     applyFilter();
   }
 
   if (typeof window !== 'undefined') {
-    window.NexusTrophyPicker = { applyAction: applyAction, matches: matches, LIMIT: LIMIT };
+    window.NexusTrophyPicker = {
+      applyAction: applyAction,
+      matches: matches,
+      filterCards: filterCards,
+      sortCards: sortCards,
+      LIMIT: LIMIT
+    };
   }
   if (typeof document !== 'undefined') {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

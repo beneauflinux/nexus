@@ -473,7 +473,7 @@ function trophy_showcase_missing_message(): string
 /** Meldung für einen nicht gekauften Platz. */
 function trophy_showcase_slot_locked_message(int $slot): string
 {
-    return 'Platz ' . $slot . ' ist nicht freigeschaltet. Kaufe ihn im Shop.';
+    return 'Platz ' . $slot . ' ist nicht freigeschaltet. Kaufe ihn im Profil-Editor.';
 }
 
 /** Meldung, wenn alle verfügbaren Plätze belegt sind. */

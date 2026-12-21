@@ -7,7 +7,10 @@
  *   - Leeren lässt eine Lücke; die anderen Plätze rücken nicht nach,
  *   - nicht gekaufte Plätze und eine fehlende Vitrine lehnen Aktionen ab,
  *   - ungültige Aktionen ändern nichts, die Eingabeliste bleibt unverändert,
- *   - die Suche filtert Groß-/Kleinschreibung unabhängig und ignoriert Leerraum.
+ *   - die Suche filtert Groß-/Kleinschreibung unabhängig und ignoriert Leerraum,
+ *   - Filter (Alle, Selten, Neueste, Spiel) lassen sich mit der Suche verbinden,
+ *   - die Sortierung ordnet nach Seltenheit, Freischaltdatum oder Name und
+ *     lässt die Eingabeliste unverändert.
  *
  * Die Regeln und Meldungen entsprechen trophy_showcase_apply_action() in PHP.
  *
@@ -39,8 +42,9 @@ globalThis.document = {
 };
 await import(pathToFileURL(join(root, 'assets', 'js', 'trophy-picker.js')).href);
 const picker = globalThis.NexusTrophyPicker;
-check(!!picker && typeof picker.applyAction === 'function' && typeof picker.matches === 'function',
-  'Skript stellt applyAction und matches bereit');
+check(!!picker && typeof picker.applyAction === 'function' && typeof picker.matches === 'function'
+  && typeof picker.filterCards === 'function' && typeof picker.sortCards === 'function',
+  'Skript stellt applyAction, matches, filterCards und sortCards bereit');
 
 const apply = picker ? picker.applyAction : () => ({ ok: false, slots: [0, 0, 0], error: 'fehlt' });
 const eq = (slots, expected) => JSON.stringify(slots) === JSON.stringify(expected);
@@ -65,7 +69,7 @@ check(!res.ok && res.error === 'Dieser Erfolg steht bereits in deiner Vitrine.'
 
 // ---------------------------------------------------------------- Gekaufte Plätze
 res = apply([0, 0, 0], 'pick:2:12', 1);
-check(!res.ok && res.error === 'Platz 2 ist nicht freigeschaltet. Kaufe ihn im Shop.'
+check(!res.ok && res.error === 'Platz 2 ist nicht freigeschaltet. Kaufe ihn im Profil-Editor.'
   && eq(res.slots, [0, 0, 0]), 'Nicht gekaufter Platz 2 wird abgelehnt', JSON.stringify(res));
 res = apply([0, 0, 0], 'pick:1:11', 0);
 check(!res.ok && res.error === 'Dafür brauchst du die Trophäen-Vitrine aus dem Shop.'
@@ -84,7 +88,7 @@ res = apply([11, 0, 13], 'remove:2', 3);
 check(!res.ok && res.error === 'Auf Platz 2 steht kein Erfolg.' && eq(res.slots, [11, 0, 13]),
   'Leeren eines freien Platzes wird abgelehnt', JSON.stringify(res));
 res = apply([11, 0, 0], 'remove:2', 1);
-check(!res.ok && res.error === 'Platz 2 ist nicht freigeschaltet. Kaufe ihn im Shop.'
+check(!res.ok && res.error === 'Platz 2 ist nicht freigeschaltet. Kaufe ihn im Profil-Editor.'
   && eq(res.slots, [11, 0, 0]), 'Leeren eines nicht gekauften Platzes wird abgelehnt', JSON.stringify(res));
 
 // ---------------------------------------------------------------- Ungültiges
@@ -107,6 +111,59 @@ check(matches('Sudoku-Fan Löse 10 Sudokus. Sudoku', 'sudoku') === true, 'Suche 
 check(matches('Erste Runde Schließe dein erstes Spiel ab. Allgemein', '  ERSTES  ') === true, 'Suche ignoriert Leerraum am Rand');
 check(matches('Boss: Stack Tower', 'sudoku') === false, 'Suche lehnt nicht passenden Text ab');
 check(matches('irgendwas', '') === true && matches('', '   ') === true, 'Leere Suche zeigt alles');
+
+// ---------------------------------------------------------------- Filter
+const filterCards = picker ? picker.filterCards : () => [];
+const filterSamples = [
+  { id: 1, name: 'Alpha', search: 'alpha erste runde allgemein', game: 'Allgemein', rare: false, recent: true, rarityPercent: 35, rarityCount: 13, unlockedTs: 2000, order: 0 },
+  { id: 2, name: 'Beta', search: 'beta selten sudoku', game: 'Sudoku', rare: true, recent: false, rarityPercent: 3, rarityCount: 1, unlockedTs: 1000, order: 1 },
+  { id: 3, name: 'Gamma', search: 'gamma selten sudoku', game: 'Sudoku', rare: true, recent: true, rarityPercent: 8, rarityCount: 3, unlockedTs: 3000, order: 2 },
+  { id: 4, name: 'Delta', search: 'delta boss stack', game: 'Stack Tower', rare: false, recent: false, rarityPercent: 20, rarityCount: 7, unlockedTs: 500, order: 3 },
+];
+const ids = (list) => list.map((card) => card.id);
+const filterSnap = JSON.stringify(filterSamples);
+check(JSON.stringify(ids(filterCards(filterSamples, { query: '', filter: 'all', game: '' }))) === '[1,2,3,4]',
+  'Filter Alle zeigt alle Karten in ursprünglicher Reihenfolge');
+check(JSON.stringify(ids(filterCards(filterSamples, { filter: 'rare' }))) === '[2,3]',
+  'Filter Selten zeigt nur seltene Erfolge');
+check(JSON.stringify(ids(filterCards(filterSamples, { filter: 'recent' }))) === '[1,3]',
+  'Filter Neueste zeigt nur in den letzten 30 Tagen freigeschaltete Erfolge');
+check(JSON.stringify(ids(filterCards(filterSamples, { game: 'Sudoku' }))) === '[2,3]',
+  'Spiel-Filter zeigt nur Erfolge des gewählten Spiels');
+check(JSON.stringify(ids(filterCards(filterSamples, { game: 'Allgemein', filter: 'rare' }))) === '[]',
+  'Spiel-Filter und Selten-Filter wirken zusammen');
+check(JSON.stringify(ids(filterCards(filterSamples, { game: 'Sudoku', query: '  BETA ' }))) === '[2]',
+  'Suche und Spiel-Filter wirken zusammen');
+check(JSON.stringify(ids(filterCards(filterSamples, { filter: 'unbekannt', query: 'GAMMA' }))) === '[3]',
+  'Unbekannter Filter fällt auf Alle zurück, Suche bleibt aktiv');
+check(filterCards(filterSamples, { filter: 'rare' }) !== filterSamples
+  && JSON.stringify(filterSamples) === filterSnap,
+  'Filter verändert die Eingabeliste nicht');
+
+// ---------------------------------------------------------------- Sortierung
+const sortCards = picker ? picker.sortCards : () => [];
+check(JSON.stringify(ids(sortCards(filterSamples, 'default'))) === '[1,2,3,4]',
+  'Standardsortierung behält die Reihenfolge');
+check(JSON.stringify(ids(sortCards(filterSamples, 'rarest'))) === '[2,3,4,1]',
+  'Seltenste zuerst sortiert nach kleinstem Spieleranteil');
+check(JSON.stringify(ids(sortCards(filterSamples, 'newest'))) === '[3,1,2,4]',
+  'Neueste zuerst sortiert nach Freischaltdatum absteigend');
+check(JSON.stringify(ids(sortCards(filterSamples, 'oldest'))) === '[4,2,1,3]',
+  'Älteste zuerst sortiert nach Freischaltdatum aufsteigend');
+check(JSON.stringify(ids(sortCards(filterSamples, 'name'))) === '[1,2,4,3]',
+  'Name A–Z sortiert alphabetisch');
+const tieSamples = [
+  { id: 1, name: 'Zeta', rarityPercent: 5, rarityCount: 2, unlockedTs: 100, order: 0 },
+  { id: 2, name: 'Alpha', rarityPercent: 5, rarityCount: 2, unlockedTs: 100, order: 1 },
+  { id: 3, name: 'Beta', rarityPercent: 5, rarityCount: 1, unlockedTs: 100, order: 2 },
+];
+check(JSON.stringify(ids(sortCards(tieSamples, 'rarest'))) === '[3,2,1]',
+  'Gleicher Anteil sortiert nach kleinerer Spielerzahl, dann nach Name');
+check(JSON.stringify(ids(sortCards(tieSamples, 'newest'))) === '[1,2,3]',
+  'Gleiches Freischaltdatum behält die ursprüngliche Reihenfolge');
+const sortedCopy = sortCards(filterSamples, 'name');
+check(sortedCopy !== filterSamples && JSON.stringify(filterSamples) === filterSnap,
+  'Sortierung gibt eine Kopie zurück und verändert die Eingabeliste nicht');
 
 console.log('');
 if (failures === 0) {
