@@ -7,19 +7,24 @@
 /**
  * Angemeldeten Benutzer laden (Session oder Remember-Me-Cookie).
  * Aktualisiert last_seen gedrosselt (max. 1x pro Minute).
+ * Mit $reload = true wird derselbe Benutzer frisch aus der Datenbank geladen
+ * (z. B. nach nachgetragenen Erfolgs-Belohnungen), ohne Session und Cookie
+ * erneut zu prüfen.
  */
-function current_user(): ?array
+function current_user(bool $reload = false): ?array
 {
     static $user = null;
     static $loaded = false;
-    if ($loaded) return $user;
+    static $resolvedId = null;
+    if ($loaded && !$reload) return $user;
+    $firstLoad = !$loaded;
     $loaded = true;
 
     // 1) Session
-    $userId = $_SESSION['user_id'] ?? null;
+    $userId = $firstLoad ? ($_SESSION['user_id'] ?? null) : $resolvedId;
 
     // 2) Remember-Me-Cookie
-    if (!$userId && !empty($_COOKIE['nexus_remember'])) {
+    if ($firstLoad && !$userId && !empty($_COOKIE['nexus_remember'])) {
         $cookie = $_COOKIE['nexus_remember'];
         if (preg_match('/^[a-f0-9]{16}:[a-f0-9]{64}$/', $cookie)) {
             [$selector, $validator] = explode(':', $cookie);
@@ -49,6 +54,7 @@ function current_user(): ?array
     }
 
     if (!$userId) return null;
+    $resolvedId = (int)$userId;
 
     // Einzelne Spalten prüfen, damit auch eine teilweise eingespielte
     // Migration die Anmeldung nicht blockiert.
@@ -90,7 +96,8 @@ function current_user(): ?array
         [$userId]
     );
     if (!$user) {
-        unset($_SESSION['user_id']);
+        if ($firstLoad) unset($_SESSION['user_id']);
+        $user = null;
         return null;
     }
 

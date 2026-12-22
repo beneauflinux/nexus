@@ -229,6 +229,18 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // ---- Daten für das Profil ----
+// Bestehende Vitrinen erhalten ihre Vitrine-Erfolge und die Triumph-Vitrine
+// beim Öffnen des eigenen Profils, ohne erneutes Speichern oder Spielen.
+// Nur wenn etwas nachgetragen wurde, laden wir Punkte/XP neu – samt Kopfzeile.
+if ($isOwn && trophy_showcase_sync_achievements((int)$me['id'])) {
+    $freshMe = current_user(true);
+    if ($freshMe) {
+        $me = $freshMe;
+        $profile = array_merge($profile, array_intersect_key($me, array_flip([
+            'total_points', 'points_spent', 'total_xp', 'level', 'games_played', 'wins', 'losses', 'draws',
+        ])));
+    }
+}
 [$lvl, $xpIn, $xpNeed, $xpPct] = level_from_xp((int)$profile['total_xp']);
 $rank = 1 + (int)db_val('SELECT COUNT(*) FROM user_stats WHERE total_points > ?', [(int)$profile['total_points']]);
 // Rang und Punkte der letzten sieben Tage – dieselbe Wertung wie die

@@ -1662,9 +1662,43 @@ try {
         && trophy_showcase_ids($formId) === [(int)$a1['id']],
         substr($formSave['body'], 0, 400));
 
+    // Bestehende Vitrinen vor den Erfolgen: Der Abgleich trägt nur die Erfolge
+    // nach, deren Plätze belegt sind, und gutschreibt jede Belohnung einmal.
+    $legacyOneUser = ts_user('legacy1');
+    $legacyTwoUser = ts_user('legacy2');
+    $createdUserIds[] = $legacyOneUser['id'];
+    $createdUserIds[] = $legacyTwoUser['id'];
+    ts_grant($legacyOneUser['id'], 'trophy_showcase');
+    ts_grant($legacyTwoUser['id'], 'trophy_showcase');
+    ts_grant($legacyTwoUser['id'], 'trophy_slot_2');
+    foreach ([[$legacyOneUser['id'], [$a1]], [$legacyTwoUser['id'], [$a1, $a2]]] as [$legacyUid, $legacyAchs]) {
+        foreach ($legacyAchs as $legacyPos => $ach) {
+            dbq('INSERT INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, NOW())', [$legacyUid, (int)$ach['id']]);
+            dbq('INSERT INTO user_trophy_showcase (user_id, achievement_id, position) VALUES (?, ?, ?)', [$legacyUid, (int)$ach['id'], $legacyPos + 1]);
+        }
+    }
+    $syncOneFirst = trophy_showcase_sync_achievements($legacyOneUser['id']);
+    $syncOneAgain = trophy_showcase_sync_achievements($legacyOneUser['id']);
+    $syncTwo = trophy_showcase_sync_achievements($legacyTwoUser['id']);
+    $legacyKeys = static fn(int $legacyUid): array => array_map('strval', dbq(
+        'SELECT a.ach_key FROM user_achievements ua
+           JOIN achievements a ON a.id = ua.achievement_id
+          WHERE ua.user_id = ? AND a.ach_key IN ("showcase_first", "showcase_second", "showcase_full")
+          ORDER BY a.sort_order',
+        [$legacyUid]
+    )->fetchAll(PDO::FETCH_COLUMN));
+    ts_check('Nachholen für bestehende Vitrinen vergibt nur die Erfolge der belegten Plätze',
+        $syncOneFirst === true && $syncOneAgain === false && $syncTwo === true
+        && $legacyKeys($legacyOneUser['id']) === ['showcase_first']
+        && $legacyKeys($legacyTwoUser['id']) === ['showcase_first', 'showcase_second']
+        && user_points_balance($legacyOneUser['id']) === 60
+        && user_points_balance($legacyTwoUser['id']) === 60 + 120
+        && !user_owns($legacyTwoUser['id'], 'vitrine_triumph'),
+        json_encode([$legacyKeys($legacyOneUser['id']), $legacyKeys($legacyTwoUser['id'])]));
+
     // Bestehende volle Vitrine ohne Vitrine-Erfolge (z. B. aus der Zeit vor den
-    // Erfolgen): Der nächste Erfolgscheck (Spielrunde oder Speichern) trägt
-    // Erfolge, Punkte, XP und die Triumph-Vitrine nach.
+    // Erfolgen): Das Öffnen des eigenen Profils trägt Erfolge, Punkte, XP und die
+    // Triumph-Vitrine nach – ohne neues Speichern oder Spielen.
     $legacyUser = ts_user('legacy');
     $createdUserIds[] = $legacyUser['id'];
     $legacyId = $legacyUser['id'];
@@ -1674,23 +1708,39 @@ try {
         dbq('INSERT INTO user_trophy_showcase (user_id, achievement_id, position) VALUES (?, ?, ?)', [$legacyId, (int)$ach['id'], $slotIndex + 1]);
     }
     $legacyBefore = user_points_balance($legacyId);
-    $legacyUnlocked = check_achievements(db(), $legacyId);
+    $legacyXpBefore = (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$legacyId]);
     $showcaseFullId = (int)db_val('SELECT id FROM achievements WHERE ach_key = "showcase_full"');
-    ts_check('Bestehende volle Vitrine erhält Vitrine-Erfolge und Triumph-Vitrine beim nächsten Erfolgscheck',
-        array_column($legacyUnlocked, 'key') === ['showcase_first', 'showcase_second', 'showcase_full']
+    $legacyOtherView = $clientA->get('/profile.php?u=' . rawurlencode($legacyUser['username']));
+    ts_check('Fremder Profilaufruf trägt keine Vitrine-Erfolge nach',
+        $legacyOtherView['code'] === 200
         && (int)db_val('SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
-                         WHERE ua.user_id = ? AND a.ach_key IN ("showcase_first", "showcase_second", "showcase_full")', [$legacyId]) === 3
-        && user_owns($legacyId, 'vitrine_triumph')
-        && user_points_balance($legacyId) === $legacyBefore + 60 + 120 + 250
-        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$legacyId]) === 0,
-        json_encode($legacyUnlocked, JSON_UNESCAPED_UNICODE));
-    check_achievements(db(), $legacyId);
+                         WHERE ua.user_id = ? AND a.ach_key IN ("showcase_first", "showcase_second", "showcase_full")', [$legacyId]) === 0
+        && !user_owns($legacyId, 'vitrine_triumph'));
+    $guestLegacy = new TrophyClient($baseUrl);
+    $legacyGuestView = $guestLegacy->get('/profile.php?u=' . rawurlencode($legacyUser['username']));
+    ts_check('Gast-Profilaufruf trägt keine Vitrine-Erfolge nach',
+        $legacyGuestView['code'] === 200
+        && (int)db_val('SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
+                         WHERE ua.user_id = ? AND a.ach_key IN ("showcase_first", "showcase_second", "showcase_full")', [$legacyId]) === 0
+        && !user_owns($legacyId, 'vitrine_triumph'));
     $clientLegacy = new TrophyClient($baseUrl);
     ts_check('Konto mit bestehender Vitrine kann sich anmelden', $clientLegacy->login($legacyUser['username'], TROPHY_TEST_PASSWORD));
     $legacyBody = $clientLegacy->get('/profile.php')['body'];
-    ts_check('Zweiter Erfolgscheck schreibt die Erfolgsbelohnung nicht erneut gut und die Karte ist frei',
-        user_points_balance($legacyId) === $legacyBefore + 60 + 120 + 250
-        && preg_match('/<div class="ach-card(?![^"]*locked)[^"]*" id="erfolg-' . $showcaseFullId . '"/', $legacyBody) === 1);
+    ts_check('Bestehende volle Vitrine erhält Vitrine-Erfolge und Triumph-Vitrine beim Öffnen des eigenen Profils',
+        (int)db_val('SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
+                      WHERE ua.user_id = ? AND a.ach_key IN ("showcase_first", "showcase_second", "showcase_full")', [$legacyId]) === 3
+        && user_owns($legacyId, 'vitrine_triumph')
+        && user_points_balance($legacyId) === $legacyBefore + 60 + 120 + 250
+        && (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$legacyId]) === $legacyXpBefore + 60 + 120 + 250
+        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$legacyId]) === 0
+        && preg_match('/<div class="ach-card(?![^"]*locked)[^"]*" id="erfolg-' . $showcaseFullId . '"/', $legacyBody) === 1
+        && str_contains($legacyBody, 'Verfügbare Punkte: ' . nf($legacyBefore + 60 + 120 + 250)),
+        substr($legacyBody, 0, 200));
+    $legacyAgain = $clientLegacy->get('/profile.php')['body'];
+    ts_check('Zweiter Profilaufruf schreibt die Erfolgsbelohnung nicht erneut gut',
+        $legacyAgain !== ''
+        && user_points_balance($legacyId) === $legacyBefore + 60 + 120 + 250
+        && (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$legacyId]) === $legacyXpBefore + 60 + 120 + 250);
 
     // Erfolgsmeldungen nach direkter Auswahl: frische Spielerin mit drei Plätzen.
     $notifyUser = ts_user('notify');

@@ -909,6 +909,56 @@ function trophy_showcase_count(int $userId): int
     return count(trophy_showcase_ids($userId));
 }
 
+/**
+ * Trägt fehlende Vitrine-Erfolge für eine bestehende Vitrine nach, ohne dass
+ * die Auswahl neu gespeichert werden muss (z. B. für Vitrinen, die vor den
+ * Erfolgen angelegt wurden). Es zählen nur belegte Plätze auf gekauften
+ * Plätzen; welche Erfolge dazu gehören, steht in der Erfolgstabelle
+ * (`trophy_showcase`, Wert = nötige Plätze). unlock_achievement() vergibt
+ * Punkte, XP und die Triumph-Vitrine dabei genau einmal.
+ *
+ * @return bool true, wenn mindestens ein Erfolg nachgetragen wurde
+ */
+function trophy_showcase_sync_achievements(int $userId): bool
+{
+    if ($userId <= 0 || !trophy_showcase_ready()) return false;
+    $count = trophy_showcase_count($userId);
+    if ($count <= 0) return false;
+    $candidates = dbq(
+        'SELECT ach_key, name FROM achievements
+          WHERE condition_type = "trophy_showcase" AND condition_value <= ?
+          ORDER BY condition_value, sort_order, id',
+        [$count]
+    )->fetchAll();
+    if ($candidates === []) return false;
+    $ownedRows = dbq(
+        'SELECT a.ach_key FROM user_achievements ua
+           JOIN achievements a ON a.id = ua.achievement_id
+          WHERE ua.user_id = ? AND a.condition_type = "trophy_showcase"',
+        [$userId]
+    )->fetchAll(PDO::FETCH_COLUMN);
+    $owned = array_fill_keys(array_map('strval', $ownedRows), true);
+    $missing = [];
+    foreach ($candidates as $ach) {
+        if (!isset($owned[(string)$ach['ach_key']])) $missing[] = $ach;
+    }
+    if ($missing === []) return false;
+    $pdo = db();
+    $ownTx = !$pdo->inTransaction();
+    try {
+        if ($ownTx) $pdo->beginTransaction();
+        foreach ($missing as $ach) {
+            unlock_achievement($pdo, $userId, (string)$ach['ach_key'], 'Achievement: ' . $ach['name']);
+        }
+        if ($ownTx) $pdo->commit();
+        return true;
+    } catch (Throwable $e) {
+        if ($ownTx && $pdo->inTransaction()) $pdo->rollBack();
+        error_log('[GamingPlatform] Vitrine-Erfolge nachtragen: ' . $e->getMessage());
+        return false;
+    }
+}
+
 
 /**
  * Vereinheitlicht eine Platz-Zuordnung (Platz 1 bis 3 => Erfolgs-ID).

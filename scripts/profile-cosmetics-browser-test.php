@@ -239,6 +239,11 @@ try {
         && (int)db_val('SELECT COUNT(*) FROM user_trophy_showcase WHERE user_id = ?', [$userId]) === 3
         && (int)db_val('SELECT COUNT(*) FROM user_achievements WHERE user_id = ?', [$userId]) === 4);
 
+    // Stand vor dem ersten eigenen Profilaufruf: Der Profilaufruf trägt die
+    // Vitrine-Erfolge nach und schreibt Punkte und XP genau einmal gut.
+    $mainBalanceBefore = user_points_balance($userId);
+    $mainXpBefore = (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userId]);
+
     $port = chrome_test_free_port();
     $profile = sys_get_temp_dir() . '/nx_profile_cosmetics_' . bin2hex(random_bytes(4));
     $log = sys_get_temp_dir() . '/nx_profile_cosmetics.log';
@@ -278,6 +283,25 @@ try {
         'Profil geladen'
     );
     usleep(400000);
+    store_clear_cache();
+    $mainSyncShowcase = (int)db_val(
+        'SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
+          WHERE ua.user_id = ? AND a.ach_key IN ("showcase_first", "showcase_second", "showcase_full")',
+        [$userId]
+    );
+    $mainSyncBalance = user_points_balance($userId);
+    $mainSyncXp = (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userId]);
+    $mainSyncLevel = (int)db_val('SELECT level FROM user_stats WHERE user_id = ?', [$userId]);
+    pb_check('Profilaufruf trägt Vitrine-Erfolge und Triumph-Vitrine für die bestehende Vitrine nach',
+        $mainSyncShowcase === 3
+        && user_owns($userId, 'vitrine_triumph')
+        && $mainSyncBalance === $mainBalanceBefore + 60 + 120 + 250
+        && $mainSyncXp === $mainXpBefore + 60 + 120 + 250
+        && $mainSyncLevel === 50
+        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$userId]) === 0,
+        json_encode([$mainSyncShowcase, $mainSyncBalance, $mainSyncXp, $mainSyncLevel]));
+    // 4 Seed-Erfolge + 3 Vitrine-Erfolge, die der Profilaufruf nachgetragen hat.
+    $mainCardCount = (int)db_val('SELECT COUNT(*) FROM user_achievements WHERE user_id = ?', [$userId]);
     $desktop = pb_profile_state($cdp);
     $desktopDetail = json_encode($desktop, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
@@ -1585,8 +1609,8 @@ try {
         json_encode($editorTrophies, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     pb_check('Erfolgsliste im Editor zeigt alle Erfolge als Karten mit Icon, Beschreibung und Seltenheit; Aktionsknopf bleibt verborgen',
         is_array($editorTrophies)
-        && (int)($editorTrophies['cardCount'] ?? 0) === 4
-        && count($editorCardsById) === 4
+        && (int)($editorTrophies['cardCount'] ?? 0) === $mainCardCount
+        && count($editorCardsById) === $mainCardCount
         && ($editorCardsById[$trophyPickIds[0]]['picked'] ?? false) === true
         && ($editorCardsById[$trophyPickIds[1]]['picked'] ?? false) === true
         && ($editorCardsById[$trophyPickIds[2]]['picked'] ?? false) === true
@@ -1688,7 +1712,7 @@ try {
         && ($pickerState['search']['none']['visible'] ?? ['x']) === []
         && ($pickerState['search']['none']['emptyHidden'] ?? true) === false
         && ($pickerState['search']['none']['groups'] ?? 1) === 0
-        && ($pickerState['search']['all']['visible'] ?? 0) === 4
+        && ($pickerState['search']['all']['visible'] ?? 0) === $mainCardCount
         && ($pickerState['search']['all']['emptyHidden'] ?? false) === true
         && ($pickerState['search']['all']['groups'] ?? 0) >= 1,
         json_encode($pickerState['search'] ?? null, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -1730,7 +1754,7 @@ try {
         && ($filterDefaults['emptyHidden'] ?? false) === true;
     pb_check('Erfolgsliste zeigt Filter Alle, Selten, Neueste, Spiel und Sortierung in Grundstellung',
         $filterChipDefaultsOk
-        && count($filterCards) === 4
+        && count($filterCards) === $mainCardCount
         && ($filterCardsById[$trophyPickIds[0]]['recent'] ?? true) === false
         && ($filterCardsById[$trophyPickIds[1]]['recent'] ?? false) === true
         && ($filterCardsById[$trophyPickIds[2]]['recent'] ?? false) === true
@@ -1793,7 +1817,7 @@ try {
     pb_check('Filter Neueste zeigt nur in den letzten 30 Tagen freigeschaltete Erfolge',
         is_array($recentFilterState)
         && ($recentFilterState['visible'] ?? ['x']) === $recentExpected
-        && count($recentExpected) === 3
+        && count($recentExpected) === $mainCardCount - 1
         && !in_array((int)$trophyPickIds[0], $recentExpected, true)
         && ($recentFilterState['chips'] ?? []) === ['all:false', 'rare:false', 'recent:true']
         && ($recentFilterState['emptyHidden'] ?? false) === true
@@ -1827,7 +1851,7 @@ try {
         && ($gameFilterState['value'] ?? '') === $extraGame
         && ($gameFilterState['visible'] ?? ['x']) === $gameExpected
         && !empty($gameFilterState['visibleGame'])
-        && (int)($gameFilterState['hidden'] ?? -1) === 4 - count($gameExpected)
+        && (int)($gameFilterState['hidden'] ?? -1) === count($filterCards) - count($gameExpected)
         && ($gameFilterState['emptyHidden'] ?? false) === true,
         json_encode([$gameFilterState, $gameExpected], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     // Selten aktivieren, während der Spiel-Filter gesetzt ist.
@@ -2246,7 +2270,7 @@ try {
         && ($closeState['chipsReset'] ?? '') === 'true,false,false'
         && ($closeState['gameValue'] ?? 'x') === ''
         && ($closeState['sortValue'] ?? 'x') === 'default'
-        && ($closeState['visibleCards'] ?? 0) === 4
+        && ($closeState['visibleCards'] ?? 0) === $mainCardCount
         && ($closeState['hidden'] ?? []) === [(string)$trophyPickIds[0], (string)$trophyExtraId, (string)$trophyPickIds[1]],
         json_encode($closeState, JSON_UNESCAPED_UNICODE));
 
