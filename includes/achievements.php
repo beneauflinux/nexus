@@ -763,6 +763,25 @@ function trophy_showcase_ready(): bool
     return db_table_exists('user_trophy_showcase');
 }
 
+/** Ist die Spalte für die Vitrine-Sichtbarkeit migriert? */
+function showcase_visibility_ready(): bool
+{
+    return db_table_exists('users') && db_table_has_column('users', 'showcase_visibility');
+}
+
+/** Sichtbarkeit der Vitrine: all (Standard) oder friends. */
+function showcase_visibility(array $user): string
+{
+    $value = (string)($user['showcase_visibility'] ?? 'all');
+    return in_array($value, ['all', 'friends'], true) ? $value : 'all';
+}
+
+/** Darf der Betrachter die Vitrine sehen? all = alle, friends = Freunde, Eigentümer und Admins. */
+function showcase_visibility_allows(string $visibility, bool $isOwner, bool $isFriend, bool $isAdmin): bool
+{
+    return $isOwner || $isAdmin || $visibility === 'all' || $isFriend;
+}
+
 /** Meldung, wenn die Trophäen-Vitrine nicht gekauft ist. */
 function trophy_showcase_missing_message(): string
 {
@@ -1110,11 +1129,14 @@ function trophy_showcase_items(int $userId, ?array $games = null, ?array $rarity
  * Gewählte Vitrinen-Erfolge mehrerer Spieler gebündelt laden (Mini-Vitrine).
  * Es zählen nur gekaufte Plätze; gelöschte oder nicht mehr freigeschaltete
  * Erfolge fehlen. Spieler ohne Vitrine oder ohne Auswahl fehlen im Ergebnis.
+ * Bei showcase_visibility = friends erscheinen nur Spieler, die ihre Vitrine
+ * für den Betrachter freigegeben haben (eigene, Admins, bestätigte Freunde).
  *
  * @param array<int|string,mixed> $userIds
+ * @param int|null $viewerId Angemeldeter Betrachter, null = Gast
  * @return array<int, list<array{id:int,name:string,description:string,icon:string}>>
  */
-function mini_showcase_for_users(array $userIds): array
+function mini_showcase_for_users(array $userIds, ?int $viewerId = null): array
 {
     $ids = [];
     foreach ($userIds as $raw) {
@@ -1122,6 +1144,52 @@ function mini_showcase_for_users(array $userIds): array
         if ($id > 0) $ids[$id] = $id;
     }
     if (!$ids || !trophy_showcase_ready() || !db_table_exists('user_entitlements')) return [];
+
+    // Vitrine-Sichtbarkeit: friends nur für bestätigte Freunde, Eigentümer
+    // und Admins. Gäste sehen ausschließlich Vitrinen mit all.
+    if (showcase_visibility_ready()) {
+        $idList = array_values($ids);
+        $inVis = implode(',', array_fill(0, count($idList), '?'));
+        $visRows = dbq(
+            "SELECT id, showcase_visibility FROM users WHERE id IN ($inVis)",
+            $idList
+        )->fetchAll();
+        $restricted = [];
+        foreach ($visRows as $visRow) {
+            $ownerId = (int)$visRow['id'];
+            if (showcase_visibility($visRow) === 'friends' && $ownerId !== $viewerId) {
+                $restricted[$ownerId] = true;
+            }
+        }
+        if ($restricted) {
+            $viewerIsAdmin = false;
+            $friends = [];
+            if ($viewerId !== null && $viewerId > 0) {
+                $viewerIsAdmin = (string)db_val('SELECT role FROM users WHERE id = ?', [$viewerId]) === 'admin';
+                if (!$viewerIsAdmin) {
+                    $restrictedIds = array_keys($restricted);
+                    $inRestricted = implode(',', array_fill(0, count($restrictedIds), '?'));
+                    $friendRows = dbq(
+                        "SELECT CASE WHEN user_id_a = ? THEN user_id_b ELSE user_id_a END AS friend_id
+                           FROM friendships
+                          WHERE status = 'accepted'
+                            AND ((user_id_a = ? AND user_id_b IN ($inRestricted))
+                              OR (user_id_b = ? AND user_id_a IN ($inRestricted)))",
+                        array_merge([$viewerId, $viewerId], $restrictedIds, [$viewerId], $restrictedIds)
+                    )->fetchAll();
+                    foreach ($friendRows as $friendRow) {
+                        $friends[(int)$friendRow['friend_id']] = true;
+                    }
+                }
+            }
+            foreach (array_keys($restricted) as $ownerId) {
+                if (!showcase_visibility_allows('friends', false, isset($friends[$ownerId]), $viewerIsAdmin)) {
+                    unset($ids[$ownerId]);
+                }
+            }
+        }
+    }
+    if (!$ids) return [];
     $ids = array_values($ids);
     $in = implode(',', array_fill(0, count($ids), '?'));
 

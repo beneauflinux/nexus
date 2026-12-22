@@ -85,7 +85,7 @@ if ($method === 'GET' && ($_GET['action'] ?? '') === 'list') {
         array_column($friends, 'id'),
         array_column($incoming, 'id'),
         array_column($outgoing, 'id')
-    ));
+    ), $me);
     $public = static function (array $row) use ($showcases): array {
         return public_user($row, $showcases[(int)$row['id']] ?? []);
     };
@@ -116,7 +116,7 @@ switch ($action) {
             ['%' . $q . '%', $me]
         )->fetchAll();
 
-        $showcases = mini_showcase_for_users(array_column($rows, 'id'));
+        $showcases = mini_showcase_for_users(array_column($rows, 'id'), $me);
         $results = array_map(function ($row) use ($me, $showcases) {
             $u = public_user($row, $showcases[(int)$row['id']] ?? []);
             $u['relation'] = friend_relation($me, (int)$row['id']);

@@ -67,6 +67,8 @@ function current_user(): ?array
             ? 'u.game_reduce_motion' : 'NULL AS game_reduce_motion',
         db_table_has_column('users', 'inventory_visibility')
             ? 'u.inventory_visibility' : '"all" AS inventory_visibility',
+        db_table_has_column('users', 'showcase_visibility')
+            ? 'u.showcase_visibility' : '"all" AS showcase_visibility',
     ]);
 
     // LEFT JOIN: Konten ohne user_stats-Zeile (z. B. von Hand angelegte Admins)

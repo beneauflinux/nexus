@@ -81,7 +81,7 @@ function inv_settings(array $row): array
 }
 
 /** Spielerdaten per SQL-Row (JOIN users + user_stats). */
-function inv_user_by_id(int $uid): ?array
+function inv_user_by_id(int $uid, ?int $viewerId = null): ?array
 {
     $row = db_row(
         'SELECT u.id, u.username, u.avatar, u.last_seen, s.level, s.total_points
@@ -90,7 +90,7 @@ function inv_user_by_id(int $uid): ?array
         [$uid]
     );
     if (!$row) return null;
-    $showcases = mini_showcase_for_users([$uid]);
+    $showcases = mini_showcase_for_users([$uid], $viewerId);
     return inv_user($row, $showcases[$uid] ?? []);
 }
 
@@ -116,7 +116,7 @@ function list_incoming(int $me): array
           ORDER BY i.created_at DESC',
         [$me]
     )->fetchAll();
-    $showcases = mini_showcase_for_users(array_column($rows, 'id'));
+    $showcases = mini_showcase_for_users(array_column($rows, 'id'), $me);
     $out = [];
     foreach ($rows as $r) {
         $u = inv_user($r, $showcases[(int)$r['id']] ?? []);
@@ -150,7 +150,7 @@ function list_outgoing(int $me): array
           ORDER BY i.created_at DESC',
         [$me]
     )->fetchAll();
-    $showcases = mini_showcase_for_users(array_column($rows, 'id'));
+    $showcases = mini_showcase_for_users(array_column($rows, 'id'), $me);
     $pending = [];
     $accepted = [];
     foreach ($rows as $r) {
@@ -199,7 +199,7 @@ function list_active_matches(int $me): array
         if (mp_match_is_stale((string)$r['game_key'], $state, (string)$r['created_at'])) continue;
         $valid[] = $r;
     }
-    $showcases = mini_showcase_for_users(array_column($valid, 'opponent_id'));
+    $showcases = mini_showcase_for_users(array_column($valid, 'opponent_id'), $me);
     $out = [];
     foreach ($valid as $r) {
         $opponentId = (int)$r['opponent_id'];
@@ -274,7 +274,7 @@ if ($action === 'pick' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     );
     if (!$friendship) json_error('Ihr seid noch keine Freunde – schickt erst eine Freundschaftsanfrage.', 403);
 
-    $showcases = mini_showcase_for_users([$targetId]);
+    $showcases = mini_showcase_for_users([$targetId], $me);
     json_out([
         'ok'           => true,
         'user_id'      => $targetId,

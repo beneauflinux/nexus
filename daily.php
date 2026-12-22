@@ -89,7 +89,7 @@ if ($attempt) $attempt = daily_attempt_view($attempt);
 $finished  = $attempt && $attempt['finished_at'] !== null;
 $myRank    = $finished ? daily_rank($gameKey, $date, $attempt) : null;
 $board     = $gameKey !== '' ? daily_leaderboard($gameKey, $date, 20) : [];
-$miniShowcases = $board ? mini_showcase_for_users(array_column($board, 'user_id')) : [];
+$miniShowcases = $board ? mini_showcase_for_users(array_column($board, 'user_id'), (int)$user['id']) : [];
 $isResultGame = daily_is_result_game($gameKey);
 $myResult = $isResultGame && $finished ? daily_result($attempt) : null;
 $streak    = daily_streak((int)$user['id']);

@@ -17,6 +17,10 @@ declare(strict_types=1);
  *     (A drei, B eins) samt Hinweistext, Profil-Link und 320-px-Darstellung.
  *   - 1v1 Schach: eigene Lobby-Zeile, eigene Spielerleiste und eigener
  *     Ergebnisdialog mit Mini-Vitrine in der Gegner-Kennzahl.
+ *   - Vitrine-Sichtbarkeit: B schaltet „Vitrine nur für Freunde“ in den
+ *     Einstellungen ein und wieder aus (Meldung, Häkchen, Datenbank); danach
+ *     sieht ein Gast weder Mini-Vitrine in der Rangliste noch die Profil-
+ *     Vitrine von A, die Erfolge bleiben sichtbar.
  *
  * Aufruf:
  *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/mini-showcase-browser-test.php http://127.0.0.1:8080
@@ -998,6 +1002,144 @@ try {
         && !empty($chessResultFit['itemsVisible'])
         && (int)($chessResultFit['docWidth'] ?? 9999) <= (int)($chessResultFit['innerWidth'] ?? 0) + 1,
         json_encode($chessResultFit, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // ---------------------------------------------------------- 5. Vitrine-Sichtbarkeit
+    echo "Vitrine-Sichtbarkeit\n";
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 440, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    $cdp->navigate($baseUrl . '/settings.php', '/settings.php');
+    mb_check('Einstellungen laden den Schalter „Vitrine nur für Freunde“', chrome_test_wait(
+        $cdp,
+        '(function () { var c = document.getElementById("vitrine-sichtbarkeit"); return document.readyState === "complete" && !!c && !!c.querySelector("form"); })()',
+        15,
+        'Vitrine-Sichtbarkeit'
+    ));
+    $toggleState = $cdp->evaluate(
+        '(function () {'
+        . ' var card = document.getElementById("vitrine-sichtbarkeit");'
+        . ' var form = card ? card.querySelector("form") : null;'
+        . ' var box = form ? form.querySelector("input[type=checkbox][name=showcase_visibility][value=friends]") : null;'
+        . ' var label = box ? box.closest("label") : null;'
+        . ' var action = form ? form.querySelector("input[name=action]") : null;'
+        . ' var button = form ? form.querySelector("button[type=submit]") : null;'
+        . ' var inventory = document.getElementById("inventar-sichtbarkeit");'
+        . ' return {'
+        . '   heading: card && card.querySelector("h2") ? card.querySelector("h2").textContent.trim() : "",'
+        . '   form: !!form,'
+        . '   action: action ? action.value : "",'
+        . '   checked: !!(box && box.checked),'
+        . '   label: label ? label.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '   button: button ? button.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '   inventoryPresent: !!inventory,'
+        . '   inventoryChecked: !!(inventory && inventory.querySelector("input[name=inventory_visibility][value=friends]:checked"))'
+        . ' };'
+        . '})()'
+    );
+    mb_check('Eigene Karte zeigt den ungesetzten Schalter getrennt vom Inventar',
+        is_array($toggleState)
+        && ($toggleState['heading'] ?? '') === 'Vitrine-Sichtbarkeit'
+        && !empty($toggleState['form'])
+        && ($toggleState['action'] ?? '') === 'showcase_visibility'
+        && empty($toggleState['checked'])
+        && str_contains((string)($toggleState['label'] ?? ''), 'Vitrine nur für Freunde')
+        && str_contains((string)($toggleState['label'] ?? ''), 'Nur bestätigte Freunde sehen')
+        && ($toggleState['button'] ?? '') === 'Vitrine-Sichtbarkeit speichern'
+        && !empty($toggleState['inventoryPresent'])
+        && empty($toggleState['inventoryChecked']),
+        json_encode($toggleState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $toggleOn = $cdp->evaluate(
+        '(function () {'
+        . ' var card = document.getElementById("vitrine-sichtbarkeit");'
+        . ' var box = card && card.querySelector("input[name=showcase_visibility][value=friends]");'
+        . ' if (!box || !box.form || box.checked) return false;'
+        . ' box.click(); box.form.submit(); return true;'
+        . '})()'
+    );
+    mb_check('Schalter einschalten speichert „nur für Freunde“ und zeigt die Meldung',
+        $toggleOn === true && chrome_test_wait(
+            $cdp,
+            '(function () {'
+            . ' var b = document.querySelector("input[name=showcase_visibility][value=friends]");'
+            . ' return document.readyState === "complete" && String(location.pathname) === "/settings.php"'
+            . '   && document.body.textContent.indexOf("Deine Vitrine ist jetzt nur für Freunde sichtbar.") !== -1'
+            . '   && !!(b && b.checked);'
+            . '})()',
+            15,
+            'Vitrine nur für Freunde speichern'
+        ));
+    mb_check('Datenbank steht nach dem Einschalten auf friends, das Inventar bleibt unverändert',
+        (string)db_val('SELECT showcase_visibility FROM users WHERE id = ?', [$bId]) === 'friends'
+        && (string)db_val('SELECT inventory_visibility FROM users WHERE id = ?', [$bId]) === 'all');
+
+    $toggleOff = $cdp->evaluate(
+        '(function () {'
+        . ' var card = document.getElementById("vitrine-sichtbarkeit");'
+        . ' var box = card && card.querySelector("input[name=showcase_visibility][value=friends]");'
+        . ' if (!box || !box.form || !box.checked) return false;'
+        . ' box.click(); box.form.submit(); return true;'
+        . '})()'
+    );
+    mb_check('Schalter ausschalten speichert „für alle Besucher“ und zeigt die Meldung',
+        $toggleOff === true && chrome_test_wait(
+            $cdp,
+            '(function () {'
+            . ' var b = document.querySelector("input[name=showcase_visibility][value=friends]");'
+            . ' return document.readyState === "complete" && String(location.pathname) === "/settings.php"'
+            . '   && document.body.textContent.indexOf("Deine Vitrine ist jetzt für alle Besucher sichtbar.") !== -1'
+            . '   && !!(b && !b.checked);'
+            . '})()',
+            15,
+            'Vitrine für alle speichern'
+        ));
+    mb_check('Datenbank steht nach dem Ausschalten wieder auf all',
+        (string)db_val('SELECT showcase_visibility FROM users WHERE id = ?', [$bId]) === 'all');
+
+    // A stellt die Vitrine auf Freunde; Gast ohne Anmeldung sieht sie nicht.
+    dbq('UPDATE users SET showcase_visibility = "friends" WHERE id = ?', [$aId]);
+    $cdp->call('Network.clearBrowserCookies');
+    $cdp->navigate($baseUrl . '/leaderboard.php?board=global', '/leaderboard.php');
+    $guestBoardState = $cdp->evaluate(
+        '(function () {'
+        . ' function count(name) {'
+        . '   var link = Array.prototype.slice.call(document.querySelectorAll(".lb-table a.name"))'
+        . '     .filter(function (a) { return a.textContent.trim() === name; })[0];'
+        . '   if (!link) return -1;'
+        . '   var row = link.closest("tr");'
+        . '   return row ? row.querySelectorAll(".mini-vitrine-item").length : -1;'
+        . ' }'
+        . ' return {'
+        . '   a: count(' . json_encode($userA['username']) . '),'
+        . '   b: count(' . json_encode($userB['username']) . '),'
+        . '   guest: !(window.Platform && Platform.user)'
+        . ' };'
+        . '})()'
+    );
+    mb_check('Gast sieht bei Freunde-Vitrine nur die Mini-Vitrine von B',
+        is_array($guestBoardState)
+        && !empty($guestBoardState['guest'])
+        && ($guestBoardState['a'] ?? -1) === 0
+        && ($guestBoardState['b'] ?? -1) === 1,
+        json_encode($guestBoardState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $cdp->navigate($baseUrl . '/profile.php?u=' . rawurlencode($userA['username']), '/profile.php');
+    $guestProfileState = $cdp->evaluate(
+        '(function () {'
+        . ' return {'
+        . '   trophies: document.querySelectorAll(".profile-trophies").length,'
+        . '   tiles: document.querySelectorAll(".trophy-tile").length,'
+        . '   achievements: !!document.getElementById("achievements"),'
+        . '   successText: document.body.textContent.indexOf("Browser-Erfolg Eins") !== -1'
+        . ' };'
+        . '})()'
+    );
+    mb_check('Gast sieht die Profil-Vitrine von A nicht, die Erfolge bleiben sichtbar',
+        is_array($guestProfileState)
+        && ($guestProfileState['trophies'] ?? -1) === 0
+        && ($guestProfileState['tiles'] ?? -1) === 0
+        && !empty($guestProfileState['achievements'])
+        && !empty($guestProfileState['successText']),
+        json_encode($guestProfileState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 } catch (Throwable $e) {
     mb_check('Mini-Vitrine-Browser-Test ohne Ausnahme', false, $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
 } finally {

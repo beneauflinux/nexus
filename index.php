@@ -56,7 +56,7 @@ $topPlayers = dbq(
       LIMIT 5'
 )->fetchAll();
 $miniShowcases = $topPlayers
-    ? mini_showcase_for_users(array_column($topPlayers, 'id'))
+    ? mini_showcase_for_users(array_column($topPlayers, 'id'), $user ? (int)$user['id'] : null)
     : [];
 
 // ---- Zuletzt gespielt (nur für angemeldete Nutzer) ----

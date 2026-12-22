@@ -15,6 +15,10 @@
  *   - Freundes-API (Liste, Suche), Einladungs-API (Liste, Poll, Spielwahl)
  *     und Partie-API (Spieler X/O) liefern mini_showcase mit bis zu drei
  *     Einträgen.
+ *   - Vitrine-Sichtbarkeit: Schalter „Vitrine nur für Freunde“ in den
+ *     Einstellungen (CSRF, ungültige Werte, Speichern in beide Richtungen),
+ *     unabhängig vom Inventar; Freunde und Admins sehen Profil-Vitrine und
+ *     Mini-Vitrine, Gäste und Nicht-Freunde nicht.
  *
  * Aufruf:
  *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/mini-showcase-test.php [URL]
@@ -138,6 +142,13 @@ final class MiniClient
         }
         return false;
     }
+
+    /** CSRF-Token aus einem Formular (Hidden-Input) lesen. */
+    public function csrfFrom(string $html): string
+    {
+        if (preg_match('/name="csrf_token" value="([^"]+)"/', $html, $m)) return $m[1];
+        return '';
+    }
 }
 
 /** Wegwerfkonto anlegen. @return array{id:int,username:string} */
@@ -248,10 +259,13 @@ try {
     $userA = ms_user('a', $suffix);
     $userB = ms_user('b', $suffix);
     $userC = ms_user('c', $suffix);
+    $userD = ms_user('d', $suffix);
     $aId = $userA['id'];
     $bId = $userB['id'];
     $cId = $userC['id'];
-    $createdUserIds = [$aId, $bId, $cId];
+    $dId = $userD['id'];
+    dbq('UPDATE users SET role = "admin" WHERE id = ?', [$dId]);
+    $createdUserIds = [$aId, $bId, $cId, $dId];
 
     $ach1 = ms_achievement('one', 'Test-Erfolg Eins', 'Beschreibung mit "Zitat" & <b>', '🎯');
     $ach2 = ms_achievement('two', 'Test-Erfolg Zwei', 'Zweiter Erfolg.', '🧪');
@@ -501,6 +515,200 @@ try {
     $acceptedTo = $acceptedList['outgoing_accepted'][0]['to'] ?? null;
     ms_check('Angenommene Herausforderung liefert die Mini-Vitrine weiter',
         is_array($acceptedTo) && count($acceptedTo['mini_showcase'] ?? []) === 1);
+
+    // ---------------------------------------------------------- 6. Vitrine-Sichtbarkeit
+    echo "Vitrine-Sichtbarkeit\n";
+    migration_run_file('migrate-profile-showcase-visibility.sql');
+    migration_run_file('migrate-profile-showcase-visibility.sql');
+    $schemaDump = (string)file_get_contents(APP_ROOT . '/database/database.sql');
+    $checkSource = (string)file_get_contents(APP_ROOT . '/check.php');
+    ms_check('Vitrine-Sichtbarkeit: Migration ist wiederholbar und Standard ist all',
+        showcase_visibility_ready()
+        && showcase_visibility(['showcase_visibility' => 'friends']) === 'friends'
+        && showcase_visibility(['showcase_visibility' => 'quatsch']) === 'all'
+        && showcase_visibility([]) === 'all'
+        && (string)db_val('SELECT showcase_visibility FROM users WHERE id = ?', [$aId]) === 'all');
+    ms_check('Schema und check.php enthalten die Vitrine-Sichtbarkeit',
+        str_contains($schemaDump, 'showcase_visibility')
+        && str_contains($checkSource, "'showcase_visibility' => 'migrate-profile-showcase-visibility.sql'"));
+
+    $settingsA = $clientA->get('/settings.php');
+    ms_check('Einstellungen zeigen den eigenen Schalter „Vitrine nur für Freunde“',
+        $settingsA['code'] === 200
+        && str_contains($settingsA['body'], 'id="vitrine-sichtbarkeit"')
+        && str_contains($settingsA['body'], '<h2>Vitrine-Sichtbarkeit</h2>')
+        && str_contains($settingsA['body'], 'name="action" value="showcase_visibility"')
+        && str_contains($settingsA['body'], 'name="showcase_visibility" value="friends"')
+        && str_contains($settingsA['body'], '<strong>Vitrine nur für Freunde</strong>')
+        && !str_contains($settingsA['body'], 'name="showcase_visibility" value="friends" checked'),
+        substr($settingsA['body'], max(0, (int)strpos($settingsA['body'], 'vitrine-sichtbarkeit')), 600));
+    $settingsCsrf = $clientA->csrfFrom($settingsA['body']);
+    // Formular-POSTs nur mit csrf_token-Feld prüfen; der Client sendet sonst
+    // automatisch den X-CSRF-Token-Header aus der Profilseite mit.
+    $clientACsrf = $clientA->csrf;
+    $clientA->csrf = '';
+    $noToken = $clientA->request('POST', '/settings.php', [
+        'action' => 'showcase_visibility',
+        'showcase_visibility' => 'friends',
+    ]);
+    ms_check('CSRF-Schutz lehnt Vitrine-Sichtbarkeit ohne Token ab',
+        $noToken['code'] === 403
+        && (string)db_val('SELECT showcase_visibility FROM users WHERE id = ?', [$aId]) === 'all');
+    $badToken = $clientA->request('POST', '/settings.php', [
+        'csrf_token' => str_repeat('0', 64),
+        'action' => 'showcase_visibility',
+        'showcase_visibility' => 'friends',
+    ]);
+    ms_check('CSRF-Schutz lehnt Vitrine-Sichtbarkeit mit falschem Token ab',
+        $badToken['code'] === 403
+        && (string)db_val('SELECT showcase_visibility FROM users WHERE id = ?', [$aId]) === 'all');
+    $invalidVisibility = $clientA->request('POST', '/settings.php', [
+        'csrf_token' => $settingsCsrf,
+        'action' => 'showcase_visibility',
+        'showcase_visibility' => 'quatsch',
+    ]);
+    ms_check('Ungültige Vitrine-Sichtbarkeit wird abgelehnt',
+        $invalidVisibility['code'] === 200
+        && str_contains($invalidVisibility['body'], 'gültige Sichtbarkeit für deine Vitrine')
+        && (string)db_val('SELECT showcase_visibility FROM users WHERE id = ?', [$aId]) === 'all');
+
+    $saveFriends = $clientA->request('POST', '/settings.php', [
+        'csrf_token' => $settingsCsrf,
+        'action' => 'showcase_visibility',
+        'showcase_visibility' => 'friends',
+    ]);
+    ms_check('Schalter speichert „nur für Freunde“ unabhängig vom Inventar',
+        $saveFriends['code'] === 200
+        && str_contains($saveFriends['body'], 'Deine Vitrine ist jetzt nur für Freunde sichtbar.')
+        && str_contains($saveFriends['body'], 'name="showcase_visibility" value="friends" checked')
+        && (string)db_val('SELECT showcase_visibility FROM users WHERE id = ?', [$aId]) === 'friends'
+        && (string)db_val('SELECT inventory_visibility FROM users WHERE id = ?', [$aId]) === 'all');
+
+    $friendOnlyGuest = mini_showcase_for_users([$aId, $bId], null);
+    $friendOnlyB = mini_showcase_for_users([$aId, $bId], $bId);
+    $friendOnlyA = mini_showcase_for_users([$aId], $aId);
+    $friendOnlyC = mini_showcase_for_users([$aId, $bId], $cId);
+    $friendOnlyD = mini_showcase_for_users([$aId, $bId], $dId);
+    ms_check('Freunde-Sichtbarkeit: Gast sieht A nicht, B bleibt sichtbar',
+        !isset($friendOnlyGuest[$aId]) && count($friendOnlyGuest[$bId] ?? []) === 1);
+    ms_check('Freunde-Sichtbarkeit: Freund B und A selbst sehen A',
+        count($friendOnlyB[$aId] ?? []) === 3 && count($friendOnlyA[$aId] ?? []) === 3);
+    ms_check('Freunde-Sichtbarkeit: Nicht-Freund C sieht A nicht, B bleibt sichtbar',
+        !isset($friendOnlyC[$aId]) && count($friendOnlyC[$bId] ?? []) === 1);
+    ms_check('Freunde-Sichtbarkeit: Admin D sieht A immer',
+        count($friendOnlyD[$aId] ?? []) === 3 && count($friendOnlyD[$bId] ?? []) === 1);
+
+    $ownProfileFriends = $clientA->get('/profile.php');
+    ms_check('Eigenes Profil zeigt die Vitrine weiter und nennt die Sichtbarkeit',
+        str_contains($ownProfileFriends['body'], '<section class="profile-trophies')
+        && substr_count($ownProfileFriends['body'], 'class="trophy-tile"') === 3);
+    $editorFriends = $clientA->get('/profile.php?edit=1&tab=vitrine');
+    ms_check('Editor-Reiter Vitrine zeigt Sichtbarkeit und Link zu den Einstellungen',
+        str_contains($editorFriends['body'], 'Sichtbarkeit für andere Profile:')
+        && str_contains($editorFriends['body'], 'settings.php#vitrine-sichtbarkeit')
+        && str_contains($editorFriends['body'], 'Vitrine-Sichtbarkeit')
+        && str_contains($editorFriends['body'], 'Bei „Nur Freunde“ sehen Gäste und Nicht-Freunde deine Trophäen-Vitrine und die Mini-Vitrine nicht.'));
+
+    $guestProfileFriends = $guest->get('/profile.php?u=' . urlencode($userA['username']));
+    ms_check('Gast sieht die Freunde-Vitrine im Profil nicht, die Erfolge bleiben sichtbar',
+        $guestProfileFriends['code'] === 200
+        && !str_contains($guestProfileFriends['body'], '<section class="profile-trophies')
+        && !str_contains($guestProfileFriends['body'], 'class="trophy-tile"')
+        && str_contains($guestProfileFriends['body'], 'id="achievements"'));
+    $friendProfileFriends = $clientB->get('/profile.php?u=' . urlencode($userA['username']));
+    ms_check('Freund B sieht die Freunde-Vitrine im Profil',
+        str_contains($friendProfileFriends['body'], '<section class="profile-trophies')
+        && substr_count($friendProfileFriends['body'], 'class="trophy-tile"') === 3);
+    $clientC = new MiniClient($baseUrl);
+    $clientD = new MiniClient($baseUrl);
+    $clientC->login($userC['username'], MINI_TEST_PASSWORD);
+    $clientD->login($userD['username'], MINI_TEST_PASSWORD);
+    dbq('INSERT INTO friendships (user_id_a, user_id_b, status) VALUES (?, ?, "pending")', [$cId, $aId]);
+    $pendingHelper = mini_showcase_for_users([$aId, $bId], $cId);
+    $pendingProfile = $clientC->get('/profile.php?u=' . urlencode($userA['username']));
+    $pendingSearch = $clientC->api('POST', '/api/friends.php', ['action' => 'search', 'q' => $suffix]);
+    $pendingSearchA = ms_find_user($pendingSearch['results'] ?? [], $aId);
+    ms_check('Offene Freundschaftsanfrage gibt die Freunde-Vitrine nicht frei',
+        !isset($pendingHelper[$aId]) && count($pendingHelper[$bId] ?? []) === 1
+        && $pendingProfile['code'] === 200
+        && !str_contains($pendingProfile['body'], '<section class="profile-trophies')
+        && is_array($pendingSearchA) && ($pendingSearchA['mini_showcase'] ?? null) === []);
+    $nonFriendProfile = $clientC->get('/profile.php?u=' . urlencode($userA['username']));
+    ms_check('Nicht-Freund C sieht die Freunde-Vitrine im Profil nicht',
+        $nonFriendProfile['code'] === 200
+        && !str_contains($nonFriendProfile['body'], '<section class="profile-trophies')
+        && !str_contains($nonFriendProfile['body'], 'class="trophy-tile"'));
+    $adminProfile = $clientD->get('/profile.php?u=' . urlencode($userA['username']));
+    ms_check('Admin D sieht die Freunde-Vitrine im Profil immer',
+        $adminProfile['code'] === 200
+        && str_contains($adminProfile['body'], '<section class="profile-trophies')
+        && substr_count($adminProfile['body'], 'class="trophy-tile"') === 3);
+
+    foreach ($boards as $label => [$path]) {
+        $guestPage = $guest->get($path);
+        $guestRowA = ms_row($guestPage['body'], $userA['username']);
+        $guestRowB = ms_row($guestPage['body'], $userB['username']);
+        ms_check($label . ': Gast sieht bei Freunde-Vitrine nur B',
+            $guestPage['code'] === 200
+            && substr_count($guestRowA, 'class="mini-vitrine-item"') === 0
+            && substr_count($guestRowB, 'class="mini-vitrine-item"') === 1
+            && !str_contains($guestRowA, 'mini-vitrine'),
+            'A=' . substr_count($guestRowA, 'class="mini-vitrine-item"')
+            . ' B=' . substr_count($guestRowB, 'class="mini-vitrine-item"'));
+    }
+    $friendBoard = $clientB->get('/leaderboard.php?board=global');
+    $friendBoardRowA = ms_row($friendBoard['body'], $userA['username']);
+    $friendBoardFriends = $clientB->get('/leaderboard.php?board=friends');
+    $friendBoardFriendsRowA = ms_row($friendBoardFriends['body'], $userA['username']);
+    ms_check('Freund B sieht die Mini-Vitrine von A in Global- und Freundes-Rangliste',
+        substr_count($friendBoardRowA, 'class="mini-vitrine-item"') === 3
+        && substr_count($friendBoardFriendsRowA, 'class="mini-vitrine-item"') === 3);
+    $adminBoard = $clientD->get('/leaderboard.php?board=global');
+    ms_check('Admin D sieht die Mini-Vitrine von A in der Rangliste',
+        substr_count(ms_row($adminBoard['body'], $userA['username']), 'class="mini-vitrine-item"') === 3);
+    $dailyFriends = $clientB->get('/daily.php?game=blockfill');
+    $dailyNonFriend = $clientC->get('/daily.php?game=blockfill');
+    ms_check('Tagesrangliste: Freund B sieht A, Nicht-Freund C nicht',
+        substr_count(ms_row($dailyFriends['body'], $userA['username']), 'class="mini-vitrine-item"') === 3
+        && substr_count(ms_row($dailyNonFriend['body'], $userA['username']), 'class="mini-vitrine-item"') === 0
+        && substr_count(ms_row($dailyNonFriend['body'], $userB['username']), 'class="mini-vitrine-item"') === 1);
+
+    $friendListB = $clientB->api('GET', '/api/friends.php?action=list');
+    $friendListA = ms_find_user($friendListB['friends'] ?? [], $aId);
+    ms_check('Freundesliste: Freund B erhält weiterhin drei Einträge von A',
+        is_array($friendListA) && count($friendListA['mini_showcase'] ?? []) === 3);
+    $searchC = $clientC->api('POST', '/api/friends.php', ['action' => 'search', 'q' => $suffix]);
+    $searchCA = ms_find_user($searchC['results'] ?? [], $aId);
+    $searchCB = ms_find_user($searchC['results'] ?? [], $bId);
+    ms_check('Spielersuche: Nicht-Freund C erhält von A keine Mini-Vitrine, von B weiterhin eine',
+        is_array($searchCA) && ($searchCA['mini_showcase'] ?? null) === []
+        && is_array($searchCB) && count($searchCB['mini_showcase'] ?? []) === 1);
+    $pickBFriends = $clientB->api('GET', '/api/invites.php?action=pick&user_id=' . $aId);
+    ms_check('Spielwahl: Freund B erhält weiterhin drei Einträge von A',
+        !empty($pickBFriends['ok']) && count($pickBFriends['mini_showcase'] ?? []) === 3);
+    $stateBFriends = $clientB->api('GET', '/api/match.php?action=state&match_id=' . $matchId);
+    ms_check('Partie: Freund B sieht die Mini-Vitrine von A weiterhin',
+        count($stateBFriends['match']['players']['X']['mini_showcase'] ?? []) === 3);
+    $pollBFriends = $clientB->api('GET', '/api/invites.php?action=poll');
+    ms_check('Poll-Banner: Freund B sieht die Mini-Vitrine von A weiterhin',
+        count($pollBFriends['active_matches'][0]['opponent']['mini_showcase'] ?? []) === 3);
+
+    $saveAll = $clientA->request('POST', '/settings.php', [
+        'csrf_token' => $settingsCsrf,
+        'action' => 'showcase_visibility',
+    ]);
+    ms_check('Schalter ausschalten speichert „für alle Besucher“',
+        $saveAll['code'] === 200
+        && str_contains($saveAll['body'], 'Deine Vitrine ist jetzt für alle Besucher sichtbar.')
+        && !str_contains($saveAll['body'], 'name="showcase_visibility" value="friends" checked')
+        && (string)db_val('SELECT showcase_visibility FROM users WHERE id = ?', [$aId]) === 'all');
+    $guestBoardAll = $guest->get('/leaderboard.php?board=global');
+    $guestProfileAll = $guest->get('/profile.php?u=' . urlencode($userA['username']));
+    ms_check('Nach dem Ausschalten sehen Gäste die Vitrine wieder',
+        substr_count(ms_row($guestBoardAll['body'], $userA['username']), 'class="mini-vitrine-item"') === 3
+        && str_contains($guestProfileAll['body'], '<section class="profile-trophies')
+        && substr_count($guestProfileAll['body'], 'class="trophy-tile"') === 3);
+    $clientA->csrf = $clientACsrf;
 } catch (Throwable $e) {
     ms_check('Mini-Vitrine-Test ohne Ausnahme', false, $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
 } finally {

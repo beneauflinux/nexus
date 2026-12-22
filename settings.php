@@ -17,6 +17,8 @@ $gameDefaultsReady = game_settings_global_ready();
 $gameDefaults = $gameDefaultsReady ? game_settings_defaults($me) : ['quick_start' => false, 'reduce_motion' => false];
 $inventoryVisibilityReady = store_inventory_visibility_ready();
 $inventoryVisibility = store_inventory_visibility($me);
+$showcaseVisibilityReady = showcase_visibility_ready();
+$showcaseVisibility = showcase_visibility($me);
 
 // Erfolgsmeldung nach einer Benutzername-Änderung: Der Redirect lädt den
 // Header mit dem neuen Namen neu, statt die alte current_user()-Kopie zu zeigen.
@@ -117,6 +119,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $notice = $value === 'all'
                     ? 'Dein Inventar ist jetzt für alle Besucher sichtbar.'
                     : 'Dein Inventar ist jetzt nur für Freunde sichtbar.';
+            }
+        }
+    } elseif ($action === 'showcase_visibility') {
+        if (!$showcaseVisibilityReady) {
+            $error = 'Die Datenbank-Migration für die Vitrine-Sichtbarkeit fehlt. Bitte den Administrator informieren.';
+        } else {
+            $rawVisibility = $_POST['showcase_visibility'] ?? '';
+            if (!is_string($rawVisibility) || ($rawVisibility !== '' && $rawVisibility !== 'friends')) {
+                $error = 'Bitte wähle eine gültige Sichtbarkeit für deine Vitrine.';
+            } else {
+                $value = $rawVisibility === 'friends' ? 'friends' : 'all';
+                dbq('UPDATE users SET showcase_visibility = ? WHERE id = ?', [$value, $me['id']]);
+                $me['showcase_visibility'] = $value;
+                $showcaseVisibility = $value;
+                $notice = $value === 'friends'
+                    ? 'Deine Vitrine ist jetzt nur für Freunde sichtbar.'
+                    : 'Deine Vitrine ist jetzt für alle Besucher sichtbar.';
             }
         }
     } elseif ($action === 'email') {
@@ -501,6 +520,34 @@ page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
                     <?php else: ?>
                     <div class="alert alert-warning" style="margin-bottom:0;">
                         Die Datenbank-Migration <code>database/migrate-profile-inventory-visibility.sql</code> fehlt.
+                        Bitte den Administrator informieren.
+                    </div>
+                    <?php endif; ?>
+                </div>
+
+                <div class="card mb-3" id="vitrine-sichtbarkeit">
+                    <div class="card-head"><h2>Vitrine-Sichtbarkeit</h2></div>
+                    <p class="text-muted" style="font-size:.85rem; margin-top:0;">
+                        Lege fest, wer deine Trophäen-Vitrine im Profil und die Mini-Vitrine in Ranglisten,
+                        Freundeslisten und 1v1-Spielen sieht. Das gilt unabhängig von der Inventar-Sichtbarkeit;
+                        dein Profil-Look bleibt wie dort eingestellt sichtbar.
+                    </p>
+                    <?php if ($showcaseVisibilityReady): ?>
+                    <form method="post" action="<?= url('settings.php') ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="showcase_visibility">
+                        <div class="settings-choice-list" role="group" aria-label="Sichtbarkeit der Vitrine">
+                            <label class="settings-choice">
+                                <input type="checkbox" name="showcase_visibility" value="friends" <?= $showcaseVisibility === 'friends' ? 'checked' : '' ?>>
+                                <span><strong>Vitrine nur für Freunde</strong>
+                                    <small>Nur bestätigte Freunde sehen deine Trophäen-Vitrine und die Mini-Vitrine. Gäste und andere Spieler sehen keine Vitrine; du selbst und Admins sehen sie immer.</small></span>
+                            </label>
+                        </div>
+                        <button type="submit" class="btn btn-secondary btn-sm">Vitrine-Sichtbarkeit speichern</button>
+                    </form>
+                    <?php else: ?>
+                    <div class="alert alert-warning" style="margin-bottom:0;">
+                        Die Datenbank-Migration <code>database/migrate-profile-showcase-visibility.sql</code> fehlt.
                         Bitte den Administrator informieren.
                     </div>
                     <?php endif; ?>

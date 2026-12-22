@@ -6,14 +6,16 @@ require_once __DIR__ . '/includes/leaderboard_week.php';
 $me = current_user();
 $param = trim($_GET['u'] ?? '');
 $inventoryVisibilityReady = store_inventory_visibility_ready();
+$showcaseVisibilityReady = showcase_visibility_ready();
 
 // ---- Wen zeigen wir? ----
 if ($param !== '') {
     $visibilitySelect = $inventoryVisibilityReady ? 'u.inventory_visibility' : '"all" AS inventory_visibility';
+    $showcaseVisibilitySelect = $showcaseVisibilityReady ? 'u.showcase_visibility' : '"all" AS showcase_visibility';
     $profile = db_row(
         // LEFT JOIN: Konten ohne user_stats-Zeile (z. B. von Hand angelegte) sind
         // trotzdem vorhanden und werden mit Startwerten angezeigt.
-        'SELECT u.id, u.username, u.avatar, u.created_at, u.last_seen, ' . $visibilitySelect . ',
+        'SELECT u.id, u.username, u.avatar, u.created_at, u.last_seen, ' . $visibilitySelect . ', ' . $showcaseVisibilitySelect . ',
                 COALESCE(s.total_points, 0) AS total_points,
                 COALESCE(s.points_spent, 0) AS points_spent,
                 COALESCE(s.total_xp, 0)     AS total_xp,
@@ -427,6 +429,21 @@ if ($me && !$isOwn) {
         if ($rel['status'] === 'accepted') $relation = 'friends';
         elseif ($rel['status'] === 'pending') $relation = ((int)$rel['user_id_a'] === (int)$me['id']) ? 'outgoing' : 'incoming';
     }
+}
+
+// Vitrine-Sichtbarkeit: all = alle, friends = nur bestätigte Freunde.
+// Besitzer und Admins sehen die Vitrine immer.
+$showcaseVisibility = showcase_visibility($profile);
+$showcaseVisible = showcase_visibility_allows(
+    $showcaseVisibility,
+    $isOwn,
+    $me !== null && $relation === 'friends',
+    $adminCanManage
+);
+if (!$showcaseVisible) {
+    $trophyShowcase = [];
+    $trophyShowcaseIds = [];
+    $trophyShowcaseMap = [];
 }
 
 // 1v1-Herausforderung: Die Spielwahl teilt sich das Profil mit der
@@ -1520,6 +1537,16 @@ page_header([
             <div class="pe-panel" id="pe-panel-vitrine" role="tabpanel" aria-labelledby="pe-tab-vitrine" data-pe-panel="vitrine" tabindex="0"<?= $editorTab === 'vitrine' ? '' : ' hidden' ?>>
             <section class="pe-section" id="trophy-vitrine"<?= ($trophyShowcaseOwned && (int)$achOverview['unlocked'] > 0) ? ' data-trophy-vitrine data-trophy-max-slots="' . (int)$trophyShowcaseAvailable . '" data-trophy-active-slot="' . (int)$trophyEditorSlot . '"' : '' ?>>
               <h4><?= icon('trophy', 14) ?> Trophäen-Vitrine</h4>
+              <?php if ($showcaseVisibilityReady): ?>
+              <div class="inventory-visibility-row pe-trophy-visibility">
+                <span class="inventory-visibility-label">Sichtbarkeit für andere Profile:
+                  <strong><?= $showcaseVisibility === 'all' ? 'Alle' : 'Nur Freunde' ?></strong></span>
+                <a class="card-link" href="<?= url('settings.php#vitrine-sichtbarkeit') ?>">Sichtbarkeit ändern <?= icon('arrow-right', 13) ?></a>
+              </div>
+              <?php if ($showcaseVisibility === 'friends'): ?>
+              <p class="text-muted pe-trophy-visibility-hint" style="font-size:.8rem; margin:.35rem 0 0;">Bei „Nur Freunde“ sehen Gäste und Nicht-Freunde deine Trophäen-Vitrine und die Mini-Vitrine nicht. Deine Erfolgsliste bleibt für alle sichtbar.</p>
+              <?php endif; ?>
+              <?php endif; ?>
               <?php if ($alerts !== '' && $flashContext === 'trophy'): ?><?= $alerts ?><?php endif; ?>
               <?php if (!trophy_showcase_ready()): ?>
               <p class="text-muted pe-trophy-hint">Die Trophäen-Vitrine ist noch nicht eingerichtet. Bitte den Administrator informieren.</p>
@@ -1739,6 +1766,7 @@ page_header([
                 <div class="pe-konto-links">
                   <a class="btn btn-secondary btn-sm" href="<?= url('settings.php') ?>"><?= icon('settings', 13) ?> Einstellungen öffnen</a>
                   <a class="btn btn-ghost btn-sm" href="<?= url('settings.php#inventar-sichtbarkeit') ?>">Inventar-Sichtbarkeit</a>
+                  <a class="btn btn-ghost btn-sm" href="<?= url('settings.php#vitrine-sichtbarkeit') ?>">Vitrine-Sichtbarkeit</a>
                 </div>
               </section>
             </div>

@@ -98,7 +98,7 @@ function match_public_user(array $row, array $miniShowcase = []): array
 }
 
 /** Beide Spieler einer Partie laden (Tic-Tac-Toe: X/O, Schach: w/b). */
-function match_players(array $m): array
+function match_players(array $m, ?int $viewerId = null): array
 {
     $stmt = dbq(
         'SELECT u.id, u.username, u.avatar, u.last_seen, s.level, s.total_points
@@ -109,7 +109,7 @@ function match_players(array $m): array
         [(int)$m['room_id']]
     );
     $rows = $stmt->fetchAll();
-    $showcases = mini_showcase_for_users(array_column($rows, 'id'));
+    $showcases = mini_showcase_for_users(array_column($rows, 'id'), $viewerId);
     $players = [];
     $chess = ($m['game_key'] ?? '') === 'chess';
     foreach ($rows as $row) {
@@ -125,7 +125,7 @@ function match_players(array $m): array
 function match_payload(array $m, int $me): array
 {
     $state = match_state($m);
-    $players = match_players($m);
+    $players = match_players($m, $me);
     $active = $m['status'] === 'active';
     $chess = ($m['game_key'] ?? '') === 'chess';
 

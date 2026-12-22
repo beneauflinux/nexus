@@ -97,6 +97,7 @@ if ($dbOk) {
             'game_quick_start'    => 'migrate-game-settings.sql',
             'game_reduce_motion'  => 'migrate-game-settings.sql',
             'inventory_visibility' => 'migrate-profile-inventory-visibility.sql',
+            'showcase_visibility' => 'migrate-profile-showcase-visibility.sql',
             'is_test'             => 'migrate-test-accounts.sql',
         ],
         'user_stats' => [

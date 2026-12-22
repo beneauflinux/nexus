@@ -399,7 +399,7 @@ foreach ($rows as $r) {
     if (!empty($r['id'])) $showcaseIds[] = (int)$r['id'];
 }
 if ($user) $showcaseIds[] = (int)$user['id'];
-$miniShowcases = mini_showcase_for_users($showcaseIds);
+$miniShowcases = mini_showcase_for_users($showcaseIds, $user ? (int)$user['id'] : null);
 foreach ($rows as &$r) {
     $r['mini_showcase_html'] = mini_showcase_html(
         $miniShowcases[(int)($r['id'] ?? 0)] ?? [],
