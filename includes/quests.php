@@ -616,6 +616,10 @@ function quest_claim(int $userId, string $key): array
             'Quest: ' . $def['title']
         );
 
+        // Punkte und Level aus der Belohnung können Erfolge freischalten
+        // (z. B. 1.000 Punkte). Sonst bliebe ein Ziel mit 100 % gesperrt.
+        check_achievements($pdo, $userId);
+
         $pdo->commit();
     } catch (Throwable $e) {
         $pdo->rollBack();

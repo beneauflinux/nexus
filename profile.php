@@ -1175,13 +1175,20 @@ page_header([
                                     $achRarity = achievement_rarity($achId, $rarityStats);
                                     $achTrophyPos = (int)($trophyShowcaseMap[$achId] ?? 0);
                                     $achIcon = trim((string)($a['icon'] ?? ''));
+                                    $achProgress = $unlocked ? null : achievement_progress((int)$profile['id'], (string)$a['condition_type'], (int)$a['condition_value']);
+                                    $achProgressHtml = achievement_progress_html($achProgress);
+                                    $achNear = $achProgressHtml !== '' && !empty($achProgress['near']);
+                                    $achTitle = $unlocked
+                                        ? 'Freigeschaltet am ' . date('d.m.Y', strtotime($unlockedMap[$achId]))
+                                        : ($achProgressHtml !== '' ? ($achNear ? 'Fast geschafft' : 'Noch gesperrt') . ' · ' . (string)$achProgress['text'] : 'Noch gesperrt');
                                 ?>
-                                <div class="ach-card <?= $unlocked ? '' : 'locked' ?><?= $isTarget ? ' is-target' : '' ?>" id="erfolg-<?= $achId ?>"<?= $isTarget ? ' tabindex="-1"' : '' ?> title="<?= $unlocked ? 'Freigeschaltet am ' . date('d.m.Y', strtotime($unlockedMap[$achId])) : 'Noch gesperrt' ?>">
+                                <div class="ach-card <?= $unlocked ? '' : 'locked' ?><?= $achNear ? ' is-near' : '' ?><?= $isTarget ? ' is-target' : '' ?>" id="erfolg-<?= $achId ?>"<?= $isTarget ? ' tabindex="-1"' : '' ?> title="<?= e($achTitle) ?>">
                                     <div class="ach-icon" aria-hidden="true"><?= $achIcon !== '' ? e($achIcon) : ($unlocked ? icon('trophy', 16) : icon('lock', 15)) ?></div>
                                     <div class="ach-body">
                                         <?php if ($alerts !== '' && $flashContext === 'achievements' && $error === '' && $isTarget): ?><?= $alerts ?><?php endif; ?>
                                         <h4><?= e($a['name']) ?></h4>
                                         <p><?= e($a['description']) ?></p>
+                                        <?= $achProgressHtml ?>
                                         <div class="ach-meta">
                                             <span class="ach-xp"><?= $unlocked ? 'geschafft' : '+' . (int)$a['xp_reward'] . ' XP' ?></span>
                                             <?php if ($achRarity['text'] !== ''): ?><span class="ach-rarity">· <?= e($achRarity['text']) ?></span><?php endif; ?>

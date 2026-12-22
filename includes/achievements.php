@@ -231,6 +231,303 @@ function eval_achievement_condition(PDO $pdo, int $userId, string $type, int $va
 }
 
 /**
+ * Roher Zählerstand einer Erfolgsbedingung, ohne Zielwert.
+ *
+ * Zählt dieselben Werte wie eval_achievement_condition(), aber liefert den
+ * aktuellen Stand statt nur Ja/Nein. Condition-Typen ohne sinnvollen Zähler
+ * (z. B. record_break) liefern null. Ergebnis wird je Benutzer und Bedingung
+ * einmal pro Request berechnet.
+ *
+ * @return array{current:int,format:string,unit:array{0:string,1:string},target?:int}|null
+ */
+function achievement_progress_raw(int $userId, string $type): ?array
+{
+    static $cache = [];
+    $key = $userId . '|' . $type;
+    if (array_key_exists($key, $cache)) return $cache[$key];
+
+    $result = null;
+    $count = static fn(int $current, string $singular, string $plural): array => [
+        'current' => $current, 'format' => 'count', 'unit' => [$singular, $plural],
+    ];
+    $best = static fn(int $current): array => ['current' => $current, 'format' => 'best', 'unit' => ['', '']];
+
+    if (in_array($type, ['stat:games_played', 'stat:wins', 'stat:total_points', 'stat:level', 'stat:friends'], true)) {
+        if ($type === 'stat:friends') {
+            $current = (int)db_val(
+                'SELECT COUNT(*) FROM friendships WHERE status = "accepted" AND (user_id_a = ? OR user_id_b = ?)',
+                [$userId, $userId]
+            );
+            $result = $count($current, 'Freund', 'Freunden');
+        } else {
+            $s = db_row('SELECT games_played, wins, total_points, level FROM user_stats WHERE user_id = ?', [$userId]);
+            if (!$s) $s = ['games_played' => 0, 'wins' => 0, 'total_points' => 0, 'level' => 1];
+            if ($type === 'stat:games_played') $result = $count((int)$s['games_played'], 'Partie', 'Partien');
+            elseif ($type === 'stat:wins') $result = $count((int)$s['wins'], 'Sieg', 'Siegen');
+            elseif ($type === 'stat:total_points') $result = $count((int)$s['total_points'], 'Punkt', 'Punkten');
+            else $result = ['current' => (int)$s['level'], 'format' => 'level', 'unit' => ['', '']];
+        }
+    } elseif (str_starts_with($type, 'daily:')) {
+        $kind = substr($type, strlen('daily:'));
+        if ($kind === 'completed') {
+            $result = $count((int)db_val(
+                'SELECT COUNT(*) FROM daily_attempts WHERE user_id = ? AND finished_at IS NOT NULL',
+                [$userId]
+            ), 'Challenge', 'Challenges');
+        } elseif ($kind === 'streak') {
+            $result = $count((int)db_val(
+                'SELECT COALESCE(longest_streak, 0) FROM user_daily_streaks WHERE user_id = ?',
+                [$userId]
+            ), 'Tag', 'Tagen');
+        } elseif ($kind === 'all') {
+            $required = array_keys(daily_games());
+            if ($required) {
+                $done = dbq(
+                    'SELECT DISTINCT game_key FROM daily_attempts WHERE user_id = ? AND finished_at IS NOT NULL',
+                    [$userId]
+                )->fetchAll(PDO::FETCH_COLUMN);
+                $done = array_values(array_intersect($required, array_map('strval', $done)));
+                $result = $count(count($done), 'Daily-Spiel', 'Daily-Spielen');
+                $result['target'] = count($required);
+            }
+        }
+    } elseif ($type === 'bossall') {
+        $n = (int)db_val(
+            "SELECT COUNT(DISTINCT a.ach_key)
+               FROM user_achievements ua
+               JOIN achievements a ON a.id = ua.achievement_id
+              WHERE ua.user_id = ?
+                AND a.ach_key IN ('boss_sudoku', 'boss100_flappy', 'boss100_stack', 'boss100_snake')",
+            [$userId]
+        );
+        $result = $count($n, 'Boss-Ziel', 'Boss-Zielen');
+        $result['target'] = 4;
+    } elseif (str_starts_with($type, 'bossmax:')) {
+        $gameKey = substr($type, strlen('bossmax:'));
+        if ($gameKey !== '') {
+            $result = $best(achievement_progress_game_value($userId, $gameKey, 'boss_max'));
+        }
+    } elseif (str_starts_with($type, 'boss:')) {
+        $gameKey = substr($type, strlen('boss:'));
+        if ($gameKey !== '') {
+            $result = $count(achievement_progress_game_value($userId, $gameKey, 'boss_wins'), 'Sieg', 'Siegen');
+        }
+    } elseif (str_starts_with($type, 'gameplays:')) {
+        $gameKey = substr($type, strlen('gameplays:'));
+        if ($gameKey !== '') {
+            $result = $count(achievement_progress_game_value($userId, $gameKey, 'plays'), 'Runde', 'Runden');
+        }
+    } elseif (str_starts_with($type, 'flagcount:')) {
+        $rest = substr($type, strlen('flagcount:'));
+        $pos = strrpos($rest, ':');
+        if ($pos !== false) {
+            $gameKey = substr($rest, 0, $pos);
+            $bit = (int)substr($rest, $pos + 1);
+            if ($gameKey !== '' && $bit > 0) {
+                $result = $count(achievement_progress_game_flag($userId, $gameKey, $bit), 'Mal', 'Malen');
+            }
+        }
+    } elseif (str_starts_with($type, 'difficultyall:')) {
+        $gameKey = substr($type, strlen('difficultyall:'));
+        if ($gameKey !== '') {
+            $result = $count(achievement_progress_game_value($userId, $gameKey, 'levels'), 'Stufe', 'Stufen');
+        }
+    } elseif (str_starts_with($type, 'gamecount_hard:')) {
+        $gameKey = substr($type, strlen('gamecount_hard:'));
+        if ($gameKey !== '') {
+            $result = $count(achievement_progress_game_value($userId, $gameKey, 'hard_wins'), 'Sieg', 'Siegen');
+        }
+    } elseif (str_starts_with($type, 'gamecount:')) {
+        $gameKey = substr($type, strlen('gamecount:'));
+        if ($gameKey !== '') {
+            $result = $count(achievement_progress_game_value($userId, $gameKey, 'wins'), 'Sieg', 'Siegen');
+        }
+    } elseif (str_starts_with($type, 'auxmax:')) {
+        $gameKey = substr($type, strlen('auxmax:'));
+        if ($gameKey !== '') {
+            $result = $best(achievement_progress_game_value($userId, $gameKey, 'max_aux'));
+        }
+    } elseif (str_starts_with($type, 'gamemaxscore:')) {
+        $gameKey = substr($type, strlen('gamemaxscore:'));
+        if ($gameKey !== '') {
+            $result = $best(achievement_progress_game_value($userId, $gameKey, 'max_score'));
+        }
+    } elseif (str_starts_with($type, 'variantmax:')) {
+        $parts = explode(':', substr($type, strlen('variantmax:')), 2);
+        if (count($parts) === 2 && $parts[0] !== '' && $parts[1] !== '') {
+            $gameStats = achievement_progress_game_stats($userId);
+            $result = $best((int)($gameStats[$parts[0]]['variants'][$parts[1]] ?? 0));
+        }
+    } elseif (str_starts_with($type, 'sumscore:')) {
+        $gameKey = substr($type, strlen('sumscore:'));
+        if ($gameKey !== '') {
+            $result = ['current' => achievement_progress_game_value($userId, $gameKey, 'sum_score'),
+                'format' => 'sum', 'unit' => ['', '']];
+        }
+    }
+
+    $cache[$key] = $result;
+    return $result;
+}
+
+/**
+ * Gesammelte Spielwerte eines Benutzers für den Erfolgsfortschritt.
+ *
+ * Drei Abfragen je Benutzer und Request (Werte, Varianten, Flaggen) statt
+ * einer Abfrage pro gesperrtem Erfolg. Die Flaggenzählung summiert alle
+ * Ergebnisse, deren `aux_value` das gesuchte Bit enthält – genau wie die
+ * Bitprüfung `(aux_value & bit) <> 0` in eval_achievement_condition().
+ *
+ * @return array<string,array{plays:int,wins:int,hard_wins:int,boss_wins:int,levels:int,max_score:int,boss_max:int,max_aux:int,sum_score:int,variants:array<string,int>,flags:array<int,int>}>
+ */
+function achievement_progress_game_stats(int $userId): array
+{
+    static $cache = [];
+    if (isset($cache[$userId])) return $cache[$userId];
+
+    $blank = static fn(): array => [
+        'plays' => 0, 'wins' => 0, 'hard_wins' => 0, 'boss_wins' => 0, 'levels' => 0,
+        'max_score' => 0, 'boss_max' => 0, 'max_aux' => 0, 'sum_score' => 0,
+        'variants' => [], 'flags' => [],
+    ];
+    $stats = [];
+    $rows = dbq(
+        'SELECT g.game_key,
+                COUNT(*) AS plays,
+                COALESCE(SUM(gs.won = 1), 0) AS wins,
+                COALESCE(SUM(gs.won = 1 AND gs.difficulty = "hard"), 0) AS hard_wins,
+                COALESCE(SUM(gs.won = 1 AND gs.difficulty = "boss"), 0) AS boss_wins,
+                COUNT(DISTINCT CASE WHEN gs.won = 1 AND gs.difficulty IN ("easy", "medium", "hard") THEN gs.difficulty END) AS levels,
+                COALESCE(MAX(gs.score_value), 0) AS max_score,
+                COALESCE(MAX(CASE WHEN gs.difficulty = "boss" THEN gs.score_value END), 0) AS boss_max,
+                COALESCE(MAX(gs.aux_value), 0) AS max_aux,
+                COALESCE(SUM(gs.score_value), 0) AS sum_score
+           FROM game_scores gs
+           JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ?
+          GROUP BY g.game_key',
+        [$userId]
+    )->fetchAll();
+    foreach ($rows as $row) {
+        $stats[(string)$row['game_key']] = [
+            'plays' => (int)$row['plays'], 'wins' => (int)$row['wins'], 'hard_wins' => (int)$row['hard_wins'],
+            'boss_wins' => (int)$row['boss_wins'], 'levels' => (int)$row['levels'],
+            'max_score' => (int)$row['max_score'], 'boss_max' => (int)$row['boss_max'],
+            'max_aux' => (int)$row['max_aux'], 'sum_score' => (int)$row['sum_score'],
+            'variants' => [], 'flags' => [],
+        ];
+    }
+    foreach (dbq(
+        'SELECT g.game_key, gs.variant, MAX(gs.score_value) AS max_score
+           FROM game_scores gs
+           JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ?
+          GROUP BY g.game_key, gs.variant',
+        [$userId]
+    )->fetchAll() as $row) {
+        $key = (string)$row['game_key'];
+        if (!isset($stats[$key])) $stats[$key] = $blank();
+        $stats[$key]['variants'][(string)$row['variant']] = (int)$row['max_score'];
+    }
+    foreach (dbq(
+        'SELECT g.game_key, gs.aux_value, COUNT(*) AS runs
+           FROM game_scores gs
+           JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ? AND gs.aux_value IS NOT NULL AND gs.aux_value <> 0
+          GROUP BY g.game_key, gs.aux_value',
+        [$userId]
+    )->fetchAll() as $row) {
+        $key = (string)$row['game_key'];
+        if (!isset($stats[$key])) $stats[$key] = $blank();
+        $aux = (int)$row['aux_value'];
+        $runs = (int)$row['runs'];
+        for ($bit = 1; $bit > 0 && $bit <= $aux; $bit <<= 1) {
+            if (($aux & $bit) !== 0) {
+                $stats[$key]['flags'][$bit] = ($stats[$key]['flags'][$bit] ?? 0) + $runs;
+            }
+        }
+    }
+
+    return $cache[$userId] = $stats;
+}
+
+/** Einzelner gesammelter Spielwert eines Benutzers (0 ohne Ergebnisse). */
+function achievement_progress_game_value(int $userId, string $gameKey, string $field): int
+{
+    $stats = achievement_progress_game_stats($userId);
+    return (int)($stats[$gameKey][$field] ?? 0);
+}
+
+/** Anzahl der Ergebnisse eines Spiels, in denen das Flag-Bit gesetzt ist. */
+function achievement_progress_game_flag(int $userId, string $gameKey, int $bit): int
+{
+    $stats = achievement_progress_game_stats($userId);
+    return (int)($stats[$gameKey]['flags'][$bit] ?? 0);
+}
+
+/**
+ * Fortschritt eines Erfolgs bis zum Ziel (nur für gesperrte Erfolge gedacht).
+ *
+ * „near“ markiert fast geschaffte Ziele ab 75 % des Zielwerts (3 von 4).
+ *
+ * @return array{current:int,target:int,percent:int,near:bool,text:string}|null
+ */
+function achievement_progress(int $userId, string $type, int $value): ?array
+{
+    if ($userId <= 0 || $value <= 0) return null;
+    $raw = achievement_progress_raw($userId, $type);
+    if ($raw === null) return null;
+
+    $target = max(1, (int)($raw['target'] ?? $value));
+    $current = max(0, min($target, (int)$raw['current']));
+    $percent = (int)round($current * 100 / $target);
+    $near = $current < $target && $current * 4 >= $target * 3;
+
+    $format = (string)($raw['format'] ?? 'count');
+    if ($format === 'level') {
+        $text = 'Level ' . nf($current) . ' von ' . nf($target);
+    } elseif ($format === 'best') {
+        $text = 'Bestwert ' . nf($current) . ' von ' . nf($target);
+    } elseif ($format === 'sum') {
+        $text = 'Insgesamt ' . nf($current) . ' von ' . nf($target);
+    } else {
+        $unit = $raw['unit'] ?? ['', ''];
+        $text = nf($current) . ' von ' . nf($target) . ' ' . ($target === 1 ? (string)$unit[0] : (string)$unit[1]);
+    }
+
+    return [
+        'current' => $current,
+        'target' => $target,
+        'percent' => $percent,
+        'near' => $near,
+        'text' => $text,
+    ];
+}
+
+/**
+ * Fortschrittsanzeige für gesperrte Erfolge (Profil und Spielleiste).
+ * Ohne Fortschritt (0 oder kein Zähler) bleibt die Anzeige leer.
+ *
+ * @param array{current:int,target:int,percent:int,near:bool,text:string}|null $progress
+ */
+function achievement_progress_html(?array $progress): string
+{
+    if ($progress === null || (int)($progress['current'] ?? 0) <= 0) return '';
+    $near = !empty($progress['near']);
+    $percent = max(0, min(100, (int)($progress['percent'] ?? 0)));
+    ob_start(); ?>
+    <div class="ach-progress<?= $near ? ' is-near' : '' ?>">
+        <div class="ach-progress-head">
+            <span class="ach-progress-text"><?= e((string)($progress['text'] ?? '')) ?></span>
+            <?php if ($near): ?><span class="ach-progress-near">Fast geschafft</span><?php endif; ?>
+        </div>
+        <span class="ach-progress-bar" aria-hidden="true"><span style="width:<?= $percent ?>%"></span></span>
+    </div>
+    <?php
+    return (string)ob_get_clean();
+}
+
+/**
  * Dauerhafte Kosmetik-Items, die ein Erfolg zusätzlich freischaltet.
  * @return array<string,string>
  */
@@ -916,13 +1213,21 @@ function achievement_strip(?string $gameKey = null, ?int $userId = null): string
                 <span class="ach-strip-caret" aria-hidden="true">▾</span>
             </summary>
             <ul class="ach-strip-list">
-                <?php foreach ($group['items'] as $item): $has = !empty($item['unlocked']); ?>
-                <li class="ach-strip-item <?= $has ? 'done' : 'open' ?>">
+                <?php foreach ($group['items'] as $item):
+                    $has = !empty($item['unlocked']);
+                    $itemProgress = (!$has && !$isGuest)
+                        ? achievement_progress((int)$userId, (string)$item['condition_type'], (int)$item['condition_value'])
+                        : null;
+                    $itemProgressHtml = achievement_progress_html($itemProgress);
+                    $itemNear = $itemProgressHtml !== '' && !empty($itemProgress['near']);
+                ?>
+                <li class="ach-strip-item <?= $has ? 'done' : 'open' ?><?= $itemNear ? ' is-near' : '' ?>">
                     <span class="ach-strip-emoji" aria-hidden="true"><?= $has ? icon('trophy', 15) : icon('lock', 14) ?></span>
-                    <span class="ach-strip-text">
+                    <div class="ach-strip-text">
                         <strong><?= e($item['name']) ?></strong>
                         <span><?= e($item['description']) ?></span>
-                    </span>
+                        <?= $itemProgressHtml ?>
+                    </div>
                     <span class="ach-strip-meta"><?= $has ? icon('check', 13) . ' geschafft' : '+' . (int)$item['xp_reward'] . ' XP' ?></span>
                 </li>
                 <?php endforeach; ?>

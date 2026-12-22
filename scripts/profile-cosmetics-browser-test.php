@@ -2140,6 +2140,75 @@ try {
         'width' => 1100, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
     ]);
 
+    // Spielseite: Spielleiste zeigt gesperrten Erfolg mit Fortschritt und „Fast geschafft“.
+    $stackGameId = (int)db_val('SELECT id FROM games WHERE game_key = "stack"');
+    dbq(
+        'INSERT INTO game_scores (user_id, game_id, difficulty, variant, score_value, won, assisted, points_earned, xp_earned, detail, created_at)
+         VALUES (?, ?, "medium", "original", 22, 0, 0, 0, 0, "{}", NOW())',
+        [$userId, $stackGameId]
+    );
+    $cdp->navigate($baseUrl . '/games/stack/', '/games/stack/');
+    pb_check('Spielleiste auf der Spielseite ist vorhanden', chrome_test_wait(
+        $cdp,
+        'document.readyState === "complete" && !!document.querySelector("details.ach-strip")',
+        15,
+        'Spielleiste'
+    ));
+    $stripState = $cdp->evaluate(
+        '(function () {'
+        . ' var strip = document.querySelector("details.ach-strip");'
+        . ' if (!strip) return null;'
+        . ' strip.open = true;'
+        . ' var near = null, zero = null;'
+        . ' var items = strip.querySelectorAll(".ach-strip-item");'
+        . ' for (var i = 0; i < items.length; i++) {'
+        . '   if (items[i].textContent.indexOf("Bestwert 22 von 25") !== -1) near = items[i];'
+        . '   if (items[i].textContent.indexOf("Tausend auf Experte") !== -1) zero = items[i];'
+        . ' }'
+        . ' if (!near) return { near: false };'
+        . ' var p = near.querySelector(".ach-progress");'
+        . ' var t = near.querySelector(".ach-progress-text");'
+        . ' var b = near.querySelector(".ach-progress-near");'
+        . ' var fill = p ? p.querySelector(".ach-progress-bar > span") : null;'
+        . ' var track = p ? p.querySelector(".ach-progress-bar") : null;'
+        . ' var wrap = near.querySelector(".ach-strip-text");'
+        . ' var desc = wrap ? wrap.querySelector(":scope > span") : null;'
+        . ' var trackWidth = track ? track.getBoundingClientRect().width : 0;'
+        . ' return {'
+        . '   nearClass: near.className,'
+        . '   wrapperTag: wrap ? wrap.tagName : "",'
+        . '   nearText: t ? t.textContent.trim() : "",'
+        . '   nearBadge: b ? b.textContent.trim() : "",'
+        . '   nearBadgeColor: b ? window.getComputedStyle(b).color : "",'
+        . '   nearTextColor: t ? window.getComputedStyle(t).color : "",'
+        . '   descColor: desc ? window.getComputedStyle(desc).color : "",'
+        . '   nearWidth: (fill && trackWidth > 0) ? fill.getBoundingClientRect().width / trackWidth : 0,'
+        . '   nearOpacity: window.getComputedStyle(near).opacity,'
+        . '   textOpacity: t ? window.getComputedStyle(t).opacity : "0",'
+        . '   borderColor: window.getComputedStyle(near).borderTopColor,'
+        . '   zeroHasBar: !!(zero && zero.querySelector(".ach-progress")),'
+        . '   stripOpen: strip.open'
+        . ' };'
+        . '})()'
+    );
+    pb_check('Spielleiste zeigt angemeldet „Bestwert 22 von 25“ mit Fast geschafft und ohne Balken bei 0',
+        is_array($stripState)
+        && str_contains((string)($stripState['nearClass'] ?? ''), 'open')
+        && str_contains((string)($stripState['nearClass'] ?? ''), 'is-near')
+        && ($stripState['wrapperTag'] ?? '') === 'DIV'
+        && ($stripState['nearText'] ?? '') === 'Bestwert 22 von 25'
+        && ($stripState['nearBadge'] ?? '') === 'Fast geschafft'
+        && ($stripState['nearBadgeColor'] ?? '') === 'rgb(255, 210, 125)'
+        && ($stripState['nearTextColor'] ?? '') === 'rgb(242, 243, 245)'
+        && ($stripState['descColor'] ?? '') === 'rgb(160, 165, 175)'
+        && (float)($stripState['nearWidth'] ?? 0) >= 0.8 && (float)($stripState['nearWidth'] ?? 0) <= 0.95
+        && (float)($stripState['nearOpacity'] ?? 0) === 1.0
+        && (float)($stripState['textOpacity'] ?? 0) === 1.0
+        && str_contains((string)($stripState['borderColor'] ?? ''), '240, 180, 91')
+        && ($stripState['zeroHasBar'] ?? true) === false
+        && !empty($stripState['stripOpen']),
+        json_encode($stripState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
     // Eigenes Profil: direkte Auswahl, Sprungziel und Seltenheit in der Erfolgsliste.
     $cdp->navigate($baseUrl . '/profile.php', '/profile.php');
     pb_check('Profil zeigt nach dem Speichern die neue Vitrine', chrome_test_wait(
@@ -2215,6 +2284,87 @@ try {
         && str_contains((string)($ownProfileState['extra']['badge'] ?? ''), 'Platz 2 in der Vitrine')
         && str_contains((string)($ownProfileState['extra']['rarity'] ?? ''), $trophyExtraRarity['text'])
     ), json_encode($ownProfileState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // Gesperrte Erfolge: Stand, „Fast geschafft“ und lesbare Darstellung.
+    $nearWinId = (int)db_val("SELECT id FROM achievements WHERE condition_type = 'gamemaxscore:stack' AND condition_value = 25");
+    $farWinId = (int)db_val("SELECT id FROM achievements WHERE condition_type = 'gamemaxscore:stack' AND condition_value = 50");
+    $zeroFriendId = (int)db_val("SELECT id FROM achievements WHERE ach_key = 'friends_10'");
+    $recordBreakId = (int)db_val("SELECT id FROM achievements WHERE ach_key = 'record_break'");
+    $achProgressState = $cdp->evaluate(
+        '(function () {'
+        . ' function card(id) { return document.getElementById("erfolg-" + id); }'
+        . ' var near = card(' . $nearWinId . ');'
+        . ' var far = card(' . $farWinId . ');'
+        . ' var zero = card(' . $zeroFriendId . ');'
+        . ' var record = card(' . $recordBreakId . ');'
+        . ' if (!near || !far || !zero || !record) return { missing: true };'
+        . ' var group = near.closest("details");'
+        . ' var wasOpen = group ? group.open : false;'
+        . ' if (group) group.open = true;'
+        . ' var p = near.querySelector(".ach-progress");'
+        . ' var t = p ? p.querySelector(".ach-progress-text") : null;'
+        . ' var b = p ? p.querySelector(".ach-progress-near") : null;'
+        . ' var fill = p ? p.querySelector(".ach-progress-bar > span") : null;'
+        . ' var track = p ? p.querySelector(".ach-progress-bar") : null;'
+        . ' var nearRect = near.getBoundingClientRect();'
+        . ' var badgeRect = b ? b.getBoundingClientRect() : null;'
+        . ' var trackWidth = track ? track.getBoundingClientRect().width : 0;'
+        . ' var state = {'
+        . '   nearClass: near.className,'
+        . '   nearTitle: near.getAttribute("title") || "",'
+        . '   nearText: t ? t.textContent.trim() : "",'
+        . '   nearBadge: b ? b.textContent.trim() : "",'
+        . '   nearBadgeColor: b ? window.getComputedStyle(b).color : "",'
+        . '   nearTextColor: t ? window.getComputedStyle(t).color : "",'
+        . '   nearWidth: (fill && trackWidth > 0) ? fill.getBoundingClientRect().width / trackWidth : 0,'
+        . '   nearBorder: window.getComputedStyle(near).borderTopStyle,'
+        . '   nearBorderColor: window.getComputedStyle(near).borderTopColor,'
+        . '   nearOpacity: window.getComputedStyle(near).opacity,'
+        . '   textOpacity: t ? window.getComputedStyle(t).opacity : "0",'
+        . '   badgeInCard: !!(badgeRect && nearRect.width > 0 && badgeRect.right <= nearRect.right + 1 && badgeRect.left >= nearRect.left - 1),'
+        . '   badgeVisible: !!(b && badgeRect && badgeRect.width > 0),'
+        . '   farClass: far.className,'
+        . '   farTitle: far.getAttribute("title") || "",'
+        . '   farText: (far.querySelector(".ach-progress-text") || {}).textContent || "",'
+        . '   farBorder: window.getComputedStyle(far).borderTopStyle,'
+        . '   farBorderColor: window.getComputedStyle(far).borderTopColor,'
+        . '   zeroHasBar: !!zero.querySelector(".ach-progress"),'
+        . '   zeroTitle: zero.getAttribute("title") || "",'
+        . '   recordHasBar: !!record.querySelector(".ach-progress"),'
+        . '   recordTitle: record.getAttribute("title") || ""'
+        . ' };'
+        . ' if (group) group.open = wasOpen;'
+        . ' return state;'
+        . '})()'
+    );
+    pb_check('Profil zeigt gesperrte Erfolge mit Stand, Balken und Fast-geschafft-Markierung',
+        is_array($achProgressState)
+        && str_contains((string)($achProgressState['nearClass'] ?? ''), 'locked')
+        && str_contains((string)($achProgressState['nearClass'] ?? ''), 'is-near')
+        && ($achProgressState['nearTitle'] ?? '') === 'Fast geschafft · Bestwert 22 von 25'
+        && ($achProgressState['nearText'] ?? '') === 'Bestwert 22 von 25'
+        && ($achProgressState['nearBadge'] ?? '') === 'Fast geschafft'
+        && ($achProgressState['nearBadgeColor'] ?? '') === 'rgb(255, 210, 125)'
+        && ($achProgressState['nearTextColor'] ?? '') === 'rgb(242, 243, 245)'
+        && !empty($achProgressState['badgeInCard']) && !empty($achProgressState['badgeVisible'])
+        && (float)($achProgressState['nearWidth'] ?? 0) >= 0.8 && (float)($achProgressState['nearWidth'] ?? 0) <= 0.95
+        && ($achProgressState['nearBorder'] ?? '') === 'solid'
+        && str_contains((string)($achProgressState['nearBorderColor'] ?? ''), '240, 180, 91')
+        && (float)($achProgressState['nearOpacity'] ?? 0) === 1.0
+        && (float)($achProgressState['textOpacity'] ?? 0) === 1.0,
+        json_encode($achProgressState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    pb_check('Profil zeigt unter 75 % ohne Markierung und blendet Balken bei 0 oder ohne Zähler aus',
+        is_array($achProgressState)
+        && ($achProgressState['farClass'] ?? '') === 'ach-card locked'
+        && ($achProgressState['farTitle'] ?? '') === 'Noch gesperrt · Bestwert 22 von 50'
+        && ($achProgressState['farText'] ?? '') === 'Bestwert 22 von 50'
+        && ($achProgressState['farBorder'] ?? '') === 'dashed'
+        && !str_contains((string)($achProgressState['farBorderColor'] ?? ''), '240, 180, 91')
+        && ($achProgressState['zeroHasBar'] ?? true) === false
+        && ($achProgressState['zeroTitle'] ?? '') === 'Noch gesperrt'
+        && ($achProgressState['recordHasBar'] ?? true) === false
+        && ($achProgressState['recordTitle'] ?? '') === 'Noch gesperrt',
+        json_encode($achProgressState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
     // Klick auf die erste Vitrinen-Kachel führt zur Erfolgskarte.
     try {

@@ -232,6 +232,7 @@ $tests = [
     ['Passwort-Reset',      'scripts/password-reset-test.php'],
     ['Labyrinth-Serverprüfung', 'scripts/maze-test.php'],
     ['Shop & Premium-Gates', 'scripts/store-test.php'],
+    ['Erfolgsfortschritt',  'scripts/achievement-progress-test.php'],
     ['Trophäen-Vitrine',    'scripts/trophy-showcase-test.php'],
     ['Trophäen-Auswahl (JS)', 'scripts/trophy-picker-js-selftest.mjs'],
     ['Profil-Vorschau (JS)', 'scripts/profile-preview-js-selftest.mjs'],
