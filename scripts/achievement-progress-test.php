@@ -11,7 +11,7 @@ declare(strict_types=1);
  *     2048-Kachel, Boss-Siege, Boss-Bestwert, Varianten, Summe, Stufen,
  *     Daily-Erfolge und alle vier Boss-Ziele,
  *   - Bedingungen ohne Zähler (record_break) liefern keinen Fortschritt,
- *   - der Fortschritt deckt sich für alle 134 Erfolge mit
+ *   - der Fortschritt deckt sich für alle 137 Erfolge mit
  *     eval_achievement_condition() (erreicht genau dann, wenn geprüft),
  *   - die Anzeige (achievement_progress_html) blendet 0 und null aus und
  *     zeigt Text, Balken und „Fast geschafft“,
@@ -196,8 +196,8 @@ try {
         $achNames[(string)$row['ach_key']] = (string)$row['name'];
     }
     ap_check('Alle Test-Erfolge sind vorhanden',
-        count($achIds) === 134
-        && isset($achIds['wins_10'], $achIds['level_25'], $achIds['record_break'], $achIds['first_win']));
+        count($achIds) === 137
+        && isset($achIds['wins_10'], $achIds['level_25'], $achIds['record_break'], $achIds['first_win'], $achIds['showcase_full']));
 
     // ---------------------------------------------------------- Grundwerte
     echo "Grundwerte\n";
@@ -355,6 +355,24 @@ try {
     ap_check('Boss-Bezwinger: „2 von 4 Boss-Zielen“',
         $bossAllP === ['current' => 2, 'target' => 4, 'percent' => 50, 'near' => false, 'text' => '2 von 4 Boss-Zielen'],
         json_encode($bossAllP, JSON_UNESCAPED_UNICODE));
+    $showcaseUser = ap_user('showcase');
+    $userIds[] = $showcaseUser['id'];
+    dbq(
+        'INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "trophy_showcase", "cosmetic", 0, NOW())',
+        [$showcaseUser['id']]
+    );
+    foreach (['first_game', 'first_win'] as $showcaseAchKey) {
+        dbq(
+            'INSERT INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, NOW())',
+            [$showcaseUser['id'], $achIds[$showcaseAchKey]]
+        );
+    }
+    dbq('INSERT INTO user_trophy_showcase (user_id, achievement_id, position) VALUES (?, ?, 1)', [$showcaseUser['id'], $achIds['first_game']]);
+    dbq('INSERT INTO user_trophy_showcase (user_id, achievement_id, position) VALUES (?, ?, 2)', [$showcaseUser['id'], $achIds['first_win']]);
+    $showcaseP = achievement_progress($showcaseUser['id'], 'trophy_showcase', 3);
+    ap_check('Vitrine: „1 von 3 Plätzen“ zählt nur gekaufte belegte Plätze',
+        $showcaseP === ['current' => 1, 'target' => 3, 'percent' => 33, 'near' => false, 'text' => '1 von 3 Plätzen'],
+        json_encode($showcaseP, JSON_UNESCAPED_UNICODE));
     ap_check('Gesperrte Bedingung ohne Zähler liefert keinen Fortschritt',
         achievement_progress($mixedId, 'record_break', 1) === null
         && achievement_progress($mixedId, 'gamecount', 1) === null
@@ -387,8 +405,8 @@ try {
             $mismatch[] = $achRow['ach_key'] . ' ' . $progress['current'] . '/' . $progress['target'] . ' geprüft=' . (int)$passed;
         }
     }
-    ap_check('Fortschritt deckt sich mit der Erfolgsprüfung für alle 134 Erfolge',
-        $withProgress === 133 && $mismatch === [],
+    ap_check('Fortschritt deckt sich mit der Erfolgsprüfung für alle 137 Erfolge',
+        $withProgress === 136 && $mismatch === [],
         'mit=' . $withProgress . ' ' . implode(', ', $mismatch));
     ap_check('Nur record_break hat keinen Zähler', array_keys($without) === ['record_break'],
         implode(', ', array_keys($without)));

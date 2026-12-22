@@ -546,7 +546,7 @@ function store_global_cosmetic_catalog(): array
 
         // ---------------------------------------------------- Vitrinen-Stile
         // Rahmen und Hintergrund der Trophäen-Vitrine. Die drei kaufbaren
-        // Stile setzen die Vitrine voraus; die zwei verdienten kommen über
+        // Stile setzen die Vitrine voraus; die drei verdienten kommen über
         // Erfolge (achievement_reward_items()).
         'vitrine_glass' => [
             'key' => 'vitrine_glass', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
@@ -579,6 +579,13 @@ function store_global_cosmetic_catalog(): array
             'price' => 3500, 'min_level' => 1, 'css_class' => 'vitrine-royal', 'icon' => '👑',
             'is_active' => false, 'earned_only' => true,
             'reward_hint' => 'Erfolg „Serien-Sieger“ (100 Siege)',
+        ],
+        'vitrine_triumph' => [
+            'key' => 'vitrine_triumph', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
+            'name' => 'Triumph-Vitrine', 'description' => 'Karmesinroter Rahmen mit warmem Goldschimmer. Belohnung für den Erfolg „Volle Vitrine“.',
+            'price' => 3800, 'min_level' => 1, 'css_class' => 'vitrine-triumph', 'icon' => '🏆',
+            'is_active' => false, 'earned_only' => true,
+            'reward_hint' => 'Erfolg „Volle Vitrine“ (3 belegte Plätze)',
         ],
     ];
 }

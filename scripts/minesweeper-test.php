@@ -474,9 +474,9 @@ try {
         && str_contains($gamesPage, 'gs.won = 1')
         && str_contains($gamesPage, 'store_hint_assisted_game_keys()'));
     $readme = (string)file_get_contents(APP_ROOT . '/README.md');
-    ms_check('README nennt 18 Spiele, 134 Erfolge und die Migration',
+    ms_check('README nennt 18 Spiele, 137 Erfolge und die Migration',
         str_contains($readme, 'Achtzehn Spiele')
-        && str_contains($readme, '134 Achievements')
+        && str_contains($readme, '137 Achievements')
         && str_contains($readme, 'migrate-store_100-minesweeper.sql'));
     $manifest = json_decode((string)file_get_contents(APP_ROOT . '/manifest.json'), true);
     ms_check('Manifest nennt achtzehn Spiele',

@@ -26,6 +26,8 @@
  *     Spiel) und Sortierung; gesperrte Plätze zeigen Preis, Mindestlevel und
  *     Fehlbetrag und lassen sich direkt im Editor kaufen (Feld trophy_buy_slot
  *     im Vitrinen-Formular, Auswahl wird mitgespeichert).
+ *   - Vitrine-Erfolge: „Erste Trophäe“, „Zweite Trophäe“ und „Volle Vitrine“
+ *     (nur gekaufte belegte Plätze), Punkte/XP, Meldung und Triumph-Vitrine.
  *
  * Aufruf:
  *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/trophy-showcase-test.php [URL]
@@ -326,6 +328,31 @@ try {
     ts_check('README nennt Migration und Test',
         str_contains($readme, 'migrate-trophy-showcase.sql')
         && str_contains($readme, 'scripts/trophy-showcase-test.php'));
+    ts_run_migration('migrate-store_106-vitrine-achievements.sql');
+    ts_run_migration('migrate-store_106-vitrine-achievements.sql');
+    $showcaseAch = dbq(
+        'SELECT ach_key, condition_type, condition_value, points_reward, xp_reward FROM achievements
+          WHERE ach_key IN ("showcase_first", "showcase_second", "showcase_full")'
+    )->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+    ts_check('Migration legt drei Vitrine-Erfolge idempotent an',
+        count($showcaseAch) === 3
+        && ($showcaseAch['showcase_first']['condition_type'] ?? '') === 'trophy_showcase'
+        && (int)($showcaseAch['showcase_first']['condition_value'] ?? 0) === 1
+        && (int)($showcaseAch['showcase_first']['points_reward'] ?? 0) === 60
+        && (int)($showcaseAch['showcase_first']['xp_reward'] ?? 0) === 60
+        && ($showcaseAch['showcase_second']['condition_type'] ?? '') === 'trophy_showcase'
+        && (int)($showcaseAch['showcase_second']['condition_value'] ?? 0) === 2
+        && (int)($showcaseAch['showcase_second']['points_reward'] ?? 0) === 120
+        && (int)($showcaseAch['showcase_second']['xp_reward'] ?? 0) === 120
+        && ($showcaseAch['showcase_full']['condition_type'] ?? '') === 'trophy_showcase'
+        && (int)($showcaseAch['showcase_full']['condition_value'] ?? 0) === 3
+        && (int)($showcaseAch['showcase_full']['points_reward'] ?? 0) === 250
+        && (int)($showcaseAch['showcase_full']['xp_reward'] ?? 0) === 250,
+        json_encode($showcaseAch, JSON_UNESCAPED_UNICODE));
+    ts_check('database.sql und README enthalten die Vitrine-Erfolge und ihre Migration',
+        str_contains($dump, "('showcase_first'") && str_contains($dump, "('showcase_second'") && str_contains($dump, "('showcase_full'")
+        && str_contains($readme, 'migrate-store_106-vitrine-achievements.sql')
+        && str_contains($readme, '137 Achievements'));
 
     // ---------------------------------------------------------- 2. Testdaten
     $allAch = dbq(
@@ -424,11 +451,34 @@ try {
     $r = trophy_showcase_save($aId, ['', $a1['id']]);
     ts_check('Speichern auf gesperrtem Platz 2 wird abgelehnt',
         empty($r['ok']) && ($r['error'] ?? '') === trophy_showcase_slot_locked_message(2));
+    $pointsBeforeFirst = (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$aId]);
+    $xpBeforeFirst = (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$aId]);
     $r = trophy_showcase_save($aId, [$a3['id']]);
     ts_check('Erster Erfolg landet auf Platz 1',
         !empty($r['ok']) && ($r['message'] ?? '') === 'Trophäen-Vitrine gespeichert.'
         && trophy_showcase_slots($aId) === [1 => (int)$a3['id'], 2 => 0, 3 => 0]
         && trophy_showcase_ids($aId) === [(int)$a3['id']]);
+    ts_check('Ein belegter Platz schaltet „Erste Trophäe“ frei und gutschreibt Punkte und XP',
+        array_column(is_array($r['unlocked'] ?? null) ? $r['unlocked'] : [], 'key') === ['showcase_first']
+        && (int)db_val('SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
+                         WHERE ua.user_id = ? AND a.ach_key = "showcase_first"', [$aId]) === 1
+        && (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$aId]) === $pointsBeforeFirst + 60
+        && (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$aId]) === $xpBeforeFirst + 60
+        && (int)db_val('SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
+                         WHERE ua.user_id = ? AND a.ach_key IN ("showcase_second", "showcase_full")', [$aId]) === 0,
+        json_encode($r['unlocked'] ?? null, JSON_UNESCAPED_UNICODE));
+    $noMoreUnlock = trophy_showcase_save($aId, [$a3['id']]);
+    ts_check('Erneutes Speichern mit einem Platz schreibt keine Erfolgsbelohnung doppelt gut',
+        !empty($noMoreUnlock['ok'])
+        && ($noMoreUnlock['unlocked'] ?? null) === []
+        && (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$aId]) === $pointsBeforeFirst + 60);
+    ts_check('Erfolgsmeldung nennt einzelne und mehrere neue Erfolge mit Belohnung',
+        achievement_unlocked_notice([]) === ''
+        && achievement_unlocked_notice([['key' => 'level_10', 'name' => 'Aufsteiger']]) === ' Neuer Erfolg: Aufsteiger.'
+        && achievement_unlocked_notice([
+            ['key' => 'showcase_first', 'name' => 'Erste Trophäe'],
+            ['key' => 'showcase_full', 'name' => 'Volle Vitrine'],
+        ]) === ' Neue Erfolge: Erste Trophäe, Volle Vitrine (Triumph-Vitrine freigeschaltet).');
     $r = trophy_showcase_pick($aId, (int)$a1['id'], 'add');
     ts_check('Voller einziger Platz verweist auf weitere Plätze im Shop',
         empty($r['ok'])
@@ -446,6 +496,12 @@ try {
         !empty($r['ok'])
         && trophy_showcase_slots($aId) === [1 => (int)$a3['id'], 2 => (int)$a1['id'], 3 => 0]
         && array_column(trophy_showcase_items($aId), 'position') === [1, 2]);
+    ts_check('Zweiter belegter Platz schaltet „Zweite Trophäe“ frei',
+        array_column(is_array($r['unlocked'] ?? null) ? $r['unlocked'] : [], 'key') === ['showcase_second']
+        && (int)db_val('SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
+                         WHERE ua.user_id = ? AND a.ach_key = "showcase_second"', [$aId]) === 1
+        && (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$aId]) === $pointsBeforeFirst + 60 + 120,
+        json_encode($r['unlocked'] ?? null, JSON_UNESCAPED_UNICODE));
 
     ts_grant($aId, 'trophy_slot_3');
     ts_check('Gekaufte Vitrine mit Platz 2 und 3 hat drei Plätze', trophy_showcase_owned_slots($aId) === 3);
@@ -476,6 +532,12 @@ try {
         && ($items[0]['rarity_text'] ?? '') === $itemsRarity['text']
         && $itemsRarity['text'] !== '',
         json_encode($itemsRarity, JSON_UNESCAPED_UNICODE));
+    ts_check('Dritter belegter Platz schaltet „Volle Vitrine“ und die Triumph-Vitrine frei',
+        array_column(is_array($res['unlocked'] ?? null) ? $res['unlocked'] : [], 'key') === ['showcase_full']
+        && user_owns($aId, 'vitrine_triumph')
+        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$aId]) === 0
+        && achievement_reward_item_keys('showcase_full') === ['vitrine_triumph'],
+        json_encode($res['unlocked'] ?? null, JSON_UNESCAPED_UNICODE));
 
     // Feste Plätze: Ersetzen und Leeren lassen die anderen Plätze stehen.
     $res = trophy_showcase_save($aId, [$a3['id'], $a2['id'], $a4['id']]);
@@ -504,6 +566,11 @@ try {
         && ($res['message'] ?? '') === 'Trophäen-Vitrine geleert.'
         && trophy_showcase_ids($aId) === []
         && (int)db_val('SELECT COUNT(*) FROM user_trophy_showcase WHERE user_id = ?', [$aId]) === 0);
+    ts_check('Erfolge bleiben nach dem Leeren der Vitrine freigeschaltet',
+        ($res['unlocked'] ?? null) === []
+        && user_owns($aId, 'vitrine_triumph')
+        && (int)db_val('SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
+                         WHERE ua.user_id = ? AND a.ach_key IN ("showcase_first", "showcase_second", "showcase_full")', [$aId]) === 3);
 
     $res = trophy_showcase_save($aId, [0, (string)$a2['id'], '', (string)$a3['id']]);
     ts_check('Vier Listeneinträge werden abgelehnt',
@@ -546,6 +613,13 @@ try {
     ts_check('Eigener freigeschalteter Erfolg wird gespeichert',
         !empty($r['ok']) && trophy_showcase_ids($bId) === [(int)$foreignAch['id']]
         && trophy_showcase_slots($bId) === [1 => (int)$foreignAch['id'], 2 => 0, 3 => 0]);
+    $showcaseProgressB = achievement_progress($bId, 'trophy_showcase', 3);
+    $bStatsRow = db_row('SELECT games_played, wins, total_points, level FROM user_stats WHERE user_id = ?', [$bId]);
+    ts_check('Vitrine-Fortschritt zählt nur gekaufte belegte Plätze: „1 von 3 Plätzen“',
+        $showcaseProgressB === ['current' => 1, 'target' => 3, 'percent' => 33, 'near' => false, 'text' => '1 von 3 Plätzen']
+        && eval_achievement_condition(db(), $bId, 'trophy_showcase', 1, $bStatsRow, 0) === true
+        && eval_achievement_condition(db(), $bId, 'trophy_showcase', 2, $bStatsRow, 0) === false,
+        json_encode($showcaseProgressB, JSON_UNESCAPED_UNICODE));
 
     // Kaskade: Freischaltung entfernen. A hat Platz 1 = a1, Platz 2 = a2.
     dbq('DELETE FROM user_achievements WHERE user_id = ? AND achievement_id = ?', [$aId, (int)$a1['id']]);
@@ -574,7 +648,9 @@ try {
     ts_check('Gelöschter Erfolg entfernt Freischaltung und Vitrinen-Eintrag per Kaskade',
         !empty($res['ok'])
         && (int)db_val('SELECT COUNT(*) FROM user_trophy_showcase WHERE user_id = ?', [$cId]) === 0
-        && (int)db_val('SELECT COUNT(*) FROM user_achievements WHERE user_id = ?', [$cId]) === 0);
+        && (int)db_val('SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
+                         WHERE ua.user_id = ? AND a.ach_key = "showcase_first"', [$cId]) === 1
+        && (int)db_val('SELECT COUNT(*) FROM user_achievements WHERE user_id = ?', [$cId]) === 1);
 
     // Kaskade: Konto löschen.
     dbq('INSERT INTO user_achievements (user_id, achievement_id) VALUES (?, ?)', [$cId, (int)$a1['id']]);
@@ -1174,16 +1250,16 @@ try {
         static fn(string $name): bool => !str_contains($editorSection, $name)
     ));
     $a2RarityNow = achievement_rarity((int)$a2['id'], achievement_rarity_stats());
-    ts_check('Erfolgsliste im Editor zeigt alle vier freigeschalteten Erfolge als Karten mit Icon und Beschreibung',
+    ts_check('Erfolgsliste im Editor zeigt alle sieben freigeschalteten Erfolge als Karten mit Icon und Beschreibung',
         $missingUnlocked === []
-        && substr_count($editorSection, 'data-trophy-card data-id=') === 4
-        && substr_count($editorSection, 'data-trophy-card-action data-id=') === 4
-        && substr_count($editorSection, 'data-trophy-card-action-text') === 4
+        && substr_count($editorSection, 'data-trophy-card data-id=') === 7
+        && substr_count($editorSection, 'data-trophy-card-action data-id=') === 7
+        && substr_count($editorSection, 'data-trophy-card-action-text') === 7
         && str_contains($editorSection, 'data-id="' . (int)$a2['id'] . '"')
         && str_contains($editorSection, 'data-desc="' . e((string)$a2['description']) . '"')
         && str_contains($editorSection, 'data-icon="' . e((string)$a2['icon']) . '"')
         && str_contains($editorSection, 'data-rarity="' . e($a2RarityNow['text']) . '"')
-        && preg_match_all('/<button type="submit" form="trophy-vitrine-form" name="trophy_action" value=""[^>]* hidden>/', $editorSection) === 4
+        && preg_match_all('/<button type="submit" form="trophy-vitrine-form" name="trophy_action" value=""[^>]* hidden>/', $editorSection) === 7
         && !str_contains($editorSection, 'data-id="' . (int)$lockedAch['id'] . '"')
         && !str_contains($editorSection, 'data-id="' . (int)$foreignAch['id'] . '"')
         && !str_contains($editorSection, e((string)$lockedAch['name']))
@@ -1245,7 +1321,9 @@ try {
         && str_contains($slot0Section, 'id="trophy-picker" data-trophy-picker hidden'));
 
     // Spieler B hat nur einen Platz und Level 1: gesperrte Kacheln zeigen den
-    // Fehlbetrag und bieten den Direktkauf an (Knopf deaktiviert).
+    // Fehlbetrag und bieten den Direktkauf an (Knopf deaktiviert). Den
+    // Erfolgsbonus aus dem ersten Vitrine-Speichern setzen wir dafür zurück.
+    dbq('UPDATE user_stats SET total_points = 0, total_xp = 0, level = 1 WHERE user_id = ?', [$bId]);
     $editorBSection = ts_section($clientB->get('/profile.php?edit=1')['body'], 'id="trophy-vitrine"');
     preg_match('/<form[^>]*id="trophy-vitrine-form".*?<\/form>/s', $editorBSection, $editorBMainForm);
     $editorBMainFormHtml = $editorBMainForm[0] ?? '';
@@ -1291,6 +1369,13 @@ try {
         'INSERT INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, NOW())',
         [$buyerId, (int)$a1['id']]
     );
+    // Für Level 12 und 5.000 Punkte sind diese beiden Erfolge längst verdient;
+    // sie sollen die Erfolgsmeldung beim Vitrine-Speichern nicht überlagern.
+    dbq(
+        'INSERT IGNORE INTO user_achievements (user_id, achievement_id, unlocked_at)
+         SELECT ?, id, NOW() FROM achievements WHERE ach_key IN ("points_1000", "level_10")',
+        [$buyerId]
+    );
     $clientBuyer = new TrophyClient($baseUrl);
     ts_check('Kauf-Konto für den Editor kann sich anmelden', $clientBuyer->login($buyer['username'], TROPHY_TEST_PASSWORD));
     $buyPost = static function (int $slot, array $trophies = [0, 0, 0]): array {
@@ -1310,6 +1395,7 @@ try {
         $buyerEditor1);
 
     $buyerBalanceStart = user_points_balance($buyerId);
+    $showcaseFirstPoints = (int)db_val('SELECT points_reward FROM achievements WHERE ach_key = "showcase_first"');
     $buyInvalid1 = $clientBuyer->postForm('/profile.php', $buyPost(1));
     $buyInvalid4 = $clientBuyer->postForm('/profile.php', $buyPost(4));
     $buyInvalidSection = ts_section($buyInvalid1['body'], 'id="trophy-vitrine"');
@@ -1383,13 +1469,19 @@ try {
         $buySlot2['code'] === 200
         && user_owns($buyerId, 'trophy_slot_2')
         && trophy_showcase_owned_slots($buyerId) === 2
-        && user_points_balance($buyerId) === $buyerBalanceStart - 600
+        && $showcaseFirstPoints === 60
+        && user_points_balance($buyerId) === $buyerBalanceStart + $showcaseFirstPoints - 600
         && trophy_showcase_slots($buyerId) === [1 => (int)$a1['id'], 2 => 0, 3 => 0]
         && str_contains($slot2BoughtSection, 'data-trophy-max-slots="2"')
         && str_contains($slot2BoughtSection, 'alert-success')
         && str_contains($slot2BoughtSection, 'Vitrine: Platz 2 freigeschaltet.')
         && substr_count($buySlot2['body'], 'Vitrine: Platz 2 freigeschaltet.') === 1
         && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = ?', [$buyerId, 'trophy_showcase']) === 0,
+        $slot2BoughtSection);
+    ts_check('Kauf im Editor meldet den neuen Erfolg „Erste Trophäe“ in der Meldung',
+        str_contains($slot2BoughtSection, 'Vitrine: Platz 2 freigeschaltet. Neuer Erfolg: Erste Trophäe.')
+        && (int)db_val('SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
+                         WHERE ua.user_id = ? AND a.ach_key = "showcase_first"', [$buyerId]) === 1,
         $slot2BoughtSection);
 
     $buyerEditor2 = ts_section($clientBuyer->get('/profile.php?edit=1')['body'], 'id="trophy-vitrine"');
@@ -1550,6 +1642,92 @@ try {
         && preg_match_all('/<details class="ach-group[^"]*" open>/', $foreignTarget) === 1
         && !str_contains($foreignTarget, 'value="trophy_pick"'),
         $foreignGroupTag);
+
+    // Speichern per Formular meldet neue Erfolge dort, wo die Meldung sonst steht.
+    $formUser = ts_user('form');
+    $createdUserIds[] = $formUser['id'];
+    $formId = $formUser['id'];
+    ts_grant($formId, 'trophy_showcase');
+    dbq('INSERT INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, NOW())', [$formId, (int)$a1['id']]);
+    $clientForm = new TrophyClient($baseUrl);
+    ts_check('Konto für Formular-Speichern kann sich anmelden', $clientForm->login($formUser['username'], TROPHY_TEST_PASSWORD));
+    $formSave = $clientForm->postForm('/profile.php', [
+        'action'   => 'trophy_showcase',
+        'trophies' => [(string)$a1['id'], '0', '0'],
+    ]);
+    ts_check('Speichern per Formular meldet den neuen Erfolg „Erste Trophäe“',
+        $formSave['code'] === 200
+        && str_contains($formSave['body'], 'Trophäen-Vitrine gespeichert. Neuer Erfolg: Erste Trophäe.')
+        && substr_count($formSave['body'], 'Neuer Erfolg: Erste Trophäe.') === 1
+        && trophy_showcase_ids($formId) === [(int)$a1['id']],
+        substr($formSave['body'], 0, 400));
+
+    // Bestehende volle Vitrine ohne Vitrine-Erfolge (z. B. aus der Zeit vor den
+    // Erfolgen): Der nächste Erfolgscheck (Spielrunde oder Speichern) trägt
+    // Erfolge, Punkte, XP und die Triumph-Vitrine nach.
+    $legacyUser = ts_user('legacy');
+    $createdUserIds[] = $legacyUser['id'];
+    $legacyId = $legacyUser['id'];
+    foreach (['trophy_showcase', 'trophy_slot_2', 'trophy_slot_3'] as $grantKey) ts_grant($legacyId, $grantKey);
+    foreach ([$a1, $a2, $a3] as $slotIndex => $ach) {
+        dbq('INSERT INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, NOW())', [$legacyId, (int)$ach['id']]);
+        dbq('INSERT INTO user_trophy_showcase (user_id, achievement_id, position) VALUES (?, ?, ?)', [$legacyId, (int)$ach['id'], $slotIndex + 1]);
+    }
+    $legacyBefore = user_points_balance($legacyId);
+    $legacyUnlocked = check_achievements(db(), $legacyId);
+    $showcaseFullId = (int)db_val('SELECT id FROM achievements WHERE ach_key = "showcase_full"');
+    ts_check('Bestehende volle Vitrine erhält Vitrine-Erfolge und Triumph-Vitrine beim nächsten Erfolgscheck',
+        array_column($legacyUnlocked, 'key') === ['showcase_first', 'showcase_second', 'showcase_full']
+        && (int)db_val('SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
+                         WHERE ua.user_id = ? AND a.ach_key IN ("showcase_first", "showcase_second", "showcase_full")', [$legacyId]) === 3
+        && user_owns($legacyId, 'vitrine_triumph')
+        && user_points_balance($legacyId) === $legacyBefore + 60 + 120 + 250
+        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$legacyId]) === 0,
+        json_encode($legacyUnlocked, JSON_UNESCAPED_UNICODE));
+    check_achievements(db(), $legacyId);
+    $clientLegacy = new TrophyClient($baseUrl);
+    ts_check('Konto mit bestehender Vitrine kann sich anmelden', $clientLegacy->login($legacyUser['username'], TROPHY_TEST_PASSWORD));
+    $legacyBody = $clientLegacy->get('/profile.php')['body'];
+    ts_check('Zweiter Erfolgscheck schreibt die Erfolgsbelohnung nicht erneut gut und die Karte ist frei',
+        user_points_balance($legacyId) === $legacyBefore + 60 + 120 + 250
+        && preg_match('/<div class="ach-card(?![^"]*locked)[^"]*" id="erfolg-' . $showcaseFullId . '"/', $legacyBody) === 1);
+
+    // Erfolgsmeldungen nach direkter Auswahl: frische Spielerin mit drei Plätzen.
+    $notifyUser = ts_user('notify');
+    $createdUserIds[] = $notifyUser['id'];
+    $notifyId = $notifyUser['id'];
+    foreach (['trophy_showcase', 'trophy_slot_2', 'trophy_slot_3'] as $grantKey) ts_grant($notifyId, $grantKey);
+    foreach ([$a1, $a2, $a3] as $ach) {
+        dbq('INSERT INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, NOW())', [$notifyId, (int)$ach['id']]);
+    }
+    $clientNotify = new TrophyClient($baseUrl);
+    ts_check('Konto für Erfolgsmeldungen kann sich anmelden', $clientNotify->login($notifyUser['username'], TROPHY_TEST_PASSWORD));
+    $notifyFirst = $clientNotify->postForm('/profile.php', ['action' => 'trophy_pick', 'achievement_id' => $a1['id'], 'op' => 'add']);
+    $notifySecond = $clientNotify->postForm('/profile.php', ['action' => 'trophy_pick', 'achievement_id' => $a2['id'], 'op' => 'add']);
+    $notifyThird = $clientNotify->postForm('/profile.php', ['action' => 'trophy_pick', 'achievement_id' => $a3['id'], 'op' => 'add']);
+    ts_check('Direkte Auswahl meldet neue Vitrine-Erfolge samt Belohnung in der Erfolgskarte',
+        ts_flash_in_achievements($notifyFirst['body'], 'In die Vitrine aufgenommen (Platz 1). Neuer Erfolg: Erste Trophäe.', 'status')
+        && ts_flash_in_achievements($notifySecond['body'], 'In die Vitrine aufgenommen (Platz 2). Neuer Erfolg: Zweite Trophäe.', 'status')
+        && ts_flash_in_achievements($notifyThird['body'], 'In die Vitrine aufgenommen (Platz 3). Neuer Erfolg: Volle Vitrine (Triumph-Vitrine freigeschaltet).', 'status')
+        && user_owns($notifyId, 'vitrine_triumph')
+        && trophy_showcase_ids($notifyId) === [(int)$a1['id'], (int)$a2['id'], (int)$a3['id']],
+        substr($notifyThird['body'], 0, 400));
+    $notifyProfile = $clientNotify->get('/profile.php')['body'];
+    $notifyFullId = (int)db_val('SELECT id FROM achievements WHERE ach_key = "showcase_full"');
+    $notifyFullCard = '';
+    if ($notifyFullId > 0) {
+        $notifyPos = strpos($notifyProfile, 'id="erfolg-' . $notifyFullId . '"');
+        if ($notifyPos !== false) {
+            $notifyStart = strrpos(substr($notifyProfile, 0, $notifyPos), '<div class="ach-card');
+            $notifyNext = strpos($notifyProfile, '<div class="ach-card', $notifyPos);
+            $notifyFullCard = substr($notifyProfile, (int)$notifyStart, ($notifyNext === false ? strlen($notifyProfile) : $notifyNext) - (int)$notifyStart);
+        }
+    }
+    ts_check('Erfolgskarte „Volle Vitrine“ zeigt die Triumph-Vitrine als verlinkte Belohnung',
+        $notifyFullCard !== ''
+        && str_contains($notifyFullCard, 'Triumph-Vitrine')
+        && str_contains($notifyFullCard, 'shop.php?tab=style#item-vitrine_triumph'),
+        $notifyFullCard);
 
     // Direkte Auswahl aus der Erfolgsliste (trophy_pick).
     $pickAdd = $clientA->postForm('/profile.php', [
@@ -1950,6 +2128,25 @@ try {
         && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$aId]) === ''
         && str_contains($styleNone['body'], '<section class="profile-trophies" aria-label="Trophäen-Vitrine">')
         && str_contains($styleNone['body'], 'class="profile-trophies pe-pv-trophies" data-preview-trophies'));
+    $triumphEquip = store_equip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$aId]), 'vitrine_triumph');
+    store_clear_cache();
+    $triumphProfile = $clientA->get('/profile.php')['body'];
+    $triumphEditor = $clientA->get('/profile.php?edit=1&tab=vitrine')['body'];
+    $triumphHeadline = '/<section class="profile-trophies vitrine-triumph" aria-label="Trophäen-Vitrine">/';
+    $triumphActiveTile = '/<div class="pe-tile is-active" aria-current="true">\s*<span class="pe-preview"><span class="vitrine-preview vitrine-triumph"/';
+    ts_check('Triumph-Vitrine aus „Volle Vitrine“ lässt sich ausrüsten und gestaltet Profilkopf und Vorschau',
+        !empty($triumphEquip['ok'])
+        && preg_match($triumphHeadline, $triumphProfile) === 1
+        && preg_match($triumphHeadline, $triumphEditor) === 1
+        && str_contains($triumphEditor, 'class="profile-trophies pe-pv-trophies vitrine-triumph" data-preview-trophies')
+        && preg_match($triumphActiveTile, $triumphEditor) === 1,
+        json_encode([
+            'equip' => $triumphEquip,
+            'profile' => preg_match($triumphHeadline, $triumphProfile) === 1,
+            'editor' => preg_match($triumphHeadline, $triumphEditor) === 1,
+            'preview' => str_contains($triumphEditor, 'class="profile-trophies pe-pv-trophies vitrine-triumph" data-preview-trophies'),
+            'tile' => preg_match($triumphActiveTile, $triumphEditor) === 1,
+        ], JSON_UNESCAPED_UNICODE));
 } catch (Throwable $e) {
     ts_check('Trophäen-Vitrine-Test ohne Ausnahme', false, $e->getMessage());
 } finally {

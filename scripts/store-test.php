@@ -329,6 +329,8 @@ try {
     $stackRewardsMigration = 'migrate-store_104-stack-rewards.sql';
     $runMigrationFile($stackRewardsMigration);
     $runMigrationFile($stackRewardsMigration);
+    $runMigrationFile('migrate-store_106-vitrine-achievements.sql');
+    $runMigrationFile('migrate-store_106-vitrine-achievements.sql');
     // Die Flattervogel-Migration setzt Spalten aus migrate-store.sql voraus.
     // Der Dateiname muss deshalb alphabetisch danach einsortieren.
     st_check('Flattervogel-Migration läuft nach der Shop-Migration',
@@ -417,13 +419,18 @@ try {
         && array_column([store_item('vitrine_glass'), store_item('vitrine_gold'), store_item('vitrine_neon')], 'requires') === ['trophy_showcase', 'trophy_showcase', 'trophy_showcase']
         && array_column([store_item('vitrine_glass'), store_item('vitrine_gold'), store_item('vitrine_neon')], 'css_class') === ['vitrine-glass', 'vitrine-gold', 'vitrine-neon']
         && empty(store_item('vitrine_glass')['earned_only']) && empty(store_item('vitrine_gold')['earned_only']) && empty(store_item('vitrine_neon')['earned_only']));
-    st_check('Vitrinen-Stile: Kristall und Königs-Vitrine sind verdiente Belohnungen',
+    st_check('Vitrinen-Stile: Kristall, Königs- und Triumph-Vitrine sind verdiente Belohnungen',
         !empty(store_item('vitrine_crystal')['earned_only']) && empty(store_item('vitrine_crystal')['is_active'])
         && !empty(store_item('vitrine_royal')['earned_only']) && empty(store_item('vitrine_royal')['is_active'])
+        && !empty(store_item('vitrine_triumph')['earned_only']) && empty(store_item('vitrine_triumph')['is_active'])
         && store_item('vitrine_crystal')['slot'] === 'trophy_style' && store_item('vitrine_royal')['slot'] === 'trophy_style'
+        && store_item('vitrine_triumph')['slot'] === 'trophy_style'
         && store_item('vitrine_crystal')['css_class'] === 'vitrine-crystal' && store_item('vitrine_royal')['css_class'] === 'vitrine-royal'
+        && store_item('vitrine_triumph')['css_class'] === 'vitrine-triumph'
         && achievement_reward_item_keys('level_25') === ['vitrine_crystal']
-        && achievement_reward_item_keys('wins_100') === ['vitrine_royal']);
+        && achievement_reward_item_keys('wins_100') === ['vitrine_royal']
+        && achievement_reward_item_keys('showcase_full') === ['vitrine_triumph']
+        && str_contains(store_cosmetic_preview(store_item('vitrine_triumph')), 'class="vitrine-preview vitrine-triumph"'));
     $vitrinePreview = store_cosmetic_preview(store_item('vitrine_gold'));
     st_check('Vitrinen-Stil-Vorschau zeigt drei Mini-Kacheln im Stil',
         str_contains($vitrinePreview, 'class="vitrine-preview vitrine-gold"')
@@ -452,16 +459,20 @@ try {
         !empty($r['ok']) && $vitrineOff === '' && !empty($r2['ok'])
         && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$vitrineUser['id']]) === 'vitrine_gold');
     $r = store_buy_entitlement(st_fetch($vitrineUser['id']), 'vitrine_royal');
+    $rTriumph = store_buy_entitlement(st_fetch($vitrineUser['id']), 'vitrine_triumph');
     st_check('Verdienter Vitrinen-Stil lässt sich nicht kaufen',
         empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'Erfolg')
-        && !user_owns($vitrineUser['id'], 'vitrine_royal'));
+        && empty($rTriumph['ok']) && str_contains((string)($rTriumph['error'] ?? ''), 'Erfolg')
+        && !user_owns($vitrineUser['id'], 'vitrine_royal') && !user_owns($vitrineUser['id'], 'vitrine_triumph'));
     $vitrineAchUser = st_user('vitrineach', 0, 25);
     $createdIds[] = $vitrineAchUser['id'];
     dbq('DELETE FROM user_entitlements WHERE user_id = ?', [$vitrineAchUser['id']]);
     unlock_achievement(db(), $vitrineAchUser['id'], 'level_25', 'Test');
     unlock_achievement(db(), $vitrineAchUser['id'], 'wins_100', 'Test');
-    st_check('Erfolge „Veteran“ und „Serien-Sieger“ vergeben Kristall- und Königs-Vitrine',
+    unlock_achievement(db(), $vitrineAchUser['id'], 'showcase_full', 'Test');
+    st_check('Erfolge „Veteran“, „Serien-Sieger“ und „Volle Vitrine“ vergeben Kristall-, Königs- und Triumph-Vitrine',
         user_owns($vitrineAchUser['id'], 'vitrine_crystal') && user_owns($vitrineAchUser['id'], 'vitrine_royal')
+        && user_owns($vitrineAchUser['id'], 'vitrine_triumph')
         && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$vitrineAchUser['id']]) === 0);
     $r = store_equip_cosmetic(st_fetch($vitrineAchUser['id']), 'vitrine_crystal');
     $earnedEquipped = (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$vitrineAchUser['id']]);
@@ -480,6 +491,16 @@ try {
     st_check('Migration trägt verdiente Vitrinen-Stile nach, ohne sie auszurüsten',
         user_owns($vitrineOld['id'], 'vitrine_crystal') && user_owns($vitrineOld['id'], 'vitrine_royal')
         && (int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key IN ("vitrine_crystal", "vitrine_royal")', [$vitrineOld['id']]) === 2
+        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$vitrineOld['id']]) === 0);
+    $vitrineTriumphBefore = user_owns($vitrineOld['id'], 'vitrine_triumph');
+    dbq('INSERT INTO user_achievements (user_id, achievement_id) SELECT ?, id FROM achievements WHERE ach_key = "showcase_full"', [$vitrineOld['id']]);
+    $runMigrationFile('migrate-store_106-vitrine-achievements.sql');
+    $runMigrationFile('migrate-store_106-vitrine-achievements.sql');
+    st_check('Migration 106 legt drei Vitrine-Erfolge an und trägt die Triumph-Vitrine nach, ohne sie auszurüsten',
+        !$vitrineTriumphBefore
+        && user_owns($vitrineOld['id'], 'vitrine_triumph')
+        && !user_owns($vitrineUser['id'], 'vitrine_triumph')
+        && (int)db_val('SELECT COUNT(*) FROM achievements WHERE ach_key IN ("showcase_first", "showcase_second", "showcase_full")') === 3
         && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$vitrineOld['id']]) === 0);
     st_check('Kontextlabel nutzt die Slot-Registry',
         store_cosmetic_context_label(store_static_item('decor_bonsai')) === 'Profil-Deko'

@@ -2399,7 +2399,7 @@ try {
         . '   columns: cs ? cs.gridTemplateColumns.trim().split(/\\s+/).length : 0,'
         . '   stacked: rects.length === 3 && rects[1].top >= rects[0].bottom - 0.5 && rects[2].top >= rects[1].bottom - 0.5,'
         . '   slotsInBounds: rects.length === 3 && rects.every(function (r) { return r.left >= -1 && r.right <= window.innerWidth + 1; }),'
-        . '   cardsInBounds: cards.length === 4 && cards.every(function (c) { var r = c.getBoundingClientRect(); return r.height > 0 && r.left >= -1 && r.right <= window.innerWidth + 1 && c.scrollWidth <= c.clientWidth + 1; }),'
+        . '   cardsInBounds: cards.length >= 4 && cards.every(function (c) { var r = c.getBoundingClientRect(); return r.height > 0 && r.left >= -1 && r.right <= window.innerWidth + 1 && c.scrollWidth <= c.clientWidth + 1; }),'
         . '   pickerInBounds: !!pickerRect && pickerRect.height > 0 && pickerRect.left >= -1 && pickerRect.right <= window.innerWidth + 1 && picker.scrollWidth <= picker.clientWidth + 1,'
         . '   searchFits: !!searchRect && searchRect.width > 0 && searchRect.left >= -1 && searchRect.right <= window.innerWidth + 1,'
         . '   filtersRect: (function () { var f = section.querySelector(".pe-trophy-filters"); if (!f) return null; var r = f.getBoundingClientRect(); return { width: r.width, height: r.height, left: r.left, right: r.right, scrollWidth: f.scrollWidth, clientWidth: f.clientWidth }; })(),'
@@ -3208,6 +3208,12 @@ try {
     // kaufen. Der Kauf speichert die Auswahl mit, die Meldung steht im Abschnitt
     // und der Fokus liegt danach im Dialog.
     dbq('UPDATE user_stats SET total_points = 5000, points_spent = 0, total_xp = ?, level = 12 WHERE user_id = ?', [xp_for_level(12), $oneUserId]);
+    dbq(
+        'INSERT IGNORE INTO user_achievements (user_id, achievement_id, unlocked_at)
+         SELECT ?, id, NOW() FROM achievements WHERE ach_key IN ("points_1000", "level_10")',
+        [$oneUserId]
+    );
+    $firstTrophyPoints = (int)db_val('SELECT points_reward FROM achievements WHERE ach_key = "showcase_first"');
     store_clear_cache();
     $cdp->navigate($baseUrl . '/profile.php?edit=1&tab=vitrine', '/profile.php');
     chrome_test_wait($cdp, '(function () { return document.readyState === "complete" && !!document.querySelector("#trophy-vitrine [data-trophy-slot-open]"); })()', 15, 'Editor Ein-Platz-Konto zum Kauf');
@@ -3216,9 +3222,10 @@ try {
         '(function () {'
         . ' var section = document.getElementById("trophy-vitrine");'
         . ' var link = section.querySelector("[data-trophy-slot-open=\\"1\\"]"); if (link) link.click();'
-        . ' var cards = section.querySelectorAll("[data-trophy-card]");'
-        . ' var btn = cards.length === 1 ? cards[0].querySelector("[data-trophy-card-action]") : null;'
-        . ' if (!btn || btn.disabled || btn.value !== "pick:1:' . $trophyPickIds[0] . '") return null;'
+        . ' var cards = Array.prototype.slice.call(section.querySelectorAll("[data-trophy-card]"));'
+        . ' var btn = null;'
+        . ' cards.forEach(function (c) { var b = c.querySelector("[data-trophy-card-action]"); if (b && b.value === "pick:1:' . $trophyPickIds[0] . '") btn = b; });'
+        . ' if (!btn || btn.disabled) return null;'
         . ' btn.click();'
         . ' var hidden = Array.prototype.map.call(section.querySelectorAll("[data-trophy-hidden]"), function (i) { return i.value; });'
         . ' var buy = section.querySelector(".pe-trophy-slot-buy[name=\\"trophy_buy_slot\\"][value=\\"2\\"]");'
@@ -3274,6 +3281,7 @@ try {
         $boughtReady
         && is_array($bought)
         && str_contains((string)($bought['alertText'] ?? ''), 'Vitrine: Platz 2 freigeschaltet.')
+        && str_contains((string)($bought['alertText'] ?? ''), 'Neuer Erfolg: Erste Trophäe.')
         && ($bought['hidden'] ?? []) === [(string)$trophyPickIds[0], '0', '0']
         && !empty($bought['focusInDialog'])
         && !empty($bought['alertVisible'])
@@ -3284,10 +3292,11 @@ try {
         && ($bought['lockedCount'] ?? 9) === 1
         && ($bought['buyButtons'] ?? 9) === 1,
         json_encode([$boughtReady, $bought], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-    pb_check('Nach dem Browser-Kauf sind Platz 2 frei, 600 Punkte abgebucht und die Auswahl gespeichert',
+    pb_check('Nach dem Browser-Kauf sind Platz 2 frei, 600 Punkte abgebucht, „Erste Trophäe“ gutgeschrieben und die Auswahl gespeichert',
         user_owns($oneUserId, 'trophy_slot_2')
         && !user_owns($oneUserId, 'trophy_slot_3')
-        && user_points_balance($oneUserId) === 4400
+        && $firstTrophyPoints > 0
+        && user_points_balance($oneUserId) === 4400 + $firstTrophyPoints
         && trophy_showcase_slots($oneUserId) === [1 => (int)$trophyPickIds[0], 2 => 0, 3 => 0]);
 } catch (Throwable $e) {
     pb_check('Profil-Kosmetik-Browser-Test ohne Ausnahme', false, $e->getMessage());

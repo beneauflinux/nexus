@@ -79,6 +79,7 @@ function eval_achievement_condition(PDO $pdo, int $userId, string $type, int $va
         case 'stat:total_points': return (int)$s['total_points'] >= $value;
         case 'stat:level':        return (int)$s['level'] >= $value;
         case 'stat:friends':      return $friendsCount >= $value;
+        case 'trophy_showcase':   return trophy_showcase_count($userId) >= $value;
         case 'gamecount':         // value = benötigte Siege im Spiel mit game_key wie im Wert ... hier extra Spalte nötig
             return false; // wird durch game:<key> Typen abgedeckt
     }
@@ -267,6 +268,8 @@ function achievement_progress_raw(int $userId, string $type): ?array
             elseif ($type === 'stat:total_points') $result = $count((int)$s['total_points'], 'Punkt', 'Punkten');
             else $result = ['current' => (int)$s['level'], 'format' => 'level', 'unit' => ['', '']];
         }
+    } elseif ($type === 'trophy_showcase') {
+        $result = $count(trophy_showcase_count($userId), 'Platz', 'Plätzen');
     } elseif (str_starts_with($type, 'daily:')) {
         $kind = substr($type, strlen('daily:'));
         if ($kind === 'completed') {
@@ -541,8 +544,9 @@ function achievement_reward_items(): array
         'boss_minesweeper_elite' => 'title_minesweeper_boss',
         'boss_pong_elite' => 'title_pong_boss',
         'boss_all'    => 'title_boss',
-        'level_25'    => 'vitrine_crystal',
-        'wins_100'    => 'vitrine_royal',
+        'level_25'      => 'vitrine_crystal',
+        'wins_100'      => 'vitrine_royal',
+        'showcase_full' => 'vitrine_triumph',
     ];
 }
 
@@ -588,6 +592,31 @@ function achievement_reward_catalog_items(string $achKey): array
         foreach ($map as $ach => $items) $map[$ach] = array_values($items);
     }
     return $map[$achKey] ?? [];
+}
+
+/**
+ * Hinweis auf neu freigeschaltete Erfolge für Meldungen nach einer Aktion.
+ * Nennt bei Erfolgen mit Kosmetik-Belohnung auch die freigeschalteten Artikel.
+ *
+ * @param list<array<string,mixed>> $unlocked Rückgabe von check_achievements()
+ */
+function achievement_unlocked_notice(array $unlocked): string
+{
+    $entries = [];
+    foreach ($unlocked as $item) {
+        $name = trim((string)($item['name'] ?? ''));
+        if ($name === '') continue;
+        $entry = $name;
+        $rewardNames = [];
+        foreach (achievement_reward_catalog_items((string)($item['key'] ?? '')) as $reward) {
+            $rewardName = trim((string)($reward['name'] ?? ''));
+            if ($rewardName !== '') $rewardNames[] = $rewardName;
+        }
+        if ($rewardNames) $entry .= ' (' . implode(', ', $rewardNames) . ' freigeschaltet)';
+        $entries[] = $entry;
+    }
+    if (!$entries) return '';
+    return (count($entries) === 1 ? ' Neuer Erfolg: ' : ' Neue Erfolge: ') . implode(', ', $entries) . '.';
 }
 
 /**
@@ -874,6 +903,13 @@ function trophy_showcase_ids(int $userId): array
     return array_values(array_filter(trophy_showcase_slots($userId)));
 }
 
+/** Zahl der belegten, gültigen Vitrinen-Plätze (0 bis 3). */
+function trophy_showcase_count(int $userId): int
+{
+    return count(trophy_showcase_ids($userId));
+}
+
+
 /**
  * Vereinheitlicht eine Platz-Zuordnung (Platz 1 bis 3 => Erfolgs-ID).
  * Ungültige Werte und doppelte IDs werden verworfen.
@@ -962,7 +998,7 @@ function trophy_showcase_apply_action(array $slots, string $action, int $maxSlot
  * Einen Erfolg direkt aus der Erfolgsliste in die Vitrine legen oder entfernen.
  * Hinzufügen belegt den ersten freien Platz; Entfernen lässt eine Lücke.
  *
- * @return array{ok:bool,message?:string,error?:string}
+ * @return array{ok:bool,message?:string,error?:string,unlocked?:list<array<string,mixed>>}
  */
 function trophy_showcase_pick(int $userId, int $achievementId, string $op): array
 {
@@ -1019,11 +1055,12 @@ function trophy_showcase_pick(int $userId, int $achievementId, string $op): arra
     }
     $saved = trophy_showcase_save($userId, $applied['slots']);
     if (empty($saved['ok'])) return $saved;
+    $unlocked = is_array($saved['unlocked'] ?? null) ? $saved['unlocked'] : [];
     if ($op === 'add') {
         $position = (int)array_search($achievementId, $applied['slots'], true);
-        return ['ok' => true, 'message' => 'In die Vitrine aufgenommen (Platz ' . $position . ').'];
+        return ['ok' => true, 'message' => 'In die Vitrine aufgenommen (Platz ' . $position . ').', 'unlocked' => $unlocked];
     }
-    return ['ok' => true, 'message' => 'Aus der Vitrine entfernt.'];
+    return ['ok' => true, 'message' => 'Aus der Vitrine entfernt.', 'unlocked' => $unlocked];
 }
 
 /**
@@ -1309,7 +1346,7 @@ function mini_showcase_html(array $items, string $username): string
  * Plätze behalten ihre Nummer.
  *
  * @param array<int|string,mixed> $rawSlots
- * @return array{ok:bool,message?:string,error?:string}
+ * @return array{ok:bool,message?:string,error?:string,unlocked?:list<array<string,mixed>>}
  */
 function trophy_showcase_save(int $userId, array $rawSlots): array
 {
@@ -1390,9 +1427,20 @@ function trophy_showcase_save(int $userId, array $rawSlots): array
         return ['ok' => false, 'error' => 'Die Trophäen-Vitrine konnte nicht gespeichert werden. Bitte später erneut versuchen.'];
     }
 
+    // Neue belegte Plätze können Vitrine-Erfolge freischalten. Der Check läuft
+    // nach dem Commit, damit ein Fehler im Erfolgssystem das Speichern nicht
+    // rückgängig macht.
+    $unlocked = [];
+    try {
+        $unlocked = check_achievements(db(), $userId);
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Erfolge nach Trophäen-Vitrine: ' . $e->getMessage());
+    }
+
     return [
         'ok' => true,
         'message' => $ids === [] ? 'Trophäen-Vitrine geleert.' : 'Trophäen-Vitrine gespeichert.',
+        'unlocked' => $unlocked,
     ];
 }
 

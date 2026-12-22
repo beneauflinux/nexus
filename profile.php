@@ -158,9 +158,13 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $result = $slotSave;
             } else {
                 $buyKey = TROPHY_SHOWCASE_SLOT_ITEMS[$trophyBuySlot] ?? '';
-                $result = $buyKey === ''
-                    ? ['ok' => false, 'error' => 'Diesen Vitrinen-Platz gibt es nicht.']
-                    : store_buy_entitlement($me, $buyKey);
+                if ($buyKey === '') {
+                    $result = ['ok' => false, 'error' => 'Diesen Vitrinen-Platz gibt es nicht.'];
+                } else {
+                    $result = store_buy_entitlement($me, $buyKey);
+                    // Erfolge aus der vorher gespeicherten Auswahl bleiben in der Meldung.
+                    if (!empty($slotSave['unlocked'])) $result['unlocked'] = $slotSave['unlocked'];
+                }
             }
             $redirectAfterPost = 'profile.php?edit=1&tab=vitrine#trophy-vitrine';
         } else {
@@ -203,6 +207,16 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Diese Einstellung findest du jetzt unter Einstellungen.';
     } else {
         $error = 'Unbekannte Aktion.';
+    }
+
+    // Neue Erfolge aus der Vitrine nennt die Meldung zusätzlich; schlägt ein
+    // Direktkauf danach fehl, bleiben sie in der Fehlermeldung sichtbar.
+    if (isset($result) && is_array($result['unlocked'] ?? null) && $result['unlocked'] !== []) {
+        $unlockedNotice = achievement_unlocked_notice($result['unlocked']);
+        if ($unlockedNotice !== '') {
+            if ($error === '') $notice .= $unlockedNotice;
+            else $error .= $unlockedNotice;
+        }
     }
 
     $_SESSION['profile_flash'] = [
