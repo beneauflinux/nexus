@@ -332,6 +332,13 @@
       else statusEl.classList.remove('is-error');
     }
 
+    // Die Profil-Vorschau im Editor hört auf dieses Ereignis und zeigt die
+    // aktuelle Auswahl sofort, auch vor dem Speichern.
+    function notifyTrophyChange() {
+      if (typeof CustomEvent !== 'function' || !section || typeof section.dispatchEvent !== 'function') return;
+      section.dispatchEvent(new CustomEvent('nexus:trophy-change', { bubbles: true, detail: { slots: state.slice() } }));
+    }
+
     function focusSlot(slot) {
       var slotBtn = slotButtons[slot];
       if (slotBtn && typeof slotBtn.focus === 'function') {
@@ -401,6 +408,7 @@
       renderSlots();
       renderHidden();
       renderCount();
+      notifyTrophyChange();
       if (parts[0] === 'pick') {
         setStatus('In die Vitrine aufgenommen (Platz ' + slotNum + ').', false);
         closePicker();

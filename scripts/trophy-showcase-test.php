@@ -979,6 +979,12 @@ try {
     ts_check('Konto ohne Erfolge kann sich anmelden', $clientEmpty->login($emptyUser['username'], TROPHY_TEST_PASSWORD));
     $emptyEditor = $clientEmpty->get('/profile.php?edit=1')['body'];
     $emptyEditorSection = ts_section($emptyEditor, 'id="trophy-vitrine"');
+    $emptyPreviewSection = ts_section($emptyEditor, 'id="profile-preview"');
+    ts_check('Vorschau ohne gewählte Erfolge blendet die Vitrine aus',
+        $emptyPreviewSection !== ''
+        && str_contains($emptyPreviewSection, 'data-preview-trophies hidden')
+        && substr_count($emptyPreviewSection, 'class="pe-pv-trophy"') === 0,
+        $emptyPreviewSection);
     ts_check('Editor ohne Erfolge nennt die Zahl der gekauften Plätze und zeigt gesperrte Plätze mit Kaufknopf',
         str_contains($emptyEditor, 'Danach kannst du hier einen Erfolg für deine Vitrine auswählen.')
         && !str_contains($emptyEditor, 'bis zu drei') && !str_contains($emptyEditor, 'bis zu zwei')
@@ -1029,6 +1035,32 @@ try {
         substr_count($headSection, '<span class="trophy-rare">Selten</span>') === $rareBadgeCount,
         json_encode(['a3' => $a3RarityNow, 'a1' => $a1RarityNow], JSON_UNESCAPED_UNICODE));
 
+    $ownPreviewSection = ts_section($ownProfile, 'id="profile-preview"');
+    $ownMainEnd = strpos($ownProfile, '</main>');
+    $ownPreviewPos = strpos($ownProfile, 'id="profile-preview"');
+    $previewA3Pos = strpos($ownPreviewSection, e((string)$a3['name']));
+    $previewA1Pos = strpos($ownPreviewSection, e((string)$a1['name']));
+    ts_check('Vorschau im Profil zeigt die gewählte Vitrine in Reihenfolge und ohne Links',
+        $ownPreviewSection !== ''
+        && $ownMainEnd !== false && $ownPreviewPos !== false && $ownPreviewPos > $ownMainEnd
+        && str_contains($ownPreviewSection, 'data-profile-preview')
+        && str_contains($ownPreviewSection, 'data-preview-view')
+        && str_contains($ownPreviewSection, 'So sehen andere deinen Profilkopf')
+        && str_contains($ownPreviewSection, 'data-preview-trophies')
+        && !str_contains($ownPreviewSection, 'data-preview-trophies hidden')
+        && substr_count($ownPreviewSection, 'class="pe-pv-trophy"') === 2
+        && $previewA3Pos !== false && $previewA1Pos !== false && $previewA3Pos < $previewA1Pos
+        && str_contains($ownPreviewSection, '<span class="trophy-emblem pe-pv-emblem" aria-hidden="true">' . e((string)$a3['icon']) . '</span>')
+        && str_contains($ownPreviewSection, '<span class="trophy-emblem pe-pv-emblem" aria-hidden="true">' . e((string)$a1['icon']) . '</span>')
+        && substr_count($ownPreviewSection, 'class="trophy-rare pe-pv-rare">Selten</span>') === $rareBadgeCount
+        && substr_count($ownPreviewSection, 'pe-pv-trophy-game') === 2
+        && !str_contains($ownPreviewSection, e((string)$a2['name']))
+        && !str_contains($ownPreviewSection, '<a ')
+        && !str_contains($ownPreviewSection, '<button')
+        && str_contains($ownProfile, 'assets/js/profile-preview.js')
+        && strpos($ownProfile, 'assets/js/profile-preview.js') < strpos($ownProfile, 'assets/js/trophy-picker.js'),
+        $ownPreviewSection);
+
     $ownAchStart = strpos($ownProfile, 'id="achievements"');
     $ownAchBlock = $ownAchStart !== false ? substr($ownProfile, $ownAchStart) : '';
     ts_check('Eigene Erfolgsliste bietet Kartenanker und direkte Vitrinen-Knöpfe',
@@ -1065,6 +1097,10 @@ try {
         && str_contains($foreignSection, e((string)$a1['name']))
         && !str_contains($foreignProfile, 'id="trophy-vitrine"')
         && !str_contains($foreignProfile, 'value="trophy_showcase"'));
+    ts_check('Fremde Profile und Gäste sehen keine Profil-Vorschau',
+        !str_contains($foreignProfile, 'data-profile-preview')
+        && !str_contains($foreignProfile, 'id="profile-preview"')
+        && !str_contains($foreignProfile, 'assets/js/profile-preview.js'));
 
     $foreignErfolgLink = 'profile.php?u=' . rawurlencode($userA['username']) . '&amp;erfolg=' . (int)$a3['id'] . '#erfolg-' . (int)$a3['id'];
     ts_check('Fremde Vitrine verlinkt mit Profilname und Erfolgs-Sprungziel',
@@ -1077,7 +1113,10 @@ try {
         str_contains($friendView, 'class="profile-trophies"')
         && str_contains($friendView, e((string)$a3['name']))
         && !str_contains($friendView, 'id="trophy-vitrine"')
-        && !str_contains($friendView, 'value="trophy_pick"'));
+        && !str_contains($friendView, 'value="trophy_pick"')
+        && !str_contains($friendView, 'data-profile-preview')
+        && !str_contains($friendView, 'id="profile-preview"')
+        && !str_contains($friendView, 'assets/js/profile-preview.js'));
 
     $editor = $clientA->get('/profile.php?edit=1')['body'];
     $editorSection = ts_section($editor, 'id="trophy-vitrine"');

@@ -259,15 +259,23 @@ function avatar_presets(): array
     return ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10', 'c11', 'c12', 'c13', 'c14'];
 }
 
+/** Aufgelöste Avatar-Vorlage: gespeicherter Wert oder Standard aus dem Namen. */
+function avatar_resolved_preset(?array $user): string
+{
+    $name   = $user['username'] ?? '?';
+    $preset = $user['avatar'] ?? null;
+    if (!in_array($preset, avatar_presets(), true)) {
+        $preset = 'a' . ((crc32($name) % 6) + 1);
+    }
+    return $preset;
+}
+
 /** Avatar-HTML: Farbverlauf-Kreis mit Initiale */
 function avatar_html(?array $user, int $size = 40, string $extraClass = ''): string
 {
     $name    = $user['username'] ?? '?';
     $initial = mb_strtoupper(mb_substr($name, 0, 1, 'UTF-8'), 'UTF-8');
-    $preset  = $user['avatar'] ?? null;
-    if (!in_array($preset, avatar_presets(), true)) {
-        $preset = 'a' . ((crc32($name) % 6) + 1);
-    }
+    $preset  = avatar_resolved_preset($user);
     $frame = $user['cosmetics']['avatar_frame'] ?? null;
     $frameClass = (is_string($frame) && function_exists('store_cosmetic_class'))
         ? store_cosmetic_class($frame)

@@ -533,6 +533,27 @@ try {
         && ($oldTheme['hitDecor'] ?? true) === false,
         $oldThemeDetail);
 
+    // Für die Vorschau: Titel, zweite Deko und Lieblingsspiel-Pin zusätzlich ausrüsten.
+    dbq('INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "title_tinkerer", "cosmetic", 0, NOW())', [$userId]);
+    dbq('INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "decor_bonsai", "cosmetic", 0, NOW())', [$userId]);
+    dbq('INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "showcase_pin", "cosmetic", 0, NOW())', [$userId]);
+    store_clear_cache();
+    $pvTitleEquip = store_equip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$userId]), 'title_tinkerer');
+    $pvPinEquip = store_equip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$userId]), 'showcase_pin');
+    $pvGameRow = db_row('SELECT id, name FROM games WHERE is_active = 1 ORDER BY id LIMIT 1');
+    $pvPinGameId = (int)($pvGameRow['id'] ?? 0);
+    $pvPinGameName = (string)($pvGameRow['name'] ?? '');
+    $pvPinGameSet = $pvPinGameId > 0 ? store_set_showcase_game($userId, $pvPinGameId) : ['ok' => false];
+    $pvSecondGame = db_row('SELECT id, name FROM games WHERE is_active = 1 AND id <> ? ORDER BY id LIMIT 1', [$pvPinGameId]);
+    $pvSecondGameId = (int)($pvSecondGame['id'] ?? 0);
+    $pvSecondGameName = (string)($pvSecondGame['name'] ?? '');
+    store_clear_cache();
+    pb_check('Vorschau-Test: Titel, zweite Deko und Lieblingsspiel-Pin sind vorbereitet',
+        !empty($pvTitleEquip['ok']) && !empty($pvPinEquip['ok']) && !empty($pvPinGameSet['ok'])
+        && $pvPinGameId > 0 && $pvSecondGameId > 0
+        && user_owns($userId, 'title_tinkerer') && user_owns($userId, 'decor_bonsai') && user_owns($userId, 'showcase_pin'),
+        json_encode([$pvTitleEquip, $pvPinEquip, $pvPinGameSet, $pvPinGameName, $pvSecondGameName], JSON_UNESCAPED_UNICODE));
+
     echo "Profil-Editor und Shop\n";
     $cdp->navigate($baseUrl . '/profile.php?edit=1', '/profile.php');
     $editor = $cdp->evaluate(
@@ -560,6 +581,376 @@ try {
         && str_contains((string)($editor['themePreviewBg'] ?? ''), 'rgba(')
         && !empty($editor['themePreviewLabel']),
         json_encode($editor, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $pvInitial = $cdp->evaluate(
+        '(function () {'
+        . ' var root = document.getElementById("profile-preview");'
+        . ' if (!root) return null;'
+        . ' var overlay = document.getElementById("profile-edit");'
+        . ' var box = overlay ? overlay.querySelector(".profile-edit-box") : null;'
+        . ' var view = root.querySelector("[data-preview-view]");'
+        . ' var card = root.querySelector(".pe-preview-card");'
+        . ' var decor = root.querySelector("[data-preview-decor]");'
+        . ' var avatar = root.querySelector("[data-preview-avatar-el]");'
+        . ' var name = root.querySelector("[data-preview-name]");'
+        . ' var title = root.querySelector("[data-preview-title]");'
+        . ' var pinRow = root.querySelector("[data-preview-pin-row]");'
+        . ' var pinText = root.querySelector("[data-preview-pin-text]");'
+        . ' var trophies = root.querySelector("[data-preview-trophies]");'
+        . ' var tiles = Array.prototype.slice.call(root.querySelectorAll(".pe-pv-trophy"));'
+        . ' var mainHead = document.querySelector("main.profile-view .profile-head");'
+        . ' var firstCard = document.querySelector(".profile-card");'
+        . ' var mainView = document.querySelector("main.profile-view");'
+        . ' var cs = function (el, pseudo) { return el ? getComputedStyle(el, pseudo || null) : null; };'
+        . ' var meta = root.querySelector(".pe-pv-meta");'
+        . ' var xp = root.querySelector(".pe-pv-xp");'
+        . ' var bar = root.querySelector(".pe-pv-progress .bar");'
+        . ' var caption = root.querySelector(".pe-preview-caption");'
+        . ' return {'
+        . '   inOverlay: !!(overlay && overlay.contains(root)), inBox: !!(box && box.contains(root)),'
+        . '   outsideMain: !root.closest("main"),'
+        . '   mainFirst: !!(firstCard && !firstCard.classList.contains("pe-preview-card")),'
+        . '   mainHasPreviewClass: !!(mainHead && mainHead.closest(".pe-preview-view")),'
+        . '   caption: caption ? caption.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '   position: cs(root).position,'
+        . '   viewClass: view ? view.className : "",'
+        . '   cardBg: card ? cs(card).backgroundImage : "", cardOverflow: card ? cs(card).overflow : "",'
+        . '   decorClass: decor ? decor.className : "", decorHidden: decor ? decor.hidden : null,'
+        . '   decorFrontBg: decor ? cs(decor.querySelector(".pd-front")).backgroundImage : "",'
+        . '   decorZ: decor ? cs(decor).zIndex : "", headZ: cs(root.querySelector(".pe-pv-head")).zIndex,'
+        . '   headPos: cs(root.querySelector(".pe-pv-head")).position,'
+        . '   trophiesZ: cs(root.querySelector(".pe-pv-trophies")).zIndex,'
+        . '   avatarClass: avatar ? avatar.className : "", avatarText: avatar ? avatar.textContent.trim() : "",'
+        . '   avatarSize: avatar ? Math.round(avatar.getBoundingClientRect().width) : 0,'
+        . '   nameClass: name ? name.className : "", nameText: name ? name.textContent.trim() : "",'
+        . '   titleHidden: title ? title.hidden : null, titleText: title ? title.textContent.trim() : "",'
+        . '   pinHidden: pinRow ? pinRow.hidden : null, pinText: pinText ? pinText.textContent.trim() : "",'
+        . '   rootLinks: root.querySelectorAll("a").length,'
+        . '   metaText: meta ? meta.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '   xpText: xp ? xp.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '   barWidth: bar ? bar.style.width : "",'
+        . '   trophiesHidden: trophies ? trophies.hidden : null, trophyCount: tiles.length,'
+        . '   trophyNames: tiles.map(function (li) { var n = li.querySelector(".pe-pv-trophy-name"); return n ? n.textContent.trim() : ""; }),'
+        . '   trophyIcons: tiles.map(function (li) { var n = li.querySelector(".pe-pv-emblem"); return n ? n.textContent.trim() : ""; }),'
+        . '   trophyGames: tiles.map(function (li) { var n = li.querySelector(".pe-pv-trophy-game"); return n ? n.textContent.trim() : ""; }),'
+        . '   rareBadges: root.querySelectorAll(".pe-pv-rare").length,'
+        . '   focusable: root.querySelectorAll("a, button, input, select, textarea, [tabindex]").length,'
+        . '   mainNames: Array.prototype.map.call(document.querySelectorAll(".profile-head .profile-trophies .trophy-tile .trophy-name"), function (n) { return n.textContent.trim(); }),'
+        . '   mainAvatarClass: mainHead && mainHead.querySelector(".avatar") ? mainHead.querySelector(".avatar").className : "",'
+        . '   mainHasTheme: !!(mainView && mainView.classList.contains("theme-roses") && mainView.classList.contains("has-decor")),'
+        . '   mainTitle: mainHead && mainHead.querySelector(".profile-title") ? mainHead.querySelector(".profile-title").textContent.trim() : ""'
+        . ' };'
+        . '})()'
+    );
+    pb_check('Vorschau im Editor zeigt den Profilkopf wie für andere: Rahmen, Theme, Deko, Titel, Namenseffekt, Pin und Vitrine',
+        is_array($pvInitial)
+        && !empty($pvInitial['inOverlay']) && !empty($pvInitial['inBox']) && !empty($pvInitial['outsideMain'])
+        && !empty($pvInitial['mainFirst']) && empty($pvInitial['mainHasPreviewClass'])
+        && str_contains((string)($pvInitial['caption'] ?? ''), 'Vorschau')
+        && str_contains((string)($pvInitial['caption'] ?? ''), 'So sehen andere deinen Profilkopf')
+        && ($pvInitial['position'] ?? '') === 'sticky'
+        && ($pvInitial['viewClass'] ?? '') === 'profile-view pe-preview-view has-theme theme-roses has-decor'
+        && str_contains((string)($pvInitial['cardBg'] ?? ''), 'radial-gradient')
+        && ($pvInitial['cardOverflow'] ?? '') === 'hidden'
+        && str_contains((string)($pvInitial['decorClass'] ?? ''), 'decor-fable')
+        && ($pvInitial['decorHidden'] ?? true) === false
+        && str_contains((string)($pvInitial['decorFrontBg'] ?? ''), 'decor-front-640.webp')
+        && ($pvInitial['decorZ'] ?? '') === '2' && ($pvInitial['headZ'] ?? '') === '3'
+        && ($pvInitial['headPos'] ?? '') === 'relative' && ($pvInitial['trophiesZ'] ?? '') === '3'
+        && ($pvInitial['avatarClass'] ?? '') === 'avatar c14 pe-pv-avatar'
+        && ($pvInitial['avatarText'] ?? '') === strtoupper(substr($username, 0, 1))
+        && (int)($pvInitial['avatarSize'] ?? 0) >= 40
+        && ($pvInitial['nameClass'] ?? '') === 'pe-pv-name'
+        && ($pvInitial['nameText'] ?? '') === $username
+        && ($pvInitial['titleHidden'] ?? true) === false && ($pvInitial['titleText'] ?? '') === 'Tüftler'
+        && ($pvInitial['pinHidden'] ?? true) === false
+        && ($pvInitial['pinText'] ?? '') === $pvPinGameName
+        && (int)($pvInitial['rootLinks'] ?? -1) === 0
+        && str_contains((string)($pvInitial['metaText'] ?? ''), 'Level 50')
+        && str_contains((string)($pvInitial['metaText'] ?? ''), 'Rang')
+        && str_contains((string)($pvInitial['metaText'] ?? ''), 'Mitglied seit')
+        && str_contains((string)($pvInitial['metaText'] ?? ''), '0 S / 0 N / 0 U')
+        && str_contains((string)($pvInitial['xpText'] ?? ''), 'XP bis Level 51')
+        && ($pvInitial['barWidth'] ?? '') !== ''
+        && ($pvInitial['trophiesHidden'] ?? true) === false
+        && (int)($pvInitial['trophyCount'] ?? 0) === 3
+        && ($pvInitial['trophyNames'] ?? []) === $trophyExpectedNames
+        && ($pvInitial['trophyIcons'] ?? []) === $trophyPickIcons
+        && count(array_filter((array)($pvInitial['trophyGames'] ?? []), static fn($g) => str_contains((string)$g, '·'))) === 3
+        && (int)($pvInitial['rareBadges'] ?? -1) === $trophyRareCount
+        && (int)($pvInitial['focusable'] ?? -1) === 0
+        && ($pvInitial['mainNames'] ?? []) === $trophyExpectedNames
+        && str_contains((string)($pvInitial['mainAvatarClass'] ?? ''), 'c14')
+        && !str_contains((string)($pvInitial['mainAvatarClass'] ?? ''), 'pe-pv-avatar')
+        && !empty($pvInitial['mainHasTheme'])
+        && ($pvInitial['mainTitle'] ?? '') === 'Tüftler',
+        json_encode($pvInitial, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $pvSticky = $cdp->evaluate(
+        '(function () {'
+        . ' var box = document.querySelector("#profile-edit.open .profile-edit-box");'
+        . ' var root = document.getElementById("profile-preview");'
+        . ' if (!box || !root) return null;'
+        . ' var top = function () { return root.getBoundingClientRect().top - box.getBoundingClientRect().top; };'
+        . ' box.scrollTop = 0; var before = top();'
+        . ' box.scrollTop = 520; var after = top(); var scrollTop = box.scrollTop;'
+        . ' var r = root.getBoundingClientRect(); var br = box.getBoundingClientRect();'
+        . ' var visible = r.top >= br.top - 1 && r.bottom <= br.bottom + 1;'
+        . ' var fits = box.scrollWidth <= box.clientWidth + 1;'
+        . ' box.scrollTop = 0;'
+        . ' return { sticky: getComputedStyle(root).position, before: before, after: after, scrollTop: scrollTop, visible: visible, fits: fits };'
+        . '})()'
+    );
+    pb_check('Vorschau bleibt beim Scrollen im Editor oben stehen',
+        is_array($pvSticky)
+        && ($pvSticky['sticky'] ?? '') === 'sticky'
+        && (int)($pvSticky['scrollTop'] ?? 0) >= 500
+        && (float)($pvSticky['before'] ?? -999) > (float)($pvSticky['after'] ?? 999)
+        && (float)($pvSticky['after'] ?? 999) >= -1 && (float)($pvSticky['after'] ?? 999) <= 40
+        && !empty($pvSticky['visible']) && !empty($pvSticky['fits']),
+        json_encode($pvSticky));
+
+    $pvLive = $cdp->evaluate(
+        '(function () {'
+        . ' var root = document.getElementById("profile-preview");'
+        . ' var overlay = document.getElementById("profile-edit");'
+        . ' if (!root || !overlay) return null;'
+        . ' var view = root.querySelector("[data-preview-view]");'
+        . ' var card = root.querySelector(".pe-preview-card");'
+        . ' var decor = root.querySelector("[data-preview-decor]");'
+        . ' var avatar = root.querySelector("[data-preview-avatar-el]");'
+        . ' var name = root.querySelector("[data-preview-name]");'
+        . ' var title = root.querySelector("[data-preview-title]");'
+        . ' var pinRow = root.querySelector("[data-preview-pin-row]");'
+        . ' var pinText = root.querySelector("[data-preview-pin-text]");'
+        . ' var mainAvatar = document.querySelector("main.profile-view .profile-head .avatar");'
+        . ' window.__pvBlock = function (e) { e.preventDefault(); };'
+        . ' document.addEventListener("submit", window.__pvBlock, true);'
+        . ' var cs = function (el, pseudo) { return el ? getComputedStyle(el, pseudo || null) : null; };'
+        . ' var snap = function () {'
+        . '   return { viewClass: view.className, decorClass: decor.className, decorHidden: decor.hidden,'
+        . '     avatarClass: avatar.className, nameClass: name.className, nameBg: cs(name).backgroundImage,'
+        . '     titleHidden: title.hidden, titleText: title.textContent.trim(),'
+        . '     pinHidden: pinRow.hidden, pinText: pinText.textContent.trim(), cardBg: cs(card).backgroundImage,'
+        . '     decorFrontBg: cs(decor.querySelector(".pd-front")).backgroundImage,'
+        . '     mainAvatarClass: mainAvatar ? mainAvatar.className : "", url: location.href };'
+        . ' };'
+        . ' var out = { start: snap() };'
+        . ' var click = function (sel) { var el = overlay.querySelector(sel); if (el) { el.click(); return true; } return false; };'
+        . ' var avatarBtn = overlay.querySelector("button[data-preview-avatar][value=\\"a3\\"]");'
+        . ' out.avatarBtn = avatarBtn ? avatarBtn.getAttribute("data-preview-avatar") : "";'
+        . ' if (avatarBtn) avatarBtn.click();'
+        . ' out.avatar = snap();'
+        . ' out.frameClicked = click("[data-preview-equip=\\"avatar_frame\\"]"); out.frame = snap();'
+        . ' out.effectClicked = click("[data-preview-equip=\\"name_effect\\"]"); out.effect = snap();'
+        . ' out.themeClicked = click("[data-preview-equip=\\"profile_theme\\"]"); out.theme = snap();'
+        . ' out.decorClicked = click("[data-preview-equip=\\"profile_decor\\"]"); out.decor = snap();'
+        . ' out.titleClearClicked = click("[data-preview-clear=\\"title\\"]"); out.titleOff = snap();'
+        . ' var select = overlay.querySelector("[data-preview-pin-select]");'
+        . ' out.pinOptions = select ? Array.prototype.map.call(select.options, function (o) { return { value: o.value, text: o.textContent.trim() }; }) : [];'
+        . ' if (select) {'
+        . '   select.value = "0"; select.dispatchEvent(new Event("change", { bubbles: true })); out.pinAuto = snap();'
+        . '   var other = Array.prototype.filter.call(select.options, function (o) { return o.value !== "0" && o.textContent.trim() !== out.start.pinText; })[0];'
+        . '   out.otherPinName = other ? other.textContent.trim() : "";'
+        . '   if (other) { select.value = other.value; select.dispatchEvent(new Event("change", { bubbles: true })); }'
+        . '   out.pinOther = snap();'
+        . ' }'
+        . ' out.pinOffClicked = click("[data-preview-pin=\\"off\\"]"); out.pinOff = snap();'
+        . ' return out;'
+        . '})()'
+    );
+    pb_check('Auswahl im Editor aktualisiert die Vorschau sofort, ohne die Seite zu verlassen',
+        is_array($pvLive)
+        && str_contains((string)($pvLive['start']['url'] ?? ''), 'profile.php?edit=1')
+        && ($pvLive['avatarBtn'] ?? '') === 'a3'
+        && ($pvLive['avatar']['avatarClass'] ?? '') === 'avatar a3 pe-pv-avatar'
+        && str_contains((string)($pvLive['avatar']['mainAvatarClass'] ?? ''), 'c14')
+        && !str_contains((string)($pvLive['avatar']['mainAvatarClass'] ?? ''), 'pe-pv-avatar')
+        && !empty($pvLive['frameClicked'])
+        && ($pvLive['frame']['avatarClass'] ?? '') === 'avatar a3 frame-fable pe-pv-avatar'
+        && !empty($pvLive['effectClicked'])
+        && ($pvLive['effect']['nameClass'] ?? '') === 'name-effect-fable pe-pv-name'
+        && str_contains((string)($pvLive['effect']['nameBg'] ?? ''), 'linear-gradient')
+        && !empty($pvLive['themeClicked'])
+        && ($pvLive['theme']['viewClass'] ?? '') === 'profile-view pe-preview-view has-theme theme-fable has-decor'
+        && str_contains((string)($pvLive['theme']['cardBg'] ?? ''), 'fable/bg-1280.webp')
+        && !empty($pvLive['decorClicked'])
+        && ($pvLive['decor']['decorClass'] ?? '') === 'profile-decor decor-bonsai'
+        && ($pvLive['decor']['decorHidden'] ?? true) === false
+        && str_contains((string)($pvLive['decor']['decorFrontBg'] ?? ''), 'bonsai/decor-front-640.webp')
+        && !empty($pvLive['titleClearClicked'])
+        && ($pvLive['titleOff']['titleHidden'] ?? false) === true
+        && ($pvLive['titleOff']['titleText'] ?? 'x') === ''
+        && ($pvLive['pinOptions'][0]['value'] ?? '') === '0'
+        && ($pvLive['pinOptions'][0]['text'] ?? '') === 'Automatisch: meistgespielt'
+        && count($pvLive['pinOptions'] ?? []) >= 3
+        && ($pvLive['pinAuto']['pinHidden'] ?? true) === false
+        && ($pvLive['pinAuto']['pinText'] ?? '') === 'Lieblingsspiel'
+        && ($pvLive['otherPinName'] ?? '') !== '' && ($pvLive['otherPinName'] ?? '') !== $pvPinGameName
+        && in_array($pvLive['otherPinName'] ?? '', array_column((array)($pvLive['pinOptions'] ?? []), 'text'), true)
+        && ($pvLive['pinOther']['pinHidden'] ?? true) === false
+        && ($pvLive['pinOther']['pinText'] ?? '') === $pvSecondGameName
+        && !empty($pvLive['pinOffClicked'])
+        && ($pvLive['pinOff']['pinHidden'] ?? false) === true
+        && ($pvLive['pinOff']['pinText'] ?? '') === $pvSecondGameName
+        && ($pvLive['pinOff']['url'] ?? '') === ($pvLive['start']['url'] ?? 'x'),
+        json_encode($pvLive, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $pvUnblock = $cdp->evaluate('(function () { document.removeEventListener("submit", window.__pvBlock, true); delete window.__pvBlock; return "ok"; })()');
+    pb_check('Vorschau-Test hebt die Submit-Sperre wieder auf', $pvUnblock === 'ok');
+    try {
+        $cdp->evaluate(
+            '(function () {'
+            . ' var btn = document.querySelector("#profile-edit button[data-preview-avatar][value=\\"a3\\"]");'
+            . ' if (!btn) return "fehlt"; window.__pvSaveMarker = "1"; btn.click(); return "ok";'
+            . '})()'
+        );
+    } catch (Throwable $e) {
+        // Die Navigation kann den Ausführungskontext schon geschlossen haben.
+    }
+    pb_check('Avatarfarbe speichern lädt den Editor mit gespeicherter Vorschau neu', chrome_test_wait(
+        $cdp,
+        '(function () { var root = document.getElementById("profile-preview"); var avatar = root ? root.querySelector("[data-preview-avatar-el]") : null;'
+        . ' var box = document.querySelector("#profile-edit.open .profile-edit-box");'
+        . ' var markerGone = !window.__pvSaveMarker;'
+        . ' return markerGone && document.readyState === "complete" && !!avatar && avatar.classList.contains("a3")'
+        . ' && !!box && box.scrollTop === 0 && location.search.indexOf("edit=1") !== -1; })()',
+        15,
+        'Avatar gespeichert'
+    ));
+    $pvSaved = $cdp->evaluate(
+        '(function () {'
+        . ' var root = document.getElementById("profile-preview");'
+        . ' if (!root) return null;'
+        . ' var view = root.querySelector("[data-preview-view]");'
+        . ' var decor = root.querySelector("[data-preview-decor]");'
+        . ' var avatar = root.querySelector("[data-preview-avatar-el]");'
+        . ' var name = root.querySelector("[data-preview-name]");'
+        . ' var title = root.querySelector("[data-preview-title]");'
+        . ' var pinRow = root.querySelector("[data-preview-pin-row]");'
+        . ' var pinText = root.querySelector("[data-preview-pin-text]");'
+        . ' var tiles = Array.prototype.slice.call(root.querySelectorAll(".pe-pv-trophy"));'
+        . ' return { avatarClass: avatar.className, viewClass: view.className, decorClass: decor.className, decorHidden: decor.hidden,'
+        . '   nameClass: name.className, titleHidden: title.hidden, titleText: title.textContent.trim(), pinHidden: pinRow.hidden, pinText: pinText.textContent.trim(),'
+        . '   names: tiles.map(function (li) { var n = li.querySelector(".pe-pv-trophy-name"); return n ? n.textContent.trim() : ""; }),'
+        . '   mainAvatarClass: (document.querySelector("main.profile-view .profile-head .avatar") || { className: "" }).className };'
+        . '})()'
+    );
+    pb_check('Nach dem Speichern zeigt die Vorschau den gespeicherten Stand statt der verworfenen Klicks',
+        is_array($pvSaved)
+        && ($pvSaved['avatarClass'] ?? '') === 'avatar a3 pe-pv-avatar'
+        && ($pvSaved['viewClass'] ?? '') === 'profile-view pe-preview-view has-theme theme-roses has-decor'
+        && ($pvSaved['decorClass'] ?? '') === 'profile-decor decor-fable' && ($pvSaved['decorHidden'] ?? true) === false
+        && ($pvSaved['nameClass'] ?? '') === 'pe-pv-name'
+        && ($pvSaved['titleHidden'] ?? true) === false && ($pvSaved['titleText'] ?? '') === 'Tüftler'
+        && ($pvSaved['pinHidden'] ?? true) === false && ($pvSaved['pinText'] ?? '') === $pvPinGameName
+        && ($pvSaved['names'] ?? []) === $trophyExpectedNames
+        && str_contains((string)($pvSaved['mainAvatarClass'] ?? ''), 'a3')
+        && (string)db_val('SELECT avatar FROM users WHERE id = ?', [$userId]) === 'a3',
+        json_encode([$pvSaved, (string)db_val('SELECT avatar FROM users WHERE id = ?', [$userId])], JSON_UNESCAPED_UNICODE));
+
+    $pvExtraRare = achievement_rarity($trophyExtraId, $rarityStatsNow);
+    $pvExpectedRare = (int)$pvExtraRare['rare']
+        + (int)achievement_rarity((int)$trophyPickIds[1], $rarityStatsNow)['rare']
+        + (int)achievement_rarity((int)$trophyPickIds[2], $rarityStatsNow)['rare'];
+    $pvPickerOpen = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.getElementById("trophy-vitrine");'
+        . ' var tile = section ? section.querySelector("[data-trophy-slot-open=\\"1\\"]") : null;'
+        . ' if (!tile) return "fehlt"; tile.click(); return "ok";'
+        . '})()'
+    );
+    usleep(150000);
+    $pvPickerLive = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.getElementById("trophy-vitrine");'
+        . ' var root = document.getElementById("profile-preview");'
+        . ' if (!section || !root) return null;'
+        . ' var read = function () { var tiles = Array.prototype.slice.call(root.querySelectorAll(".pe-pv-trophy")); return {'
+        . '   names: tiles.map(function (li) { var n = li.querySelector(".pe-pv-trophy-name"); return n ? n.textContent.trim() : ""; }),'
+        . '   icons: tiles.map(function (li) { var n = li.querySelector(".pe-pv-emblem"); return n ? n.textContent.trim() : ""; }),'
+        . '   rare: root.querySelectorAll(".pe-pv-rare").length, hidden: root.querySelector("[data-preview-trophies]").hidden,'
+        . '   hiddenInputs: Array.prototype.map.call(section.querySelectorAll("[data-trophy-hidden]"), function (i) { return i.value; }) }; };'
+        . ' var extraBtn = section.querySelector("[data-trophy-card][data-id=\\"' . $trophyExtraId . '\\"] [data-trophy-card-action]");'
+        . ' var before = read();'
+        . ' if (!extraBtn || extraBtn.disabled || extraBtn.hidden) return { before: before, extraValue: extraBtn ? extraBtn.value : "" };'
+        . ' var extraValue = extraBtn.value;'
+        . ' extraBtn.click(); var afterPick = read();'
+        . ' var tileAgain = section.querySelector("[data-trophy-slot-open=\\"1\\"]");'
+        . ' if (tileAgain) tileAgain.click();'
+        . ' var backBtn = section.querySelector("[data-trophy-card][data-id=\\"' . $trophyPickIds[0] . '\\"] [data-trophy-card-action]");'
+        . ' var backValue = backBtn ? backBtn.value : "";'
+        . ' if (backBtn && !backBtn.disabled && !backBtn.hidden) backBtn.click();'
+        . ' var afterBack = read();'
+        . ' return { before: before, extraValue: extraValue, afterPick: afterPick, backValue: backValue, afterBack: afterBack };'
+        . '})()'
+    );
+    pb_check('Erfolg aus der Liste aktualisiert die Vitrine in der Vorschau sofort',
+        $pvPickerOpen === 'ok' && is_array($pvPickerLive)
+        && ($pvPickerLive['extraValue'] ?? '') === 'pick:1:' . $trophyExtraId
+        && ($pvPickerLive['afterPick']['names'] ?? []) === [$trophyExtraName, $trophyPickNames[1], $trophyPickNames[2]]
+        && ($pvPickerLive['afterPick']['icons'] ?? []) === [$trophyExtraIcon, $trophyPickIcons[1], $trophyPickIcons[2]]
+        && (int)($pvPickerLive['afterPick']['rare'] ?? -1) === $pvExpectedRare
+        && ($pvPickerLive['afterPick']['hidden'] ?? true) === false
+        && ($pvPickerLive['afterPick']['hiddenInputs'] ?? []) === [(string)$trophyExtraId, (string)$trophyPickIds[1], (string)$trophyPickIds[2]]
+        && ($pvPickerLive['backValue'] ?? '') === 'pick:1:' . $trophyPickIds[0]
+        && ($pvPickerLive['afterBack']['names'] ?? []) === $trophyPickNames
+        && ($pvPickerLive['afterBack']['icons'] ?? []) === $trophyPickIcons
+        && (int)($pvPickerLive['afterBack']['rare'] ?? -1) === $trophyRareCount
+        && ($pvPickerLive['afterBack']['hiddenInputs'] ?? []) === array_map('strval', $trophyPickIds),
+        json_encode($pvPickerLive, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $pvUnequip = store_unequip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$userId]), 'showcase');
+    $pvTitleUnequip = store_unequip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$userId]), 'title');
+    store_clear_cache();
+    $cdp->navigate($baseUrl . '/profile.php?edit=1', '/profile.php');
+    chrome_test_wait(
+        $cdp,
+        '(function () { return document.readyState === "complete" && !!document.getElementById("profile-preview") && !!document.querySelector("#profile-edit [data-preview-pin=\\"on\\"]"); })()',
+        15,
+        'Editor mit Pin-Knopf'
+    );
+    usleep(250000);
+    $pvPinToggle = $cdp->evaluate(
+        '(function () {'
+        . ' var root = document.getElementById("profile-preview");'
+        . ' var overlay = document.getElementById("profile-edit");'
+        . ' if (!root || !overlay) return null;'
+        . ' var pinRow = root.querySelector("[data-preview-pin-row]");'
+        . ' var pinText = root.querySelector("[data-preview-pin-text]");'
+        . ' window.__pvBlock = function (e) { e.preventDefault(); };'
+        . ' document.addEventListener("submit", window.__pvBlock, true);'
+        . ' var titleEl = root.querySelector("[data-preview-title]");'
+        . ' var titleBtn = overlay.querySelector("[data-preview-equip=\\"title\\"]");'
+        . ' var btn = overlay.querySelector("[data-preview-pin=\\"on\\"]");'
+        . ' var out = { hasSelect: !!overlay.querySelector("[data-preview-pin-select]"),'
+        . '   btnText: btn ? btn.textContent.replace(/\\s+/g, " ").trim() : "", hiddenBefore: pinRow.hidden, textBefore: pinText.textContent.trim(),'
+        . '   titleLabel: titleBtn ? titleBtn.getAttribute("data-preview-title") : "",'
+        . '   titleHiddenBefore: titleEl.hidden, titleTextBefore: titleEl.textContent.trim() };'
+        . ' if (btn) btn.click();'
+        . ' out.hiddenAfter = pinRow.hidden; out.textAfter = pinText.textContent.trim();'
+        . ' if (titleBtn) titleBtn.click();'
+        . ' out.titleHiddenAfter = titleEl.hidden; out.titleTextAfter = titleEl.textContent.trim();'
+        . ' document.removeEventListener("submit", window.__pvBlock, true); delete window.__pvBlock;'
+        . ' return out;'
+        . '})()'
+    );
+    pb_check('Pin anzeigen holt den Pin mit gespeichertem Lieblingsspiel in die Vorschau',
+        !empty($pvUnequip['ok']) && is_array($pvPinToggle)
+        && ($pvPinToggle['hiddenBefore'] ?? false) === true
+        && ($pvPinToggle['hasSelect'] ?? true) === false
+        && str_contains((string)($pvPinToggle['btnText'] ?? ''), 'Pin anzeigen')
+        && ($pvPinToggle['hiddenAfter'] ?? true) === false
+        && ($pvPinToggle['textAfter'] ?? '') === $pvPinGameName,
+        json_encode([$pvPinToggle, $pvUnequip], JSON_UNESCAPED_UNICODE));
+    pb_check('Titel auswählen blendet den Titel sofort in die Vorschau ein',
+        !empty($pvTitleUnequip['ok']) && is_array($pvPinToggle)
+        && ($pvPinToggle['titleHiddenBefore'] ?? false) === true
+        && ($pvPinToggle['titleTextBefore'] ?? 'x') === ''
+        && ($pvPinToggle['titleLabel'] ?? '') === 'Tüftler'
+        && ($pvPinToggle['titleHiddenAfter'] ?? true) === false
+        && ($pvPinToggle['titleTextAfter'] ?? '') === 'Tüftler',
+        json_encode([$pvPinToggle, $pvTitleUnequip], JSON_UNESCAPED_UNICODE));
 
     $editorTrophies = $cdp->evaluate(
         '(function () {'
@@ -1418,6 +1809,42 @@ try {
     pb_check('Abgelehnte Vitrine lässt die gespeicherte Auswahl unverändert',
         trophy_showcase_ids($userId) === $expectedTrophyOrder);
 
+    // Editor bei 700 px: Der Dialog hat 18 px Innenabstand, die Vorschau läuft
+    // trotzdem bündig und ohne waagerechten Überlauf (Bereich 641–760 px).
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 700, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    pb_check('Profil-Editor lädt bei 700 px neu', pb_reload($cdp));
+    usleep(300000);
+    $tabletPreview = $cdp->evaluate(
+        '(function () {'
+        . ' var root = document.getElementById("profile-preview");'
+        . ' var box = document.querySelector("#profile-edit.open .profile-edit-box");'
+        . ' if (!root || !box) return null;'
+        . ' var r = root.getBoundingClientRect(); var br = box.getBoundingClientRect();'
+        . ' return {'
+        . '   fits: box.scrollWidth <= box.clientWidth + 1,'
+        . '   scrollWidth: box.scrollWidth, clientWidth: box.clientWidth,'
+        . '   inBox: r.left >= br.left - 1 && r.right <= br.right + 1,'
+        . '   inViewport: r.left >= -1 && r.right <= window.innerWidth + 1,'
+        . '   bleed: Math.round(r.left - br.left),'
+        . '   pad: getComputedStyle(box).paddingLeft,'
+        . '   marginLeft: getComputedStyle(root).marginLeft,'
+        . '   sticky: getComputedStyle(root).position === "sticky"'
+        . ' };'
+        . '})()'
+    );
+    pb_check('Vorschau und Dialog laufen bei 700 px ohne Überlauf und bündig',
+        is_array($tabletPreview)
+        && !empty($tabletPreview['fits'])
+        && !empty($tabletPreview['inBox'])
+        && !empty($tabletPreview['inViewport'])
+        && !empty($tabletPreview['sticky'])
+        && (string)($tabletPreview['pad'] ?? '') === '18px'
+        && (string)($tabletPreview['marginLeft'] ?? '') === '-18px'
+        && (int)($tabletPreview['bleed'] ?? 99) >= 0 && (int)($tabletPreview['bleed'] ?? 99) <= 2,
+        json_encode($tabletPreview, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
     // Editor bei 320 px: einspaltige Vorschau, Karten und Dialog ohne Überlauf.
     $cdp->call('Emulation.setDeviceMetricsOverride', [
         'width' => 320, 'height' => 720, 'deviceScaleFactor' => 1, 'mobile' => false,
@@ -1484,6 +1911,48 @@ try {
         && !empty($smallEditor['actionVisible'])
         && !empty($smallEditor['boxFits']),
         json_encode($smallEditor, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $smallPreview = $cdp->evaluate(
+        '(function () {'
+        . ' var root = document.getElementById("profile-preview");'
+        . ' var box = document.querySelector("#profile-edit.open .profile-edit-box");'
+        . ' if (!root || !box) return null;'
+        . ' var r = root.getBoundingClientRect(); var br = box.getBoundingClientRect();'
+        . ' var tiles = Array.prototype.slice.call(root.querySelectorAll(".pe-pv-trophy"));'
+        . ' var grid = root.querySelector(".pe-pv-trophy-list");'
+        . ' var cs = grid ? getComputedStyle(grid) : null;'
+        . ' var hint = root.querySelector(".pe-preview-caption-hint");'
+        . ' var before = r.top - br.top;'
+        . ' box.scrollTop = 240;'
+        . ' var r2 = root.getBoundingClientRect(); var br2 = box.getBoundingClientRect();'
+        . ' var after = r2.top - br2.top;'
+        . ' var visibleAfter = r2.top >= br2.top - 1 && r2.bottom <= br2.bottom + 1;'
+        . ' box.scrollTop = 0;'
+        . ' return {'
+        . '   inBounds: r.left >= -1 && r.right <= window.innerWidth + 1 && r.top >= br.top - 1 && r.bottom <= br.bottom + 1,'
+        . '   height: Math.round(r.height), width: Math.round(r.width), viewport: window.innerWidth,'
+        . '   columns: cs ? cs.gridTemplateColumns.trim().split(/\\s+/).length : 0,'
+        . '   tilesInBounds: tiles.length === 3 && tiles.every(function (t) { var tr = t.getBoundingClientRect(); return tr.width > 0 && tr.left >= -1 && tr.right <= window.innerWidth + 1; }),'
+        . '   tileTops: tiles.map(function (t) { return Math.round(t.getBoundingClientRect().top); }),'
+        . '   hintHidden: hint ? getComputedStyle(hint).display === "none" : null,'
+        . '   avatarSize: Math.round(root.querySelector("[data-preview-avatar-el]").getBoundingClientRect().width),'
+        . '   before: before, after: after, visibleAfter: visibleAfter, fits: box.scrollWidth <= box.clientWidth + 1'
+        . ' };'
+        . '})()'
+    );
+    pb_check('Vorschau bleibt bei 320 px kompakt, einreihig und oben stehen',
+        is_array($smallPreview)
+        && !empty($smallPreview['inBounds']) && !empty($smallPreview['fits'])
+        && (int)($smallPreview['width'] ?? 0) <= 321
+        && (int)($smallPreview['height'] ?? 999) <= 250
+        && (int)($smallPreview['columns'] ?? 0) === 3
+        && !empty($smallPreview['tilesInBounds'])
+        && count(array_unique((array)($smallPreview['tileTops'] ?? []))) === 1
+        && !empty($smallPreview['hintHidden'])
+        && (int)($smallPreview['avatarSize'] ?? 99) <= 48
+        && (float)($smallPreview['before'] ?? 999) <= 40
+        && (float)($smallPreview['after'] ?? 999) >= -1 && (float)($smallPreview['after'] ?? 999) <= 40
+        && !empty($smallPreview['visibleAfter']),
+        json_encode($smallPreview, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     $cdp->call('Emulation.setDeviceMetricsOverride', [
         'width' => 1100, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
     ]);

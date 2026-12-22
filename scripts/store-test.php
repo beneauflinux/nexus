@@ -1612,6 +1612,24 @@ try {
     st_check('Profil-Editor zeigt keine ungekauften Extras',
         !str_contains($profile, 'value="frame_neon"')
         && !str_contains($profile, 'value="theme_sakura"'));
+    $previewStart = strpos($profile, '<section class="pe-preview-profile"');
+    $previewEnd = $previewStart !== false ? strpos($profile, '</section>', $previewStart) : false;
+    $previewHtml = ($previewStart !== false && $previewEnd !== false) ? substr($profile, $previewStart, $previewEnd - $previewStart + 10) : '';
+    st_check('Profil-Editor enthält die Vorschau mit Theme, Rahmen, Titel und Namenseffekt',
+        $previewHtml !== ''
+        && str_contains($previewHtml, 'data-profile-preview')
+        && str_contains($previewHtml, 'data-preview-view')
+        && str_contains($previewHtml, 'profile-view pe-preview-view has-theme theme-cosmos')
+        && str_contains($previewHtml, 'avatar c1 frame-gold pe-pv-avatar')
+        && str_contains($previewHtml, 'name-effect-prism pe-pv-name')
+        && str_contains($previewHtml, 'profile-title pe-pv-title')
+        && str_contains($previewHtml, 'Nexus-Legende')
+        && str_contains($previewHtml, 'data-preview-trophies hidden')
+        && str_contains($previewHtml, 'data-preview-pin-row hidden')
+        && !str_contains($previewHtml, '<a ')
+        && !str_contains($previewHtml, '<button')
+        && str_contains($profile, 'assets/js/profile-preview.js'),
+        $previewHtml);
     st_check('Einstellungsformulare sind nicht mehr im Profil',
         !str_contains($profile, 'value="delete_account"')
         && !str_contains($profile, 'value="newsletter"')
@@ -1720,6 +1738,19 @@ try {
         && str_contains($profile, 'name="game_id"')
         && str_contains($profile, 'id="showcase-game"')
         && preg_match('/<option value="' . (int)$connectFour['id'] . '" selected/', $profile) === 1);
+    $previewStart = strpos($profile, '<section class="pe-preview-profile"');
+    $previewEnd = $previewStart !== false ? strpos($profile, '</section>', $previewStart) : false;
+    $previewPinHtml = ($previewStart !== false && $previewEnd !== false) ? substr($profile, $previewStart, $previewEnd - $previewStart + 10) : '';
+    st_check('Vorschau zeigt den Lieblingsspiel-Pin mit dem gewählten Spiel statt eines Links',
+        $previewPinHtml !== ''
+        && !str_contains($previewPinHtml, 'data-preview-pin-row hidden')
+        && str_contains($previewPinHtml, 'data-preview-pin-name="' . e((string)$connectFour['name']) . '"')
+        && str_contains($previewPinHtml, '<span class="profile-pin pe-pv-pin">')
+        && str_contains($previewPinHtml, '<span data-preview-pin-text>' . e((string)$connectFour['name']) . '</span>')
+        && str_contains($profile, 'id="showcase-game" name="game_id" data-preview-pin-select')
+        && preg_match('/<option value="' . (int)$connectFour['id'] . '" selected/', $profile) === 1
+        && !str_contains($previewPinHtml, '<a '),
+        $previewPinHtml);
 
     $gamesPage = $clientA->request('GET', '/games.php')['body'];
     st_check('Spiele-Seite zeigt Lieblingsspiel oben', str_contains($gamesPage, 'pinned-game-kicker')

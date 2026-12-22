@@ -1796,6 +1796,20 @@ function store_showcase_game_id(int $userId): int
     ) ?? 0);
 }
 
+/** Meistgespieltes aktives Spiel eines Nutzers (automatischer Lieblingsspiel-Pin). */
+function store_showcase_auto_game(int $userId): ?array
+{
+    if ($userId <= 0) return null;
+    return db_row(
+        'SELECT g.* FROM game_scores gs JOIN games g ON g.id = gs.game_id
+          WHERE gs.user_id = ? AND g.is_active = 1
+          GROUP BY g.id
+          ORDER BY COUNT(*) DESC, MAX(gs.created_at) DESC
+          LIMIT 1',
+        [$userId]
+    );
+}
+
 /**
  * Spiel für den Lieblingsspiel-Pin: zuerst die eigene Auswahl, sonst wie
  * bisher das meistgespielte aktive Spiel.
@@ -1810,14 +1824,7 @@ function store_showcase_game(int $userId): ?array
         if ($game) return $game;
     }
 
-    return db_row(
-        'SELECT g.* FROM game_scores gs JOIN games g ON g.id = gs.game_id
-          WHERE gs.user_id = ? AND g.is_active = 1
-          GROUP BY g.id
-          ORDER BY COUNT(*) DESC, MAX(gs.created_at) DESC
-          LIMIT 1',
-        [$userId]
-    );
+    return store_showcase_auto_game($userId);
 }
 
 /**

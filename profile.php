@@ -458,6 +458,7 @@ $profileClasses = trim('profile-view ' . ($themeClass !== '' ? 'has-theme ' . $t
 
 // Editor-Meldungen erscheinen im offenen Editor, sonst oben auf der Seite.
 $alerts = '';
+$profileEditModal = '';
 if ($notice) $alerts .= '<div class="alert alert-success" role="status">' . icon('check', 15) . ' ' . e($notice) . '</div>';
 if ($error) $alerts .= '<div class="alert alert-error" role="alert">' . icon('alert', 15) . ' ' . e($error) . '</div>';
 
@@ -468,6 +469,7 @@ page_header([
     'js'    => array_values(array_filter([
         'assets/js/versus-picker.js',
         'assets/js/daily.js',
+        ($isOwn ? 'assets/js/profile-preview.js' : null),
         ($isOwn ? 'assets/js/trophy-picker.js' : null),
         ($adminCanManage && $inventoryAdminGroups) ? 'assets/js/inventory-admin.js' : null,
     ])),
@@ -1273,6 +1275,20 @@ page_header([
             foreach ($trophyShowcase as $trophyShowcaseItem) {
                 $trophyShowcaseById[(int)$trophyShowcaseItem['id']] = $trophyShowcaseItem;
             }
+            // Vorschau des Profilkopfs: Startwerte für das Skript, das die Vorschau
+            // beim Auswählen sofort aktualisiert (assets/js/profile-preview.js).
+            $previewAvatarPreset = avatar_resolved_preset($profile);
+            $previewAvatarLetter = mb_strtoupper(mb_substr((string)$profile['username'], 0, 1, 'UTF-8'), 'UTF-8');
+            $previewFrameClass = store_cosmetic_class((string)($profile['cosmetics']['avatar_frame'] ?? ''));
+            $previewPinGame = $showcaseGame !== null ? $showcaseGame : store_showcase_game((int)$me['id']);
+            $previewAutoGame = ($showcaseGameId === 0 && $showcaseGame !== null)
+                ? $showcaseGame
+                : store_showcase_auto_game((int)$me['id']);
+            $previewAutoGameName = (string)($previewAutoGame['name'] ?? 'Lieblingsspiel');
+            $previewPinName = (string)($previewPinGame['name'] ?? $previewAutoGameName);
+        // Der Editor liegt außerhalb von <main class="profile-view">, damit die
+        // Theme-Klassen der Vorschau nicht von der Profilseite überlagert werden.
+        ob_start();
         ?>
         <div class="modal-backdrop profile-edit-backdrop<?= $editOpen ? ' open' : '' ?>" id="profile-edit" role="dialog" aria-modal="true" aria-labelledby="profile-edit-title"<?= $editOpen ? '' : ' aria-hidden="true" inert' ?>>
           <div class="modal-box profile-edit-box">
@@ -1286,6 +1302,60 @@ page_header([
 
             <?php if ($flashContext !== 'achievements' && $flashContext !== 'trophy'): ?><?= $alerts ?><?php endif; ?>
 
+            <section class="pe-preview-profile" id="profile-preview" data-profile-preview aria-label="Vorschau des Profilkopfs"
+              data-preview-avatar="<?= e($previewAvatarPreset) ?>" data-preview-frame="<?= e($previewFrameClass) ?>"
+              data-preview-pin-name="<?= e($previewPinName) ?>" data-preview-auto-game="<?= e($previewAutoGameName) ?>">
+              <div class="pe-preview-caption">
+                <span class="pe-preview-caption-title"><?= icon('spark', 13) ?> Vorschau</span>
+                <span class="pe-preview-caption-hint">So sehen andere deinen Profilkopf</span>
+              </div>
+              <div class="profile-view pe-preview-view<?= $themeClass !== '' ? ' has-theme ' . e($themeClass) : '' ?><?= $decorClass !== '' ? ' has-decor' : '' ?>" data-preview-view aria-hidden="true">
+                <div class="card profile-card pe-preview-card">
+                  <div class="profile-decor <?= e($decorClass) ?>" aria-hidden="true" data-preview-decor<?= $decorClass === '' ? ' hidden' : '' ?>>
+                    <span class="pd-layer pd-scrim"></span>
+                    <span class="pd-layer pd-mid"></span>
+                    <span class="pd-layer pd-front"></span>
+                  </div>
+                  <div class="pe-pv-head">
+                    <span class="avatar <?= e($previewAvatarPreset) ?><?= $previewFrameClass !== '' ? ' ' . e($previewFrameClass) : '' ?> pe-pv-avatar" data-preview-avatar-el><?= e($previewAvatarLetter) ?></span>
+                    <div class="pe-pv-info">
+                      <span class="profile-kicker">Spielerprofil</span>
+                      <span class="pe-pv-name-row"><span class="<?= $nameEffect !== '' ? e($nameEffect) . ' ' : '' ?>pe-pv-name" data-preview-name><?= e((string)$profile['username']) ?></span></span>
+                      <span class="profile-title pe-pv-title" data-preview-title<?= $profileTitle === '' ? ' hidden' : '' ?>><?= e($profileTitle) ?></span>
+                      <div class="profile-pin-row pe-pv-pin-row" data-preview-pin-row<?= $showcaseEquipped ? '' : ' hidden' ?>>
+                        <span class="profile-pin pe-pv-pin"><?= icon('target', 12) ?> <span data-preview-pin-text><?= e($previewPinName) ?></span></span>
+                      </div>
+                      <p class="ph-meta pe-pv-meta">Level <?= (int)$lvl ?> · Rang <strong class="is-score">#<?= nf($rank) ?></strong> · Mitglied seit <?= date('d.m.Y', strtotime($profile['created_at'])) ?> · <?= nf($profile['wins']) ?> S / <?= nf($profile['losses']) ?> N / <?= nf($profile['draws']) ?> U</p>
+                      <div class="progress pe-pv-progress"><div class="bar" style="width:<?= $xpPct ?>%"></div></div>
+                      <div class="pe-pv-xp"><?= nf($xpIn) ?> / <?= nf($xpNeed) ?> XP bis Level <?= $lvl + 1 ?></div>
+                    </div>
+                  </div>
+                  <div class="profile-trophies pe-pv-trophies" data-preview-trophies<?= $trophyShowcase ? '' : ' hidden' ?>>
+                    <span class="profile-trophies-kicker"><?= icon('trophy', 11) ?> Trophäen-Vitrine</span>
+                    <ol class="pe-pv-trophy-list" data-preview-trophy-list>
+                      <?php foreach ($trophyShowcase as $trophy):
+                          $pvIcon = trim((string)($trophy['icon'] ?? ''));
+                          $pvTs = strtotime((string)$trophy['unlocked_at']);
+                          $pvDate = $pvTs ? date('d.m.Y', $pvTs) : '';
+                          $pvLine = (string)$trophy['game_name'] . ($pvDate !== '' ? ' · ' . $pvDate : '');
+                      ?>
+                      <li class="pe-pv-trophy">
+                        <span class="pe-pv-trophy-inner">
+                          <span class="trophy-emblem pe-pv-emblem" aria-hidden="true"><?= $pvIcon !== '' ? e($pvIcon) : icon('trophy', 18) ?></span>
+                          <span class="pe-pv-trophy-text">
+                            <strong class="pe-pv-trophy-name"><?= e((string)$trophy['name']) ?></strong>
+                            <span class="pe-pv-trophy-game"><?= e($pvLine) ?></span>
+                            <?php if (!empty($trophy['rare'])): ?><span class="trophy-rare pe-pv-rare">Selten</span><?php endif; ?>
+                          </span>
+                        </span>
+                      </li>
+                      <?php endforeach; ?>
+                    </ol>
+                  </div>
+                </div>
+              </div>
+            </section>
+
             <section class="pe-section">
               <h4>Avatarfarbe</h4>
               <form method="post" action="<?= url('profile.php') ?>">
@@ -1297,7 +1367,7 @@ page_header([
                       $pv['avatar'] = $preset;
                       $active = $profile['avatar'] === $preset;
                   ?>
-                  <button type="submit" name="preset" value="<?= e($preset) ?>" class="pe-tile pe-avatar<?= $active ? ' is-active' : '' ?>" aria-pressed="<?= $active ? 'true' : 'false' ?>">
+                  <button type="submit" name="preset" value="<?= e($preset) ?>" data-preview-avatar="<?= e($preset) ?>" class="pe-tile pe-avatar<?= $active ? ' is-active' : '' ?>" aria-pressed="<?= $active ? 'true' : 'false' ?>">
                     <?= avatar_html($pv, 46) ?>
                     <span class="pe-name"><?= e($avatarNames[$preset] ?? $preset) ?></span>
                     <?php if ($active): ?><span class="pe-state"><?= icon('check', 11) ?> Aktiv</span><?php endif; ?>
@@ -1322,12 +1392,19 @@ page_header([
                     <span class="pe-name"><?= e((string)$item['name']) ?></span>
                     <span class="pe-state"><?= icon('check', 11) ?> Aktiv</span>
                   </div>
-                  <?php else: ?>
+                  <?php else:
+                      $previewAttrs = ' data-preview-equip="' . e($slot) . '"';
+                      if ($slot === 'title') {
+                          $previewAttrs .= ' data-preview-title="' . e(store_title_text($key)) . '"';
+                      } else {
+                          $previewAttrs .= ' data-preview-class="' . e((string)($item['css_class'] ?? '')) . '"';
+                      }
+                  ?>
                   <form method="post" action="<?= url('profile.php') ?>">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="cosmetic_equip">
                     <input type="hidden" name="item" value="<?= e($key) ?>">
-                    <button type="submit" class="pe-tile">
+                    <button type="submit" class="pe-tile"<?= $previewAttrs ?>>
                       <span class="pe-preview"><?= store_cosmetic_preview($item) ?></span>
                       <span class="pe-name"><?= e((string)$item['name']) ?></span>
                     </button>
@@ -1345,7 +1422,7 @@ page_header([
                   <?= csrf_field() ?>
                   <input type="hidden" name="action" value="cosmetic_unequip">
                   <input type="hidden" name="slot" value="<?= e($slot) ?>">
-                  <button type="submit" class="pe-tile pe-tile-none">
+                  <button type="submit" class="pe-tile pe-tile-none" data-preview-clear="<?= e($slot) ?>">
                     <span class="pe-preview">–</span>
                     <span class="pe-name"><?= e($section['empty']) ?></span>
                   </button>
@@ -1362,7 +1439,7 @@ page_header([
               <form method="post" action="<?= url('profile.php') ?>" class="pe-showcase-form">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="showcase">
-                <select class="input" id="showcase-game" name="game_id" aria-label="Lieblingsspiel wählen">
+                <select class="input" id="showcase-game" name="game_id" data-preview-pin-select aria-label="Lieblingsspiel wählen">
                   <option value="0" <?= $showcaseGameId === 0 ? 'selected' : '' ?>>Automatisch: meistgespielt</option>
                   <?php foreach ($games as $pickGame): ?>
                   <option value="<?= (int)$pickGame['id'] ?>" <?= $showcaseGameId === (int)$pickGame['id'] ? 'selected' : '' ?>><?= e($pickGame['name']) ?></option>
@@ -1374,14 +1451,14 @@ page_header([
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="cosmetic_unequip">
                 <input type="hidden" name="slot" value="showcase">
-                <button type="submit" class="btn btn-ghost btn-sm">Pin entfernen</button>
+                <button type="submit" class="btn btn-ghost btn-sm" data-preview-pin="off">Pin entfernen</button>
               </form>
               <?php else: ?>
               <form method="post" action="<?= url('profile.php') ?>">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="cosmetic_equip">
                 <input type="hidden" name="item" value="showcase_pin">
-                <button type="submit" class="btn btn-secondary btn-sm"><?= icon('target', 13) ?> Pin anzeigen</button>
+                <button type="submit" class="btn btn-secondary btn-sm" data-preview-pin="on"><?= icon('target', 13) ?> Pin anzeigen</button>
               </form>
               <?php endif; ?>
             </section>
@@ -1612,6 +1689,7 @@ page_header([
             </div>
           </div>
         </div>
+        <?php $profileEditModal = (string)ob_get_clean(); ?>
         <?php endif; ?>
             </div>
         </div>
@@ -1621,6 +1699,7 @@ page_header([
     <?= versus_picker_modal() ?>
     <?php endif; ?>
 </main>
+<?= $profileEditModal ?>
 
 <?php if (!$isOwn && $me && $relation === 'none'): ?>
 <script>
