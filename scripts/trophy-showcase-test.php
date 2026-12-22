@@ -354,6 +354,47 @@ try {
         && str_contains($readme, 'migrate-store_106-vitrine-achievements.sql')
         && str_contains($readme, '137 Achievements'));
 
+    ts_run_migration('migrate-store_107-achievement-icons.sql');
+    ts_run_migration('migrate-store_107-achievement-icons.sql');
+    $iconRows = dbq('SELECT ach_key, icon FROM achievements')->fetchAll(PDO::FETCH_KEY_PAIR);
+    $invalidIcons = [];
+    foreach ($iconRows as $iconKey => $iconValue) {
+        if (!array_key_exists((string)$iconValue, achievement_icon_paths())) $invalidIcons[] = $iconKey . '=' . $iconValue;
+    }
+    ts_check('Alle Erfolge nutzen Symbole aus dem festen eigenen Symbolsatz',
+        count($iconRows) >= 137 && count(achievement_icon_paths()) >= 40 && $invalidIcons === [],
+        implode(', ', $invalidIcons));
+    $iconTempKey = 'ts_ico_' . substr(bin2hex(random_bytes(5)), 0, 10);
+    dbq(
+        'INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order)
+         VALUES (?, "Temporärer Icon-Erfolg", "Nur für den Test.", "🎯", "stat:games_played", 999999, 0, 0, 9999)',
+        [$iconTempKey]
+    );
+    $iconTempId = (int)db()->lastInsertId();
+    dbq('UPDATE achievements SET icon = "🎮" WHERE ach_key = "first_game"');
+    ts_run_migration('migrate-store_107-achievement-icons.sql');
+    $iconFirstGame = (string)db_val('SELECT icon FROM achievements WHERE ach_key = "first_game"');
+    $iconTempAfter = (string)db_val('SELECT icon FROM achievements WHERE id = ?', [$iconTempId]);
+    dbq('DELETE FROM achievements WHERE id = ?', [$iconTempId]);
+    ts_check('Migration 107 stellt bekannte Emojis um und fängt unbekannte Emoji-Werte mit der Trophäe ab',
+        $iconFirstGame === 'gamepad' && $iconTempAfter === 'trophy',
+        json_encode([$iconFirstGame, $iconTempAfter]));
+    $sprite = achievement_icon_sprite();
+    ts_check('Symbol-Sprite enthält jedes Symbol und die Anzeige nutzt das eigene SVG',
+        substr_count($sprite, '<symbol id="ach-sym-') === count(achievement_icon_paths())
+        && str_contains(achievement_icon('🎮'), 'data-ach-icon="gamepad"')
+        && str_contains(achievement_icon('🎮'), '<use href="#ach-sym-gamepad"></use>')
+        && achievement_icon_name('gibt-es-nicht') === 'trophy'
+        && achievement_icon_name('') === 'trophy'
+        && achievement_icon_name('🕹') === 'joystick'
+        && achievement_icon_name('⚙') === 'gear'
+        && achievement_icon_name('♟') === 'chess-pawn'
+        && !preg_match('/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}]/u', $sprite));
+    ts_check('database.sql und README nutzen den festen Erfolgs-Symbolsatz',
+        str_contains($dump, "NOT NULL DEFAULT 'trophy'")
+        && str_contains($readme, 'migrate-store_107-achievement-icons.sql')
+        && str_contains($readme, 'Erfolgs-Symbolsatz'));
+
     // ---------------------------------------------------------- 2. Testdaten
     $allAch = dbq(
         'SELECT id, ach_key, name, description, icon, condition_type
@@ -637,7 +678,7 @@ try {
     $tempKey = 'ts_tmp_' . substr(bin2hex(random_bytes(5)), 0, 10);
     dbq(
         'INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order)
-         VALUES (?, "Temporärer Vitrinen-Erfolg", "Nur für den Test.", "🏆", "stat:games_played", 999999, 0, 0, 9999)',
+         VALUES (?, "Temporärer Vitrinen-Erfolg", "Nur für den Test.", "trophy", "stat:games_played", 999999, 0, 0, 9999)',
         [$tempKey]
     );
     $createdAchievementId = (int)db()->lastInsertId();
@@ -835,7 +876,7 @@ try {
     $tempKey2 = 'ts_rar_' . substr(bin2hex(random_bytes(5)), 0, 10);
     dbq(
         'INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order)
-         VALUES (?, "Temporärer Seltenheits-Erfolg", "Nur für den Test.", "🏆", "stat:games_played", 999999, 0, 0, 9999)',
+         VALUES (?, "Temporärer Seltenheits-Erfolg", "Nur für den Test.", "trophy", "stat:games_played", 999999, 0, 0, 9999)',
         [$tempKey2]
     );
     $createdAchievementId = (int)db()->lastInsertId();
@@ -1103,6 +1144,8 @@ try {
         && !str_contains($headSection, e((string)$a2['name']))
         && substr_count($headSection, 'erfolg=' . (int)$a3['id'] . '#erfolg-' . (int)$a3['id']) === 1
         && substr_count($headSection, 'erfolg=' . (int)$a1['id'] . '#erfolg-' . (int)$a1['id']) === 1
+        && str_contains($headSection, achievement_icon((string)$a3['icon'], 28))
+        && str_contains($headSection, achievement_icon((string)$a1['icon'], 28))
         && str_contains($ownProfile, 'id="achievements"')
         && str_contains($ownProfile, 'id="erfolg-' . (int)$a1['id'] . '"'),
         $headSection);
@@ -1126,8 +1169,8 @@ try {
         && !str_contains($ownPreviewSection, 'data-preview-trophies hidden')
         && substr_count($ownPreviewSection, 'class="pe-pv-trophy"') === 2
         && $previewA3Pos !== false && $previewA1Pos !== false && $previewA3Pos < $previewA1Pos
-        && str_contains($ownPreviewSection, '<span class="trophy-emblem pe-pv-emblem" aria-hidden="true">' . e((string)$a3['icon']) . '</span>')
-        && str_contains($ownPreviewSection, '<span class="trophy-emblem pe-pv-emblem" aria-hidden="true">' . e((string)$a1['icon']) . '</span>')
+        && str_contains($ownPreviewSection, '<span class="trophy-emblem pe-pv-emblem" aria-hidden="true">' . achievement_icon((string)$a3['icon'], 18) . '</span>')
+        && str_contains($ownPreviewSection, '<span class="trophy-emblem pe-pv-emblem" aria-hidden="true">' . achievement_icon((string)$a1['icon'], 18) . '</span>')
         && substr_count($ownPreviewSection, 'class="trophy-rare pe-pv-rare">Selten</span>') === $rareBadgeCount
         && substr_count($ownPreviewSection, 'pe-pv-trophy-game') === 2
         && !str_contains($ownPreviewSection, e((string)$a2['name']))
@@ -1156,12 +1199,14 @@ try {
         && !str_contains($ownAchBlock, 'name="achievement_id" value="' . (int)$lockedAch['id'] . '"'),
         substr($ownAchBlock, 0, 500));
 
-    $ownA1Icon = '<div class="ach-icon" aria-hidden="true">' . e((string)$a1['icon']) . '</div>';
-    $ownLockedIcon = '<div class="ach-icon" aria-hidden="true">' . e((string)$lockedAch['icon']) . '</div>';
-    ts_check('Erfolgsliste zeigt auf den Karten die Erfolgs-Icons',
-        trim((string)$a1['icon']) !== '' && trim((string)$lockedAch['icon']) !== ''
+    $ownA1Icon = '<div class="ach-icon" aria-hidden="true">' . achievement_icon((string)$a1['icon'], 18) . '</div>';
+    $ownLockedIcon = '<div class="ach-icon" aria-hidden="true">' . achievement_icon((string)$lockedAch['icon'], 18) . '</div>';
+    ts_check('Erfolgsliste zeigt auf den Karten die Erfolgs-Icons aus dem Symbol-Sprite',
+        array_key_exists((string)$a1['icon'], achievement_icon_paths())
+        && array_key_exists((string)$lockedAch['icon'], achievement_icon_paths())
         && preg_match('/id="erfolg-' . (int)$a1['id'] . '"[^>]*>\s*' . preg_quote($ownA1Icon, '/') . '/u', $ownAchBlock) === 1
-        && preg_match('/id="erfolg-' . (int)$lockedAch['id'] . '"[^>]*>\s*' . preg_quote($ownLockedIcon, '/') . '/u', $ownAchBlock) === 1,
+        && preg_match('/id="erfolg-' . (int)$lockedAch['id'] . '"[^>]*>\s*' . preg_quote($ownLockedIcon, '/') . '/u', $ownAchBlock) === 1
+        && substr_count($ownProfile, '<symbol id="ach-sym-') === count(achievement_icon_paths()),
         substr($ownAchBlock, 0, 400));
 
     $foreignProfile = $guest->get('/profile.php?u=' . urlencode($userA['username']))['body'];

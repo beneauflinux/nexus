@@ -13,9 +13,9 @@ SET NAMES utf8mb4;
 INSERT INTO achievements
   (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order)
 VALUES
-  ('showcase_first',  'Erste Trophäe',  'Lege deinen ersten Erfolg in die Trophäen-Vitrine.',  '🏆',  'trophy_showcase', 1,  60,  60, 127),
-  ('showcase_second', 'Zweite Trophäe', 'Stelle zwei Erfolge in deiner Trophäen-Vitrine aus.', '🥈',  'trophy_showcase', 2, 120, 120, 128),
-  ('showcase_full',   'Volle Vitrine',  'Fülle alle drei Plätze deiner Trophäen-Vitrine.',     '🏛️', 'trophy_showcase', 3, 250, 250, 129)
+  ('showcase_first',  'Erste Trophäe',  'Lege deinen ersten Erfolg in die Trophäen-Vitrine.',  'trophy',  'trophy_showcase', 1,  60,  60, 127),
+  ('showcase_second', 'Zweite Trophäe', 'Stelle zwei Erfolge in deiner Trophäen-Vitrine aus.', 'medal',  'trophy_showcase', 2, 120, 120, 128),
+  ('showcase_full',   'Volle Vitrine',  'Fülle alle drei Plätze deiner Trophäen-Vitrine.',     'museum', 'trophy_showcase', 3, 250, 250, 129)
 ON DUPLICATE KEY UPDATE
   name = VALUES(name),
   description = VALUES(description),

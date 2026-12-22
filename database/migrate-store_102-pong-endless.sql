@@ -10,7 +10,7 @@ SET NAMES utf8mb4;
 INSERT INTO achievements
   (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order)
 VALUES
-  ('boss_pong_elite', 'Boss-Meister: Pong', 'Erreiche 100 Punkte im Boss-Modus mit höchstens 10 Gegentoren.', '👑', 'flagcount:pong:2', 1, 300, 300, 117)
+  ('boss_pong_elite', 'Boss-Meister: Pong', 'Erreiche 100 Punkte im Boss-Modus mit höchstens 10 Gegentoren.', 'crown', 'flagcount:pong:2', 1, 300, 300, 117)
 ON DUPLICATE KEY UPDATE
   name = VALUES(name),
   description = VALUES(description),

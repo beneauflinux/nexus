@@ -350,7 +350,8 @@ try {
         . ' var names = tiles.map(function (a) { var n = a.querySelector(".trophy-name"); return n ? n.textContent.trim() : ""; });'
         . ' var titles = tiles.map(function (a) { return a.getAttribute("title") || ""; });'
         . ' var hrefs = tiles.map(function (a) { return a.getAttribute("href") || ""; });'
-        . ' var emblemSizes = tiles.map(function (a) { var e = a.querySelector(".trophy-emblem"); return e ? parseFloat(getComputedStyle(e).fontSize) : 0; });'
+        . ' var emblemSizes = tiles.map(function (a) { var s = a.querySelector(".trophy-emblem svg.ach-symbol"); if (!s) return 0; var r = s.getBoundingClientRect(); return Math.min(r.width, r.height); });'
+        . ' var iconsResolved = tiles.length === 3 && tiles.every(function (a) { var s = a.querySelector(".trophy-emblem svg.ach-symbol"); if (!s) return false; var u = s.querySelector("use"); var href = u ? (u.getAttribute("href") || "") : ""; return !!(href && document.querySelector(href)); });'
         . ' var first = tiles[0] || null;'
         . ' var hit = null;'
         . ' if (first) { var r = first.getBoundingClientRect(); hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); }'
@@ -368,6 +369,7 @@ try {
         . '   titles: titles,'
         . '   hrefs: hrefs,'
         . '   emblemSizes: emblemSizes,'
+        . '   iconsResolved: iconsResolved,'
         . '   columns: cs ? cs.gridTemplateColumns.trim().split(/\\s+/).length : 0,'
         . '   hitInTrophy: !!(hit && hit.closest && hit.closest(".profile-trophies")),'
         . '   longFits: longTile ? (longTile.scrollWidth <= longTile.clientWidth + 1) : false,'
@@ -397,8 +399,9 @@ try {
         && ($desktopTrophies['names'] ?? []) === $trophyExpectedNames
         && count(array_filter(
             (array)($desktopTrophies['emblemSizes'] ?? []),
-            static fn($size): bool => (float)$size >= 28.0
+            static fn($size): bool => (float)$size >= 26.0
         )) === 3
+        && !empty($desktopTrophies['iconsResolved'])
         && $desktopTrophyHrefsOk
         && $desktopTrophyTitlesOk
         && (int)($desktopTrophies['rareBadges'] ?? -1) === $trophyRareCount
@@ -1056,7 +1059,7 @@ try {
         . '   barWidth: bar ? bar.style.width : "",'
         . '   trophiesHidden: trophies ? trophies.hidden : null, trophyCount: tiles.length,'
         . '   trophyNames: tiles.map(function (li) { var n = li.querySelector(".pe-pv-trophy-name"); return n ? n.textContent.trim() : ""; }),'
-        . '   trophyIcons: tiles.map(function (li) { var n = li.querySelector(".pe-pv-emblem"); return n ? n.textContent.trim() : ""; }),'
+        . '   trophyIcons: tiles.map(function (li) { var n = li.querySelector(".pe-pv-emblem"); var s = n ? n.querySelector("svg.ach-symbol") : null; return s ? (s.getAttribute("data-ach-icon") || "") : ""; }),'
         . '   trophyGames: tiles.map(function (li) { var n = li.querySelector(".pe-pv-trophy-game"); return n ? n.textContent.trim() : ""; }),'
         . '   rareBadges: root.querySelectorAll(".pe-pv-rare").length,'
         . '   focusable: root.querySelectorAll("a, button, input, select, textarea, [tabindex]").length,'
@@ -1101,6 +1104,7 @@ try {
         && (int)($pvInitial['trophyCount'] ?? 0) === 3
         && ($pvInitial['trophyNames'] ?? []) === $trophyExpectedNames
         && ($pvInitial['trophyIcons'] ?? []) === $trophyPickIcons
+        && count(array_filter((array)($pvInitial['trophyIcons'] ?? []), static fn($icon): bool => array_key_exists((string)$icon, achievement_icon_paths()))) === 3
         && count(array_filter((array)($pvInitial['trophyGames'] ?? []), static fn($g) => str_contains((string)$g, '·'))) === 3
         && (int)($pvInitial['rareBadges'] ?? -1) === $trophyRareCount
         && (int)($pvInitial['focusable'] ?? -1) === 0
@@ -1293,7 +1297,8 @@ try {
         . ' if (!section || !root) return null;'
         . ' var read = function () { var tiles = Array.prototype.slice.call(root.querySelectorAll(".pe-pv-trophy")); return {'
         . '   names: tiles.map(function (li) { var n = li.querySelector(".pe-pv-trophy-name"); return n ? n.textContent.trim() : ""; }),'
-        . '   icons: tiles.map(function (li) { var n = li.querySelector(".pe-pv-emblem"); return n ? n.textContent.trim() : ""; }),'
+        . '   icons: tiles.map(function (li) { var n = li.querySelector(".pe-pv-emblem"); var s = n ? n.querySelector("svg.ach-symbol") : null; return s ? (s.getAttribute("data-ach-icon") || "") : ""; }),'
+        . '   rendered: tiles.length > 0 && tiles.every(function (li) { var s = li.querySelector(".pe-pv-emblem svg.ach-symbol"); if (!s) return false; var u = s.querySelector("use"); var href = u ? (u.getAttribute("href") || "") : ""; var r = s.getBoundingClientRect(); return !!(href && document.querySelector(href) && r.width >= 8 && r.height >= 8); }),'
         . '   rare: root.querySelectorAll(".pe-pv-rare").length, hidden: root.querySelector("[data-preview-trophies]").hidden,'
         . '   hiddenInputs: Array.prototype.map.call(section.querySelectorAll("[data-trophy-hidden]"), function (i) { return i.value; }) }; };'
         . ' var extraBtn = section.querySelector("[data-trophy-card][data-id=\\"' . $trophyExtraId . '\\"] [data-trophy-card-action]");'
@@ -1315,6 +1320,7 @@ try {
         && ($pvPickerLive['extraValue'] ?? '') === 'pick:1:' . $trophyExtraId
         && ($pvPickerLive['afterPick']['names'] ?? []) === [$trophyExtraName, $trophyPickNames[1], $trophyPickNames[2]]
         && ($pvPickerLive['afterPick']['icons'] ?? []) === [$trophyExtraIcon, $trophyPickIcons[1], $trophyPickIcons[2]]
+        && !empty($pvPickerLive['afterPick']['rendered']) && !empty($pvPickerLive['afterBack']['rendered'])
         && (int)($pvPickerLive['afterPick']['rare'] ?? -1) === $pvExpectedRare
         && ($pvPickerLive['afterPick']['hidden'] ?? true) === false
         && ($pvPickerLive['afterPick']['hiddenInputs'] ?? []) === [(string)$trophyExtraId, (string)$trophyPickIds[1], (string)$trophyPickIds[2]]
@@ -1511,7 +1517,7 @@ try {
         . '     href: btn ? (btn.getAttribute("href") || "") : "", expanded: btn ? btn.getAttribute("aria-expanded") : "",'
         . '     controls: btn ? btn.getAttribute("aria-controls") : "", active: btn ? btn.classList.contains("is-active") : null,'
         . '     filled: btn ? btn.classList.contains("is-filled") : null,'
-        . '     name: name ? name.textContent.trim() : "", icon: emblem ? emblem.textContent.trim() : "",'
+        . '     name: name ? name.textContent.trim() : "", icon: (function () { var s = emblem ? emblem.querySelector("svg.ach-symbol") : null; return s ? (s.getAttribute("data-ach-icon") || "") : ""; })(),'
         . '     empty: !!empty, emptyText: empty ? empty.textContent.replace(/\\s+/g, " ").trim() : "",'
         . '     hasDesc: !!li.querySelector(".pe-trophy-slot-desc"), locked: li.classList.contains("is-locked"),'
         . '     buttons: li.querySelectorAll("button").length };'
@@ -1519,13 +1525,18 @@ try {
         . ' var cards = Array.prototype.slice.call(section.querySelectorAll("[data-trophy-card]"));'
         . ' var cardInfo = cards.map(function (c) {'
         . '   var icon = c.querySelector(".ach-icon");'
+        . '   var iconSvg = icon ? icon.querySelector("svg.ach-symbol") : null;'
+        . '   var iconUse = iconSvg ? iconSvg.querySelector("use") : null;'
+        . '   var iconHref = iconUse ? (iconUse.getAttribute("href") || "") : "";'
         . '   var h4 = c.querySelector("h4");'
         . '   var p = c.querySelector("p");'
         . '   var rarity = c.querySelector(".ach-rarity");'
         . '   var action = c.querySelector("[data-trophy-card-action]");'
         . '   var text = action ? action.querySelector("[data-trophy-card-action-text]") : null;'
         . '   return { id: parseInt(c.getAttribute("data-id"), 10), picked: c.classList.contains("is-picked"),'
-        . '     icon: icon ? icon.textContent.trim() : "", name: h4 ? h4.textContent.trim() : "", desc: p ? p.textContent.trim() : "",'
+        . '     icon: iconSvg ? (iconSvg.getAttribute("data-ach-icon") || "") : "",'
+        . '     iconOk: !!(iconSvg && iconHref && document.querySelector(iconHref) && parseFloat(iconSvg.getAttribute("width")) >= 14 && parseFloat(iconSvg.getAttribute("height")) >= 14),'
+        . '     name: h4 ? h4.textContent.trim() : "", desc: p ? p.textContent.trim() : "",'
         . '     rarity: rarity ? rarity.textContent.replace(/\\s+/g, " ").trim() : "",'
         . '     actionCount: c.querySelectorAll("[data-trophy-card-action]").length,'
         . '     actionHidden: action ? action.hidden : null, actionDisabled: action ? action.disabled : null,'
@@ -1616,6 +1627,7 @@ try {
         && ($editorCardsById[$trophyPickIds[2]]['picked'] ?? false) === true
         && ($editorCardsById[$trophyExtraId]['picked'] ?? true) === false
         && ($editorCardsById[$trophyExtraId]['icon'] ?? '') === $trophyExtraIcon
+        && count(array_filter((array)($editorTrophies['cards'] ?? []), static fn($c): bool => !empty($c['iconOk']))) === $mainCardCount
         && ($editorCardsById[$trophyExtraId]['name'] ?? '') === $trophyExtraName
         && ($editorCardsById[$trophyExtraId]['desc'] ?? '') === $trophyExtraDesc
         && ($editorCardsById[$trophyPickIds[1]]['desc'] ?? '') === $trophyPickDescs[1]
@@ -1970,7 +1982,7 @@ try {
         . '   var name = btn ? btn.querySelector(".trophy-name") : null;'
         . '   var emblem = btn ? btn.querySelector(".trophy-emblem") : null;'
         . '   var empty = btn ? btn.querySelector(".pe-trophy-slot-empty") : null;'
-        . '   return { name: name ? name.textContent.trim() : "", icon: emblem ? emblem.textContent.trim() : "",'
+        . '   return { name: name ? name.textContent.trim() : "", icon: (function () { var s = emblem ? emblem.querySelector("svg.ach-symbol") : null; return s ? (s.getAttribute("data-ach-icon") || "") : ""; })(),'
         . '     expanded: btn ? btn.getAttribute("aria-expanded") : "", empty: !!empty,'
         . '     emptyText: empty ? empty.textContent.replace(/\\s+/g, " ").trim() : "" };'
         . ' });'
@@ -2111,7 +2123,7 @@ try {
         . '   var name = btn ? btn.querySelector(".trophy-name") : null;'
         . '   var emblem = btn ? btn.querySelector(".trophy-emblem") : null;'
         . '   var empty = btn ? btn.querySelector(".pe-trophy-slot-empty") : null;'
-        . '   return { name: name ? name.textContent.trim() : "", icon: emblem ? emblem.textContent.trim() : "", empty: !!empty };'
+        . '   return { name: name ? name.textContent.trim() : "", icon: (function () { var s = emblem ? emblem.querySelector("svg.ach-symbol") : null; return s ? (s.getAttribute("data-ach-icon") || "") : ""; })(), empty: !!empty };'
         . ' });'
         . ' var status = document.getElementById("trophy-vitrine-status");'
         . ' var links = section.querySelectorAll("[data-trophy-slot-open]");'
@@ -2660,7 +2672,7 @@ try {
         . '   var icon = c.querySelector(".ach-icon");'
         . '   var group = c.closest("details");'
         . '   return { op: op ? op.value : "", button: button ? button.textContent.replace(/\\s+/g, " ").trim() : "",'
-        . '     icon: icon ? icon.textContent.trim() : "",'
+        . '     icon: (function () { var s = icon ? icon.querySelector("svg.ach-symbol") : null; return s ? (s.getAttribute("data-ach-icon") || "") : ""; })(),'
         . '     buttonDisabled: button ? button.disabled : null, buttonTitle: button ? (button.getAttribute("title") || "") : "",'
         . '     badge: badge ? badge.textContent.replace(/\\s+/g, " ").trim() : "",'
         . '     rarity: rarity ? rarity.textContent.replace(/\\s+/g, " ").trim() : "",'
@@ -3177,7 +3189,7 @@ try {
         . ' var status = document.getElementById("trophy-vitrine-status");'
         . ' var count = document.getElementById("trophy-vitrine-count");'
         . ' return { hidden: hidden, pickerHidden: picker ? picker.hidden : null,'
-        . '   name: name ? name.textContent.trim() : "", icon: emblem ? emblem.textContent.trim() : "",'
+        . '   name: name ? name.textContent.trim() : "", icon: (function () { var s = emblem ? emblem.querySelector("svg.ach-symbol") : null; return s ? (s.getAttribute("data-ach-icon") || "") : ""; })(),'
         . '   filled: tile ? tile.classList.contains("is-filled") : null,'
         . '   focusTile1: !!tile && document.activeElement === tile,'
         . '   status: status ? status.textContent.trim() : "",'

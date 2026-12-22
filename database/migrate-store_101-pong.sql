@@ -36,15 +36,15 @@ UPDATE games
 INSERT INTO achievements
   (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order)
 VALUES
-  ('pong_first', 'Erster Aufschlag', 'Spiele deine erste Runde Pong.', '🏓', 'gameplays:pong', 1, 30, 30, 109),
-  ('pong_win', 'Erster Satz', 'Gewinne deine erste Partie Pong.', '🎯', 'gamecount:pong', 1, 40, 40, 110),
-  ('pong_10', 'Ballkünstler', 'Gewinne 10 Partien Pong.', '🏅', 'gamecount:pong', 10, 120, 120, 111),
-  ('pong_50', 'Pong-Veteran', 'Gewinne 50 Partien Pong.', '🏆', 'gamecount:pong', 50, 250, 250, 112),
-  ('pong_hard', 'Zu schnell', 'Gewinne eine Partie Pong auf Schwer.', '🧠', 'gamecount_hard:pong', 1, 150, 150, 113),
-  ('pong_all', 'Alle Stufen', 'Gewinne auf Leicht, Mittel und Schwer.', '🏆', 'difficultyall:pong', 3, 200, 200, 114),
-  ('pong_rally', 'Lange Rallye', 'Schlage den Ball in einer Rallye 15-mal zurück.', '⚡', 'flagcount:pong:1', 1, 100, 100, 115),
-  ('boss_pong', 'Boss: Pong', 'Bezwinge den Boss-Modus von Pong.', '👹', 'boss:pong', 1, 150, 150, 116),
-  ('boss_pong_elite', 'Boss-Meister: Pong', 'Erreiche 100 Punkte im Boss-Modus mit höchstens 10 Gegentoren.', '👑', 'flagcount:pong:2', 1, 300, 300, 117)
+  ('pong_first', 'Erster Aufschlag', 'Spiele deine erste Runde Pong.', 'paddle', 'gameplays:pong', 1, 30, 30, 109),
+  ('pong_win', 'Erster Satz', 'Gewinne deine erste Partie Pong.', 'target', 'gamecount:pong', 1, 40, 40, 110),
+  ('pong_10', 'Ballkünstler', 'Gewinne 10 Partien Pong.', 'medal', 'gamecount:pong', 10, 120, 120, 111),
+  ('pong_50', 'Pong-Veteran', 'Gewinne 50 Partien Pong.', 'trophy', 'gamecount:pong', 50, 250, 250, 112),
+  ('pong_hard', 'Zu schnell', 'Gewinne eine Partie Pong auf Schwer.', 'brain', 'gamecount_hard:pong', 1, 150, 150, 113),
+  ('pong_all', 'Alle Stufen', 'Gewinne auf Leicht, Mittel und Schwer.', 'trophy', 'difficultyall:pong', 3, 200, 200, 114),
+  ('pong_rally', 'Lange Rallye', 'Schlage den Ball in einer Rallye 15-mal zurück.', 'bolt', 'flagcount:pong:1', 1, 100, 100, 115),
+  ('boss_pong', 'Boss: Pong', 'Bezwinge den Boss-Modus von Pong.', 'mask', 'boss:pong', 1, 150, 150, 116),
+  ('boss_pong_elite', 'Boss-Meister: Pong', 'Erreiche 100 Punkte im Boss-Modus mit höchstens 10 Gegentoren.', 'crown', 'flagcount:pong:2', 1, 300, 300, 117)
 ON DUPLICATE KEY UPDATE
   name = VALUES(name),
   description = VALUES(description),

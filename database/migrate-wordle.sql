@@ -31,11 +31,11 @@ ON DUPLICATE KEY UPDATE
 
 -- 2) Erfolge ------------------------------------------------------------------
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
-('wordle_first', 'Erste Buchstaben', 'Spiele deine erste Runde Wörtle.',                              '🅰️', 'gameplays:wordle',  1,   30,  30, 51),
-('wordle_win',   'Wort gefunden',    'Löse dein erstes Wörtle.',                                      '📝', 'gamecount:wordle',  1,   40,  40, 52),
-('wordle_10',    'Wortschmied',      'Löse zehn Wörtle.',                                             '🖋️', 'gamecount:wordle', 10,  120, 120, 53),
-('wordle_three', 'Kurz und bündig',  'Löse ein Wörtle in höchstens drei Versuchen.',                  '⚡', 'flagcount:wordle:2', 1,   80,  80, 54),
-('wordle_one',   'Direkttreffer',    'Löse ein Wörtle mit dem allerersten Versuch.',                  '🎯', 'flagcount:wordle:4', 1,  150, 150, 55)
+('wordle_first', 'Erste Buchstaben', 'Spiele deine erste Runde Wörtle.',                              'letter', 'gameplays:wordle',  1,   30,  30, 51),
+('wordle_win',   'Wort gefunden',    'Löse dein erstes Wörtle.',                                      'note', 'gamecount:wordle',  1,   40,  40, 52),
+('wordle_10',    'Wortschmied',      'Löse zehn Wörtle.',                                             'pen', 'gamecount:wordle', 10,  120, 120, 53),
+('wordle_three', 'Kurz und bündig',  'Löse ein Wörtle in höchstens drei Versuchen.',                  'bolt', 'flagcount:wordle:2', 1,   80,  80, 54),
+('wordle_one',   'Direkttreffer',    'Löse ein Wörtle mit dem allerersten Versuch.',                  'target', 'flagcount:wordle:4', 1,  150, 150, 55)
 ON DUPLICATE KEY UPDATE
   name            = VALUES(name),
   description     = VALUES(description),

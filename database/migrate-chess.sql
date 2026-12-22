@@ -26,14 +26,14 @@ ON DUPLICATE KEY UPDATE
 
 -- 2) Schach-Achievements -----------------------------------------------------
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
-('chess_first',  'Schach-Novize',      'Spiele deine erste Schachpartie.',                      '♟️', 'gameplays:chess', 1,      30,  30, 21),
-('chess_win',    'Erster Schach-Sieg', 'Gewinne deine erste Schachpartie.',                     '🏆', 'gamecount:chess', 1,      50,  50, 22),
-('chess_wins_10','Schachstratege',     'Gewinne 10 Schachpartien.',                             '♜', 'gamecount:chess', 10,     120, 120, 23),
-('chess_hard',   'Stockfish-Bezwinger','Schlage den Bot im Schach-Modus "Schwer".',             '🤖', 'gamecount_hard:chess', 1, 150, 150, 24),
-('chess_ep',     'En passant',         'Schlage einen Bauern en passant.',                      '👻', 'flagcount:chess:1', 1,    80,  80, 25),
-('chess_castle', 'Rochade-Meister',    'Führe eine Rochade aus.',                               '🏰', 'flagcount:chess:2', 1,    40,  40, 26),
-('chess_promo',  'Beförderung',        'Wandle einen Bauern in eine Dame um.',                  '👑', 'flagcount:chess:4', 1,    50,  50, 27),
-('chess_mate',   'Matt-Setzer',        'Gewinne eine Schachpartie durch Schachmatt.',           '⚔️', 'flagcount:chess:8', 1,   100, 100, 28)
+('chess_first',  'Schach-Novize',      'Spiele deine erste Schachpartie.',                      'chess-pawn', 'gameplays:chess', 1,      30,  30, 21),
+('chess_win',    'Erster Schach-Sieg', 'Gewinne deine erste Schachpartie.',                     'trophy', 'gamecount:chess', 1,      50,  50, 22),
+('chess_wins_10','Schachstratege',     'Gewinne 10 Schachpartien.',                             'chess-rook', 'gamecount:chess', 10,     120, 120, 23),
+('chess_hard',   'Stockfish-Bezwinger','Schlage den Bot im Schach-Modus "Schwer".',             'robot', 'gamecount_hard:chess', 1, 150, 150, 24),
+('chess_ep',     'En passant',         'Schlage einen Bauern en passant.',                      'ghost', 'flagcount:chess:1', 1,    80,  80, 25),
+('chess_castle', 'Rochade-Meister',    'Führe eine Rochade aus.',                               'castle', 'flagcount:chess:2', 1,    40,  40, 26),
+('chess_promo',  'Beförderung',        'Wandle einen Bauern in eine Dame um.',                  'crown', 'flagcount:chess:4', 1,    50,  50, 27),
+('chess_mate',   'Matt-Setzer',        'Gewinne eine Schachpartie durch Schachmatt.',           'swords', 'flagcount:chess:8', 1,   100, 100, 28)
 ON DUPLICATE KEY UPDATE
     name = VALUES(name),
     description = VALUES(description),

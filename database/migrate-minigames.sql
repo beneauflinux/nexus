@@ -29,20 +29,20 @@ ON DUPLICATE KEY UPDATE
 
 -- 2) Achievements --------------------------------------------------------------
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
-('blockfill_first',  'Blockfüller',           'Spiele deine erste Runde Blockfill.',                       '🧱', 'gameplays:blockfill', 1,      30,  30, 29),
-('blockfill_5',      'Blockfill-Tüftler',     'Fülle in einer Runde 5 Blockfill-Level.',                   '🔲', 'gamemaxscore:blockfill', 5,   80,  80, 30),
-('blockfill_all',    'Alles voll',            'Meistere in einer Runde 10 Blockfill-Level.',                '🏁', 'flagcount:blockfill:1', 1,   150, 150, 31),
-('blockfill_nohint', 'Ohne Hilfe',            'Meistere 10 Blockfill-Level in einer Runde ohne Hinweis.',   '💡', 'flagcount:blockfill:2', 1,   100, 100, 32),
-('maze_first',       'Pinsel in die Hand',    'Spiele deine erste Runde Labyrinth malen.',                 '🎨', 'gameplays:maze', 1,           30,  30, 33),
-('maze_5',           'Labyrinth-Maler',       'Meistere in einer Runde 5 Labyrinthe.',                     '🖌️', 'gamemaxscore:maze', 5,       80,  80, 34),
-('maze_all',         'Labyrinth-Künstler',    'Bemale in einer Runde 15 Labyrinthe.',                      '🏆', 'flagcount:maze:4', 1,       150, 150, 35),
-('maze_3stars',      'Perfekte Route',        'Hole in einem Labyrinth alle 3 Sterne.',                    '⭐', 'flagcount:maze:1', 1,        60,  60, 36),
-('maze_perfect',     'Sternenmeister',        'Meistere 10 Labyrinthe in einer Runde mit je 3 Sternen.',   '🌟', 'flagcount:maze:2', 1,       200, 200, 37),
-('blast_first',      'Block-Blast-Einsteiger','Spiele deine erste Runde Block Blast.',                     '💥', 'gameplays:blockblast', 1,     30,  30, 38),
-('blast_double',     'Doppel-Blaster',        'Räume in Block Blast 2 Reihen gleichzeitig.',               '✌️', 'flagcount:blockblast:1', 1,   50,  50, 39),
-('blast_triple',     'Triple-Threat',         'Räume in Block Blast 3 Reihen gleichzeitig.',               '🔥', 'flagcount:blockblast:2', 1,   80,  80, 40),
-('blast_quad',       'Vierfach-Blast',        'Räume in Block Blast 4 Reihen gleichzeitig.',               '💣', 'flagcount:blockblast:4', 1,  120, 120, 41),
-('blast_win',        'Blast-Veteran',         'Gewinne 10 Runden Block Blast (20+ Reihen).',               '🏅', 'gamecount:blockblast', 10,   150, 150, 42)
+('blockfill_first',  'Blockfüller',           'Spiele deine erste Runde Blockfill.',                       'bricks', 'gameplays:blockfill', 1,      30,  30, 29),
+('blockfill_5',      'Blockfill-Tüftler',     'Fülle in einer Runde 5 Blockfill-Level.',                   'blocks', 'gamemaxscore:blockfill', 5,   80,  80, 30),
+('blockfill_all',    'Alles voll',            'Meistere in einer Runde 10 Blockfill-Level.',                'checkered', 'flagcount:blockfill:1', 1,   150, 150, 31),
+('blockfill_nohint', 'Ohne Hilfe',            'Meistere 10 Blockfill-Level in einer Runde ohne Hinweis.',   'bulb', 'flagcount:blockfill:2', 1,   100, 100, 32),
+('maze_first',       'Pinsel in die Hand',    'Spiele deine erste Runde Labyrinth malen.',                 'palette', 'gameplays:maze', 1,           30,  30, 33),
+('maze_5',           'Labyrinth-Maler',       'Meistere in einer Runde 5 Labyrinthe.',                     'brush', 'gamemaxscore:maze', 5,       80,  80, 34),
+('maze_all',         'Labyrinth-Künstler',    'Bemale in einer Runde 15 Labyrinthe.',                      'trophy', 'flagcount:maze:4', 1,       150, 150, 35),
+('maze_3stars',      'Perfekte Route',        'Hole in einem Labyrinth alle 3 Sterne.',                    'star', 'flagcount:maze:1', 1,        60,  60, 36),
+('maze_perfect',     'Sternenmeister',        'Meistere 10 Labyrinthe in einer Runde mit je 3 Sternen.',   'star', 'flagcount:maze:2', 1,       200, 200, 37),
+('blast_first',      'Block-Blast-Einsteiger','Spiele deine erste Runde Block Blast.',                     'burst', 'gameplays:blockblast', 1,     30,  30, 38),
+('blast_double',     'Doppel-Blaster',        'Räume in Block Blast 2 Reihen gleichzeitig.',               'double', 'flagcount:blockblast:1', 1,   50,  50, 39),
+('blast_triple',     'Triple-Threat',         'Räume in Block Blast 3 Reihen gleichzeitig.',               'flame', 'flagcount:blockblast:2', 1,   80,  80, 40),
+('blast_quad',       'Vierfach-Blast',        'Räume in Block Blast 4 Reihen gleichzeitig.',               'bomb', 'flagcount:blockblast:4', 1,  120, 120, 41),
+('blast_win',        'Blast-Veteran',         'Gewinne 10 Runden Block Blast (20+ Reihen).',               'medal', 'gamecount:blockblast', 10,   150, 150, 42)
 ON DUPLICATE KEY UPDATE
   name            = VALUES(name),
   description     = VALUES(description),

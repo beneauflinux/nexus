@@ -36,17 +36,17 @@ UPDATE games
 INSERT INTO achievements
   (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order)
 VALUES
-  ('minesweeper_first', 'Minen-Einstieg', 'Spiele deine erste Runde Minesweeper.', '💣', 'gameplays:minesweeper', 1, 30, 30, 98),
-  ('minesweeper_win', 'Erstes Feld geräumt', 'Gewinne deine erste Runde Minesweeper.', '🚩', 'gamecount:minesweeper', 1, 40, 40, 99),
-  ('minesweeper_10', 'Minenräumer', 'Gewinne 10 Runden Minesweeper.', '🧹', 'gamecount:minesweeper', 10, 120, 120, 100),
-  ('minesweeper_50', 'Feldveteran', 'Gewinne 50 Runden Minesweeper.', '🏅', 'gamecount:minesweeper', 50, 250, 250, 101),
-  ('minesweeper_hard', 'Schwere Kost', 'Gewinne eine Runde Minesweeper auf Schwer.', '🧠', 'gamecount_hard:minesweeper', 1, 150, 150, 102),
-  ('minesweeper_nofail', 'Ohne Fahnen', 'Räume ein Feld, ohne eine Fahne zu setzen.', '🚫', 'flagcount:minesweeper:1', 1, 100, 100, 103),
-  ('minesweeper_flags', 'Alle Minen markiert', 'Markiere alle Minen eines Feldes und räume es.', '🚩', 'flagcount:minesweeper:2', 1, 80, 80, 104),
-  ('minesweeper_speed', 'Blitzräumer', 'Räume ein leichtes Feld in unter 30 Sekunden.', '⚡', 'flagcount:minesweeper:4', 1, 100, 100, 105),
-  ('minesweeper_all', 'Alle Stufen', 'Gewinne auf Leicht, Mittel und Schwer.', '🏆', 'difficultyall:minesweeper', 3, 200, 200, 106),
-  ('boss_minesweeper', 'Boss: Minesweeper', 'Bezwinge den Boss-Modus von Minesweeper.', '👹', 'boss:minesweeper', 1, 150, 150, 107),
-  ('boss_minesweeper_elite', 'Boss-Meister: Minesweeper', 'Räume das Boss-Feld in unter 10 Minuten.', '👑', 'flagcount:minesweeper:8', 1, 300, 300, 108)
+  ('minesweeper_first', 'Minen-Einstieg', 'Spiele deine erste Runde Minesweeper.', 'bomb', 'gameplays:minesweeper', 1, 30, 30, 98),
+  ('minesweeper_win', 'Erstes Feld geräumt', 'Gewinne deine erste Runde Minesweeper.', 'flag', 'gamecount:minesweeper', 1, 40, 40, 99),
+  ('minesweeper_10', 'Minenräumer', 'Gewinne 10 Runden Minesweeper.', 'broom', 'gamecount:minesweeper', 10, 120, 120, 100),
+  ('minesweeper_50', 'Feldveteran', 'Gewinne 50 Runden Minesweeper.', 'medal', 'gamecount:minesweeper', 50, 250, 250, 101),
+  ('minesweeper_hard', 'Schwere Kost', 'Gewinne eine Runde Minesweeper auf Schwer.', 'brain', 'gamecount_hard:minesweeper', 1, 150, 150, 102),
+  ('minesweeper_nofail', 'Ohne Fahnen', 'Räume ein Feld, ohne eine Fahne zu setzen.', 'ban', 'flagcount:minesweeper:1', 1, 100, 100, 103),
+  ('minesweeper_flags', 'Alle Minen markiert', 'Markiere alle Minen eines Feldes und räume es.', 'flag', 'flagcount:minesweeper:2', 1, 80, 80, 104),
+  ('minesweeper_speed', 'Blitzräumer', 'Räume ein leichtes Feld in unter 30 Sekunden.', 'bolt', 'flagcount:minesweeper:4', 1, 100, 100, 105),
+  ('minesweeper_all', 'Alle Stufen', 'Gewinne auf Leicht, Mittel und Schwer.', 'trophy', 'difficultyall:minesweeper', 3, 200, 200, 106),
+  ('boss_minesweeper', 'Boss: Minesweeper', 'Bezwinge den Boss-Modus von Minesweeper.', 'mask', 'boss:minesweeper', 1, 150, 150, 107),
+  ('boss_minesweeper_elite', 'Boss-Meister: Minesweeper', 'Räume das Boss-Feld in unter 10 Minuten.', 'crown', 'flagcount:minesweeper:8', 1, 300, 300, 108)
 ON DUPLICATE KEY UPDATE
   name = VALUES(name),
   description = VALUES(description),

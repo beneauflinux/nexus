@@ -193,7 +193,8 @@ function mb_row_state(ChromeCdp $cdp, string $username): ?array
         . '   titles: items.map(function (a) { return a.getAttribute("title") || ""; }),'
         . '   labels: items.map(function (a) { return a.getAttribute("aria-label") || ""; }),'
         . '   hrefs: items.map(function (a) { return a.getAttribute("href") || ""; }),'
-        . '   icons: items.map(function (a) { var i = a.querySelector(".mini-vitrine-icon"); return i ? i.textContent.trim() : ""; }),'
+        . '   icons: items.map(function (a) { var s = a.querySelector(".mini-vitrine-icon svg.ach-symbol"); return s ? (s.getAttribute("data-ach-icon") || "") : ""; }),'
+        . '   iconsRendered: items.length > 0 && items.every(function (a) { var s = a.querySelector(".mini-vitrine-icon svg.ach-symbol"); if (!s) return false; var u = s.querySelector("use"); var href = u ? (u.getAttribute("href") || "") : ""; var sym = href && document.querySelector(href); var r = s.getBoundingClientRect(); return !!sym && r.width >= 9 && r.height >= 9; }),'
         . '   display: items.length ? getComputedStyle(items[0]).display : "",'
         . '   vitrineDisplay: wrapper ? getComputedStyle(wrapper).display : "",'
         . '   visible: items.every(function (a) { var r = a.getBoundingClientRect(); return r.width > 0 && r.height > 0; }),'
@@ -229,7 +230,8 @@ function mb_named_row_state(ChromeCdp $cdp, string $containerSel, string $rowSel
         . '   count: items.length,'
         . '   titles: items.map(function (a) { return a.getAttribute("title") || ""; }),'
         . '   hrefs: items.map(function (a) { return a.getAttribute("href") || ""; }),'
-        . '   icons: items.map(function (a) { var i = a.querySelector(".mini-vitrine-icon"); return i ? i.textContent.trim() : ""; }),'
+        . '   icons: items.map(function (a) { var s = a.querySelector(".mini-vitrine-icon svg.ach-symbol"); return s ? (s.getAttribute("data-ach-icon") || "") : ""; }),'
+        . '   iconsRendered: items.length > 0 && items.every(function (a) { var s = a.querySelector(".mini-vitrine-icon svg.ach-symbol"); if (!s) return false; var u = s.querySelector("use"); var href = u ? (u.getAttribute("href") || "") : ""; var sym = href && document.querySelector(href); var r = s.getBoundingClientRect(); return !!sym && r.width >= 9 && r.height >= 9; }),'
         . '   display: items.length ? getComputedStyle(items[0]).display : "",'
         . '   visible: items.every(function (a) { var r = a.getBoundingClientRect(); return r.width > 0 && r.height > 0; }),'
         . '   nestedAnchors: row.querySelectorAll("a a").length,'
@@ -372,9 +374,9 @@ try {
         dbq('UPDATE user_stats SET total_points = ? WHERE user_id = ?', [$pts, $uid]);
     }
 
-    $ach1 = mb_achievement('one', 'Browser-Erfolg Eins', 'Beschreibung eins.', '🎯');
-    $ach2 = mb_achievement('two', 'Browser-Erfolg Zwei', 'Beschreibung zwei.', '🧪');
-    $ach3 = mb_achievement('three', 'Browser-Erfolg Drei', 'Beschreibung drei.', '🏆');
+    $ach1 = mb_achievement('one', 'Browser-Erfolg Eins', 'Beschreibung eins.', 'target');
+    $ach2 = mb_achievement('two', 'Browser-Erfolg Zwei', 'Beschreibung zwei.', 'flask');
+    $ach3 = mb_achievement('three', 'Browser-Erfolg Drei', 'Beschreibung drei.', 'trophy');
     $createdAchievementIds = [$ach1, $ach2, $ach3];
 
     mb_grant($aId, 'trophy_showcase');
@@ -450,6 +452,23 @@ try {
     // ---------------------------------------------------------- 1. Rangliste
     echo "Rangliste & Profil-Link\n";
     $cdp->navigate($baseUrl . '/leaderboard.php?board=global', '/leaderboard.php');
+    $jsIconFallback = $cdp->evaluate(
+        '(function () {'
+        . ' return {'
+        . '   unknown: Platform.achievementIconHtml("gibt-es-nicht", 14),'
+        . '   typo: Platform.achievementIconHtml("sword", 14),'
+        . '   known: Platform.achievementIconHtml("target", 14)'
+        . ' };'
+        . '})()'
+    );
+    mb_check('JS-Fallback nutzt bei unbekanntem Symbolnamen die Trophäe',
+        is_array($jsIconFallback)
+        && str_contains((string)($jsIconFallback['unknown'] ?? ''), 'data-ach-icon="trophy"')
+        && str_contains((string)($jsIconFallback['unknown'] ?? ''), 'href="#ach-sym-trophy"')
+        && str_contains((string)($jsIconFallback['typo'] ?? ''), 'data-ach-icon="trophy"')
+        && str_contains((string)($jsIconFallback['known'] ?? ''), 'data-ach-icon="target"')
+        && str_contains((string)($jsIconFallback['known'] ?? ''), 'href="#ach-sym-target"'),
+        json_encode($jsIconFallback, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     $cdp->call('Emulation.setDeviceMetricsOverride', [
         'width' => 440, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
     ]);
@@ -468,7 +487,8 @@ try {
         && ($stateA['hrefs'][0] ?? '') === $expectedHrefA1
         && ($stateA['hrefs'][1] ?? '') === mb_expected_href($userA['username'], $ach2, $baseUrl)
         && ($stateA['hrefs'][2] ?? '') === mb_expected_href($userA['username'], $ach3, $baseUrl)
-        && ($stateA['icons'] ?? []) === ['🎯', '🧪', '🏆']
+        && ($stateA['icons'] ?? []) === ['target', 'flask', 'trophy']
+        && !empty($stateA['iconsRendered'])
         && ($stateA['nestedAnchors'] ?? 1) === 0
         && !empty($stateA['wrapperDirect'])
         && !empty($stateA['nextToName']),
@@ -665,6 +685,8 @@ try {
         && !empty($friendA['visible'])
         && ($friendA['titles'][0] ?? '') === $expectedTitleA1
         && ($friendA['hrefs'][0] ?? '') === $expectedHrefA1
+        && ($friendA['icons'] ?? []) === ['target', 'flask', 'trophy']
+        && !empty($friendA['iconsRendered'])
         && ($friendA['nestedAnchors'] ?? 1) === 0
         && !empty($friendA['wrapperDirect'])
         && !empty($friendA['nextToName'])
@@ -727,6 +749,8 @@ try {
         is_array($playerA) && ($playerA['count'] ?? 0) === 3
         && ($playerA['titles'][0] ?? '') === $expectedTitleA1
         && ($playerA['hrefs'][0] ?? '') === $expectedHrefA1
+        && ($playerA['icons'] ?? []) === ['target', 'flask', 'trophy']
+        && !empty($playerA['iconsRendered']) && !empty($playerB['iconsRendered'])
         && is_array($playerB) && ($playerB['count'] ?? 0) === 1
         && ($playerB['hrefs'][0] ?? '') === mb_expected_href($userB['username'], $ach1, $baseUrl)
         && ($playerA['nestedAnchors'] ?? 1) === 0 && !empty($playerA['wrapperDirect']) && !empty($playerA['nextToName'])

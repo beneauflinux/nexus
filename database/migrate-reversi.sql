@@ -17,10 +17,10 @@ ON DUPLICATE KEY UPDATE
 -- Erfolge (idempotent über ach_key)
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order)
 VALUES
-  ('reversi_first', 'Reversi: Einstieg', 'Spiele deine erste Runde Reversi.', '⚫', 'gameplays:reversi', 1, 30, 30, 64),
-  ('reversi_win',   'Umdreher',         'Gewinne deine erste Partie Reversi.', '⚪', 'gamecount:reversi', 1, 40, 40, 65),
-  ('reversi_10',    'Brettbeherrscher', 'Gewinne zehn Partien Reversi.', '🏁', 'gamecount:reversi', 10, 120, 120, 66),
-  ('reversi_hard',  'KI auf dem Brett', 'Schlage die KI in Reversi auf "Schwer".', '🤖', 'gamecount_hard:reversi', 1, 150, 150, 67)
+  ('reversi_first', 'Reversi: Einstieg', 'Spiele deine erste Runde Reversi.', 'reversi', 'gameplays:reversi', 1, 30, 30, 64),
+  ('reversi_win',   'Umdreher',         'Gewinne deine erste Partie Reversi.', 'reversi', 'gamecount:reversi', 1, 40, 40, 65),
+  ('reversi_10',    'Brettbeherrscher', 'Gewinne zehn Partien Reversi.', 'checkered', 'gamecount:reversi', 10, 120, 120, 66),
+  ('reversi_hard',  'KI auf dem Brett', 'Schlage die KI in Reversi auf "Schwer".', 'robot', 'gamecount_hard:reversi', 1, 150, 150, 67)
 ON DUPLICATE KEY UPDATE
   name = VALUES(name),
   description = VALUES(description),

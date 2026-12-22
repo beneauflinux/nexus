@@ -31,10 +31,10 @@ ON DUPLICATE KEY UPDATE
 
 -- 2) Erfolge ------------------------------------------------------------------
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
-('flappy_first', 'Erster Flug',     'Spiele deine erste Runde Flattervogel.',      '🐤', 'gameplays:flappy', 1,     30,  30, 47),
-('flappy_10',    'Röhrenflieger',   'Flog in einer Runde durch 10 Röhren.',          '🪶', 'gamemaxscore:flappy', 10, 70,  70, 48),
-('flappy_25',    'Windläufer',      'Flog in einer Runde durch 25 Röhren.',          '💨', 'gamemaxscore:flappy', 25, 120, 120, 49),
-('flappy_50',    'Röhrenlegende',   'Flog in einer Runde durch 50 Röhren.',          '🏆', 'flagcount:flappy:1', 1,  180, 180, 50)
+('flappy_first', 'Erster Flug',     'Spiele deine erste Runde Flattervogel.',      'bird', 'gameplays:flappy', 1,     30,  30, 47),
+('flappy_10',    'Röhrenflieger',   'Flog in einer Runde durch 10 Röhren.',          'feather', 'gamemaxscore:flappy', 10, 70,  70, 48),
+('flappy_25',    'Windläufer',      'Flog in einer Runde durch 25 Röhren.',          'wind', 'gamemaxscore:flappy', 25, 120, 120, 49),
+('flappy_50',    'Röhrenlegende',   'Flog in einer Runde durch 50 Röhren.',          'trophy', 'flagcount:flappy:1', 1,  180, 180, 50)
 ON DUPLICATE KEY UPDATE
   name            = VALUES(name),
   description     = VALUES(description),

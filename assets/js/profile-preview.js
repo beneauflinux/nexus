@@ -8,9 +8,6 @@
 (function (root) {
   'use strict';
 
-  /** Pokal-Symbol wie icon('trophy', 18) auf dem Server, wenn ein Erfolg kein Icon hat. */
-  var TROPHY_FALLBACK_SVG = '<svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 5H4.5v2.5A3.5 3.5 0 0 0 8 11M16 5h3.5v2.5A3.5 3.5 0 0 1 16 11"/><path d="M12 13v3M9 20h6M10 20v-2h4v2"/></svg>';
-
   /** Sichtbare Erfolgs-IDs in Platz-Reihenfolge; Lücken und Doppel fallen weg. */
   function previewSlots(slots) {
     var out = [];
@@ -174,8 +171,9 @@
         var inner = span('pe-pv-trophy-inner');
         var emblem = span('trophy-emblem pe-pv-emblem');
         emblem.setAttribute('aria-hidden', 'true');
-        if (item.icon) emblem.textContent = item.icon;
-        else emblem.innerHTML = TROPHY_FALLBACK_SVG;
+        if (window.Platform && typeof Platform.achievementIconHtml === 'function') {
+          emblem.innerHTML = Platform.achievementIconHtml(item.icon, 18);
+        }
         inner.appendChild(emblem);
         var text = span('pe-pv-trophy-text');
         var name = document.createElement('strong');

@@ -19,6 +19,6 @@ UPDATE games
 INSERT IGNORE INTO achievements
   (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order)
 VALUES
-  ('boss_sudoku', 'Boss: Sudoku',       'Bezwinge den Boss-Modus von Sudoku.',       '👹', 'boss:sudoku', 1, 150, 150, 81),
-  ('boss_flappy', 'Boss: Flattervogel', 'Meistere den Boss-Modus von Flattervogel.', '👹', 'boss:flappy', 1, 150, 150, 82),
-  ('boss_stack',  'Boss: Stack Tower',  'Bezwinge den Boss-Modus von Stack Tower.',  '👹', 'boss:stack',  1,  10,  10, 83);
+  ('boss_sudoku', 'Boss: Sudoku',       'Bezwinge den Boss-Modus von Sudoku.',       'mask', 'boss:sudoku', 1, 150, 150, 81),
+  ('boss_flappy', 'Boss: Flattervogel', 'Meistere den Boss-Modus von Flattervogel.', 'mask', 'boss:flappy', 1, 150, 150, 82),
+  ('boss_stack',  'Boss: Stack Tower',  'Bezwinge den Boss-Modus von Stack Tower.',  'mask', 'boss:stack',  1,  10,  10, 83);

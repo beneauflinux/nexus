@@ -621,7 +621,7 @@ page_header([
                         ?>
                         <li class="trophy-tile">
                             <a class="trophy-tile-link" href="<?= e($trophyHref) ?>" title="<?= e($trophyMeta) ?>">
-                                <span class="trophy-emblem" aria-hidden="true"><?= $trophyIcon !== '' ? e($trophyIcon) : icon('trophy', 28) ?></span>
+                                <span class="trophy-emblem" aria-hidden="true"><?= achievement_icon($trophyIcon, 28) ?></span>
                                 <span class="trophy-text">
                                     <strong class="trophy-name"><?= e((string)$trophy['name']) ?></strong>
                                     <span class="trophy-game"><?= e($trophyLine) ?></span>
@@ -1239,7 +1239,7 @@ page_header([
                                         : ($achProgressHtml !== '' ? ($achNear ? 'Fast geschafft' : 'Noch gesperrt') . ' · ' . (string)$achProgress['text'] : 'Noch gesperrt');
                                 ?>
                                 <div class="ach-card <?= $unlocked ? '' : 'locked' ?><?= $achNear ? ' is-near' : '' ?><?= $isTarget ? ' is-target' : '' ?>" id="erfolg-<?= $achId ?>"<?= $isTarget ? ' tabindex="-1"' : '' ?> title="<?= e($achTitle) ?>">
-                                    <div class="ach-icon" aria-hidden="true"><?= $achIcon !== '' ? e($achIcon) : ($unlocked ? icon('trophy', 16) : icon('lock', 15)) ?></div>
+                                    <div class="ach-icon" aria-hidden="true"><?= $achIcon !== '' ? achievement_icon($achIcon, 18) : ($unlocked ? icon('trophy', 18) : icon('lock', 16)) ?></div>
                                     <div class="ach-body">
                                         <?php if ($alerts !== '' && $flashContext === 'achievements' && $error === '' && $isTarget): ?><?= $alerts ?><?php endif; ?>
                                         <h4><?= e($a['name']) ?></h4>
@@ -1481,7 +1481,7 @@ page_header([
                       ?>
                       <li class="pe-pv-trophy">
                         <span class="pe-pv-trophy-inner">
-                          <span class="trophy-emblem pe-pv-emblem" aria-hidden="true"><?= $pvIcon !== '' ? e($pvIcon) : icon('trophy', 18) ?></span>
+                          <span class="trophy-emblem pe-pv-emblem" aria-hidden="true"><?= achievement_icon($pvIcon, 18) ?></span>
                           <span class="pe-pv-trophy-text">
                             <strong class="pe-pv-trophy-name"><?= e((string)$trophy['name']) ?></strong>
                             <span class="pe-pv-trophy-game"><?= e($pvLine) ?></span>
@@ -1657,7 +1657,7 @@ page_header([
                         <span class="pe-trophy-slot-num">Platz <?= $trophySlotIndex ?></span>
                         <?php if ($slotItem): ?>
                         <span class="pe-trophy-slot-main">
-                          <span class="trophy-emblem" aria-hidden="true"><?= $slotIcon !== '' ? e($slotIcon) : icon('trophy', 20) ?></span>
+                          <span class="trophy-emblem" aria-hidden="true"><?= achievement_icon($slotIcon, 20) ?></span>
                           <span class="trophy-text">
                             <strong class="trophy-name"><?= e($slotName) ?></strong>
                             <span class="trophy-game"><?= e($slotLine) ?></span>
@@ -1726,6 +1726,7 @@ page_header([
                           $optionId = (int)$trophyOption['id'];
                           $optionPos = (int)($trophyShowcaseMap[$optionId] ?? 0);
                           $optionIcon = trim((string)($trophyOption['icon'] ?? ''));
+                          $optionIconKey = achievement_icon_name($optionIcon);
                           $optionUnlockedTs = isset($unlockedMap[$optionId]) ? strtotime((string)$unlockedMap[$optionId]) : false;
                           $optionDate = $optionUnlockedTs ? date('d.m.Y', $optionUnlockedTs) : '';
                           $optionRecent = $optionUnlockedTs !== false && $optionUnlockedTs >= time() - 30 * 86400;
@@ -1757,8 +1758,8 @@ page_header([
                               }
                           }
                       ?>
-                      <article class="ach-card pe-trophy-card<?= $optionPos > 0 ? ' is-picked' : '' ?>" data-trophy-card data-id="<?= $optionId ?>" data-name="<?= e((string)$trophyOption['name']) ?>" data-icon="<?= e($optionIcon) ?>" data-game="<?= e((string)$trophyOptionGroup['name']) ?>" data-date="<?= e($optionDate) ?>" data-desc="<?= e((string)$trophyOption['description']) ?>" data-rarity="<?= e($optionRarity['text']) ?>" data-rare="<?= !empty($optionRarity['rare']) ? '1' : '0' ?>" data-recent="<?= $optionRecent ? '1' : '0' ?>" data-rarity-pct="<?= (int)$optionRarity['percent'] ?>" data-rarity-count="<?= (int)$optionRarity['unlocked_count'] ?>" data-unlocked-ts="<?= $optionUnlockedTs ? (int)$optionUnlockedTs : 0 ?>" data-search="<?= e($optionSearch) ?>">
-                        <div class="ach-icon" aria-hidden="true"><?= $optionIcon !== '' ? e($optionIcon) : icon('trophy', 16) ?></div>
+                      <article class="ach-card pe-trophy-card<?= $optionPos > 0 ? ' is-picked' : '' ?>" data-trophy-card data-id="<?= $optionId ?>" data-name="<?= e((string)$trophyOption['name']) ?>" data-icon="<?= e($optionIconKey) ?>" data-game="<?= e((string)$trophyOptionGroup['name']) ?>" data-date="<?= e($optionDate) ?>" data-desc="<?= e((string)$trophyOption['description']) ?>" data-rarity="<?= e($optionRarity['text']) ?>" data-rare="<?= !empty($optionRarity['rare']) ? '1' : '0' ?>" data-recent="<?= $optionRecent ? '1' : '0' ?>" data-rarity-pct="<?= (int)$optionRarity['percent'] ?>" data-rarity-count="<?= (int)$optionRarity['unlocked_count'] ?>" data-unlocked-ts="<?= $optionUnlockedTs ? (int)$optionUnlockedTs : 0 ?>" data-search="<?= e($optionSearch) ?>">
+                        <div class="ach-icon" aria-hidden="true"><?= achievement_icon($optionIconKey, 18) ?></div>
                         <div class="ach-body">
                           <h4><?= e((string)$trophyOption['name']) ?></h4>
                           <p><?= e((string)$trophyOption['description']) ?></p>

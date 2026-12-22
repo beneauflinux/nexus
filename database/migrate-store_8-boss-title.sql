@@ -8,7 +8,7 @@
 INSERT INTO achievements
   (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order)
 VALUES
-  ('boss_all', 'Boss-Bezwinger', 'Besiege Sudoku sowie 100 Röhren Flattervogel und 100 Blöcke Stack Tower im Boss-Modus.', '🏆', 'bossall', 1, 500, 500, 86)
+  ('boss_all', 'Boss-Bezwinger', 'Besiege Sudoku sowie 100 Röhren Flattervogel und 100 Blöcke Stack Tower im Boss-Modus.', 'trophy', 'bossall', 1, 500, 500, 86)
 ON DUPLICATE KEY UPDATE
   name = VALUES(name),
   description = VALUES(description),

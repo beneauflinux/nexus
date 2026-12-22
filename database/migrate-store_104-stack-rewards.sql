@@ -12,15 +12,15 @@ SET NAMES utf8mb4;
 INSERT INTO achievements
   (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order)
 VALUES
-  ('stack_50',          'Fünfzig Stockwerke', 'Baue in einer Runde einen Turm aus 50 Blöcken.',                         '🏢', 'gamemaxscore:stack',     50,   180, 180, 118),
-  ('stack_100',         'Hundertturm',        'Baue in einer Runde einen Turm aus 100 Blöcken.',                        '🗼', 'gamemaxscore:stack',    100,   240, 240, 119),
-  ('stack_wins_10',     'Turmveteran',        'Gewinne zehn Runden Stack Tower.',                                      '🏅', 'gamecount:stack',        10,   120, 120, 120),
-  ('stack_hard_10',     'Schwerbau',          'Gewinne zehn Runden Stack Tower auf Schwer.',                           '⚙️', 'gamecount_hard:stack',   10,   180, 180, 121),
-  ('stack_grow_10',     'Dauerwachstum',      'Lass die Plattform in zehn Runden wachsen.',                            '🌳', 'flagcount:stack:8',      10,   220, 220, 122),
-  ('stack_streak12',    'Perfekte Zwölf',     'Erziele zwölf perfekte Treffer hintereinander in einer Runde.',          '🎯', 'flagcount:stack:64',      1,   220, 220, 123),
-  ('stack_streak15',    'Perfekte Breite',    'Erziele fünfzehn perfekte Treffer hintereinander in einer Runde.',       '🏆', 'flagcount:stack:128',     1,   280, 280, 124),
-  ('stack_expert_100',  'Experten-Einstieg',  'Baue in einer Expertenrunde 100 Blöcke.',                               '🧪', 'flagcount:stack:256',     1,   180, 180, 125),
-  ('stack_expert_1000', 'Tausend auf Experte', 'Baue in einer Expertenrunde 1.000 Blöcke.',                            '🌌', 'flagcount:stack:512',     1,   350, 350, 126)
+  ('stack_50',          'Fünfzig Stockwerke', 'Baue in einer Runde einen Turm aus 50 Blöcken.',                         'building', 'gamemaxscore:stack',     50,   180, 180, 118),
+  ('stack_100',         'Hundertturm',        'Baue in einer Runde einen Turm aus 100 Blöcken.',                        'tower', 'gamemaxscore:stack',    100,   240, 240, 119),
+  ('stack_wins_10',     'Turmveteran',        'Gewinne zehn Runden Stack Tower.',                                      'medal', 'gamecount:stack',        10,   120, 120, 120),
+  ('stack_hard_10',     'Schwerbau',          'Gewinne zehn Runden Stack Tower auf Schwer.',                           'gear', 'gamecount_hard:stack',   10,   180, 180, 121),
+  ('stack_grow_10',     'Dauerwachstum',      'Lass die Plattform in zehn Runden wachsen.',                            'tree', 'flagcount:stack:8',      10,   220, 220, 122),
+  ('stack_streak12',    'Perfekte Zwölf',     'Erziele zwölf perfekte Treffer hintereinander in einer Runde.',          'target', 'flagcount:stack:64',      1,   220, 220, 123),
+  ('stack_streak15',    'Perfekte Breite',    'Erziele fünfzehn perfekte Treffer hintereinander in einer Runde.',       'trophy', 'flagcount:stack:128',     1,   280, 280, 124),
+  ('stack_expert_100',  'Experten-Einstieg',  'Baue in einer Expertenrunde 100 Blöcke.',                               'flask', 'flagcount:stack:256',     1,   180, 180, 125),
+  ('stack_expert_1000', 'Tausend auf Experte', 'Baue in einer Expertenrunde 1.000 Blöcke.',                            'planet', 'flagcount:stack:512',     1,   350, 350, 126)
 ON DUPLICATE KEY UPDATE
   name = VALUES(name),
   description = VALUES(description),

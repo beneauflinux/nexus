@@ -609,6 +609,17 @@
 
   Platform.escapeHtml = escapeHtml;
 
+  /** Erfolgs-Symbol als SVG; nutzt das feste Symbol-Sprite der Seite. */
+  function achievementIconHtml(name, size) {
+    let key = typeof name === 'string' && /^[a-z0-9-]+$/.test(name) ? name : '';
+    if (!key || !document.getElementById('ach-sym-' + key)) key = 'trophy';
+    const px = Number(size) > 0 ? Math.round(Number(size)) : 18;
+    return '<svg class="icon ach-symbol" width="' + px + '" height="' + px + '" viewBox="0 0 24 24"'
+      + ' aria-hidden="true" focusable="false" data-ach-icon="' + key + '">'
+      + '<use href="#ach-sym-' + key + '"></use></svg>';
+  }
+  Platform.achievementIconHtml = achievementIconHtml;
+
   /**
    * Mini-Vitrine als HTML: bis zu drei Erfolgs-Icons mit Hinweistext und
    * Link zum Profil. Erwartet die Daten aus der Server-API (mini_showcase).
@@ -620,7 +631,7 @@
     });
     if (!items.length) return '';
     return '<span class="mini-vitrine" data-mini-vitrine>' + items.map(function (it) {
-      const icon = escapeHtml(it.icon ? String(it.icon) : '🏆');
+      const icon = achievementIconHtml(it.icon, 14);
       const title = escapeHtml(it.title ? String(it.title) : 'Zum Profil');
       return '<a class="mini-vitrine-item" href="' + escapeHtml(String(it.url)) + '"'
         + ' title="' + title + '" aria-label="' + title + '">'

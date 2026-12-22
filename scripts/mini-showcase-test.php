@@ -267,8 +267,8 @@ try {
     dbq('UPDATE users SET role = "admin" WHERE id = ?', [$dId]);
     $createdUserIds = [$aId, $bId, $cId, $dId];
 
-    $ach1 = ms_achievement('one', 'Test-Erfolg Eins', 'Beschreibung mit "Zitat" & <b>', '🎯');
-    $ach2 = ms_achievement('two', 'Test-Erfolg Zwei', 'Zweiter Erfolg.', '🧪');
+    $ach1 = ms_achievement('one', 'Test-Erfolg Eins', 'Beschreibung mit "Zitat" & <b>', 'target');
+    $ach2 = ms_achievement('two', 'Test-Erfolg Zwei', 'Zweiter Erfolg.', 'flask');
     $ach3 = ms_achievement('three', 'Test-Erfolg Drei', 'Dritter Erfolg.', '');
     $createdAchievementIds = [$ach1, $ach2, $ach3];
 
@@ -315,7 +315,18 @@ try {
         json_encode(array_column($batch[$bId] ?? [], 'id')));
     ms_check('C fehlt, weil kein Platz belegt ist', !isset($batch[$cId]));
     ms_check('Leeres Icon fällt auf die Trophäe zurück',
-        ($batch[$aId][2]['icon'] ?? '') === '🏆');
+        ($batch[$aId][2]['icon'] ?? '') === 'trophy');
+    $legacyPayload = mini_showcase_payload([['id' => 1, 'name' => 'Alt', 'description' => '', 'icon' => '🎯']], 'alt');
+    $legacyHtml = mini_showcase_html([['id' => 1, 'name' => 'Alt', 'description' => '', 'icon' => '🎯']], 'alt');
+    $unknownPayload = mini_showcase_payload([['id' => 2, 'name' => 'Neu', 'description' => '', 'icon' => 'gibt-es-nicht']], 'neu');
+    $legacyNoVsPayload = mini_showcase_payload([['id' => 3, 'name' => 'Alt', 'description' => '', 'icon' => '🕹']], 'alt');
+    ms_check('Alte Emoji-Icons und unbekannte Werte nutzen den festen Symbolsatz',
+        ($legacyPayload[0]['icon'] ?? '') === 'target'
+        && str_contains($legacyHtml, 'data-ach-icon="target"')
+        && str_contains($legacyHtml, 'href="#ach-sym-target"')
+        && !str_contains($legacyHtml, '🎯')
+        && ($legacyNoVsPayload[0]['icon'] ?? '') === 'joystick'
+        && ($unknownPayload[0]['icon'] ?? '') === 'trophy');
 
     $itemsA = $batch[$aId] ?? [];
     $payloadA = mini_showcase_payload($itemsA, $userA['username']);
@@ -323,7 +334,9 @@ try {
         count($payloadA) === 3
         && ($payloadA[0]['title'] ?? '') === 'Erfolg: Test-Erfolg Eins – Beschreibung mit "Zitat" & <b> · Zum Profil von @' . $userA['username']
         && str_contains((string)($payloadA[0]['url'] ?? ''), 'profile.php?u=' . rawurlencode($userA['username']) . '&erfolg=' . $ach1 . '#erfolg-' . $ach1)
-        && ($payloadA[2]['icon'] ?? '') === '🏆');
+        && ($payloadA[0]['icon'] ?? '') === 'target'
+        && ($payloadA[1]['icon'] ?? '') === 'flask'
+        && ($payloadA[2]['icon'] ?? '') === 'trophy');
 
     $htmlA = mini_showcase_html($itemsA, $userA['username']);
     ms_check('HTML zeigt drei verlinkte Icons mit Title und aria-label',
@@ -332,7 +345,11 @@ try {
         && str_contains($htmlA, 'title="Erfolg: Test-Erfolg Eins – Beschreibung mit &quot;Zitat&quot; &amp; &lt;b&gt; · Zum Profil von @' . $userA['username'] . '"')
         && str_contains($htmlA, 'aria-label="Erfolg: Test-Erfolg Eins')
         && str_contains($htmlA, 'profile.php?u=' . rawurlencode($userA['username']) . '&amp;erfolg=' . $ach1 . '#erfolg-' . $ach1 . '"')
-        && substr_count($htmlA, '🎯') === 1 && substr_count($htmlA, '🧪') === 1 && substr_count($htmlA, '🏆') === 1);
+        && substr_count($htmlA, 'data-ach-icon="target"') === 1
+        && substr_count($htmlA, 'data-ach-icon="flask"') === 1
+        && substr_count($htmlA, 'data-ach-icon="trophy"') === 1
+        && substr_count($htmlA, '<use href="#ach-sym-') === 3
+        && !str_contains($htmlA, '🎯') && !str_contains($htmlA, '🧪') && !str_contains($htmlA, '🏆'));
     ms_check('Ohne Auswahl entsteht kein HTML', mini_showcase_html([], $userA['username']) === '');
     $tooMany = array_merge($itemsA, $itemsA);
     ms_check('HTML deckelt auf drei Icons',
@@ -387,15 +404,26 @@ try {
         $rowHtmlA = ms_row($page['body'], $userA['username']);
         $rowHtmlB = ms_row($page['body'], $userB['username']);
         $rowHtmlC = ms_row($page['body'], $userC['username']);
+        $pageSpriteOk = str_contains($page['body'], '<svg class="ach-sprite"')
+            && str_contains($page['body'], '<symbol id="ach-sym-target"')
+            && str_contains($page['body'], '<symbol id="ach-sym-flask"')
+            && str_contains($page['body'], '<symbol id="ach-sym-trophy"');
         ms_check($label . ': A zeigt drei Icons mit Hinweistext und Profil-Link',
             $page['code'] === 200
+            && $pageSpriteOk
             && substr_count($rowHtmlA, 'class="mini-vitrine-item"') === 3
+            && substr_count($rowHtmlA, '<use href="#ach-sym-') === 3
+            && substr_count($rowHtmlA, '<use href="#ach-sym-target"></use>') === 1
+            && substr_count($rowHtmlA, '<use href="#ach-sym-flask"></use>') === 1
+            && substr_count($rowHtmlA, '<use href="#ach-sym-trophy"></use>') === 1
             && str_contains($rowHtmlA, 'title="Erfolg: Test-Erfolg Eins – Beschreibung mit &quot;Zitat&quot; &amp; &lt;b&gt; · Zum Profil von @' . $userA['username'] . '"')
             && str_contains($rowHtmlA, $expectedLinksA),
             substr($rowHtmlA, 0, 500));
         ms_check($label . ': B zeigt nur ein Icon, C keine Mini-Vitrine',
             substr_count($rowHtmlB, 'class="mini-vitrine-item"') === 1
-            && substr_count($rowHtmlC, 'class="mini-vitrine-item"') === 0,
+            && substr_count($rowHtmlB, '<use href="#ach-sym-target"></use>') === 1
+            && substr_count($rowHtmlC, 'class="mini-vitrine-item"') === 0
+            && !str_contains($rowHtmlC, 'data-ach-icon='),
             'B=' . substr_count($rowHtmlB, 'class="mini-vitrine-item"') . ' C=' . substr_count($rowHtmlC, 'class="mini-vitrine-item"'));
     }
 
@@ -408,7 +436,9 @@ try {
     $friendsRowA = ms_row($friendsBoard['body'], $userA['username']);
     ms_check('Freunde-Rangliste zeigt die Mini-Vitrine des Freundes',
         $friendsBoard['code'] === 200
+        && str_contains($friendsBoard['body'], '<svg class="ach-sprite"')
         && substr_count($friendsRowA, 'class="mini-vitrine-item"') === 3
+        && substr_count($friendsRowA, '<use href="#ach-sym-') === 3
         && str_contains($friendsRowA, $expectedLinksA));
 
     $dailyPage = $clientB->get('/daily.php?game=blockfill');
@@ -417,8 +447,11 @@ try {
     $dailyRowC = ms_row($dailyPage['body'], $userC['username']);
     ms_check('Tagesrangliste zeigt Mini-Vitrinen (A drei, B eins, C keins)',
         $dailyPage['code'] === 200
+        && str_contains($dailyPage['body'], '<svg class="ach-sprite"')
         && substr_count($dailyRowA, 'class="mini-vitrine-item"') === 3
+        && substr_count($dailyRowA, '<use href="#ach-sym-') === 3
         && substr_count($dailyRowB, 'class="mini-vitrine-item"') === 1
+        && substr_count($dailyRowB, '<use href="#ach-sym-target"></use>') === 1
         && substr_count($dailyRowC, 'class="mini-vitrine-item"') === 0,
         'A=' . substr_count($dailyRowA, 'class="mini-vitrine-item"')
         . ' B=' . substr_count($dailyRowB, 'class="mini-vitrine-item"')
@@ -432,7 +465,7 @@ try {
     ms_check('Freundesliste liefert A mit drei Einträgen',
         is_array($friendA)
         && count($friendA['mini_showcase'] ?? []) === 3
-        && ($friendA['mini_showcase'][0]['icon'] ?? '') === '🎯'
+        && ($friendA['mini_showcase'][0]['icon'] ?? '') === 'target'
         && str_contains((string)($friendA['mini_showcase'][0]['title'] ?? ''), 'Zum Profil von @' . $userA['username'])
         && str_contains((string)($friendA['mini_showcase'][0]['url'] ?? ''), 'profile.php?u=' . rawurlencode($userA['username']) . '&erfolg=' . $ach1 . '#erfolg-' . $ach1),
         json_encode($list));
@@ -454,7 +487,7 @@ try {
         !empty($pickForB['ok'])
         && ($pickForB['username'] ?? '') === $userA['username']
         && count($pickForB['mini_showcase'] ?? []) === 3
-        && ($pickForB['mini_showcase'][0]['icon'] ?? '') === '🎯'
+        && ($pickForB['mini_showcase'][0]['icon'] ?? '') === 'target'
         && ($pickForB['mini_showcase'][0]['title'] ?? '') === $payloadA[0]['title']
         && ($pickForB['mini_showcase'][0]['url'] ?? '') === $payloadA[0]['url'],
         json_encode($pickForB));

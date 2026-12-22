@@ -39,11 +39,11 @@ UPDATE games
 INSERT INTO achievements
   (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order)
 VALUES
-  ('snake_first',      'Erste Schlange',        'Spiele deine erste Runde Snake.',                       '🐍', 'gameplays:snake',     1,  30,  30, 87),
-  ('snake_10',         'Zehn Bissen',           'Sammle in einer Runde 10 Futter.',                      '🍎', 'gamemaxscore:snake', 10,  70,  70, 88),
-  ('snake_25',         'Lange Schlange',        'Sammle in einer Runde 25 Futter.',                      '📏', 'gamemaxscore:snake', 25, 120, 120, 89),
-  ('boss_snake',       'Boss: Snake',           'Erreiche im Boss-Modus von Snake 20 Futter.',           '👹', 'boss:snake',          1, 150, 150, 90),
-  ('boss100_snake',    'Boss-Meister: Snake',   'Sammle im Boss-Modus von Snake 100 Futter.',            '👑', 'bossmax:snake',     100, 300, 300, 91)
+  ('snake_first',      'Erste Schlange',        'Spiele deine erste Runde Snake.',                       'snake', 'gameplays:snake',     1,  30,  30, 87),
+  ('snake_10',         'Zehn Bissen',           'Sammle in einer Runde 10 Futter.',                      'apple', 'gamemaxscore:snake', 10,  70,  70, 88),
+  ('snake_25',         'Lange Schlange',        'Sammle in einer Runde 25 Futter.',                      'apple', 'gamemaxscore:snake', 25, 120, 120, 89),
+  ('boss_snake',       'Boss: Snake',           'Erreiche im Boss-Modus von Snake 20 Futter.',           'mask', 'boss:snake',          1, 150, 150, 90),
+  ('boss100_snake',    'Boss-Meister: Snake',   'Sammle im Boss-Modus von Snake 100 Futter.',            'crown', 'bossmax:snake',     100, 300, 300, 91)
 ON DUPLICATE KEY UPDATE
   name            = VALUES(name),
   description     = VALUES(description),

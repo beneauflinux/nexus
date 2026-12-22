@@ -253,6 +253,7 @@ function page_footer(): void
 </footer>
 
 <?php render_consent_modal(); ?>
+<?= achievement_icon_sprite() ?>
 
 <?php
 // Gemeinsamer Result-Hub: nur auf Spielseiten und vor den Spielskripten laden.

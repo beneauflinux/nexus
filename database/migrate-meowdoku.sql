@@ -31,10 +31,10 @@ ON DUPLICATE KEY UPDATE
 
 -- 2) Erfolge ------------------------------------------------------------------
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
-('meowdoku_first',   'Erste Krone',       'Spiele deine erste Runde Kronendoku.',                        '👑', 'gameplays:meowdoku',    1,  30,  30, 73),
-('meowdoku_10',      'Kronensammler',     'Löse in einer Runde 10 Kronendoku-Rätsel.',                   '💎', 'gamemaxscore:meowdoku', 10, 80,  80, 74),
-('meowdoku_25',      'Königliche Logik',  'Löse in einer Runde 25 Kronendoku-Rätsel.',                   '🏰', 'gamemaxscore:meowdoku', 25, 150, 150, 75),
-('meowdoku_perfect', 'Makellos',          'Löse ein Kronendoku-Rätsel ohne einen einzigen Herzverlust.', '✨', 'flagcount:meowdoku:1',  1,  100, 100, 76)
+('meowdoku_first',   'Erste Krone',       'Spiele deine erste Runde Kronendoku.',                        'crown', 'gameplays:meowdoku',    1,  30,  30, 73),
+('meowdoku_10',      'Kronensammler',     'Löse in einer Runde 10 Kronendoku-Rätsel.',                   'diamond', 'gamemaxscore:meowdoku', 10, 80,  80, 74),
+('meowdoku_25',      'Königliche Logik',  'Löse in einer Runde 25 Kronendoku-Rätsel.',                   'castle', 'gamemaxscore:meowdoku', 25, 150, 150, 75),
+('meowdoku_perfect', 'Makellos',          'Löse ein Kronendoku-Rätsel ohne einen einzigen Herzverlust.', 'sparkles', 'flagcount:meowdoku:1',  1,  100, 100, 76)
 ON DUPLICATE KEY UPDATE
   name            = VALUES(name),
   description     = VALUES(description),

@@ -59,7 +59,7 @@ function check_achievements(PDO $pdo, int $userId): array
                     'key'         => $a['ach_key'],
                     'name'        => $a['name'],
                     'description' => $a['description'],
-                    'icon'        => $a['icon'],
+                    'icon'        => achievement_icon_name((string)$a['icon']),
                     'xp'          => (int)$a['xp_reward'],
                 ];
                 $progress = true;
@@ -723,7 +723,6 @@ function achievement_overview(?int $userId = null): array
             $groups[$slot] = [
                 'game_key' => $gameKey,
                 'name'     => $gameKey !== null ? (string)$games[$gameKey]['name'] : 'Allgemein',
-                'icon'     => $gameKey !== null ? game_icon((string)$games[$gameKey]['cover_key']) : '🌟',
                 'sort'     => $gameKey !== null ? (int)$games[$gameKey]['sort_order'] : 999,
                 'unlocked' => 0,
                 'total'    => 0,
@@ -1198,6 +1197,7 @@ function trophy_showcase_items(int $userId, ?array $games = null, ?array $rarity
         $gameKey = achievement_game_key((string)$item['condition_type']);
         $item['id'] = (int)$item['id'];
         $item['position'] = (int)$item['position'];
+        $item['icon'] = achievement_icon_name((string)($item['icon'] ?? ''));
         $item['game_name'] = $gameKey !== null && isset($gameNames[$gameKey])
             ? $gameNames[$gameKey]
             : 'Allgemein';
@@ -1325,12 +1325,12 @@ function mini_showcase_for_users(array $userIds, ?int $viewerId = null): array
         if (count($out[$userId] ?? []) >= TROPHY_SHOWCASE_LIMIT) continue;
         $seen[$userId]['positions'][$position] = true;
         $seen[$userId]['achievements'][$achievementId] = true;
-        $icon = trim((string)($row['icon'] ?? ''));
+        $icon = achievement_icon_name((string)($row['icon'] ?? ''));
         $out[$userId][] = [
             'id' => $achievementId,
             'name' => (string)($row['name'] ?? ''),
             'description' => (string)($row['description'] ?? ''),
-            'icon' => $icon !== '' ? $icon : '🏆',
+            'icon' => $icon,
         ];
     }
     return $out;
@@ -1351,8 +1351,7 @@ function mini_showcase_payload(array $items, string $username): array
         if ($id <= 0) continue;
         $name = (string)($item['name'] ?? '');
         $description = (string)($item['description'] ?? '');
-        $icon = trim((string)($item['icon'] ?? ''));
-        if ($icon === '') $icon = '🏆';
+        $icon = achievement_icon_name((string)($item['icon'] ?? ''));
         $title = 'Erfolg: ' . $name;
         if ($description !== '') $title .= ' – ' . $description;
         $title .= ' · Zum Profil von @' . $username;
@@ -1383,7 +1382,7 @@ function mini_showcase_html(array $items, string $username): string
         $title = e($item['title']);
         $html .= '<a class="mini-vitrine-item" href="' . e($item['url']) . '"'
             . ' title="' . $title . '" aria-label="' . $title . '">'
-            . '<span class="mini-vitrine-icon" aria-hidden="true">' . e($item['icon']) . '</span>'
+            . '<span class="mini-vitrine-icon" aria-hidden="true">' . achievement_icon((string)$item['icon'], 14) . '</span>'
             . '</a>';
     }
     return $html . '</span>';

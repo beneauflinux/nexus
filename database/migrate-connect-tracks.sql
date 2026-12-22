@@ -30,10 +30,10 @@ ON DUPLICATE KEY UPDATE
 
 -- 2) Erfolge ------------------------------------------------------------------
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
-('connect_tracks_first',   'Erste Fahrt',       'Spiele deine erste Runde Gleiswerk.',                       '🚆', 'gameplays:connect-tracks',    1,  30,  30, 77),
-('connect_tracks_10',      'Gleisplaner',       'Löse in einer Runde 10 Gleiswerk-Rätsel.',                    '🛤️', 'gamemaxscore:connect-tracks', 10, 80,  80, 78),
-('connect_tracks_25',      'Weichensteller',    'Löse in einer Runde 25 Gleiswerk-Rätsel.',                    '🏗️', 'gamemaxscore:connect-tracks', 25, 150, 150, 79),
-('connect_tracks_perfect', 'Makellose Strecke', 'Beende eine Runde Gleiswerk ohne Fehler und ohne Reset.',      '✨', 'flagcount:connect-tracks:1',  1, 100, 100, 80)
+('connect_tracks_first',   'Erste Fahrt',       'Spiele deine erste Runde Gleiswerk.',                       'rails', 'gameplays:connect-tracks',    1,  30,  30, 77),
+('connect_tracks_10',      'Gleisplaner',       'Löse in einer Runde 10 Gleiswerk-Rätsel.',                    'rails', 'gamemaxscore:connect-tracks', 10, 80,  80, 78),
+('connect_tracks_25',      'Weichensteller',    'Löse in einer Runde 25 Gleiswerk-Rätsel.',                    'crane', 'gamemaxscore:connect-tracks', 25, 150, 150, 79),
+('connect_tracks_perfect', 'Makellose Strecke', 'Beende eine Runde Gleiswerk ohne Fehler und ohne Reset.',      'sparkles', 'flagcount:connect-tracks:1',  1, 100, 100, 80)
 ON DUPLICATE KEY UPDATE
   name            = VALUES(name),
   description     = VALUES(description),

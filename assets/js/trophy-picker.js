@@ -214,8 +214,11 @@
           slotBtn.appendChild(empty);
         } else {
           var main = el('span', 'pe-trophy-slot-main');
-          var emblem = el('span', 'trophy-emblem', item.icon || '🏆');
+          var emblem = el('span', 'trophy-emblem');
           emblem.setAttribute('aria-hidden', 'true');
+          if (window.Platform && typeof Platform.achievementIconHtml === 'function') {
+            emblem.innerHTML = Platform.achievementIconHtml(item.icon, 18);
+          }
           main.appendChild(emblem);
           var textWrap = el('span', 'trophy-text');
           textWrap.appendChild(el('strong', 'trophy-name', item.name));

@@ -5,10 +5,10 @@
 --   32 = neun perfekte Treffer in Folge
 
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
-('stack_grow',     'Plattform wächst', 'Lass die Plattform wachsen – drei perfekte Treffer in Folge.', '🌱', 'flagcount:stack:8',  1,  70,  70, 60),
-('stack_grow_3',   'Wachstumskur',     'Lass die Plattform in drei Runden wachsen.',                    '🌿', 'flagcount:stack:8',  3, 140, 140, 61),
-('stack_streak5',  'Fünf in Serie',    'Fünf perfekte Treffer hintereinander in einer Runde.',          '🔥', 'flagcount:stack:16', 1, 110, 110, 62),
-('stack_streak9',  'Neun in Serie',    'Neun perfekte Treffer hintereinander in einer Runde.',          '💫', 'flagcount:stack:32', 1, 160, 160, 63)
+('stack_grow',     'Plattform wächst', 'Lass die Plattform wachsen – drei perfekte Treffer in Folge.', 'sprout', 'flagcount:stack:8',  1,  70,  70, 60),
+('stack_grow_3',   'Wachstumskur',     'Lass die Plattform in drei Runden wachsen.',                    'leaf', 'flagcount:stack:8',  3, 140, 140, 61),
+('stack_streak5',  'Fünf in Serie',    'Fünf perfekte Treffer hintereinander in einer Runde.',          'flame', 'flagcount:stack:16', 1, 110, 110, 62),
+('stack_streak9',  'Neun in Serie',    'Neun perfekte Treffer hintereinander in einer Runde.',          'sparkles', 'flagcount:stack:32', 1, 160, 160, 63)
 ON DUPLICATE KEY UPDATE
   name             = VALUES(name),
   description      = VALUES(description),

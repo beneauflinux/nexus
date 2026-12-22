@@ -17,10 +17,10 @@ ON DUPLICATE KEY UPDATE
 -- Erfolge (idempotent über ach_key)
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order)
 VALUES
-  ('connect_four_first', 'Vier gewinnt: Einstieg', 'Spiele deine erste Runde Vier gewinnt.', '🔴', 'gameplays:connect-four', 1, 30, 30, 56),
-  ('connect_four_win',   'Vier in einer Reihe',   'Gewinne deine erste Partie Vier gewinnt.', '🏆', 'gamecount:connect-four', 1, 40, 40, 57),
-  ('connect_four_10',    'Reihenmeister',         'Gewinne zehn Partien Vier gewinnt.', '🟡', 'gamecount:connect-four', 10, 120, 120, 58),
-  ('connect_four_hard',  'KI-Besieger (Vier gewinnt)', 'Schlage die KI in Vier gewinnt auf "Schwer".', '🤖', 'gamecount_hard:connect-four', 1, 150, 150, 59)
+  ('connect_four_first', 'Vier gewinnt: Einstieg', 'Spiele deine erste Runde Vier gewinnt.', 'disc', 'gameplays:connect-four', 1, 30, 30, 56),
+  ('connect_four_win',   'Vier in einer Reihe',   'Gewinne deine erste Partie Vier gewinnt.', 'trophy', 'gamecount:connect-four', 1, 40, 40, 57),
+  ('connect_four_10',    'Reihenmeister',         'Gewinne zehn Partien Vier gewinnt.', 'disc', 'gamecount:connect-four', 10, 120, 120, 58),
+  ('connect_four_hard',  'KI-Besieger (Vier gewinnt)', 'Schlage die KI in Vier gewinnt auf "Schwer".', 'robot', 'gamecount_hard:connect-four', 1, 150, 150, 59)
 ON DUPLICATE KEY UPDATE
   name = VALUES(name),
   description = VALUES(description),

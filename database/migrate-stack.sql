@@ -31,10 +31,10 @@ ON DUPLICATE KEY UPDATE
 
 -- 2) Erfolge ------------------------------------------------------------------
 INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order) VALUES
-('stack_first',   'Erster Turm',       'Spiele deine erste Runde Stack Tower.',                      '🏗️', 'gameplays:stack',    1,  30,  30, 56),
-('stack_10',      'Zehn Blocks',       'Baue in einer Runde einen Turm aus 10 Blöcken.',              '🧱', 'gamemaxscore:stack', 10, 70,  70, 57),
-('stack_25',      'Wolkenkratzer',     'Baue in einer Runde einen Turm aus 25 Blöcken.',              '🏙️', 'gamemaxscore:stack', 25, 120, 120, 58),
-('stack_perfect', 'Perfekt gestapelt', 'Stapel drei Blöcke in einer Runde ohne Versatz.',             '✨', 'flagcount:stack:1',  1,  180, 180, 59)
+('stack_first',   'Erster Turm',       'Spiele deine erste Runde Stack Tower.',                      'crane', 'gameplays:stack',    1,  30,  30, 56),
+('stack_10',      'Zehn Blocks',       'Baue in einer Runde einen Turm aus 10 Blöcken.',              'bricks', 'gamemaxscore:stack', 10, 70,  70, 57),
+('stack_25',      'Wolkenkratzer',     'Baue in einer Runde einen Turm aus 25 Blöcken.',              'city', 'gamemaxscore:stack', 25, 120, 120, 58),
+('stack_perfect', 'Perfekt gestapelt', 'Stapel drei Blöcke in einer Runde ohne Versatz.',             'sparkles', 'flagcount:stack:1',  1,  180, 180, 59)
 ON DUPLICATE KEY UPDATE
   name            = VALUES(name),
   description     = VALUES(description),
