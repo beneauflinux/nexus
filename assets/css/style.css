@@ -2786,6 +2786,55 @@ select.input { cursor: pointer; }
 .profile-edit-head .btn { flex: none; }
 .profile-edit-actions { margin-top: 20px; }
 
+/* Reiter im Profil-Editor: Look, Vitrine und Konto statt einer langen Seite. */
+.pe-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 12px 0 2px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+}
+.pe-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-sm) - 2px);
+  color: var(--text-dim);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+.pe-tab:hover { border-color: var(--border); background: var(--surface-2); color: var(--text); }
+.pe-tab:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.pe-tab.is-active {
+  border-color: rgba(54, 211, 153, 0.5);
+  background: var(--green-soft);
+  color: var(--text);
+}
+.pe-tab .icon { flex: none; }
+.pe-panel { min-width: 0; }
+.pe-panel[hidden] { display: none; }
+.pe-konto-hint { margin: 0 0 12px; font-size: 0.86rem; }
+.pe-konto-links { display: flex; flex-wrap: wrap; gap: 8px; }
+
+@media (max-width: 480px) {
+  .pe-tabs { gap: 3px; padding: 3px; }
+  .pe-tab { gap: 4px; padding: 6px 3px; font-size: 0.74rem; }
+  .pe-tab .icon { width: 13px; height: 13px; }
+}
+
 /* Vorschau des Profilkopfs: bleibt beim Scrollen im Editor oben stehen und
    zeigt Rahmen, Theme, Deko, Titel, Namenseffekt, Pin und Vitrine. */
 .pe-preview-profile {

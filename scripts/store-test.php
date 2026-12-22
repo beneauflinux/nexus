@@ -1728,6 +1728,82 @@ try {
         && !str_contains($previewHtml, '<button')
         && str_contains($profile, 'assets/js/profile-preview.js'),
         $previewHtml);
+
+    // Reiter im Profil-Editor: Look ist Standard, Vitrine und Konto sind verborgen.
+    $editDefault = $clientA->request('GET', '/profile.php?edit=1')['body'];
+    $tabsPos = [
+        'tabs' => strpos($editDefault, 'data-pe-tabs'),
+        'preview' => strpos($editDefault, 'id="profile-preview"'),
+        'look' => strpos($editDefault, 'id="pe-panel-look"'),
+        'vitrine' => strpos($editDefault, 'id="pe-panel-vitrine"'),
+        'konto' => strpos($editDefault, 'id="pe-panel-konto"'),
+    ];
+    st_check('Profil-Editor hat die Reiter Look, Vitrine und Konto in dieser Reihenfolge um die Vorschau',
+        !in_array(false, $tabsPos, true)
+        && $tabsPos['tabs'] < $tabsPos['preview']
+        && $tabsPos['preview'] < $tabsPos['look']
+        && $tabsPos['look'] < $tabsPos['vitrine']
+        && $tabsPos['vitrine'] < $tabsPos['konto']
+        && preg_match('/<div class="pe-tabs" role="tablist" aria-label="Profil-Editor" data-pe-tab-keys="look,vitrine,konto" data-pe-tabs>/', $editDefault) === 1
+        && preg_match('/id="pe-tab-look"[^>]*role="tab"[^>]*href="[^"]*profile\.php\?edit=1&amp;tab=look"[^>]*data-pe-tab="look"[^>]*aria-controls="pe-panel-look"[^>]*aria-selected="true"[^>]*tabindex="0"/', $editDefault) === 1
+        && preg_match('/id="pe-tab-vitrine"[^>]*role="tab"[^>]*href="[^"]*profile\.php\?edit=1&amp;tab=vitrine"[^>]*data-pe-tab="vitrine"[^>]*aria-controls="pe-panel-vitrine"[^>]*aria-selected="false"[^>]*tabindex="-1"/', $editDefault) === 1
+        && preg_match('/id="pe-tab-konto"[^>]*role="tab"[^>]*href="[^"]*profile\.php\?edit=1&amp;tab=konto"[^>]*data-pe-tab="konto"[^>]*aria-controls="pe-panel-konto"[^>]*aria-selected="false"[^>]*tabindex="-1"/', $editDefault) === 1
+        && preg_match('/id="pe-panel-look"[^>]*role="tabpanel"[^>]*aria-labelledby="pe-tab-look"[^>]*data-pe-panel="look"[^>]*tabindex="0">/', $editDefault) === 1
+        && preg_match('/id="pe-panel-vitrine"[^>]*role="tabpanel"[^>]*aria-labelledby="pe-tab-vitrine"[^>]*data-pe-panel="vitrine"[^>]*tabindex="0" hidden>/', $editDefault) === 1
+        && preg_match('/id="pe-panel-konto"[^>]*role="tabpanel"[^>]*aria-labelledby="pe-tab-konto"[^>]*data-pe-panel="konto"[^>]*tabindex="0" hidden>/', $editDefault) === 1
+        && str_contains($editDefault, 'assets/js/profile-editor-tabs.js'),
+        substr($editDefault, max(0, (int)$tabsPos['tabs'] - 20), 900));
+    $lookPanelHtml = ($tabsPos['look'] !== false && $tabsPos['vitrine'] !== false)
+        ? substr($editDefault, $tabsPos['look'], $tabsPos['vitrine'] - $tabsPos['look']) : '';
+    $vitrinePanelHtml = ($tabsPos['vitrine'] !== false && $tabsPos['konto'] !== false)
+        ? substr($editDefault, $tabsPos['vitrine'], $tabsPos['konto'] - $tabsPos['vitrine']) : '';
+    $kontoEnd = strpos($editDefault, 'class="modal-actions profile-edit-actions"');
+    $kontoPanelHtml = ($tabsPos['konto'] !== false && $kontoEnd !== false && $kontoEnd > $tabsPos['konto'])
+        ? substr($editDefault, $tabsPos['konto'], $kontoEnd - $tabsPos['konto']) : '';
+    st_check('Reiter Look enthält Avatarfarben und Kosmetik, aber nicht die Vitrine',
+        $lookPanelHtml !== ''
+        && str_contains($lookPanelHtml, '<h4>Avatarfarbe</h4>')
+        && str_contains($lookPanelHtml, 'Avatar-Rahmen')
+        && str_contains($lookPanelHtml, 'Nameneffekt')
+        && !str_contains($lookPanelHtml, 'id="trophy-vitrine"')
+        && !str_contains($lookPanelHtml, 'Vitrinen-Stil'),
+        substr($lookPanelHtml, 0, 400));
+    st_check('Reiter Vitrine enthält die Trophäen-Vitrine, Reiter Konto verlinkt die Einstellungen',
+        $vitrinePanelHtml !== '' && $kontoPanelHtml !== ''
+        && str_contains($vitrinePanelHtml, 'id="trophy-vitrine"')
+        && !str_contains($vitrinePanelHtml, 'id="showcase-game"')
+        && str_contains($kontoPanelHtml, 'href="' . e(url('settings.php')) . '"')
+        && str_contains($kontoPanelHtml, 'href="' . e(url('settings.php#inventar-sichtbarkeit')) . '"')
+        && str_contains($kontoPanelHtml, 'Einstellungen')
+        && !str_contains($kontoPanelHtml, 'id="trophy-vitrine"')
+        && !str_contains($kontoPanelHtml, 'id="showcase-game"'),
+        substr($kontoPanelHtml, 0, 500));
+    $editVitrine = $clientA->request('GET', '/profile.php?edit=1&tab=vitrine')['body'];
+    $editKonto = $clientA->request('GET', '/profile.php?edit=1&tab=konto')['body'];
+    $editBadTab = $clientA->request('GET', '/profile.php?edit=1&tab=shop')['body'];
+    st_check('?tab=vitrine und ?tab=konto wählen den Reiter schon auf dem Server',
+        preg_match('/id="pe-tab-vitrine"[^>]*aria-selected="true"[^>]*tabindex="0"/', $editVitrine) === 1
+        && preg_match('/id="pe-tab-look"[^>]*aria-selected="false"[^>]*tabindex="-1"/', $editVitrine) === 1
+        && preg_match('/id="pe-panel-vitrine"[^>]*tabindex="0">/', $editVitrine) === 1
+        && preg_match('/id="pe-panel-look"[^>]*tabindex="0" hidden>/', $editVitrine) === 1
+        && preg_match('/id="pe-panel-konto"[^>]*tabindex="0" hidden>/', $editVitrine) === 1
+        && preg_match('/id="pe-tab-konto"[^>]*aria-selected="true"[^>]*tabindex="0"/', $editKonto) === 1
+        && preg_match('/id="pe-panel-konto"[^>]*tabindex="0">/', $editKonto) === 1
+        && preg_match('/id="pe-panel-vitrine"[^>]*tabindex="0" hidden>/', $editKonto) === 1
+        && preg_match('/id="pe-panel-look"[^>]*tabindex="0" hidden>/', $editKonto) === 1);
+    st_check('Unbekannter Reiter fällt auf Look zurück',
+        preg_match('/id="pe-tab-look"[^>]*aria-selected="true"[^>]*tabindex="0"/', $editBadTab) === 1
+        && preg_match('/id="pe-panel-look"[^>]*tabindex="0">/', $editBadTab) === 1
+        && preg_match('/id="pe-panel-vitrine"[^>]*tabindex="0" hidden>/', $editBadTab) === 1);
+    $avatarKeepTab = $clientA->postForm('/profile.php', ['action' => 'avatar', 'preset' => 'c1', 'editor_tab' => 'vitrine']);
+    $avatarBadTab = $clientA->postForm('/profile.php', ['action' => 'avatar', 'preset' => 'c1', 'editor_tab' => 'shop']);
+    st_check('Formular im Reiter Vitrine leitet dorthin zurück, ungültiger Reiter auf Look',
+        $avatarKeepTab['code'] === 200
+        && preg_match('/id="pe-tab-vitrine"[^>]*aria-selected="true"[^>]*tabindex="0"/', $avatarKeepTab['body']) === 1
+        && preg_match('/id="pe-panel-vitrine"[^>]*tabindex="0">/', $avatarKeepTab['body']) === 1
+        && $avatarBadTab['code'] === 200
+        && preg_match('/id="pe-tab-look"[^>]*aria-selected="true"[^>]*tabindex="0"/', $avatarBadTab['body']) === 1
+        && preg_match('/id="pe-panel-vitrine"[^>]*tabindex="0" hidden>/', $avatarBadTab['body']) === 1);
     st_check('Einstellungsformulare sind nicht mehr im Profil',
         !str_contains($profile, 'value="delete_account"')
         && !str_contains($profile, 'value="newsletter"')

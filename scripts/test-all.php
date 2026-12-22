@@ -236,6 +236,7 @@ $tests = [
     ['Trophäen-Vitrine',    'scripts/trophy-showcase-test.php'],
     ['Trophäen-Auswahl (JS)', 'scripts/trophy-picker-js-selftest.mjs'],
     ['Profil-Vorschau (JS)', 'scripts/profile-preview-js-selftest.mjs'],
+    ['Profil-Editor-Reiter (JS)', 'scripts/profile-editor-tabs-js-selftest.mjs'],
     ['Wörtle-Wörter (Admin)', 'scripts/wordle-admin-test.php'],
     ['Wörtle (Browser)',    'scripts/wordle-browser-test.php'],
     ['Spielzeit',           'scripts/playtime-test.php'],

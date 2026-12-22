@@ -55,6 +55,12 @@ $adminCanManage = $me !== null && !$isOwn && is_admin();
 // ---- Eigene Bearbeitung: Kosmetik ----
 $notice = $error = '';
 $editOpen = $isOwn && (($_GET['edit'] ?? '') === '1');
+// Reiter im Profil-Editor: eine Quelle für Links, POST-Weißliste und Skript.
+$editorTabs = [
+    'look'    => ['label' => 'Look', 'icon' => 'spark'],
+    'vitrine' => ['label' => 'Vitrine', 'icon' => 'trophy'],
+    'konto'   => ['label' => 'Konto', 'icon' => 'settings'],
+];
 
 // Meldung nach dem Ausrüsten: Der Redirect hält den Editor offen und zeigt
 // das Ergebnis dort an.
@@ -112,6 +118,11 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $notice = $error = '';
     $redirectAfterPost = 'profile.php?edit=1';
     $trophyBuySlot = 0;
+    // Formulare im Reiter „Vitrine“ (z. B. Vitrinen-Stil) führen dorthin zurück.
+    $postedEditorTab = is_scalar($_POST['editor_tab'] ?? null) ? (string)$_POST['editor_tab'] : '';
+    if ($postedEditorTab !== '' && isset($editorTabs[$postedEditorTab])) {
+        $redirectAfterPost = 'profile.php?edit=1&tab=' . $postedEditorTab;
+    }
 
     if ($action === 'avatar') {
         $preset = (string)($_POST['preset'] ?? '');
@@ -135,6 +146,7 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Lieblingsspiel gespeichert.');
         else $error = (string)($result['error'] ?? 'Lieblingsspiel konnte nicht gespeichert werden.');
     } elseif ($action === 'trophy_showcase') {
+        $redirectAfterPost = 'profile.php?edit=1&tab=vitrine';
         $trophyBuySlot = is_scalar($_POST['trophy_buy_slot'] ?? null) ? (int)$_POST['trophy_buy_slot'] : 0;
         if ($trophyBuySlot > 0) {
             // Direktkauf einer gesperrten Kachel: Zuerst die mitgesendete Auswahl
@@ -148,7 +160,7 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     ? ['ok' => false, 'error' => 'Diesen Vitrinen-Platz gibt es nicht.']
                     : store_buy_entitlement($me, $buyKey);
             }
-            $redirectAfterPost = 'profile.php?edit=1#trophy-vitrine';
+            $redirectAfterPost = 'profile.php?edit=1&tab=vitrine#trophy-vitrine';
         } else {
             $trophyAction = trim((string)($_POST['trophy_action'] ?? ''));
             if ($trophyAction !== '') {
@@ -472,6 +484,7 @@ page_header([
         'assets/js/daily.js',
         ($isOwn ? 'assets/js/profile-preview.js' : null),
         ($isOwn ? 'assets/js/trophy-picker.js' : null),
+        ($isOwn ? 'assets/js/profile-editor-tabs.js' : null),
         ($adminCanManage && $inventoryAdminGroups) ? 'assets/js/inventory-admin.js' : null,
     ])),
 ]);
@@ -1141,7 +1154,7 @@ page_header([
                             <p class="card-sub"><?= (int)$achOverview['unlocked'] ?> von <?= (int)$achOverview['total'] ?> freigeschaltet<?php if ($isOwn && $trophyShowcaseOwned && (int)$achOverview['unlocked'] > 0): ?> · Vitrine: <?= count($trophyShowcaseIds) ?> von <?= $trophyShowcaseAvailable ?> Plätzen belegt<?php endif; ?></p>
                         </div>
                         <?php if ($isOwn && $trophyShowcaseOwned && (int)$achOverview['unlocked'] > 0): ?>
-                        <a class="btn btn-ghost btn-sm" href="<?= url('profile.php?edit=1') ?>#trophy-vitrine"><?= icon('trophy', 13) ?> Vitrine bearbeiten</a>
+                        <a class="btn btn-ghost btn-sm" href="<?= url('profile.php?edit=1&tab=vitrine') ?>#trophy-vitrine"><?= icon('trophy', 13) ?> Vitrine bearbeiten</a>
                         <?php endif; ?>
                     </div>
                     <?php if ($alerts !== '' && $flashContext === 'achievements' && ($error !== '' || $targetShowcaseId <= 0)): ?><?= $alerts ?><?php endif; ?>
@@ -1294,6 +1307,73 @@ page_header([
                 : store_showcase_auto_game((int)$me['id']);
             $previewAutoGameName = (string)($previewAutoGame['name'] ?? 'Lieblingsspiel');
             $previewPinName = (string)($previewPinGame['name'] ?? $previewAutoGameName);
+            // Startansicht ist „Look“; Vitrine-Aktionen und Meldungen aus der
+            // Vitrine öffnen direkt den Reiter „Vitrine“.
+            $rawEditorTab = $_GET['tab'] ?? '';
+            $editorTab = is_scalar($rawEditorTab) ? strtolower(trim((string)$rawEditorTab)) : '';
+            if (!isset($editorTabs[$editorTab])) $editorTab = 'look';
+            if ($trophyEditorSlot > 0 || $flashContext === 'trophy') $editorTab = 'vitrine';
+
+            // Kosmetik-Abschnitte einmal rendern und je Reiter einsetzen.
+            $peSlotHtml = [];
+            foreach ($peSections as $slot => $section) {
+                $items = $ownedBySlot[$slot] ?? [];
+                if (!$items) continue;
+                $current = (string)($profile['cosmetics'][$slot] ?? '');
+                $slotTabField = $slot === 'trophy_style' ? '<input type="hidden" name="editor_tab" value="vitrine">' : '';
+                ob_start(); ?>
+            <section class="pe-section">
+              <h4><?= icon($section['icon'], 14) ?> <?= e($section['title']) ?></h4>
+              <div class="pe-grid">
+                <?php foreach ($items as $item): $key = (string)$item['key']; $active = $current === $key; ?>
+                  <?php if ($active): ?>
+                  <div class="pe-tile is-active" aria-current="true">
+                    <span class="pe-preview"><?= store_cosmetic_preview($item) ?></span>
+                    <span class="pe-name"><?= e((string)$item['name']) ?></span>
+                    <span class="pe-state"><?= icon('check', 11) ?> Aktiv</span>
+                  </div>
+                  <?php else:
+                      $previewAttrs = ' data-preview-equip="' . e($slot) . '"';
+                      if ($slot === 'title') {
+                          $previewAttrs .= ' data-preview-title="' . e(store_title_text($key)) . '"';
+                      } else {
+                          $previewAttrs .= ' data-preview-class="' . e((string)($item['css_class'] ?? '')) . '"';
+                      }
+                  ?>
+                  <form method="post" action="<?= url('profile.php') ?>">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="cosmetic_equip">
+                    <input type="hidden" name="item" value="<?= e($key) ?>">
+                    <?= $slotTabField ?>
+                    <button type="submit" class="pe-tile"<?= $previewAttrs ?>>
+                      <span class="pe-preview"><?= store_cosmetic_preview($item) ?></span>
+                      <span class="pe-name"><?= e((string)$item['name']) ?></span>
+                    </button>
+                  </form>
+                  <?php endif; ?>
+                <?php endforeach; ?>
+                <?php if ($current === ''): ?>
+                <div class="pe-tile pe-tile-none is-active" aria-current="true">
+                  <span class="pe-preview">–</span>
+                  <span class="pe-name"><?= e($section['empty']) ?></span>
+                  <span class="pe-state"><?= icon('check', 11) ?> Aktiv</span>
+                </div>
+                <?php else: ?>
+                <form method="post" action="<?= url('profile.php') ?>">
+                  <?= csrf_field() ?>
+                  <input type="hidden" name="action" value="cosmetic_unequip">
+                  <input type="hidden" name="slot" value="<?= e($slot) ?>">
+                  <?= $slotTabField ?>
+                  <button type="submit" class="pe-tile pe-tile-none" data-preview-clear="<?= e($slot) ?>">
+                    <span class="pe-preview">–</span>
+                    <span class="pe-name"><?= e($section['empty']) ?></span>
+                  </button>
+                </form>
+                <?php endif; ?>
+              </div>
+            </section>
+                <?php $peSlotHtml[$slot] = (string)ob_get_clean();
+            }
         // Der Editor liegt außerhalb von <main class="profile-view">, damit die
         // Theme-Klassen der Vorschau nicht von der Profilseite überlagert werden.
         ob_start();
@@ -1309,6 +1389,12 @@ page_header([
             </div>
 
             <?php if ($flashContext !== 'achievements' && $flashContext !== 'trophy'): ?><?= $alerts ?><?php endif; ?>
+
+            <div class="pe-tabs" role="tablist" aria-label="Profil-Editor" data-pe-tab-keys="<?= e(implode(',', array_keys($editorTabs))) ?>" data-pe-tabs>
+              <?php foreach ($editorTabs as $tabKey => $tabDef): $tabActive = $editorTab === $tabKey; ?>
+              <a class="pe-tab<?= $tabActive ? ' is-active' : '' ?>" id="pe-tab-<?= e($tabKey) ?>" role="tab" href="<?= e(url('profile.php?edit=1&tab=' . $tabKey)) ?>" data-pe-tab="<?= e($tabKey) ?>" aria-controls="pe-panel-<?= e($tabKey) ?>" aria-selected="<?= $tabActive ? 'true' : 'false' ?>" tabindex="<?= $tabActive ? '0' : '-1' ?>"><?= icon($tabDef['icon'], 15) ?> <span><?= e($tabDef['label']) ?></span></a>
+              <?php endforeach; ?>
+            </div>
 
             <section class="pe-preview-profile" id="profile-preview" data-profile-preview aria-label="Vorschau des Profilkopfs"
               data-preview-avatar="<?= e($previewAvatarPreset) ?>" data-preview-frame="<?= e($previewFrameClass) ?>"
@@ -1364,6 +1450,7 @@ page_header([
               </div>
             </section>
 
+            <div class="pe-panel" id="pe-panel-look" role="tabpanel" aria-labelledby="pe-tab-look" data-pe-panel="look" tabindex="0"<?= $editorTab === 'look' ? '' : ' hidden' ?>>
             <section class="pe-section">
               <h4>Avatarfarbe</h4>
               <form method="post" action="<?= url('profile.php') ?>">
@@ -1386,59 +1473,9 @@ page_header([
             </section>
 
             <?php foreach ($peSections as $slot => $section):
-                $items = $ownedBySlot[$slot] ?? [];
-                if (!$items) continue;
-                $current = (string)($profile['cosmetics'][$slot] ?? '');
-            ?>
-            <section class="pe-section">
-              <h4><?= icon($section['icon'], 14) ?> <?= e($section['title']) ?></h4>
-              <div class="pe-grid">
-                <?php foreach ($items as $item): $key = (string)$item['key']; $active = $current === $key; ?>
-                  <?php if ($active): ?>
-                  <div class="pe-tile is-active" aria-current="true">
-                    <span class="pe-preview"><?= store_cosmetic_preview($item) ?></span>
-                    <span class="pe-name"><?= e((string)$item['name']) ?></span>
-                    <span class="pe-state"><?= icon('check', 11) ?> Aktiv</span>
-                  </div>
-                  <?php else:
-                      $previewAttrs = ' data-preview-equip="' . e($slot) . '"';
-                      if ($slot === 'title') {
-                          $previewAttrs .= ' data-preview-title="' . e(store_title_text($key)) . '"';
-                      } else {
-                          $previewAttrs .= ' data-preview-class="' . e((string)($item['css_class'] ?? '')) . '"';
-                      }
-                  ?>
-                  <form method="post" action="<?= url('profile.php') ?>">
-                    <?= csrf_field() ?>
-                    <input type="hidden" name="action" value="cosmetic_equip">
-                    <input type="hidden" name="item" value="<?= e($key) ?>">
-                    <button type="submit" class="pe-tile"<?= $previewAttrs ?>>
-                      <span class="pe-preview"><?= store_cosmetic_preview($item) ?></span>
-                      <span class="pe-name"><?= e((string)$item['name']) ?></span>
-                    </button>
-                  </form>
-                  <?php endif; ?>
-                <?php endforeach; ?>
-                <?php if ($current === ''): ?>
-                <div class="pe-tile pe-tile-none is-active" aria-current="true">
-                  <span class="pe-preview">–</span>
-                  <span class="pe-name"><?= e($section['empty']) ?></span>
-                  <span class="pe-state"><?= icon('check', 11) ?> Aktiv</span>
-                </div>
-                <?php else: ?>
-                <form method="post" action="<?= url('profile.php') ?>">
-                  <?= csrf_field() ?>
-                  <input type="hidden" name="action" value="cosmetic_unequip">
-                  <input type="hidden" name="slot" value="<?= e($slot) ?>">
-                  <button type="submit" class="pe-tile pe-tile-none" data-preview-clear="<?= e($slot) ?>">
-                    <span class="pe-preview">–</span>
-                    <span class="pe-name"><?= e($section['empty']) ?></span>
-                  </button>
-                </form>
-                <?php endif; ?>
-              </div>
-            </section>
-            <?php endforeach; ?>
+                if ($slot === 'trophy_style') continue;
+                echo $peSlotHtml[$slot] ?? '';
+            endforeach; ?>
 
             <?php if ($ownsShowcase || $showcaseEquipped): ?>
             <section class="pe-section">
@@ -1472,6 +1509,15 @@ page_header([
             </section>
             <?php endif; ?>
 
+            <?php if (!$hasOwnedExtras): ?>
+            <p class="text-muted" style="font-size:.85rem; margin:16px 0 0;">
+              Noch keine freigeschalteten Extras – Rahmen, Themes, Titel und Namenseffekte findest du im
+              <a href="<?= url('shop.php?tab=style') ?>">Punkte-Shop</a> oder als Erfolgsbelohnung.
+            </p>
+            <?php endif; ?>
+            </div>
+
+            <div class="pe-panel" id="pe-panel-vitrine" role="tabpanel" aria-labelledby="pe-tab-vitrine" data-pe-panel="vitrine" tabindex="0"<?= $editorTab === 'vitrine' ? '' : ' hidden' ?>>
             <section class="pe-section" id="trophy-vitrine"<?= ($trophyShowcaseOwned && (int)$achOverview['unlocked'] > 0) ? ' data-trophy-vitrine data-trophy-max-slots="' . (int)$trophyShowcaseAvailable . '" data-trophy-active-slot="' . (int)$trophyEditorSlot . '"' : '' ?>>
               <h4><?= icon('trophy', 14) ?> Trophäen-Vitrine</h4>
               <?php if ($alerts !== '' && $flashContext === 'trophy'): ?><?= $alerts ?><?php endif; ?>
@@ -1584,7 +1630,7 @@ page_header([
                   <h5 id="trophy-picker-title" tabindex="-1"><?= $trophyEditorSlot > 0 ? 'Erfolg für Platz ' . $trophyEditorSlot . ' wählen' : 'Erfolg wählen' ?></h5>
                   <div class="pe-trophy-picker-tools">
                     <input type="search" class="input pe-trophy-search" id="trophy-picker-search" placeholder="Erfolg suchen …" aria-label="Erfolge durchsuchen" aria-controls="trophy-picker-groups" data-trophy-search>
-                    <a class="btn btn-ghost btn-sm" href="<?= url('profile.php?edit=1') ?>#trophy-vitrine" data-trophy-picker-close>Schließen</a>
+                    <a class="btn btn-ghost btn-sm" href="<?= url('profile.php?edit=1&tab=vitrine') ?>#trophy-vitrine" data-trophy-picker-close>Schließen</a>
                   </div>
                 </div>
                 <div class="pe-trophy-picker-groups" id="trophy-picker-groups">
@@ -1683,13 +1729,19 @@ page_header([
               <?php endif; ?>
               <?php endif; ?>
             </section>
+            <?= $peSlotHtml['trophy_style'] ?? '' ?>
+            </div>
 
-            <?php if (!$hasOwnedExtras): ?>
-            <p class="text-muted" style="font-size:.85rem; margin:16px 0 0;">
-              Noch keine freigeschalteten Extras – Rahmen, Themes, Titel und Namenseffekte findest du im
-              <a href="<?= url('shop.php?tab=style') ?>">Punkte-Shop</a> oder als Erfolgsbelohnung.
-            </p>
-            <?php endif; ?>
+            <div class="pe-panel" id="pe-panel-konto" role="tabpanel" aria-labelledby="pe-tab-konto" data-pe-panel="konto" tabindex="0"<?= $editorTab === 'konto' ? '' : ' hidden' ?>>
+              <section class="pe-section">
+                <h4><?= icon('settings', 14) ?> Konto &amp; Einstellungen</h4>
+                <p class="text-muted pe-konto-hint">Benutzername, E-Mail-Adresse, Passwort, Spiele-Einstellungen, Newsletter und Kontolöschung findest du in den Einstellungen.</p>
+                <div class="pe-konto-links">
+                  <a class="btn btn-secondary btn-sm" href="<?= url('settings.php') ?>"><?= icon('settings', 13) ?> Einstellungen öffnen</a>
+                  <a class="btn btn-ghost btn-sm" href="<?= url('settings.php#inventar-sichtbarkeit') ?>">Inventar-Sichtbarkeit</a>
+                </div>
+              </section>
+            </div>
 
             <div class="modal-actions profile-edit-actions">
               <a class="btn btn-ghost" href="<?= url('profile.php') ?>" data-profile-edit-close>Schließen</a>
@@ -1748,7 +1800,9 @@ document.getElementById('btn-add-friend')?.addEventListener('click', async funct
         else overlay.setAttribute('aria-hidden', 'true');
         document.body.style.overflow = open ? 'hidden' : '';
         if (window.history && history.replaceState) {
-            history.replaceState(null, '', open ? '?edit=1' : location.pathname);
+            const activeTab = window.NexusProfileTabs && typeof window.NexusProfileTabs.active === 'function'
+                ? window.NexusProfileTabs.active() : 'look';
+            history.replaceState(null, '', open ? '?edit=1&tab=' + encodeURIComponent(activeTab) : location.pathname);
         }
         if (!open) openBtn.focus();
     }
@@ -1763,7 +1817,9 @@ document.getElementById('btn-add-friend')?.addEventListener('click', async funct
         let hashTarget = null;
         if (location.hash.length > 1) {
             const candidate = document.getElementById(location.hash.slice(1));
-            if (candidate && overlay.contains(candidate)) hashTarget = candidate;
+            // Sprungziele in Editor-Panels übernimmt profile-editor-tabs.js
+            // zusammen mit dem passenden Reiter (samt klebender Vorschau).
+            if (candidate && overlay.contains(candidate) && !candidate.closest('[data-pe-panel]')) hashTarget = candidate;
         }
         try {
             const saved = sessionStorage.getItem(scrollKey);

@@ -648,6 +648,341 @@ try {
         && !empty($editor['themePreviewLabel']),
         json_encode($editor, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
+    // Reiter im Profil-Editor: Look ist Standard, Vitrine und Konto sind verborgen.
+    $editorTabsDefault = $cdp->evaluate(
+        '(function () {'
+        . ' var tablist = document.querySelector("[data-pe-tabs]");'
+        . ' var overlay = document.getElementById("profile-edit");'
+        . ' if (!tablist || !overlay) return null;'
+        . ' var box = overlay.querySelector(".profile-edit-box");'
+        . ' var tabs = Array.prototype.slice.call(tablist.querySelectorAll("[data-pe-tab]"));'
+        . ' var panel = function (key) { return overlay.querySelector("[data-pe-panel=\\"" + key + "\\"]"); };'
+        . ' var visible = function (el) { if (!el || el.hidden) return false; var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };'
+        . ' var look = panel("look"), vitrine = panel("vitrine"), konto = panel("konto");'
+        . ' var lookSections = look ? Array.prototype.map.call(look.querySelectorAll(".pe-section h4"), function (h) { return h.textContent.replace(/\\s+/g, " ").trim(); }) : [];'
+        . ' var kontoLinks = konto ? Array.prototype.map.call(konto.querySelectorAll("a[href]"), function (a) { return a.getAttribute("href") || ""; }) : [];'
+        . ' var preview = overlay.querySelector(".pe-preview-profile");'
+        . ' return {'
+        . '   role: tablist.getAttribute("role"), label: tablist.getAttribute("aria-label"), keysAttr: tablist.getAttribute("data-pe-tab-keys"),'
+        . '   labels: tabs.map(function (t) { return t.textContent.replace(/\\s+/g, " ").trim(); }),'
+        . '   keys: tabs.map(function (t) { return t.getAttribute("data-pe-tab"); }),'
+        . '   roles: tabs.map(function (t) { return t.getAttribute("role"); }),'
+        . '   selected: tabs.map(function (t) { return t.getAttribute("aria-selected"); }),'
+        . '   active: tabs.map(function (t) { return t.classList.contains("is-active"); }),'
+        . '   tabindex: tabs.map(function (t) { return t.getAttribute("tabindex"); }),'
+        . '   controlsOk: tabs.length === 3 && tabs.every(function (t) { return !!document.getElementById(t.getAttribute("aria-controls")); }),'
+        . '   panelRolesOk: [look, vitrine, konto].every(function (p) { return !!p && p.getAttribute("role") === "tabpanel"; }),'
+        . '   panelLabels: [look, vitrine, konto].map(function (p) { return p ? p.getAttribute("aria-labelledby") : ""; }),'
+        . '   lookVisible: visible(look), vitrineVisible: visible(vitrine), kontoVisible: visible(konto),'
+        . '   lookHasAvatar: !!(look && look.querySelector("button[data-preview-avatar]")),'
+        . '   lookHasDecor: lookSections.indexOf("Profil-Deko") !== -1,'
+        . '   lookHasPin: !!(look && look.querySelector("[data-preview-pin-select]")),'
+        . '   lookHasFavorites: !!(look && look.querySelector("#showcase-game")),'
+        . '   lookHasStyle: !!(look && look.querySelector("[data-preview-equip=\\"trophy_style\\"]")),'
+        . '   lookHasShowcase: !!(look && look.querySelector("#trophy-vitrine")),'
+        . '   vitrineHasStyle: !!(vitrine && vitrine.querySelector("[data-preview-equip=\\"trophy_style\\"]")),'
+        . '   vitrineHasShowcase: !!(vitrine && vitrine.querySelector("#trophy-vitrine")),'
+        . '   kontoHasSettings: kontoLinks.some(function (h) { return h.indexOf("settings.php") !== -1; }),'
+        . '   kontoHasVisibility: kontoLinks.some(function (h) { return h.indexOf("settings.php#inventar-sichtbarkeit") !== -1; }),'
+        . '   kontoHint: konto ? konto.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '   previewOutside: !!preview && !overlay.querySelector("[data-pe-panel] .pe-preview-profile"),'
+        . '   tabsBeforePreview: !!(preview && (tablist.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING)),'
+        . '   previewBeforePanels: !!(preview && look && (preview.compareDocumentPosition(look) & Node.DOCUMENT_POSITION_FOLLOWING)),'
+        . '   headVisible: (function () { var h = overlay.querySelector(".profile-edit-head"); if (!h || !box) return false; var r = h.getBoundingClientRect(); var br = box.getBoundingClientRect(); return r.height > 0 && r.top >= br.top - 1 && r.top <= br.bottom; })(),'
+        . '   url: location.search, scrollTop: box ? box.scrollTop : -1'
+        . ' };'
+        . '})()'
+    );
+    pb_check('Profil-Editor startet im Reiter Look und hält Vitrine und Konto verborgen',
+        is_array($editorTabsDefault)
+        && ($editorTabsDefault['role'] ?? '') === 'tablist'
+        && ($editorTabsDefault['label'] ?? '') === 'Profil-Editor'
+        && ($editorTabsDefault['keysAttr'] ?? '') === 'look,vitrine,konto'
+        && ($editorTabsDefault['labels'] ?? []) === ['Look', 'Vitrine', 'Konto']
+        && ($editorTabsDefault['keys'] ?? []) === ['look', 'vitrine', 'konto']
+        && ($editorTabsDefault['roles'] ?? []) === ['tab', 'tab', 'tab']
+        && ($editorTabsDefault['selected'] ?? []) === ['true', 'false', 'false']
+        && ($editorTabsDefault['active'] ?? []) === [true, false, false]
+        && ($editorTabsDefault['tabindex'] ?? []) === ['0', '-1', '-1']
+        && !empty($editorTabsDefault['controlsOk'])
+        && !empty($editorTabsDefault['panelRolesOk'])
+        && ($editorTabsDefault['panelLabels'] ?? []) === ['pe-tab-look', 'pe-tab-vitrine', 'pe-tab-konto']
+        && !empty($editorTabsDefault['lookVisible'])
+        && ($editorTabsDefault['vitrineVisible'] ?? true) === false
+        && ($editorTabsDefault['kontoVisible'] ?? true) === false
+        && !empty($editorTabsDefault['lookHasAvatar'])
+        && !empty($editorTabsDefault['lookHasDecor'])
+        && !empty($editorTabsDefault['lookHasPin'])
+        && !empty($editorTabsDefault['lookHasFavorites'])
+        && ($editorTabsDefault['lookHasStyle'] ?? true) === false
+        && ($editorTabsDefault['lookHasShowcase'] ?? true) === false
+        && !empty($editorTabsDefault['vitrineHasStyle'])
+        && !empty($editorTabsDefault['vitrineHasShowcase'])
+        && !empty($editorTabsDefault['kontoHasSettings'])
+        && !empty($editorTabsDefault['kontoHasVisibility'])
+        && str_contains((string)($editorTabsDefault['kontoHint'] ?? ''), 'Einstellungen')
+        && !empty($editorTabsDefault['previewOutside'])
+        && !empty($editorTabsDefault['tabsBeforePreview'])
+        && !empty($editorTabsDefault['previewBeforePanels'])
+        && !empty($editorTabsDefault['headVisible'])
+        && ($editorTabsDefault['url'] ?? '') === '?edit=1'
+        && (int)($editorTabsDefault['scrollTop'] ?? -1) === 0,
+        json_encode($editorTabsDefault, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $editorTabsClick = $cdp->evaluate(
+        '(function () {'
+        . ' var tablist = document.querySelector("[data-pe-tabs]");'
+        . ' var overlay = document.getElementById("profile-edit");'
+        . ' if (!tablist || !overlay) return null;'
+        . ' var box = overlay.querySelector(".profile-edit-box");'
+        . ' var tabs = Array.prototype.slice.call(tablist.querySelectorAll("[data-pe-tab]"));'
+        . ' var panel = function (key) { return overlay.querySelector("[data-pe-panel=\\"" + key + "\\"]"); };'
+        . ' var shown = function (el) { if (!el || el.hidden) return false; var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };'
+        . ' var inView = function (el) { if (!el || el.hidden || !box) return false; var r = el.getBoundingClientRect(); var br = box.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > br.top + 1 && r.top < br.bottom - 1; };'
+        . ' var state = function () { return {'
+        . '   visible: ["look", "vitrine", "konto"].filter(function (k) { return shown(panel(k)); }).join(","),'
+        . '   selected: tabs.map(function (t) { return t.getAttribute("aria-selected"); }).join(","),'
+        . '   tabindex: tabs.map(function (t) { return t.getAttribute("tabindex"); }).join(","),'
+        . '   active: tabs.map(function (t) { return t.classList.contains("is-active") ? "1" : "0"; }).join(","),'
+        . '   url: location.search, tab: (/[?&]tab=([a-z]+)/.exec(location.search) || ["", ""])[1],'
+        . '   scrollTop: box ? box.scrollTop : -1,'
+        . '   headInView: inView(overlay.querySelector(".profile-edit-head")),'
+        . '   previewInView: inView(document.getElementById("profile-preview")) }; };'
+        . ' var out = {};'
+        . ' if (box) box.scrollTop = 0;'
+        . ' tabs[1].click();'
+        . ' out.vitrine = state();'
+        . ' out.vitrine.showcaseInView = inView(document.getElementById("trophy-vitrine"));'
+        . ' var styleTile = overlay.querySelector("[data-pe-panel=\\"vitrine\\"] [data-preview-equip=\\"trophy_style\\"]");'
+        . ' out.vitrine.stylePanel = !!styleTile && styleTile.closest("[data-pe-panel]") === panel("vitrine");'
+        . ' tabs[2].click();'
+        . ' out.konto = state();'
+        . ' var settingsLink = overlay.querySelector("[data-pe-panel=\\"konto\\"] a[href*=\\"settings.php\\"]");'
+        . ' out.konto.settingsInView = inView(settingsLink);'
+        . ' out.konto.settingsLink = settingsLink ? { text: settingsLink.textContent.replace(/\\s+/g, " ").trim(), href: settingsLink.getAttribute("href") || "" } : null;'
+        . ' tabs[0].click();'
+        . ' out.look = state();'
+        . ' out.look.avatarInView = inView(overlay.querySelector("[data-pe-panel=\\"look\\"] button[data-preview-avatar]"));'
+        . ' return out;'
+        . '})()'
+    );
+    pb_check('Klick auf Vitrine zeigt die Trophäen-Vitrine sofort ohne Scrollen',
+        is_array($editorTabsClick)
+        && ($editorTabsClick['vitrine']['visible'] ?? '') === 'vitrine'
+        && ($editorTabsClick['vitrine']['selected'] ?? '') === 'false,true,false'
+        && ($editorTabsClick['vitrine']['tabindex'] ?? '') === '-1,0,-1'
+        && ($editorTabsClick['vitrine']['active'] ?? '') === '0,1,0'
+        && ($editorTabsClick['vitrine']['url'] ?? '') === '?edit=1&tab=vitrine'
+        && ($editorTabsClick['vitrine']['tab'] ?? '') === 'vitrine'
+        && (int)($editorTabsClick['vitrine']['scrollTop'] ?? -1) === 0
+        && !empty($editorTabsClick['vitrine']['headInView'])
+        && !empty($editorTabsClick['vitrine']['previewInView'])
+        && !empty($editorTabsClick['vitrine']['showcaseInView'])
+        && !empty($editorTabsClick['vitrine']['stylePanel']),
+        json_encode($editorTabsClick['vitrine'] ?? null, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    pb_check('Klick auf Konto zeigt die Links zu den Konto-Einstellungen sofort',
+        is_array($editorTabsClick)
+        && ($editorTabsClick['konto']['visible'] ?? '') === 'konto'
+        && ($editorTabsClick['konto']['selected'] ?? '') === 'false,false,true'
+        && ($editorTabsClick['konto']['tabindex'] ?? '') === '-1,-1,0'
+        && ($editorTabsClick['konto']['active'] ?? '') === '0,0,1'
+        && ($editorTabsClick['konto']['url'] ?? '') === '?edit=1&tab=konto'
+        && ($editorTabsClick['konto']['tab'] ?? '') === 'konto'
+        && (int)($editorTabsClick['konto']['scrollTop'] ?? -1) === 0
+        && !empty($editorTabsClick['konto']['previewInView'])
+        && !empty($editorTabsClick['konto']['settingsInView'])
+        && str_contains((string)($editorTabsClick['konto']['settingsLink']['text'] ?? ''), 'Einstellungen')
+        && str_contains((string)($editorTabsClick['konto']['settingsLink']['href'] ?? ''), 'settings.php'),
+        json_encode($editorTabsClick['konto'] ?? null, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    pb_check('Klick zurück auf Look zeigt Avatarfarben und Kosmetik wieder ohne Scrollen',
+        is_array($editorTabsClick)
+        && ($editorTabsClick['look']['visible'] ?? '') === 'look'
+        && ($editorTabsClick['look']['selected'] ?? '') === 'true,false,false'
+        && ($editorTabsClick['look']['tabindex'] ?? '') === '0,-1,-1'
+        && ($editorTabsClick['look']['active'] ?? '') === '1,0,0'
+        && ($editorTabsClick['look']['url'] ?? '') === '?edit=1&tab=look'
+        && ($editorTabsClick['look']['tab'] ?? '') === 'look'
+        && (int)($editorTabsClick['look']['scrollTop'] ?? -1) === 0
+        && !empty($editorTabsClick['look']['headInView'])
+        && !empty($editorTabsClick['look']['previewInView'])
+        && !empty($editorTabsClick['look']['avatarInView']),
+        json_encode($editorTabsClick['look'] ?? null, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $editorTabsKeys = $cdp->evaluate(
+        '(function () {'
+        . ' var tablist = document.querySelector("[data-pe-tabs]");'
+        . ' var overlay = document.getElementById("profile-edit");'
+        . ' if (!tablist || !overlay) return null;'
+        . ' var tabs = Array.prototype.slice.call(tablist.querySelectorAll("[data-pe-tab]"));'
+        . ' var panel = function (key) { return overlay.querySelector("[data-pe-panel=\\"" + key + "\\"]"); };'
+        . ' var press = function (key) {'
+        . '   var target = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute("data-pe-tab") ? document.activeElement : tabs[0];'
+        . '   target.dispatchEvent(new KeyboardEvent("keydown", { key: key, bubbles: true, cancelable: true }));'
+        . '   return {'
+        . '     focus: (document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute("data-pe-tab")) || "",'
+        . '     visible: ["look", "vitrine", "konto"].filter(function (k) { return shown(panel(k)); }).join(","),'
+        . '     selected: tabs.filter(function (t) { return t.getAttribute("aria-selected") === "true"; }).map(function (t) { return t.getAttribute("data-pe-tab"); }).join(","),'
+        . '     tabindex: tabs.filter(function (t) { return t.getAttribute("tabindex") === "0"; }).map(function (t) { return t.getAttribute("data-pe-tab"); }).join(","),'
+        . '     urlTab: (/[?&]tab=([a-z]+)/.exec(location.search) || ["", ""])[1] };'
+        . ' };'
+        . ' function shown(el) { if (!el || el.hidden) return false; var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }'
+        . ' tabs[0].focus(); var out = {};'
+        . ' out.right1 = press("ArrowRight");'
+        . ' out.right2 = press("ArrowRight");'
+        . ' out.left = press("ArrowLeft");'
+        . ' out.home = press("Home");'
+        . ' out.leftWrap = press("ArrowLeft");'
+        . ' out.end = press("End");'
+        . ' out.home2 = press("Home");'
+        . ' var spaceEvent = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });'
+        . ' tabs[0].dispatchEvent(spaceEvent);'
+        . ' out.spacePrevented = spaceEvent.defaultPrevented;'
+        . ' return out;'
+        . '})()'
+    );
+    $tabStep = static fn(string $focus, string $visible, string $selected, string $tabindex, string $urlTab): array => [
+        'focus' => $focus, 'visible' => $visible, 'selected' => $selected, 'tabindex' => $tabindex, 'urlTab' => $urlTab,
+    ];
+    pb_check('Pfeiltasten, Pos1 und Ende wechseln die Reiter und führen den Fokus mit',
+        is_array($editorTabsKeys)
+        && ($editorTabsKeys['right1'] ?? null) === $tabStep('vitrine', 'vitrine', 'vitrine', 'vitrine', 'vitrine')
+        && ($editorTabsKeys['right2'] ?? null) === $tabStep('konto', 'konto', 'konto', 'konto', 'konto')
+        && ($editorTabsKeys['left'] ?? null) === $tabStep('vitrine', 'vitrine', 'vitrine', 'vitrine', 'vitrine')
+        && ($editorTabsKeys['home'] ?? null) === $tabStep('look', 'look', 'look', 'look', 'look')
+        && ($editorTabsKeys['leftWrap'] ?? null) === $tabStep('konto', 'konto', 'konto', 'konto', 'konto')
+        && ($editorTabsKeys['end'] ?? null) === $tabStep('konto', 'konto', 'konto', 'konto', 'konto')
+        && ($editorTabsKeys['home2'] ?? null) === $tabStep('look', 'look', 'look', 'look', 'look')
+        && ($editorTabsKeys['spacePrevented'] ?? false) === true,
+        json_encode($editorTabsKeys, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // Direktaufruf: ?tab=vitrine wählt den Reiter schon auf dem Server.
+    $cdp->navigate($baseUrl . '/profile.php?edit=1&tab=vitrine', '/profile.php');
+    chrome_test_wait($cdp, '(function () { return document.readyState === "complete" && !!document.getElementById("trophy-vitrine") && !!window.NexusProfileTabs && window.NexusProfileTabs.active() === "vitrine"; })()', 15, 'Editor mit Reiter Vitrine');
+    usleep(250000);
+    $editorTabsDirect = $cdp->evaluate(
+        '(function () {'
+        . ' var tablist = document.querySelector("[data-pe-tabs]");'
+        . ' var overlay = document.getElementById("profile-edit");'
+        . ' if (!tablist || !overlay) return null;'
+        . ' var box = overlay.querySelector(".profile-edit-box");'
+        . ' var tabs = Array.prototype.slice.call(tablist.querySelectorAll("[data-pe-tab]"));'
+        . ' var visible = function (key) { var el = overlay.querySelector("[data-pe-panel=\\"" + key + "\\"]"); if (!el || el.hidden) return false; var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };'
+        . ' return { url: location.search, hash: location.hash, active: window.NexusProfileTabs ? window.NexusProfileTabs.active() : "",'
+        . '   selected: tabs.map(function (t) { return t.getAttribute("aria-selected"); }).join(","),'
+        . '   tabindex: tabs.map(function (t) { return t.getAttribute("tabindex"); }).join(","),'
+        . '   lookVisible: visible("look"), vitrineVisible: visible("vitrine"), kontoVisible: visible("konto"),'
+        . '   scrollTop: box ? box.scrollTop : -1 };'
+        . '})()'
+    );
+    pb_check('Direktaufruf mit ?tab=vitrine öffnet den Editor im Reiter Vitrine',
+        is_array($editorTabsDirect)
+        && ($editorTabsDirect['url'] ?? '') === '?edit=1&tab=vitrine'
+        && ($editorTabsDirect['hash'] ?? 'x') === ''
+        && ($editorTabsDirect['active'] ?? '') === 'vitrine'
+        && ($editorTabsDirect['selected'] ?? '') === 'false,true,false'
+        && ($editorTabsDirect['tabindex'] ?? '') === '-1,0,-1'
+        && ($editorTabsDirect['lookVisible'] ?? true) === false
+        && !empty($editorTabsDirect['vitrineVisible'])
+        && ($editorTabsDirect['kontoVisible'] ?? true) === false
+        && (int)($editorTabsDirect['scrollTop'] ?? -1) === 0,
+        json_encode($editorTabsDirect, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // Sprungziel ohne Reiter-Angabe: eigener Reiter wird aktiviert und angesteuert.
+    $cdp->navigate($baseUrl . '/profile.php?edit=1#trophy-vitrine', '/profile.php');
+    chrome_test_wait($cdp, '(function () { return document.readyState === "complete" && window.NexusProfileTabs && window.NexusProfileTabs.active() === "vitrine" && location.search.indexOf("tab=vitrine") !== -1; })()', 15, 'Editor-Sprungziel im Reiter Vitrine');
+    usleep(300000);
+    $editorTabsDeep = $cdp->evaluate(
+        '(function () {'
+        . ' var overlay = document.getElementById("profile-edit");'
+        . ' var box = overlay ? overlay.querySelector(".profile-edit-box") : null;'
+        . ' var section = document.getElementById("trophy-vitrine");'
+        . ' var preview = document.getElementById("profile-preview");'
+        . ' if (!overlay || !box || !section || !preview) return null;'
+        . ' var panel = overlay.querySelector("[data-pe-panel=\\"vitrine\\"]");'
+        . ' var sr = section.getBoundingClientRect(); var pr = preview.getBoundingClientRect(); var br = box.getBoundingClientRect();'
+        . ' return { url: location.search, hash: location.hash, active: window.NexusProfileTabs ? window.NexusProfileTabs.active() : "",'
+        . '   panelVisible: !!panel && !panel.hidden && panel.getBoundingClientRect().height > 0,'
+        . '   lookHidden: (function () { var p = overlay.querySelector("[data-pe-panel=\\"look\\"]"); return !!p && p.hidden; })(),'
+        . '   sectionVisible: sr.height > 0 && sr.top >= pr.bottom - 1 && sr.top < br.bottom - 80,'
+        . '   sectionTop: Math.round(sr.top - br.top), previewBottom: Math.round(pr.bottom - br.top), scrollTop: Math.round(box.scrollTop) };'
+        . '})()'
+    );
+    pb_check('Sprungziel #trophy-vitrine öffnet den Reiter Vitrine und zeigt den Abschnitt unter der Vorschau',
+        is_array($editorTabsDeep)
+        && ($editorTabsDeep['url'] ?? '') === '?edit=1&tab=vitrine'
+        && ($editorTabsDeep['hash'] ?? '') === '#trophy-vitrine'
+        && ($editorTabsDeep['active'] ?? '') === 'vitrine'
+        && !empty($editorTabsDeep['panelVisible'])
+        && !empty($editorTabsDeep['lookHidden'])
+        && !empty($editorTabsDeep['sectionVisible']),
+        json_encode($editorTabsDeep, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // Schließen und Wiederöffnen über den Profil-Knopf behält den aktiven Reiter.
+    $editorTabsReopen = $cdp->evaluate(
+        '(function () {'
+        . ' var overlay = document.getElementById("profile-edit");'
+        . ' var box = overlay ? overlay.querySelector(".profile-edit-box") : null;'
+        . ' if (!overlay || !box) return null;'
+        . ' var close = overlay.querySelector("[data-profile-edit-close]");'
+        . ' var open = document.getElementById("profile-edit-open");'
+        . ' if (!close || !open) return null;'
+        . ' var active = function () { return window.NexusProfileTabs ? window.NexusProfileTabs.active() : ""; };'
+        . ' close.click();'
+        . ' var closed = { open: overlay.classList.contains("open"), search: location.search, hash: location.hash, active: active() };'
+        . ' open.click();'
+        . ' var panel = overlay.querySelector("[data-pe-panel=\\"vitrine\\"]");'
+        . ' var shown = !!panel && !panel.hidden && panel.getBoundingClientRect().height > 0;'
+        . ' var focusInside = !!document.activeElement && overlay.contains(document.activeElement);'
+        . ' return { closed: closed, open: overlay.classList.contains("open"), search: location.search, hash: location.hash, active: active(), panelVisible: shown, focusInside: focusInside };'
+        . '})()'
+    );
+    pb_check('Schließen und Wiederöffnen des Editors behält den Reiter Vitrine in URL und Anzeige',
+        is_array($editorTabsReopen)
+        && ($editorTabsReopen['closed']['open'] ?? true) === false
+        && ($editorTabsReopen['closed']['search'] ?? 'x') === ''
+        && ($editorTabsReopen['closed']['hash'] ?? 'x') === ''
+        && ($editorTabsReopen['closed']['active'] ?? '') === 'vitrine'
+        && ($editorTabsReopen['open'] ?? false) === true
+        && ($editorTabsReopen['search'] ?? '') === '?edit=1&tab=vitrine'
+        && ($editorTabsReopen['hash'] ?? 'x') === ''
+        && ($editorTabsReopen['active'] ?? '') === 'vitrine'
+        && !empty($editorTabsReopen['panelVisible'])
+        && !empty($editorTabsReopen['focusInside']),
+        json_encode($editorTabsReopen, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // Deep-Link von games.php: #showcase-game bleibt im Reiter Look und wird unter der Vorschau sichtbar.
+    $cdp->navigate($baseUrl . '/profile.php?edit=1#showcase-game', '/profile.php');
+    chrome_test_wait($cdp, '(function () { return document.readyState === "complete" && !!document.getElementById("showcase-game") && window.NexusProfileTabs && window.NexusProfileTabs.active() === "look" && location.search.indexOf("tab=look") !== -1; })()', 15, 'Editor-Sprungziel im Reiter Look');
+    usleep(300000);
+    $editorTabsGameDeep = $cdp->evaluate(
+        '(function () {'
+        . ' var overlay = document.getElementById("profile-edit");'
+        . ' var box = overlay ? overlay.querySelector(".profile-edit-box") : null;'
+        . ' var select = document.getElementById("showcase-game");'
+        . ' var preview = document.getElementById("profile-preview");'
+        . ' if (!overlay || !box || !select || !preview) return null;'
+        . ' var panel = function (key) { var el = overlay.querySelector("[data-pe-panel=\\"" + key + "\\"]"); return !!el && !el.hidden && el.getBoundingClientRect().height > 0; };'
+        . ' var sr = select.getBoundingClientRect(); var pr = preview.getBoundingClientRect(); var br = box.getBoundingClientRect();'
+        . ' return { search: location.search, hash: location.hash, active: window.NexusProfileTabs ? window.NexusProfileTabs.active() : "",'
+        . '   lookVisible: panel("look"), vitrineHidden: !panel("vitrine"), kontoHidden: !panel("konto"),'
+        . '   selectVisible: sr.height > 0 && sr.top >= pr.bottom - 1 && sr.top < br.bottom - 80, scrollTop: Math.round(box.scrollTop) };'
+        . '})()'
+    );
+    pb_check('Sprungziel #showcase-game bleibt im Reiter Look und zeigt das Lieblingsspiel unter der Vorschau',
+        is_array($editorTabsGameDeep)
+        && ($editorTabsGameDeep['search'] ?? '') === '?edit=1&tab=look'
+        && ($editorTabsGameDeep['hash'] ?? '') === '#showcase-game'
+        && ($editorTabsGameDeep['active'] ?? '') === 'look'
+        && !empty($editorTabsGameDeep['lookVisible'])
+        && !empty($editorTabsGameDeep['vitrineHidden'])
+        && !empty($editorTabsGameDeep['kontoHidden'])
+        && !empty($editorTabsGameDeep['selectVisible']),
+        json_encode($editorTabsGameDeep, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $cdp->navigate($baseUrl . '/profile.php?edit=1', '/profile.php');
+    chrome_test_wait($cdp, '(function () { return document.readyState === "complete" && !!document.getElementById("profile-preview") && window.NexusProfileTabs && window.NexusProfileTabs.active() === "look"; })()', 15, 'Editor zurück im Reiter Look');
+    usleep(250000);
+
     $pvInitial = $cdp->evaluate(
         '(function () {'
         . ' var root = document.getElementById("profile-preview");'
@@ -1021,7 +1356,7 @@ try {
     // Vitrinen-Stil: Kachel und „Standard“ ändern die Vorschau sofort.
     $pvStyleEquip = store_equip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$userId]), 'vitrine_gold');
     store_clear_cache();
-    $cdp->navigate($baseUrl . '/profile.php?edit=1', '/profile.php');
+    $cdp->navigate($baseUrl . '/profile.php?edit=1&tab=vitrine', '/profile.php');
     chrome_test_wait(
         $cdp,
         '(function () { return document.readyState === "complete" && !!document.getElementById("profile-preview") && !!document.querySelector("#profile-edit [data-preview-clear=\\"trophy_style\\"]"); })()',
@@ -1126,10 +1461,10 @@ try {
     $cdp->call('Emulation.setDeviceMetricsOverride', [
         'width' => 1100, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
     ]);
-    $cdp->navigate($baseUrl . '/profile.php?edit=1', '/profile.php');
+    $cdp->navigate($baseUrl . '/profile.php?edit=1&tab=vitrine', '/profile.php');
     chrome_test_wait(
         $cdp,
-        '(function () { return document.readyState === "complete" && !!document.getElementById("profile-preview") && !!document.getElementById("trophy-vitrine"); })()',
+        '(function () { return document.readyState === "complete" && !!document.getElementById("profile-preview") && !!document.getElementById("trophy-vitrine") && window.NexusProfileTabs && window.NexusProfileTabs.active() === "vitrine"; })()',
         15,
         'Editor nach schmalem Profil'
     );
@@ -1893,7 +2228,7 @@ try {
         . ' for (var i = 0; i < cards.length; i++) { if (!cards[i].hidden) visibleCards++; }'
         . ' return { hadClose: !!close, opened: !!opened, pickerHidden: picker ? picker.hidden : null,'
         . '   focusTile2: document.activeElement === links[1], expanded: links[1].getAttribute("aria-expanded"),'
-        . '   stillEdit: location.search === "?edit=1", searchCleared: search ? search.value === "" : true,'
+        . '   stillEdit: location.search === "?edit=1&tab=vitrine", searchCleared: search ? search.value === "" : true,'
         . '   chipsReset: Array.prototype.map.call(section.querySelectorAll("[data-trophy-filter]"), function (b) { return b.getAttribute("aria-pressed"); }).join(","),'
         . '   gameValue: gameSel ? gameSel.value : "x", sortValue: sortSel ? sortSel.value : "x",'
         . '   visibleCards: visibleCards,'
@@ -2136,6 +2471,66 @@ try {
         && (float)($smallPreview['after'] ?? 999) >= -1 && (float)($smallPreview['after'] ?? 999) <= 40
         && !empty($smallPreview['visibleAfter']),
         json_encode($smallPreview, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $smallTabs = $cdp->evaluate(
+        '(function () {'
+        . ' var tablist = document.querySelector("[data-pe-tabs]");'
+        . ' var overlay = document.getElementById("profile-edit");'
+        . ' var box = overlay ? overlay.querySelector(".profile-edit-box") : null;'
+        . ' if (!tablist || !overlay || !box) return null;'
+        . ' var tabs = Array.prototype.slice.call(tablist.querySelectorAll("[data-pe-tab]"));'
+        . ' var rows = tabs.map(function (t) {'
+        . '   var r = t.getBoundingClientRect(); var span = t.querySelector("span"); var icon = t.querySelector(".icon");'
+        . '   var sr = span ? span.getBoundingClientRect() : null; var ir = icon ? icon.getBoundingClientRect() : null;'
+        . '   return { key: t.getAttribute("data-pe-tab"), left: r.left, right: r.right, top: Math.round(r.top), bottom: r.bottom, height: r.height, width: r.width,'
+        . '     labelFits: !!sr && sr.width > 0 && sr.left >= r.left - 0.5 && sr.right <= r.right + 0.5,'
+        . '     iconFits: !ir || (ir.width > 0 && ir.left >= r.left - 0.5 && ir.right <= r.right + 0.5) };'
+        . ' });'
+        . ' var lr = tablist.getBoundingClientRect(); var br = box.getBoundingClientRect();'
+        . ' var activeBefore = tabs.filter(function (t) { return t.getAttribute("aria-selected") === "true"; }).map(function (t) { return t.getAttribute("data-pe-tab"); }).join(",");'
+        . ' var panel = function (key) { return overlay.querySelector("[data-pe-panel=\\"" + key + "\\"]"); };'
+        . ' var visible = function (el) { if (!el || el.hidden) return false; var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };'
+        . ' var out = { innerWidth: window.innerWidth, docWidth: document.documentElement.scrollWidth, boxFits: box.scrollWidth <= box.clientWidth + 1,'
+        . '   rows: rows, oneRow: rows.length === 3 && Math.abs(rows[0].top - rows[1].top) < 2 && Math.abs(rows[1].top - rows[2].top) < 2,'
+        . '   inBounds: rows.length === 3 && rows.every(function (r) { return r.left >= br.left - 1 && r.right <= br.right + 1 && r.left >= -1 && r.right <= window.innerWidth + 1 && r.height >= 36; }),'
+        . '   listFits: lr.left >= br.left - 1 && lr.right <= br.right + 1 && lr.width <= br.width + 1,'
+        . '   activeBefore: activeBefore, vitrineVisibleBefore: visible(panel("vitrine")), lookHiddenBefore: !visible(panel("look")) };'
+        . ' tabs[0].click();'
+        . ' var preview = document.getElementById("profile-preview");'
+        . ' var pr = preview ? preview.getBoundingClientRect() : null; var br2 = box.getBoundingClientRect();'
+        . ' out.lookSwitch = { active: window.NexusProfileTabs ? window.NexusProfileTabs.active() : "", lookVisible: visible(panel("look")), vitrineHidden: !visible(panel("vitrine")),'
+        . '   urlTab: (/[?&]tab=([a-z]+)/.exec(location.search) || ["", ""])[1], scrollTop: box.scrollTop, boxFits: box.scrollWidth <= box.clientWidth + 1,'
+        . '   previewInBounds: !!pr && pr.left >= br2.left - 1 && pr.right <= br2.right + 1 && pr.top >= br2.top - 1 && pr.bottom <= br2.bottom + 1,'
+        . '   avatarInBounds: (function () { var a = overlay.querySelector("[data-pe-panel=\\"look\\"] button[data-preview-avatar]"); if (!a) return false; var r = a.getBoundingClientRect(); return r.width > 0 && r.left >= br2.left - 1 && r.right <= br2.right + 1; })() };'
+        . ' tabs[1].click();'
+        . ' out.backToVitrine = { active: window.NexusProfileTabs ? window.NexusProfileTabs.active() : "", vitrineVisible: visible(panel("vitrine")), urlTab: (/[?&]tab=([a-z]+)/.exec(location.search) || ["", ""])[1] };'
+        . ' return out;'
+        . '})()'
+    );
+    pb_check('Reiter passen bei 320 px in eine Zeile, sind gut tippbar und wechseln Look und Vitrine',
+        is_array($smallTabs)
+        && ($smallTabs['innerWidth'] ?? 0) === 320
+        && (int)($smallTabs['docWidth'] ?? 999) <= 321
+        && !empty($smallTabs['boxFits'])
+        && count($smallTabs['rows'] ?? []) === 3
+        && !empty($smallTabs['oneRow'])
+        && !empty($smallTabs['inBounds'])
+        && !empty($smallTabs['listFits'])
+        && count(array_filter((array)($smallTabs['rows'] ?? []), static fn($r) => !empty($r['labelFits']) && !empty($r['iconFits']))) === 3
+        && ($smallTabs['activeBefore'] ?? '') === 'vitrine'
+        && !empty($smallTabs['vitrineVisibleBefore'])
+        && !empty($smallTabs['lookHiddenBefore'])
+        && ($smallTabs['lookSwitch']['active'] ?? '') === 'look'
+        && !empty($smallTabs['lookSwitch']['lookVisible'])
+        && !empty($smallTabs['lookSwitch']['vitrineHidden'])
+        && ($smallTabs['lookSwitch']['urlTab'] ?? '') === 'look'
+        && (int)($smallTabs['lookSwitch']['scrollTop'] ?? -1) === 0
+        && !empty($smallTabs['lookSwitch']['boxFits'])
+        && !empty($smallTabs['lookSwitch']['previewInBounds'])
+        && !empty($smallTabs['lookSwitch']['avatarInBounds'])
+        && ($smallTabs['backToVitrine']['active'] ?? '') === 'vitrine'
+        && !empty($smallTabs['backToVitrine']['vitrineVisible'])
+        && ($smallTabs['backToVitrine']['urlTab'] ?? '') === 'vitrine',
+        json_encode($smallTabs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     $cdp->call('Emulation.setDeviceMetricsOverride', [
         'width' => 1100, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
     ]);
@@ -2605,7 +3000,7 @@ try {
         15,
         'Login Ein-Platz-Konto'
     ), (string)$oneLogin);
-    $cdp->navigate($baseUrl . '/profile.php?edit=1', '/profile.php');
+    $cdp->navigate($baseUrl . '/profile.php?edit=1&tab=vitrine', '/profile.php');
     chrome_test_wait(
         $cdp,
         '(function () { return document.readyState === "complete" && !!document.getElementById("trophy-vitrine"); })()',
@@ -2684,7 +3079,7 @@ try {
     $cdp->call('Emulation.setDeviceMetricsOverride', [
         'width' => 320, 'height' => 720, 'deviceScaleFactor' => 1, 'mobile' => false,
     ]);
-    $cdp->navigate($baseUrl . '/profile.php?edit=1', '/profile.php');
+    $cdp->navigate($baseUrl . '/profile.php?edit=1&tab=vitrine', '/profile.php');
     chrome_test_wait($cdp, '(function () { return document.readyState === "complete" && !!document.getElementById("trophy-vitrine"); })()', 15, 'Editor Ein-Platz-Konto 320 px');
     usleep(300000);
     $lockedNarrow = $cdp->evaluate(
@@ -2713,7 +3108,7 @@ try {
     $cdp->call('Emulation.setDeviceMetricsOverride', [
         'width' => 1100, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
     ]);
-    $cdp->navigate($baseUrl . '/profile.php?edit=1', '/profile.php');
+    $cdp->navigate($baseUrl . '/profile.php?edit=1&tab=vitrine', '/profile.php');
     chrome_test_wait($cdp, '(function () { return document.readyState === "complete" && !!document.getElementById("trophy-vitrine"); })()', 15, 'Editor Ein-Platz-Konto');
 
     $oneOpen = $cdp->evaluate(
@@ -2814,7 +3209,7 @@ try {
     // und der Fokus liegt danach im Dialog.
     dbq('UPDATE user_stats SET total_points = 5000, points_spent = 0, total_xp = ?, level = 12 WHERE user_id = ?', [xp_for_level(12), $oneUserId]);
     store_clear_cache();
-    $cdp->navigate($baseUrl . '/profile.php?edit=1', '/profile.php');
+    $cdp->navigate($baseUrl . '/profile.php?edit=1&tab=vitrine', '/profile.php');
     chrome_test_wait($cdp, '(function () { return document.readyState === "complete" && !!document.querySelector("#trophy-vitrine [data-trophy-slot-open]"); })()', 15, 'Editor Ein-Platz-Konto zum Kauf');
     usleep(300000);
     $preBuy = $cdp->evaluate(

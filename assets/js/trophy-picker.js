@@ -387,7 +387,8 @@
       if (window.history && typeof window.history.replaceState === 'function'
           && window.location.search.indexOf('trophy_slot=') !== -1) {
         try {
-          window.history.replaceState(null, '', window.location.pathname + '?edit=1' + window.location.hash);
+          // Der Editor bleibt im Reiter „Vitrine“; nur der Platz-Parameter fällt weg.
+          window.history.replaceState(null, '', window.location.pathname + '?edit=1&tab=vitrine' + window.location.hash);
         } catch (e) {}
       }
       renderPicker();

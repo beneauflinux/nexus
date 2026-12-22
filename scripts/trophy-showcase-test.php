@@ -1886,15 +1886,64 @@ try {
         && str_contains($styleSection, 'aria-current="true"')
         && !str_contains($styleSection, 'data-preview-equip="trophy_style" data-preview-class="vitrine-gold"'),
         substr($styleSection, 0, 600));
+    $panelOf = static function (string $html, string $from, string $to): string {
+        $start = strpos($html, $from);
+        $end = strpos($html, $to, $start !== false ? $start + 1 : 0);
+        return ($start !== false && $end !== false) ? substr($html, $start, $end - $start) : '';
+    };
+    $lookPanel = $panelOf($styleEditor, 'id="pe-panel-look"', 'id="pe-panel-vitrine"');
+    $vitrinePanel = $panelOf($styleEditor, 'id="pe-panel-vitrine"', 'id="pe-panel-konto"');
+    ts_check('Vitrinen-Stil und Trophäen-Vitrine liegen im Reiter Vitrine, nicht im Reiter Look',
+        $lookPanel !== '' && $vitrinePanel !== ''
+        && $styleSection !== '' && str_contains($vitrinePanel, $styleSection)
+        && str_contains($vitrinePanel, 'id="trophy-vitrine"')
+        && strpos($vitrinePanel, 'id="trophy-vitrine"') < strpos($vitrinePanel, 'Vitrinen-Stil')
+        && str_contains($vitrinePanel, 'name="editor_tab" value="vitrine"')
+        && substr_count($styleSection, 'name="editor_tab" value="vitrine"') === substr_count($styleSection, '<form ')
+        && substr_count($styleSection, '<form ') >= 1
+        && !str_contains($lookPanel, 'Vitrinen-Stil')
+        && !str_contains($lookPanel, 'id="trophy-vitrine"'),
+        substr($vitrinePanel, 0, 500));
+    $styleEditorVitrine = $clientA->get('/profile.php?edit=1&tab=vitrine')['body'];
+    ts_check('Direktaufruf ?edit=1&tab=vitrine öffnet den Reiter Vitrine mit sichtbarem Panel und Stil-Formularen',
+        preg_match('/id="pe-tab-vitrine"[^>]*aria-selected="true"[^>]*tabindex="0"/', $styleEditorVitrine) === 1
+        && preg_match('/id="pe-tab-look"[^>]*aria-selected="false"[^>]*tabindex="-1"/', $styleEditorVitrine) === 1
+        && preg_match('/id="pe-panel-vitrine"[^>]*data-pe-panel="vitrine"[^>]*tabindex="0">/', $styleEditorVitrine) === 1
+        && preg_match('/id="pe-panel-look"[^>]*data-pe-panel="look"[^>]*tabindex="0" hidden>/', $styleEditorVitrine) === 1
+        && str_contains($styleEditorVitrine, 'assets/js/profile-editor-tabs.js')
+        && str_contains($styleEditorVitrine, 'name="editor_tab" value="vitrine"'));
+    $slotEditor = $clientA->get('/profile.php?edit=1&tab=look&trophy_slot=2')['body'];
+    ts_check('trophy_slot öffnet den Reiter Vitrine auch gegen ?tab=look und klappt die Erfolgsliste auf',
+        preg_match('/id="pe-tab-vitrine"[^>]*aria-selected="true"[^>]*tabindex="0"/', $slotEditor) === 1
+        && preg_match('/id="pe-panel-vitrine"[^>]*data-pe-panel="vitrine"[^>]*tabindex="0">/', $slotEditor) === 1
+        && preg_match('/id="pe-panel-look"[^>]*data-pe-panel="look"[^>]*tabindex="0" hidden>/', $slotEditor) === 1
+        && str_contains($slotEditor, 'data-trophy-active-slot="2"')
+        && preg_match('/id="trophy-vitrine"/', $slotEditor) === 1
+        && !preg_match('/id="trophy-picker"[^>]*\shidden/', $slotEditor));
     $styleGuest = $guest->get('/profile.php?u=' . rawurlencode($userA['username']))['body'];
     ts_check('Gast sieht den Vitrinen-Stil im Profilkopf, aber keine Editor-Vorschau',
         preg_match('/<section class="profile-trophies vitrine-gold" aria-label="Trophäen-Vitrine">/', $styleGuest) === 1
         && !str_contains($styleGuest, 'data-preview-trophies'));
-    $styleSwitch = $clientA->postForm('/profile.php', ['action' => 'cosmetic_equip', 'item' => 'vitrine_glass']);
+    ts_check('Gast sieht weder Editor-Reiter noch Reiter-Skript',
+        !str_contains($styleGuest, 'data-pe-tabs')
+        && !str_contains($styleGuest, 'profile-editor-tabs.js'));
+    $styleSwitch = $clientA->postForm('/profile.php', ['action' => 'cosmetic_equip', 'item' => 'vitrine_glass', 'editor_tab' => 'vitrine']);
     ts_check('Vitrinen-Stil wechselt per Formular und der Profilkopf zeigt die neue Klasse',
         $styleSwitch['code'] === 200
         && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$aId]) === 'vitrine_glass'
         && preg_match('/<section class="profile-trophies vitrine-glass" aria-label="Trophäen-Vitrine">/', $styleSwitch['body']) === 1);
+    ts_check('Vitrinen-Stil-Formular führt zurück in den Reiter Vitrine',
+        preg_match('/id="pe-tab-vitrine"[^>]*aria-selected="true"[^>]*tabindex="0"/', $styleSwitch['body']) === 1
+        && preg_match('/id="pe-panel-vitrine"[^>]*data-pe-panel="vitrine"[^>]*tabindex="0">/', $styleSwitch['body']) === 1
+        && preg_match('/id="pe-panel-look"[^>]*data-pe-panel="look"[^>]*tabindex="0" hidden>/', $styleSwitch['body']) === 1);
+    $slotsNow = trophy_showcase_slots($aId);
+    $saveRedirect = $clientA->postForm('/profile.php', [
+        'action' => 'trophy_showcase',
+        'trophies' => [(string)($slotsNow[1] ?? '0'), (string)($slotsNow[2] ?? '0'), (string)($slotsNow[3] ?? '0')],
+    ], false);
+    ts_check('Vitrine speichern leitet in den Reiter Vitrine zurück',
+        $saveRedirect['code'] === 302
+        && str_contains($saveRedirect['location'], 'profile.php?edit=1&tab=vitrine'));
     $styleNone = $clientA->postForm('/profile.php', ['action' => 'cosmetic_unequip', 'slot' => 'trophy_style']);
     ts_check('Standard entfernt den Vitrinen-Stil und lässt die Vitrine ohne Stil-Klasse zurück',
         $styleNone['code'] === 200
