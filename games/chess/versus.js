@@ -19,6 +19,7 @@
     post: async function () { return { ok: false }; },
     toast: function () {},
     confirm: async function () { return false; },
+    miniShowcaseHtml: function () { return ''; },
   };
   const C = window.ChessCore;
   const UI = window.ChessUI;
@@ -217,18 +218,23 @@
   }
 
   function lobbyRow(u, buttons, extraHtml, category) {
+    const profileHref = 'profile.php?u=' + encodeURIComponent(u.username);
     return '' +
       '<div class="chess-vs-row">' +
-        '<a class="chess-vs-user" href="profile.php?u=' + encodeURIComponent(u.username) + '">' +
-          '<span class="avatar ' + (u.preset || 'a1') + '" style="width:36px;height:36px;font-size:15px;">' +
-            (u.username || '?').charAt(0).toUpperCase() +
-          '</span>' +
+        '<div class="chess-vs-user">' +
+          '<a class="chess-vs-avatar-link" href="' + profileHref + '" aria-label="Profil von @' + escapeHtml(u.username) + '">' +
+            '<span class="avatar ' + (u.preset || 'a1') + '" style="width:36px;height:36px;font-size:15px;">' +
+              (u.username || '?').charAt(0).toUpperCase() +
+            '</span>' +
+          '</a>' +
           '<span class="chess-vs-user-meta">' +
-            '<strong>' + escapeHtml(u.username) + '</strong>' +
+            '<span class="chess-vs-user-name-row">' +
+              '<a class="chess-vs-user-name-link" href="' + profileHref + '"><strong>' + escapeHtml(u.username) + '</strong></a>' + P.miniShowcaseHtml(u) +
+            '</span>' +
             '<span class="text-muted" style="font-size:.76rem;">' + escapeHtml(ratingLine(u, category)) + '</span>' +
             (extraHtml ? '<span class="chess-vs-extra">' + extraHtml + '</span>' : '') +
           '</span>' +
-        '</a>' +
+        '</div>' +
         '<div class="chess-vs-row-actions">' + buttons + '</div>' +
       '</div>';
   }
@@ -574,7 +580,10 @@
       return '<div class="chess-vs-player ' + (active ? 'active' : '') + '">' +
         '<span class="chess-vs-color ' + color + '" aria-hidden="true">' + (color === 'w' ? '♔' : '♚') + '</span>' +
         '<span class="chess-player-meta">' +
-          '<span class="chess-vs-user-name">' + escapeHtml(p.username || '?') + (isMe ? ' <span class="text-muted">(Du)</span>' : '') + '</span>' +
+          '<span class="chess-vs-user-name">' +
+            '<span class="chess-vs-user-name-text">' + escapeHtml(p.username || '?') + (isMe ? ' <span class="text-muted">(Du)</span>' : '') + '</span>' +
+            P.miniShowcaseHtml(p) +
+          '</span>' +
           '<span class="text-muted" style="font-size:.72rem;">' +
             (color === 'w' ? 'Weiß' : 'Schwarz') +
             (rating !== null ? ' · ' + (m.time_control ? UI.timeCategoryLabel(category) : 'Elo') + ' ' + rating : '') +

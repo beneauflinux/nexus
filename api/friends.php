@@ -23,7 +23,7 @@ function friend_relation(int $me, int $other): string
 }
 
 /** Öffentliche Nutzerdaten für Karten/Listen */
-function public_user(array $row): array
+function public_user(array $row, array $miniShowcase = []): array
 {
     $preset = $row['avatar'] ?? '';
     if (!in_array($preset, avatar_presets(), true)) {
@@ -39,6 +39,7 @@ function public_user(array $row): array
         'online'   => is_online($row['last_seen'] ?? null),
         'last_seen'=> $row['last_seen'] ?? null,
         'ratings'  => chess_ratings_public((int)$row['id']),
+        'mini_showcase' => mini_showcase_payload($miniShowcase, (string)$row['username']),
     ];
 }
 
@@ -80,11 +81,19 @@ if ($method === 'GET' && ($_GET['action'] ?? '') === 'list') {
         [$me]
     )->fetchAll();
 
+    $showcases = mini_showcase_for_users(array_merge(
+        array_column($friends, 'id'),
+        array_column($incoming, 'id'),
+        array_column($outgoing, 'id')
+    ));
+    $public = static function (array $row) use ($showcases): array {
+        return public_user($row, $showcases[(int)$row['id']] ?? []);
+    };
     json_out([
         'ok'       => true,
-        'friends'  => array_map('public_user', $friends),
-        'incoming' => array_map('public_user', $incoming),
-        'outgoing' => array_map('public_user', $outgoing),
+        'friends'  => array_map($public, $friends),
+        'incoming' => array_map($public, $incoming),
+        'outgoing' => array_map($public, $outgoing),
     ]);
 }
 
@@ -107,8 +116,9 @@ switch ($action) {
             ['%' . $q . '%', $me]
         )->fetchAll();
 
-        $results = array_map(function ($row) use ($me) {
-            $u = public_user($row);
+        $showcases = mini_showcase_for_users(array_column($rows, 'id'));
+        $results = array_map(function ($row) use ($me, $showcases) {
+            $u = public_user($row, $showcases[(int)$row['id']] ?? []);
             $u['relation'] = friend_relation($me, (int)$row['id']);
             return $u;
         }, $rows);

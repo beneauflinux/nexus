@@ -30,6 +30,7 @@
     post: async function () { return { ok: false }; },
     toast: function () {},
     confirm: async function () { return false; },
+    miniShowcaseHtml: function () { return ''; },
   };
 
   const esc = P.escapeHtml || function (s) { return String(s); };
@@ -142,15 +143,20 @@
     // ------------------------------------------------------------ Lobby
 
     function lobbyRow(u, extraButtons) {
+      const profileHref = '/profile.php?u=' + encodeURIComponent(u.username);
       return `
       <div class="${p}-vs-row">
-        <a class="${p}-vs-user" href="/profile.php?u=${encodeURIComponent(u.username)}">
-          <span class="avatar ${esc(u.preset || 'a1')}" style="width:36px;height:36px;font-size:15px;">${esc((u.username || '?').charAt(0).toUpperCase())}</span>
+        <div class="${p}-vs-user">
+          <a class="${p}-vs-avatar-link" href="${profileHref}" aria-label="Profil von @${esc(u.username)}">
+            <span class="avatar ${esc(u.preset || 'a1')}" style="width:36px;height:36px;font-size:15px;">${esc((u.username || '?').charAt(0).toUpperCase())}</span>
+          </a>
           <span class="${p}-vs-user-meta">
-            <strong>${esc(u.username)}</strong>
+            <span class="${p}-vs-user-name-line">
+              <a class="${p}-vs-user-name-link" href="${profileHref}"><strong>${esc(u.username)}</strong></a>${P.miniShowcaseHtml(u)}
+            </span>
             <span class="text-muted" style="font-size:.76rem;">Lv. ${u.level || 1} · ${(u.points || 0).toLocaleString('de-DE')} Pkt.</span>
           </span>
-        </a>
+        </div>
         <div class="${p}-vs-row-actions">${extraButtons}</div>
       </div>`;
     }
@@ -358,7 +364,9 @@
         <div class="${p}-vs-player ${active ? 'active' : ''} ${winner ? 'winner' : ''}">
           <span class="${p}-vs-sym ${sym === 'X' ? 'sx' : 'so'}">${sym}</span>
           <span class="${p}-vs-player-meta">
-            <strong>${esc(player.username || '?')}${isMe ? ' <span class="text-muted">(Du)</span>' : ''}</strong>
+            <span class="${p}-vs-player-name">
+              <strong>${esc(player.username || '?')}${isMe ? ' <span class="text-muted">(Du)</span>' : ''}</strong>${P.miniShowcaseHtml(player)}
+            </span>
             <span class="text-muted" style="font-size:.74rem;">Lv. ${player.level || 1}</span>
           </span>
         </div>`;

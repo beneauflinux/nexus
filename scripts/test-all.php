@@ -5,7 +5,7 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 45 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
+ * Der Lauf umfasst 54 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
  * die Quest-Rotation, Minesweeper, die Spiele-Einstellungen und die Replay-Tests
  * der Extra-Chancen, danach die Ablauftests:
  *
@@ -13,6 +13,8 @@
  *   - Passwort-Reset, Labyrinth, Shop, Wörtle-Wortliste und Newsletter,
  *   - die Wörtle-Tastatur und die Admin-Suche im echten Browser,
  *   - Spielzeit aus abgeschlossenen Runden und die Profilkarte,
+ *   - die Mini-Vitrine außerhalb des Profils in Ranglisten, Freundesliste und
+ *     1v1 (Helfer, APIs, Seiten und echter Browser),
  *   - Kronendoku, Gleiswerk und ihre Belohnungspfade,
  *   - Block Blast: Formen, Drehungen und Gleichstand mit dem Client,
  *   - Snake-Simulation und Snake-E2E,
@@ -234,6 +236,7 @@ $tests = [
     ['Shop & Premium-Gates', 'scripts/store-test.php'],
     ['Erfolgsfortschritt',  'scripts/achievement-progress-test.php'],
     ['Trophäen-Vitrine',    'scripts/trophy-showcase-test.php'],
+    ['Mini-Vitrine',        'scripts/mini-showcase-test.php'],
     ['Trophäen-Auswahl (JS)', 'scripts/trophy-picker-js-selftest.mjs'],
     ['Profil-Vorschau (JS)', 'scripts/profile-preview-js-selftest.mjs'],
     ['Profil-Editor-Reiter (JS)', 'scripts/profile-editor-tabs-js-selftest.mjs'],
@@ -243,6 +246,7 @@ $tests = [
     ['Shop-Fokus (Browser)', 'scripts/store-focus-browser-test.php'],
     ['Look-Anprobe (Browser)', 'scripts/look-try-browser-test.php'],
     ['Profil-Kosmetik (Browser)', 'scripts/profile-cosmetics-browser-test.php'],
+    ['Mini-Vitrine (Browser)', 'scripts/mini-showcase-browser-test.php'],
     ['Look-Kontrast',       'scripts/look-contrast-test.php'],
     ['Kosmetik-Assets',     'scripts/cosmetics-assets-test.php'],
     ['Newsletter',          'scripts/newsletter-test.php'],

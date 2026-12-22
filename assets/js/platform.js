@@ -609,6 +609,26 @@
 
   Platform.escapeHtml = escapeHtml;
 
+  /**
+   * Mini-Vitrine als HTML: bis zu drei Erfolgs-Icons mit Hinweistext und
+   * Link zum Profil. Erwartet die Daten aus der Server-API (mini_showcase).
+   */
+  function miniShowcaseHtml(user) {
+    if (!user || !Array.isArray(user.mini_showcase)) return '';
+    const items = user.mini_showcase.slice(0, 3).filter(function (it) {
+      return it && typeof it.url === 'string' && it.url !== '';
+    });
+    if (!items.length) return '';
+    return '<span class="mini-vitrine" data-mini-vitrine>' + items.map(function (it) {
+      const icon = escapeHtml(it.icon ? String(it.icon) : '🏆');
+      const title = escapeHtml(it.title ? String(it.title) : 'Zum Profil');
+      return '<a class="mini-vitrine-item" href="' + escapeHtml(String(it.url)) + '"'
+        + ' title="' + title + '" aria-label="' + title + '">'
+        + '<span class="mini-vitrine-icon" aria-hidden="true">' + icon + '</span></a>';
+    }).join('') + '</span>';
+  }
+  Platform.miniShowcaseHtml = miniShowcaseHtml;
+
   // ---------------------------------------------------------------- Navigation (mobil)
 
   /**
@@ -750,7 +770,8 @@
       if (String(Platform.currentMatchId) === String(m.match_id)) return;
       seenMatchBanners.add(m.match_id);
       const b = ensureMatchBanner();
-      b.innerHTML = '<span>Deine Partie gegen <b>' + escapeHtml(m.opponent_name) + '</b> läuft!</span>' +
+      const opponent = m.opponent || { username: m.opponent_name };
+      b.innerHTML = '<span>Deine Partie gegen <b>' + escapeHtml(m.opponent_name) + '</b>' + miniShowcaseHtml(opponent) + ' läuft!</span>' +
         '<a class="btn btn-primary btn-sm" href="' + encodeURI(m.url) + '">Zum Spiel</a>';
       b.hidden = false;
     });

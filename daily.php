@@ -89,6 +89,7 @@ if ($attempt) $attempt = daily_attempt_view($attempt);
 $finished  = $attempt && $attempt['finished_at'] !== null;
 $myRank    = $finished ? daily_rank($gameKey, $date, $attempt) : null;
 $board     = $gameKey !== '' ? daily_leaderboard($gameKey, $date, 20) : [];
+$miniShowcases = $board ? mini_showcase_for_users(array_column($board, 'user_id')) : [];
 $isResultGame = daily_is_result_game($gameKey);
 $myResult = $isResultGame && $finished ? daily_result($attempt) : null;
 $streak    = daily_streak((int)$user['id']);
@@ -314,8 +315,9 @@ page_header([
                 <td>
                   <div class="lb-user">
                     <?= avatar_html(['username' => $r['username'], 'avatar' => $r['avatar']], 36) ?>
-                    <span>
+                    <span class="lb-user-main">
                       <a class="name" href="<?= url('profile.php?u=' . urlencode($r['username'])) ?>"><?= e($r['username']) ?></a>
+                      <?= mini_showcase_html($miniShowcases[(int)$r['user_id']] ?? [], (string)$r['username']) ?>
                       <?= $isMe ? ' <span class="badge badge-level">Du</span>' : '' ?>
                     </span>
                   </div>

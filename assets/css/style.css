@@ -1559,9 +1559,53 @@ select.input { cursor: pointer; }
 .podium-row { background: transparent; }
 
 .lb-user { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.lb-user-main { display: flex; align-items: center; gap: 4px 6px; flex-wrap: wrap; min-width: 0; }
 .lb-user .name { color: var(--text); font-weight: 600; }
 .lb-user a.name:hover { color: var(--green); }
 .lb-user .lvl { color: var(--muted); font-size: 0.74rem; }
+
+/* Mini-Vitrine: bis zu drei Erfolgs-Icons neben dem Namen (überall außerhalb des Profils). */
+.mini-vitrine { display: inline-flex; align-items: center; gap: 3px; flex: none; margin-left: 5px; vertical-align: middle; white-space: nowrap; }
+.mini-vitrine-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 21px;
+  height: 21px;
+  padding: 0;
+  border: 1px solid rgba(240, 180, 91, 0.32);
+  border-radius: 6px;
+  background: var(--amber-soft);
+  color: var(--text);
+  line-height: 1;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+}
+.mini-vitrine-item:hover,
+.mini-vitrine-item:focus-visible { border-color: var(--amber); background: rgba(240, 180, 91, 0.24); transform: translateY(-1px); }
+.mini-vitrine-item:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
+.mini-vitrine-icon { display: block; font-size: 0.78rem; line-height: 1; pointer-events: none; }
+.lb-user-main > .mini-vitrine { margin-left: 0; }
+.match-banner .mini-vitrine { margin: 0 3px 0 2px; }
+
+.friend-row-main { display: flex; align-items: center; gap: 10px; color: var(--text); flex: 1; min-width: 0; }
+.friend-row-avatar { display: inline-flex; flex: none; color: inherit; text-decoration: none; }
+.friend-row-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.friend-row-name-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; line-height: 1.35; }
+.friend-row-name-line .mini-vitrine { margin-left: 0; }
+.friend-name-link { color: var(--text); text-decoration: none; min-width: 0; }
+.friend-name-link:hover strong,
+.friend-name-link:focus-visible strong { color: var(--green); }
+.friend-name-link strong { overflow-wrap: anywhere; }
+.friend-row-text { color: var(--text); }
+.friend-row-status { flex-wrap: wrap; gap: 4px 6px; }
+.friend-row-actions { display: flex; gap: 4px; flex-shrink: 0; }
+@media (max-width: 520px) {
+  .friend-row { flex-wrap: wrap; }
+  .friend-row-main { flex: 1 1 100%; }
+  .friend-row-actions { flex-wrap: wrap; }
+}
 
 .lb-sort {
   display: inline-flex;

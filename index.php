@@ -55,6 +55,9 @@ $topPlayers = dbq(
       ORDER BY s.total_points DESC, s.level DESC
       LIMIT 5'
 )->fetchAll();
+$miniShowcases = $topPlayers
+    ? mini_showcase_for_users(array_column($topPlayers, 'id'))
+    : [];
 
 // ---- Zuletzt gespielt (nur für angemeldete Nutzer) ----
 $recentlyPlayed = [];
@@ -268,7 +271,10 @@ page_header([
                             <td>
                                 <div class="lb-user">
                                     <?= avatar_html($p, 30) ?>
-                                    <a class="name" href="<?= url('profile.php?u=' . urlencode((string)$p['username'])) ?>"><?= e($p['username']) ?></a>
+                                    <span class="lb-user-main">
+                                        <a class="name" href="<?= url('profile.php?u=' . urlencode((string)$p['username'])) ?>"><?= e($p['username']) ?></a>
+                                        <?= mini_showcase_html($miniShowcases[(int)$p['id']] ?? [], (string)$p['username']) ?>
+                                    </span>
                                 </div>
                             </td>
                             <td>Level <?= (int)$p['level'] ?></td>

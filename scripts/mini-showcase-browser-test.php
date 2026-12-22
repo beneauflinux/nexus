@@ -1,0 +1,729 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * NEXUS Arcade – Mini-Vitrine im Browser
+ * ============================================================================
+ * Prüft mit echtem Chrome (headless, CDP) an drei Wegwerfkonten (A mit drei
+ * Vitrinen-Erfolgen, B mit einem, C ohne Vitrine):
+ *   - Rangliste: Icons neben dem Namen, Hinweistext (title/aria-label),
+ *     Profil-Link mit Erfolgs-Sprungziel, Klick öffnet das Profil beim Erfolg,
+ *     kein horizontaler Überlauf bei 320 px.
+ *   - Laufende 1v1-Partie im Navbar-Banner: Gegnername mit Mini-Vitrine.
+ *   - Freundesliste: Freund A mit drei Icons, eingehende Anfrage C ohne Icons.
+ *   - 1v1 Tic-Tac-Toe: Lobby-Zeile und Spielerleiste (A drei, B eins) samt
+ *     Hinweistext, Profil-Link und 320-px-Darstellung.
+ *   - 1v1 Schach: eigene Lobby-Zeile und eigene Spielerleiste.
+ *
+ * Aufruf:
+ *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/mini-showcase-browser-test.php http://127.0.0.1:8080
+ *
+ * Ohne Chrome wird der Test übersprungen (Exit 0). In der CI verlangt
+ * SMOKE_REQUIRE_BROWSER=1 einen echten Lauf.
+ */
+
+$baseUrl = rtrim((string)($argv[1] ?? (getenv('NEXUS_BASE_URL') ?: 'http://127.0.0.1:8080')), '/');
+putenv('NEXUS_BASE_URL=' . $baseUrl);
+
+require_once __DIR__ . '/../includes/init.php';
+require_once __DIR__ . '/lib/test-guard.php';
+require_once __DIR__ . '/lib/chrome-test.php';
+
+test_guard('scripts/mini-showcase-browser-test.php');
+
+const MINI_BROWSER_PASSWORD = 'MiniBrowser123!';
+
+$checks = 0;
+$failures = 0;
+
+function mb_check(string $label, bool $ok, string $detail = ''): void
+{
+    global $checks, $failures;
+    $checks++;
+    if ($ok) {
+        echo "  ✓ {$label}\n";
+        return;
+    }
+    $failures++;
+    echo "  ✗ {$label}" . ($detail !== '' ? ' – ' . $detail : '') . "\n";
+}
+
+function mb_skip(string $label, string $reason): void
+{
+    echo "  ⊘ {$label} – ÜBERSPRUNGEN: {$reason}\n";
+}
+
+final class MiniBrowserClient
+{
+    public string $csrf = '';
+    private string $base;
+    private string $jar;
+
+    public function __construct(string $base)
+    {
+        $this->base = $base;
+        $this->jar = (string)tempnam(sys_get_temp_dir(), 'nx_mini_b_');
+    }
+
+    public function __destruct()
+    {
+        if ($this->jar !== '') @unlink($this->jar);
+    }
+
+    public function request(string $method, string $path, $body = null, bool $json = false): array
+    {
+        $ch = curl_init($this->base . $path);
+        $headers = ['X-Requested-With: fetch'];
+        if ($this->csrf !== '') $headers[] = 'X-CSRF-Token: ' . $this->csrf;
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_COOKIEJAR      => $this->jar,
+            CURLOPT_COOKIEFILE     => $this->jar,
+            CURLOPT_TIMEOUT        => 30,
+        ]);
+        if ($method === 'POST') {
+            curl_setopt($ch, CURLOPT_POST, true);
+        } elseif ($method !== 'GET') {
+            curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
+        }
+        if ($body !== null) {
+            if ($json) {
+                $headers[] = 'Content-Type: application/json';
+                curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body, JSON_UNESCAPED_UNICODE));
+            } else {
+                curl_setopt($ch, CURLOPT_POSTFIELDS, is_array($body) ? http_build_query($body) : (string)$body);
+            }
+        }
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+        $raw = curl_exec($ch);
+        $res = [
+            'code' => (int)curl_getinfo($ch, CURLINFO_HTTP_CODE),
+            'body' => is_string($raw) ? $raw : '',
+        ];
+        curl_close($ch);
+        return $res;
+    }
+
+    public function api(string $method, string $path, ?array $payload = null): array
+    {
+        $res = $this->request($method, $path, $payload, $payload !== null);
+        $json = json_decode($res['body'], true);
+        return is_array($json) ? $json : ['ok' => false, 'error' => 'HTTP ' . $res['code']];
+    }
+
+    public function login(string $identity, string $password): bool
+    {
+        $page = $this->request('GET', '/login.php');
+        if (!preg_match('/name="csrf_token" value="([^"]+)"/', $page['body'], $m)) return false;
+        $this->request('POST', '/login.php', [
+            'csrf_token' => $m[1],
+            'identity'   => $identity,
+            'password'   => $password,
+            'redirect'   => '',
+        ]);
+        $profile = $this->request('GET', '/profile.php');
+        if (preg_match('/<meta name="csrf-token" content="([^"]+)"/', $profile['body'], $mm)) {
+            $this->csrf = $mm[1];
+            return true;
+        }
+        return false;
+    }
+}
+
+function mb_user(string $tag, string $suffix): array
+{
+    $username = 'mb_' . $tag . '_' . $suffix;
+    dbq(
+        'INSERT INTO users (username, email, password_hash, avatar, birthdate, terms_accepted_at, is_active, role, created_at)
+         VALUES (?, ?, ?, "", "1990-01-01", NOW(), 1, "user", NOW())',
+        [$username, $username . '@example.invalid', password_hash(MINI_BROWSER_PASSWORD, PASSWORD_DEFAULT)]
+    );
+    $id = (int)db()->lastInsertId();
+    dbq(
+        'INSERT INTO user_stats (user_id, total_points, total_xp, level, games_played, wins) VALUES (?, ?, ?, ?, 5, 5)',
+        [$id, 0, xp_for_level(60), 60]
+    );
+    return ['id' => $id, 'username' => $username];
+}
+
+function mb_achievement(string $tag, string $name, string $description, string $icon): int
+{
+    $key = 'mb_' . $tag . '_' . bin2hex(random_bytes(4));
+    dbq(
+        'INSERT INTO achievements (ach_key, name, description, icon, condition_type, condition_value, points_reward, xp_reward, sort_order)
+         VALUES (?, ?, ?, ?, "stat:games_played", 1, 0, 0, 9999)',
+        [$key, $name, $description, $icon]
+    );
+    return (int)db()->lastInsertId();
+}
+
+function mb_grant(int $userId, string $itemKey): void
+{
+    dbq(
+        'INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at)
+         VALUES (?, ?, "cosmetic", 0, NOW())',
+        [$userId, $itemKey]
+    );
+    store_clear_cache();
+}
+
+/** Zustand einer Tabellenzeile mit Mini-Vitrine. */
+function mb_row_state(ChromeCdp $cdp, string $username): ?array
+{
+    $state = $cdp->evaluate(
+        '(function () {'
+        . ' var name = ' . json_encode($username) . ';'
+        . ' var link = Array.prototype.slice.call(document.querySelectorAll(".lb-table a.name"))'
+        . '   .filter(function (a) { return a.textContent.trim() === name; })[0];'
+        . ' if (!link) return null;'
+        . ' var row = link.closest("tr");'
+        . ' var wrapper = row.querySelector(".mini-vitrine");'
+        . ' var items = Array.prototype.slice.call(row.querySelectorAll(".mini-vitrine-item"));'
+        . ' return {'
+        . '   count: items.length,'
+        . '   titles: items.map(function (a) { return a.getAttribute("title") || ""; }),'
+        . '   labels: items.map(function (a) { return a.getAttribute("aria-label") || ""; }),'
+        . '   hrefs: items.map(function (a) { return a.getAttribute("href") || ""; }),'
+        . '   icons: items.map(function (a) { var i = a.querySelector(".mini-vitrine-icon"); return i ? i.textContent.trim() : ""; }),'
+        . '   display: items.length ? getComputedStyle(items[0]).display : "",'
+        . '   vitrineDisplay: wrapper ? getComputedStyle(wrapper).display : "",'
+        . '   visible: items.every(function (a) { var r = a.getBoundingClientRect(); return r.width > 0 && r.height > 0; }),'
+        . '   nestedAnchors: row.querySelectorAll("a a").length,'
+        . '   wrapperDirect: !wrapper || (wrapper.children.length === items.length'
+        . '     && Array.prototype.every.call(wrapper.children, function (ch) { return ch.classList.contains("mini-vitrine-item"); })),'
+        . '   nextToName: !wrapper || !!(wrapper.parentElement && wrapper.parentElement.contains(link)),'
+        . '   docWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth'
+        . ' };'
+        . '})()'
+    );
+    return is_array($state) ? $state : null;
+}
+
+/** Zustand einer Zeile in Freundesliste, Lobby oder Spielerleiste. */
+function mb_named_row_state(ChromeCdp $cdp, string $containerSel, string $rowSel, string $username): ?array
+{
+    $state = $cdp->evaluate(
+        '(function () {'
+        . ' var root = document.querySelector(' . json_encode($containerSel) . ');'
+        . ' if (!root) return null;'
+        . ' var name = ' . json_encode($username) . ';'
+        . ' var targets = Array.prototype.slice.call(root.querySelectorAll("strong, .chess-vs-user-name-text"));'
+        . ' var target = targets.filter(function (el) {'
+        . '   return el.textContent.replace(/\\s*\\(Du\\)\\s*$/, "").trim() === name;'
+        . ' })[0];'
+        . ' if (!target) return null;'
+        . ' var row = target.closest(' . json_encode($rowSel) . ');'
+        . ' if (!row) return null;'
+        . ' var wrapper = row.querySelector(".mini-vitrine");'
+        . ' var items = Array.prototype.slice.call(row.querySelectorAll(".mini-vitrine-item"));'
+        . ' return {'
+        . '   count: items.length,'
+        . '   titles: items.map(function (a) { return a.getAttribute("title") || ""; }),'
+        . '   hrefs: items.map(function (a) { return a.getAttribute("href") || ""; }),'
+        . '   icons: items.map(function (a) { var i = a.querySelector(".mini-vitrine-icon"); return i ? i.textContent.trim() : ""; }),'
+        . '   display: items.length ? getComputedStyle(items[0]).display : "",'
+        . '   visible: items.every(function (a) { var r = a.getBoundingClientRect(); return r.width > 0 && r.height > 0; }),'
+        . '   nestedAnchors: row.querySelectorAll("a a").length,'
+        . '   wrapperDirect: !wrapper || (wrapper.children.length === items.length'
+        . '     && Array.prototype.every.call(wrapper.children, function (ch) { return ch.classList.contains("mini-vitrine-item"); })),'
+        . '   nextToName: !wrapper || !!(wrapper.parentElement && wrapper.parentElement.contains(target)),'
+        . '   text: row.textContent.replace(/\\s+/g, " ").trim(),'
+        . '   docWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth'
+        . ' };'
+        . '})()'
+    );
+    return is_array($state) ? $state : null;
+}
+
+/** Prüft eine Spielerleiste samt Mini-Vitrine auf 320 px. */
+function mb_bar_fit(ChromeCdp $cdp, string $barSel, string $playerSel): ?array
+{
+    $state = $cdp->evaluate(
+        '(function () {'
+        . ' var bar = document.querySelector(' . json_encode($barSel) . ');'
+        . ' if (!bar) return null;'
+        . ' var players = Array.prototype.slice.call(bar.querySelectorAll(' . json_encode($playerSel) . '));'
+        . ' var items = Array.prototype.slice.call(bar.querySelectorAll(".mini-vitrine-item"));'
+        . ' return {'
+        . '   players: players.length,'
+        . '   items: items.length,'
+        . '   docWidth: document.documentElement.scrollWidth,'
+        . '   innerWidth: window.innerWidth,'
+        . '   barOverflow: bar.scrollWidth > bar.clientWidth + 1,'
+        . '   playersFit: players.length > 0 && players.every(function (p) {'
+        . '     var r = p.getBoundingClientRect();'
+        . '     return r.width > 0 && r.left >= -1 && r.right <= window.innerWidth + 1;'
+        . '   }),'
+        . '   itemsVisible: items.length > 0 && items.every(function (i) {'
+        . '     var r = i.getBoundingClientRect();'
+        . '     return r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= window.innerWidth + 1;'
+        . '   })'
+        . ' };'
+        . '})()'
+    );
+    return is_array($state) ? $state : null;
+}
+
+/** Erwarteter Profil-Link eines Erfolgs (HTML-escaped für href-Abfragen). */
+function mb_expected_href(string $username, int $achId, string $baseUrl): string
+{
+    return $baseUrl . '/profile.php?u=' . rawurlencode($username) . '&erfolg=' . $achId . '#erfolg-' . $achId;
+}
+
+$createdUserIds = [];
+$createdAchievementIds = [];
+$roomIds = [];
+$proc = null;
+$profile = '';
+$log = '';
+$cdp = null;
+
+function mb_cleanup(): void
+{
+    global $createdUserIds, $createdAchievementIds, $roomIds, $cdp, $proc, $profile, $log;
+    if ($cdp instanceof ChromeCdp) {
+        try { $cdp->close(); } catch (Throwable $e) {}
+        $cdp = null;
+    }
+    if (is_resource($proc)) {
+        chrome_test_stop($proc, $profile, $log);
+        $proc = null;
+    }
+    foreach ($roomIds as $roomId) {
+        try { dbq('DELETE FROM game_rooms WHERE id = ?', [(int)$roomId]); } catch (Throwable $e) {}
+    }
+    $roomIds = [];
+    foreach ($createdUserIds as $id) {
+        try { dbq('DELETE FROM users WHERE id = ?', [(int)$id]); } catch (Throwable $e) {}
+    }
+    $createdUserIds = [];
+    foreach ($createdAchievementIds as $id) {
+        try { dbq('DELETE FROM achievements WHERE id = ?', [(int)$id]); } catch (Throwable $e) {}
+    }
+    $createdAchievementIds = [];
+}
+
+register_shutdown_function('mb_cleanup');
+
+try {
+    $chrome = chrome_test_find();
+    if ($chrome === null) {
+        if (getenv('SMOKE_REQUIRE_BROWSER') === '1') {
+            mb_check('Chrome ist für den Browser-Test vorhanden', false, 'SMOKE_CHROME oder Standardpfad fehlt');
+        } else {
+            mb_skip('Mini-Vitrine (Browser)', 'kein Chrome/Chromium gefunden');
+        }
+        echo "\n" . ($failures === 0 ? "Optionaler Browser-Test übersprungen.\n" : "Browser-Test fehlgeschlagen.\n");
+        exit($failures === 0 ? 0 : 1);
+    }
+
+    // ---------------------------------------------------------- Fixtures
+    $suffix = bin2hex(random_bytes(4));
+    $userA = mb_user('a', $suffix);
+    $userB = mb_user('b', $suffix);
+    $userC = mb_user('c', $suffix);
+    $aId = $userA['id'];
+    $bId = $userB['id'];
+    $cId = $userC['id'];
+    $createdUserIds = [$aId, $bId, $cId];
+
+    $points = [$aId => 900000000, $bId => 800000000, $cId => 700000000];
+    foreach ($points as $uid => $pts) {
+        dbq('UPDATE user_stats SET total_points = ? WHERE user_id = ?', [$pts, $uid]);
+    }
+
+    $ach1 = mb_achievement('one', 'Browser-Erfolg Eins', 'Beschreibung eins.', '🎯');
+    $ach2 = mb_achievement('two', 'Browser-Erfolg Zwei', 'Beschreibung zwei.', '🧪');
+    $ach3 = mb_achievement('three', 'Browser-Erfolg Drei', 'Beschreibung drei.', '🏆');
+    $createdAchievementIds = [$ach1, $ach2, $ach3];
+
+    mb_grant($aId, 'trophy_showcase');
+    mb_grant($aId, 'trophy_slot_2');
+    mb_grant($aId, 'trophy_slot_3');
+    foreach ([$ach1, $ach2, $ach3] as $achId) {
+        dbq('INSERT INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, NOW())', [$aId, $achId]);
+    }
+    dbq('INSERT INTO user_trophy_showcase (user_id, achievement_id, position) VALUES (?, ?, 1), (?, ?, 2), (?, ?, 3)', [
+        $aId, $ach1, $aId, $ach2, $aId, $ach3,
+    ]);
+
+    mb_grant($bId, 'trophy_showcase');
+    dbq('INSERT INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, NOW())', [$bId, $ach1]);
+    dbq('INSERT INTO user_trophy_showcase (user_id, achievement_id, position) VALUES (?, ?, 1)', [$bId, $ach1]);
+
+    // A und B sind Freunde, C hat B eine Anfrage geschickt.
+    dbq('INSERT INTO friendships (user_id_a, user_id_b, status, responded_at) VALUES (?, ?, "accepted", NOW())', [$aId, $bId]);
+    dbq('INSERT INTO friendships (user_id_a, user_id_b, status) VALUES (?, ?, "pending")', [$cId, $bId]);
+
+    // 1v1-Partie Tic-Tac-Toe anlegen (A lädt B ein, B nimmt an).
+    $apiA = new MiniBrowserClient($baseUrl);
+    $apiB = new MiniBrowserClient($baseUrl);
+    if (!$apiA->login($userA['username'], MINI_BROWSER_PASSWORD) || !$apiB->login($userB['username'], MINI_BROWSER_PASSWORD)) {
+        throw new RuntimeException('API-Login für die 1v1-Vorbereitung fehlgeschlagen.');
+    }
+    $sendTtt = $apiA->api('POST', '/api/invites.php', ['action' => 'send', 'user_id' => $bId, 'game_key' => 'tic-tac-toe']);
+    $listB = $apiB->api('GET', '/api/invites.php?action=list');
+    $invTtt = null;
+    foreach (($listB['incoming'] ?? []) as $inv) {
+        if (($inv['game_key'] ?? '') === 'tic-tac-toe') { $invTtt = $inv; break; }
+    }
+    $acceptTtt = $apiB->api('POST', '/api/invites.php', [
+        'action' => 'accept',
+        'invitation_id' => (int)($invTtt['invitation_id'] ?? 0),
+    ]);
+    $matchTtt = (int)($acceptTtt['match_id'] ?? 0);
+    if ($matchTtt <= 0) throw new RuntimeException('Tic-Tac-Toe-Partie konnte nicht angelegt werden: ' . json_encode($acceptTtt));
+    $roomTtt = (int)db_val('SELECT room_id FROM multiplayer_matches WHERE id = ?', [$matchTtt]);
+    if ($roomTtt > 0) $roomIds[] = $roomTtt;
+
+    // ---------------------------------------------------------- Chrome
+    $port = chrome_test_free_port();
+    $profile = sys_get_temp_dir() . '/nx_mini_browser_' . bin2hex(random_bytes(4));
+    $log = sys_get_temp_dir() . '/nx_mini_browser.log';
+    @unlink($log);
+    $proc = chrome_test_start($chrome, $port, $profile, $log);
+    $cdp = new ChromeCdp(chrome_test_target($port, $log));
+    $cdp->call('Page.bringToFront');
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 440, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+
+    $cdp->navigate($baseUrl . '/login.php', '/login.php');
+    $login = $cdp->evaluate(
+        '(function () {'
+        . ' var i = document.getElementById("identity");'
+        . ' var p = document.getElementById("password");'
+        . ' if (!i || !p || !i.form) return "Felder fehlen";'
+        . ' i.value = ' . json_encode($userB['username']) . ';'
+        . ' p.value = ' . json_encode(MINI_BROWSER_PASSWORD) . ';'
+        . ' i.form.submit(); return "ok";'
+        . '})()'
+    );
+    mb_check('Login-Formular ist bedienbar', $login === 'ok', (string)$login);
+    mb_check('Browser ist als B angemeldet', chrome_test_wait(
+        $cdp,
+        '(function () { return String(location.pathname) !== "/login.php" && !!(window.Platform && Platform.user); })()',
+        15,
+        'Login'
+    ));
+
+    // ---------------------------------------------------------- 1. Rangliste
+    echo "Rangliste & Profil-Link\n";
+    $cdp->navigate($baseUrl . '/leaderboard.php?board=global', '/leaderboard.php');
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 440, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    $stateA = mb_row_state($cdp, $userA['username']);
+    $stateB = mb_row_state($cdp, $userB['username']);
+    $stateC = mb_row_state($cdp, $userC['username']);
+    $expectedHrefA1 = mb_expected_href($userA['username'], $ach1, $baseUrl);
+    $expectedTitleA1 = 'Erfolg: Browser-Erfolg Eins – Beschreibung eins. · Zum Profil von @' . $userA['username'];
+    mb_check('Rangliste zeigt bei A drei Icons mit Hinweistext und Profil-Link',
+        is_array($stateA)
+        && ($stateA['count'] ?? 0) === 3
+        && in_array($stateA['display'] ?? '', ['flex', 'inline-flex'], true)
+        && !empty($stateA['visible'])
+        && ($stateA['titles'][0] ?? '') === $expectedTitleA1
+        && ($stateA['labels'][0] ?? '') === $expectedTitleA1
+        && ($stateA['hrefs'][0] ?? '') === $expectedHrefA1
+        && ($stateA['hrefs'][1] ?? '') === mb_expected_href($userA['username'], $ach2, $baseUrl)
+        && ($stateA['hrefs'][2] ?? '') === mb_expected_href($userA['username'], $ach3, $baseUrl)
+        && ($stateA['icons'] ?? []) === ['🎯', '🧪', '🏆']
+        && ($stateA['nestedAnchors'] ?? 1) === 0
+        && !empty($stateA['wrapperDirect'])
+        && !empty($stateA['nextToName']),
+        json_encode($stateA, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    mb_check('Rangliste zeigt bei B ein Icon und bei C keine Mini-Vitrine',
+        is_array($stateB) && ($stateB['count'] ?? 0) === 1
+        && is_array($stateC) && ($stateC['count'] ?? 0) === 0,
+        json_encode([$stateB, $stateC], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // Laufende Partie im Navbar-Banner (Opponent A mit drei Icons).
+    mb_check('Navbar-Banner zeigt die Mini-Vitrine des Gegners', chrome_test_wait(
+        $cdp,
+        '(function () { var b = document.querySelector("#platform-match-banner:not([hidden]) .mini-vitrine-item"); return !!b; })()',
+        15,
+        'Partie-Banner'
+    ));
+    $banner = $cdp->evaluate(
+        '(function () {'
+        . ' var banner = document.getElementById("platform-match-banner");'
+        . ' if (!banner) return null;'
+        . ' var items = Array.prototype.slice.call(banner.querySelectorAll(".mini-vitrine-item"));'
+        . ' return {'
+        . '   hidden: banner.hidden,'
+        . '   text: banner.textContent.replace(/\\s+/g, " ").trim(),'
+        . '   count: items.length,'
+        . '   title: items.length ? items[0].getAttribute("title") : "",'
+        . '   href: items.length ? items[0].getAttribute("href") : "",'
+        . '   nestedAnchors: banner.querySelectorAll("a a").length,'
+        . '   wrapperDirect: (function () { var v = banner.querySelector(".mini-vitrine"); return !!v && v.children.length === items.length; })()'
+        . ' };'
+        . '})()'
+    );
+    mb_check('Banner-Icons verweisen mit Hinweistext auf das Profil von A',
+        is_array($banner)
+        && empty($banner['hidden'])
+        && ($banner['count'] ?? 0) === 3
+        && ($banner['nestedAnchors'] ?? 1) === 0
+        && !empty($banner['wrapperDirect'])
+        && str_contains((string)($banner['text'] ?? ''), 'gegen ' . $userA['username'])
+        && str_contains((string)($banner['text'] ?? ''), 'läuft!')
+        && ($banner['title'] ?? '') === $expectedTitleA1
+        && ($banner['href'] ?? '') === $expectedHrefA1,
+        json_encode($banner, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // 320 px: Rangliste ohne horizontalen Überlauf, Icons sichtbar.
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 320, 'height' => 800, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    usleep(150000);
+    $mobileBoard = mb_row_state($cdp, $userA['username']);
+    mb_check('Rangliste bleibt bei 320 px ohne Überlauf und zeigt die Icons',
+        is_array($mobileBoard)
+        && (int)($mobileBoard['count'] ?? 0) === 3
+        && !empty($mobileBoard['visible'])
+        && (int)($mobileBoard['docWidth'] ?? 9999) <= (int)($mobileBoard['innerWidth'] ?? 0) + 1,
+        json_encode($mobileBoard, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 440, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    usleep(100000);
+
+    // Klick auf das erste Icon öffnet das Profil beim Erfolg.
+    $clicked = $cdp->evaluate(
+        '(function () {'
+        . ' var name = ' . json_encode($userA['username']) . ';'
+        . ' var link = Array.prototype.slice.call(document.querySelectorAll(".lb-table a.name"))'
+        . '   .filter(function (a) { return a.textContent.trim() === name; })[0];'
+        . ' if (!link) return false;'
+        . ' var icon = link.closest("tr").querySelector(".mini-vitrine-item");'
+        . ' if (!icon) return false;'
+        . ' icon.click(); return true;'
+        . '})()'
+    );
+    $arrived = $clicked === true && chrome_test_wait(
+        $cdp,
+        '(String(location.pathname) === "/profile.php" && location.search.indexOf("erfolg=' . $ach1 . '") !== -1'
+        . ' && document.readyState === "complete" && !!document.getElementById("erfolg-' . $ach1 . '"))',
+        15,
+        'Profil-Link'
+    );
+    $profileState = $arrived ? $cdp->evaluate(
+        '(function () {'
+        . ' return {'
+        . '   path: location.pathname,'
+        . '   search: location.search,'
+        . '   hash: location.hash,'
+        . '   hasTarget: !!document.getElementById("erfolg-' . $ach1 . '"),'
+        . '   hasTrophies: !!document.querySelector(".profile-trophies")'
+        . ' };'
+        . '})()'
+    ) : null;
+    mb_check('Klick auf ein Mini-Icon öffnet das Profil beim gewählten Erfolg',
+        is_array($profileState)
+        && ($profileState['path'] ?? '') === '/profile.php'
+        && str_contains((string)($profileState['search'] ?? ''), 'u=' . rawurlencode($userA['username']))
+        && str_contains((string)($profileState['search'] ?? ''), 'erfolg=' . $ach1)
+        && ($profileState['hash'] ?? '') === '#erfolg-' . $ach1
+        && !empty($profileState['hasTarget'])
+        && !empty($profileState['hasTrophies']),
+        json_encode($profileState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // ---------------------------------------------------------- 2. Freundesliste
+    echo "Freundesliste\n";
+    $cdp->navigate($baseUrl . '/friends.php', '/friends.php');
+    mb_check('Freundesliste lädt die Mini-Vitrine', chrome_test_wait(
+        $cdp,
+        '(document.querySelectorAll("#friends-list .mini-vitrine-item").length >= 3)',
+        15,
+        'Freundesliste'
+    ));
+    $friendA = mb_named_row_state($cdp, '#friends-list', 'div.flex.items-center.gap-1', $userA['username']);
+    $incomingC = mb_named_row_state($cdp, '#incoming-list', 'div.flex.items-center.gap-1', $userC['username']);
+    mb_check('Freund A zeigt drei Icons mit Hinweistext und Profil-Link',
+        is_array($friendA)
+        && ($friendA['count'] ?? 0) === 3
+        && !empty($friendA['visible'])
+        && ($friendA['titles'][0] ?? '') === $expectedTitleA1
+        && ($friendA['hrefs'][0] ?? '') === $expectedHrefA1
+        && ($friendA['nestedAnchors'] ?? 1) === 0
+        && !empty($friendA['wrapperDirect'])
+        && !empty($friendA['nextToName'])
+        && str_contains((string)($friendA['text'] ?? ''), 'Lv.')
+        && str_contains((string)($friendA['text'] ?? ''), 'Punkte'),
+        json_encode($friendA, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    mb_check('Eingehende Anfrage von C zeigt keine Mini-Vitrine',
+        is_array($incomingC) && ($incomingC['count'] ?? 0) === 0
+        && ($incomingC['nestedAnchors'] ?? 1) === 0,
+        json_encode($incomingC, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 320, 'height' => 800, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    usleep(150000);
+    $friendMobile = mb_named_row_state($cdp, '#friends-list', 'div.flex.items-center.gap-1', $userA['username']);
+    mb_check('Freundesliste bleibt bei 320 px ohne Überlauf',
+        is_array($friendMobile)
+        && (int)($friendMobile['count'] ?? 0) === 3
+        && (int)($friendMobile['docWidth'] ?? 9999) <= (int)($friendMobile['innerWidth'] ?? 0) + 1,
+        json_encode($friendMobile, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 440, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    usleep(100000);
+
+    // ---------------------------------------------------------- 3. Tic-Tac-Toe 1v1
+    echo "1v1 Tic-Tac-Toe\n";
+    $cdp->navigate($baseUrl . '/games/tic-tac-toe/', '/games/tic-tac-toe/');
+    $cdp->evaluate('(function () { var t = document.getElementById("ttt-tab-vs"); if (t) t.click(); return true; })()');
+    mb_check('1v1-Lobby zeigt die Mini-Vitrine des Freundes', chrome_test_wait(
+        $cdp,
+        '(document.querySelectorAll(".ttt-vs-row .mini-vitrine-item").length >= 3)',
+        15,
+        'TTT-Lobby'
+    ));
+    $lobbyA = mb_named_row_state($cdp, '#ttt-vs-friends', '.ttt-vs-row', $userA['username']);
+    mb_check('Lobby-Zeile zeigt drei Icons mit Hinweistext und Profil-Link',
+        is_array($lobbyA)
+        && ($lobbyA['count'] ?? 0) === 3
+        && !empty($lobbyA['visible'])
+        && ($lobbyA['titles'][0] ?? '') === $expectedTitleA1
+        && ($lobbyA['hrefs'][0] ?? '') === $expectedHrefA1
+        && ($lobbyA['nestedAnchors'] ?? 1) === 0
+        && !empty($lobbyA['wrapperDirect'])
+        && !empty($lobbyA['nextToName'])
+        && str_contains((string)($lobbyA['text'] ?? ''), 'Lv.'),
+        json_encode($lobbyA, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $cdp->navigate($baseUrl . '/games/tic-tac-toe/?match=' . $matchTtt, '/games/tic-tac-toe/');
+    mb_check('Partie zeigt Mini-Vitrinen in der Spielerleiste', chrome_test_wait(
+        $cdp,
+        '(document.querySelectorAll(".ttt-vs-player .mini-vitrine-item").length >= 4)',
+        15,
+        'TTT-Partie'
+    ));
+    $playerA = mb_named_row_state($cdp, '.ttt-vs-bar', '.ttt-vs-player', $userA['username']);
+    $playerB = mb_named_row_state($cdp, '.ttt-vs-bar', '.ttt-vs-player', $userB['username']);
+    mb_check('Spielerleiste zeigt A drei und B ein Icon mit Profil-Link',
+        is_array($playerA) && ($playerA['count'] ?? 0) === 3
+        && ($playerA['titles'][0] ?? '') === $expectedTitleA1
+        && ($playerA['hrefs'][0] ?? '') === $expectedHrefA1
+        && is_array($playerB) && ($playerB['count'] ?? 0) === 1
+        && ($playerB['hrefs'][0] ?? '') === mb_expected_href($userB['username'], $ach1, $baseUrl)
+        && ($playerA['nestedAnchors'] ?? 1) === 0 && !empty($playerA['wrapperDirect']) && !empty($playerA['nextToName'])
+        && ($playerB['nestedAnchors'] ?? 1) === 0 && !empty($playerB['wrapperDirect']) && !empty($playerB['nextToName']),
+        json_encode([$playerA, $playerB], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 320, 'height' => 800, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    usleep(150000);
+    $tttFit = mb_bar_fit($cdp, '.ttt-vs-bar', '.ttt-vs-player');
+    mb_check('Tic-Tac-Toe-Spielerleiste passt bei 320 px ohne Überlauf',
+        is_array($tttFit)
+        && ($tttFit['players'] ?? 0) === 2
+        && ($tttFit['items'] ?? 0) === 4
+        && empty($tttFit['barOverflow'])
+        && !empty($tttFit['playersFit'])
+        && !empty($tttFit['itemsVisible'])
+        && (int)($tttFit['docWidth'] ?? 9999) <= (int)($tttFit['innerWidth'] ?? 0) + 1,
+        json_encode($tttFit, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 440, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+
+    // TTT-Partie für die weiteren Schritte abschließen (Banner/Chess-Lobby frei).
+    dbq('UPDATE multiplayer_matches SET status = "finished", finished_at = NOW() WHERE id = ?', [$matchTtt]);
+
+    // ---------------------------------------------------------- 4. Schach 1v1
+    echo "1v1 Schach\n";
+    $cdp->navigate($baseUrl . '/games/chess/', '/games/chess/');
+    $cdp->evaluate('(function () { var t = document.getElementById("chess-tab-vs"); if (t) t.click(); return true; })()');
+    mb_check('Schach-Lobby zeigt die Mini-Vitrine des Freundes', chrome_test_wait(
+        $cdp,
+        '(document.querySelectorAll(".chess-vs-row .mini-vitrine-item").length >= 3)',
+        15,
+        'Schach-Lobby'
+    ));
+    $chessLobbyA = mb_named_row_state($cdp, '#chess-vs-friends', '.chess-vs-row', $userA['username']);
+    mb_check('Schach-Lobby-Zeile zeigt drei Icons mit Hinweistext und Profil-Link',
+        is_array($chessLobbyA)
+        && ($chessLobbyA['count'] ?? 0) === 3
+        && !empty($chessLobbyA['visible'])
+        && ($chessLobbyA['titles'][0] ?? '') === $expectedTitleA1
+        && ($chessLobbyA['hrefs'][0] ?? '') === $expectedHrefA1
+        && ($chessLobbyA['nestedAnchors'] ?? 1) === 0
+        && !empty($chessLobbyA['wrapperDirect'])
+        && !empty($chessLobbyA['nextToName'])
+        && str_contains((string)($chessLobbyA['text'] ?? ''), 'Elo'),
+        json_encode($chessLobbyA, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $sendChess = $apiA->api('POST', '/api/invites.php', [
+        'action' => 'send',
+        'user_id' => $bId,
+        'game_key' => 'chess',
+        'rated' => false,
+        'time_control' => ['base_seconds' => 300, 'increment_seconds' => 3],
+    ]);
+    $listB = $apiB->api('GET', '/api/invites.php?action=list');
+    $invChess = null;
+    foreach (($listB['incoming'] ?? []) as $inv) {
+        if (($inv['game_key'] ?? '') === 'chess') { $invChess = $inv; break; }
+    }
+    $acceptChess = $apiB->api('POST', '/api/invites.php', [
+        'action' => 'accept',
+        'invitation_id' => (int)($invChess['invitation_id'] ?? 0),
+    ]);
+    $matchChess = (int)($acceptChess['match_id'] ?? 0);
+    if ($matchChess <= 0) {
+        throw new RuntimeException('Schach-Partie konnte nicht angelegt werden: ' . json_encode([$sendChess, $listB, $acceptChess]));
+    }
+    $roomChess = (int)db_val('SELECT room_id FROM multiplayer_matches WHERE id = ?', [$matchChess]);
+    if ($roomChess > 0) $roomIds[] = $roomChess;
+
+    $cdp->navigate($baseUrl . '/games/chess/?match=' . $matchChess, '/games/chess/');
+    mb_check('Schach-Partie zeigt Mini-Vitrinen in der Spielerleiste', chrome_test_wait(
+        $cdp,
+        '(document.querySelectorAll(".chess-vs-player .mini-vitrine-item").length >= 4)',
+        20,
+        'Schach-Partie'
+    ));
+    $chessPlayerA = mb_named_row_state($cdp, '.chess-vs-bar', '.chess-vs-player', $userA['username']);
+    $chessPlayerB = mb_named_row_state($cdp, '.chess-vs-bar', '.chess-vs-player', $userB['username']);
+    mb_check('Schach-Spielerleiste zeigt A drei und B ein Icon mit Profil-Link',
+        is_array($chessPlayerA) && ($chessPlayerA['count'] ?? 0) === 3
+        && ($chessPlayerA['titles'][0] ?? '') === $expectedTitleA1
+        && ($chessPlayerA['hrefs'][0] ?? '') === $expectedHrefA1
+        && is_array($chessPlayerB) && ($chessPlayerB['count'] ?? 0) === 1
+        && ($chessPlayerB['hrefs'][0] ?? '') === mb_expected_href($userB['username'], $ach1, $baseUrl)
+        && ($chessPlayerA['nestedAnchors'] ?? 1) === 0 && !empty($chessPlayerA['wrapperDirect']) && !empty($chessPlayerA['nextToName'])
+        && ($chessPlayerB['nestedAnchors'] ?? 1) === 0 && !empty($chessPlayerB['wrapperDirect']) && !empty($chessPlayerB['nextToName']),
+        json_encode([$chessPlayerA, $chessPlayerB], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 320, 'height' => 800, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    usleep(150000);
+    $chessFit = mb_bar_fit($cdp, '.chess-vs-bar', '.chess-vs-player');
+    mb_check('Schach-Spielerleiste passt bei 320 px ohne Überlauf',
+        is_array($chessFit)
+        && ($chessFit['players'] ?? 0) === 2
+        && ($chessFit['items'] ?? 0) === 4
+        && empty($chessFit['barOverflow'])
+        && !empty($chessFit['playersFit'])
+        && !empty($chessFit['itemsVisible'])
+        && (int)($chessFit['docWidth'] ?? 9999) <= (int)($chessFit['innerWidth'] ?? 0) + 1,
+        json_encode($chessFit, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+} catch (Throwable $e) {
+    mb_check('Mini-Vitrine-Browser-Test ohne Ausnahme', false, $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
+} finally {
+    mb_cleanup();
+}
+
+echo "\n";
+echo $failures === 0
+    ? "Mini-Vitrine (Browser): alle {$checks} Prüfungen bestanden.\n"
+    : "Mini-Vitrine (Browser): {$failures} von {$checks} Prüfungen fehlgeschlagen.\n";
+exit($failures === 0 ? 0 : 1);

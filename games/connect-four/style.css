@@ -370,11 +370,23 @@
   min-width: 0;
 }
 
+.cf-vs-user a { color: inherit; text-decoration: none; }
+.cf-vs-avatar-link { display: inline-flex; flex: none; }
 .cf-vs-user-meta strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
+
+.cf-vs-user-name-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.cf-vs-user-name-line .mini-vitrine { margin-left: 0; }
 
 .cf-vs-row-actions {
   display: flex;
@@ -426,7 +438,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 160px;
+  min-width: 0;
 }
+
+.cf-vs-player-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.cf-vs-player-name .mini-vitrine { margin-left: 0; }
+.cf-vs-player { max-width: 100%; }
 
 .cf-vs-sym {
   display: inline-grid;

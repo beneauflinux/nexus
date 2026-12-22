@@ -97,6 +97,7 @@ page_header([
     const esc = Platform.escapeHtml;
 
     function userRow(u, relation) {
+        const profileHref = `<?= url('profile.php') ?>?u=${encodeURIComponent(u.username)}`;
         let action = '';
         if (relation === 'none')       action = `<button class="btn btn-secondary btn-sm" data-act="send" data-uid="${u.id}">+ Anfragen</button>`;
         if (relation === 'friends')    action = `<button class="btn btn-primary btn-sm" data-versus-pick="${u.id}" data-versus-name="${esc(u.username)}" title="Zu einer 1v1-Partie herausfordern">1v1</button> <button class="btn btn-danger btn-sm" data-act="remove" data-uid="${u.id}">Entfernen</button>`;
@@ -104,16 +105,18 @@ page_header([
         if (relation === 'incoming')   action = `<button class="btn btn-success btn-sm" data-act="accept" data-uid="${u.id}">Annehmen</button> <button class="btn btn-ghost btn-sm" data-act="decline" data-uid="${u.id}">Ablehnen</button>`;
 
         return `
-        <div class="flex items-center gap-1 mb-1" style="padding:10px 12px; background:var(--bg-soft); border:1px solid var(--border); border-radius:var(--radius-sm);">
+        <div class="friend-row flex items-center gap-1 mb-1" style="padding:10px 12px; background:var(--bg-soft); border:1px solid var(--border); border-radius:var(--radius-sm);">
             <span class="online-dot ${u.online ? '' : 'offline'}" title="${u.online ? 'Online' : 'Offline'}"></span>
-            <a href="<?= url('profile.php') ?>?u=${encodeURIComponent(u.username)}" style="display:flex; align-items:center; gap:10px; color:var(--text); flex:1; min-width:0;">
-                ${avatarHtml(u)}
-                <span style="min-width:0;">
-                    <strong>${esc(u.username)}</strong><br>
+            <div class="friend-row-main">
+                <a class="friend-row-avatar" href="${profileHref}" aria-label="Profil von @${esc(u.username)}">${avatarHtml(u)}</a>
+                <span class="friend-row-body">
+                    <span class="friend-row-name-line">
+                        <a class="friend-name-link" href="${profileHref}"><strong>${esc(u.username)}</strong></a>${Platform.miniShowcaseHtml(u)}
+                    </span>
                     <span class="text-muted" style="font-size:.78rem;">Lv. ${u.level} · ${u.points.toLocaleString('de-DE')} Punkte</span>
                 </span>
-            </a>
-            <div class="flex gap-1" style="flex-shrink:0;">${action}</div>
+            </div>
+            <div class="friend-row-actions">${action}</div>
         </div>`;
     }
 
@@ -147,17 +150,21 @@ page_header([
 
     function inviteRow(inv) {
         const f = inv.from;
+        const profileHref = `<?= url('profile.php') ?>?u=${encodeURIComponent(f.username)}`;
         return `
-        <div class="flex items-center gap-1 mb-1" style="padding:10px 12px; background:var(--bg-soft); border:1px solid var(--border); border-radius:var(--radius-sm);">
+        <div class="friend-row flex items-center gap-1 mb-1" style="padding:10px 12px; background:var(--bg-soft); border:1px solid var(--border); border-radius:var(--radius-sm);">
             <span class="online-dot ${f.online ? '' : 'offline'}"></span>
-            <a href="<?= url('profile.php') ?>?u=${encodeURIComponent(f.username)}" style="display:flex; align-items:center; gap:10px; color:var(--text); flex:1; min-width:0;">
-                ${avatarHtml(f)}
-                <span style="min-width:0;">
-                    <strong>${esc(f.username)}</strong> fordert dich heraus<br>
+            <div class="friend-row-main">
+                <a class="friend-row-avatar" href="${profileHref}" aria-label="Profil von @${esc(f.username)}">${avatarHtml(f)}</a>
+                <span class="friend-row-body">
+                    <span class="friend-row-name-line">
+                        <a class="friend-name-link" href="${profileHref}"><strong>${esc(f.username)}</strong></a>${Platform.miniShowcaseHtml(f)}
+                        <span class="friend-row-text">fordert dich heraus</span>
+                    </span>
                     <span class="text-muted" style="font-size:.78rem;">${esc(inv.game_name)} · Lv. ${f.level}</span>
                 </span>
-            </a>
-            <div class="flex gap-1" style="flex-shrink:0;">
+            </div>
+            <div class="friend-row-actions">
                 <button class="btn btn-success btn-sm" data-iact="invite-accept" data-iid="${inv.invitation_id}">Annehmen &amp; spielen</button>
                 <button class="btn btn-ghost btn-sm" data-iact="invite-decline" data-iid="${inv.invitation_id}">Ablehnen</button>
             </div>
@@ -166,16 +173,20 @@ page_header([
 
     function challengeRow(c) {
         const t = c.to;
+        const profileHref = `<?= url('profile.php') ?>?u=${encodeURIComponent(t.username)}`;
         return `
-        <div class="flex items-center gap-1 mb-1" style="padding:8px 12px; background:var(--bg-soft); border:1px solid var(--border); border-radius:var(--radius-sm);">
-            <a href="<?= url('profile.php') ?>?u=${encodeURIComponent(t.username)}" style="display:flex; align-items:center; gap:10px; color:var(--text); flex:1; min-width:0;">
-                ${avatarHtml(t)}
-                <span style="min-width:0;">
-                    Deine Herausforderung an <strong>${esc(t.username)}</strong><br>
+        <div class="friend-row flex items-center gap-1 mb-1" style="padding:8px 12px; background:var(--bg-soft); border:1px solid var(--border); border-radius:var(--radius-sm);">
+            <div class="friend-row-main">
+                <a class="friend-row-avatar" href="${profileHref}" aria-label="Profil von @${esc(t.username)}">${avatarHtml(t)}</a>
+                <span class="friend-row-body">
+                    <span class="friend-row-name-line">
+                        <span class="friend-row-text">Deine Herausforderung an</span>
+                        <a class="friend-name-link" href="${profileHref}"><strong>${esc(t.username)}</strong></a>${Platform.miniShowcaseHtml(t)}
+                    </span>
                     <span class="text-muted" style="font-size:.78rem;">${esc(c.game_name)} · wartet auf Annahme…</span>
                 </span>
-            </a>
-            <div class="flex gap-1" style="flex-shrink:0;">
+            </div>
+            <div class="friend-row-actions">
                 <button class="btn btn-ghost btn-sm" data-iact="invite-cancel" data-iid="${c.invitation_id}">Abbrechen</button>
             </div>
         </div>`;
@@ -199,8 +210,11 @@ page_header([
         // Bereits angenommene Herausforderungen → direkt zur Partie
         accepted.forEach(c => {
             outHtml += `
-            <div class="flex items-center gap-1 mb-1" style="padding:10px 12px; background:rgba(52,211,153,.08); border:1px solid rgba(52,211,153,.35); border-radius:var(--radius-sm);">
-                <span style="flex:1; min-width:0;"><strong>${esc(c.to.username)}</strong> hat angenommen!</span>
+            <div class="friend-row flex items-center gap-1 mb-1" style="padding:10px 12px; background:rgba(52,211,153,.08); border:1px solid rgba(52,211,153,.35); border-radius:var(--radius-sm);">
+                <span class="friend-row-main friend-row-status">
+                    <a class="friend-name-link" href="<?= url('profile.php') ?>?u=${encodeURIComponent(c.to.username)}"><strong>${esc(c.to.username)}</strong></a>${Platform.miniShowcaseHtml(c.to)}
+                    <span class="friend-row-text">hat angenommen!</span>
+                </span>
                 <a class="btn btn-success btn-sm" href="${encodeURI(c.url)}">Zum Spiel</a>
             </div>`;
         });

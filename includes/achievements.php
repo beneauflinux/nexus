@@ -790,11 +790,26 @@ function trophy_showcase_full_message(int $availableSlots): string
  */
 function trophy_showcase_owned_slots(int $userId): int
 {
-    if ($userId <= 0) return 0;
-    if (!user_owns($userId, TROPHY_SHOWCASE_ITEM_KEY)) return 0;
+    if ($userId <= 0 || !user_owns($userId, TROPHY_SHOWCASE_ITEM_KEY)) return 0;
+    $ownedKeys = [TROPHY_SHOWCASE_ITEM_KEY];
+    foreach (TROPHY_SHOWCASE_SLOT_ITEMS as $itemKey) {
+        if (user_owns($userId, $itemKey)) $ownedKeys[] = $itemKey;
+    }
+    return trophy_showcase_limit_from_owned($ownedKeys);
+}
+
+/**
+ * Höchster nutzbarer Platz aus den besessenen Artikelschlüsseln (0 ohne Vitrine).
+ * Dieselbe Regel für Einzelabfrage und gebündeltes Laden der Mini-Vitrine.
+ *
+ * @param list<string> $ownedKeys
+ */
+function trophy_showcase_limit_from_owned(array $ownedKeys): int
+{
+    if (!in_array(TROPHY_SHOWCASE_ITEM_KEY, $ownedKeys, true)) return 0;
     $slots = 1;
     foreach (TROPHY_SHOWCASE_SLOT_ITEMS as $slot => $itemKey) {
-        if (user_owns($userId, $itemKey)) $slots = max($slots, $slot);
+        if (in_array($itemKey, $ownedKeys, true)) $slots = max($slots, $slot);
     }
     return min(TROPHY_SHOWCASE_LIMIT, $slots);
 }
@@ -1089,6 +1104,134 @@ function trophy_showcase_items(int $userId, ?array $games = null, ?array $rarity
     }
     unset($item);
     return $items;
+}
+
+/**
+ * Gewählte Vitrinen-Erfolge mehrerer Spieler gebündelt laden (Mini-Vitrine).
+ * Es zählen nur gekaufte Plätze; gelöschte oder nicht mehr freigeschaltete
+ * Erfolge fehlen. Spieler ohne Vitrine oder ohne Auswahl fehlen im Ergebnis.
+ *
+ * @param array<int|string,mixed> $userIds
+ * @return array<int, list<array{id:int,name:string,description:string,icon:string}>>
+ */
+function mini_showcase_for_users(array $userIds): array
+{
+    $ids = [];
+    foreach ($userIds as $raw) {
+        $id = (int)$raw;
+        if ($id > 0) $ids[$id] = $id;
+    }
+    if (!$ids || !trophy_showcase_ready() || !db_table_exists('user_entitlements')) return [];
+    $ids = array_values($ids);
+    $in = implode(',', array_fill(0, count($ids), '?'));
+
+    // Gekaufte Plätze je Spieler: Vitrine bringt Platz 1, Plätze 2 und 3 separat.
+    $entitlements = dbq(
+        "SELECT user_id, item_key FROM user_entitlements
+          WHERE user_id IN ($in) AND item_key IN (?, ?, ?)",
+        array_merge($ids, [
+            TROPHY_SHOWCASE_ITEM_KEY,
+            TROPHY_SHOWCASE_SLOT_ITEMS[2],
+            TROPHY_SHOWCASE_SLOT_ITEMS[3],
+        ])
+    )->fetchAll();
+    $owned = [];
+    foreach ($entitlements as $entitlement) {
+        $owned[(int)$entitlement['user_id']][] = (string)$entitlement['item_key'];
+    }
+    $limits = [];
+    foreach ($ids as $userId) {
+        $limit = trophy_showcase_limit_from_owned($owned[$userId] ?? []);
+        if ($limit > 0) $limits[$userId] = $limit;
+    }
+    if (!$limits) return [];
+
+    $showcaseIn = implode(',', array_fill(0, count($limits), '?'));
+    $rows = dbq(
+        "SELECT t.user_id, t.position, a.id, a.name, a.description, a.icon
+           FROM user_trophy_showcase t
+           JOIN user_achievements ua ON ua.user_id = t.user_id AND ua.achievement_id = t.achievement_id
+           JOIN achievements a ON a.id = t.achievement_id
+          WHERE t.user_id IN ($showcaseIn)
+          ORDER BY t.user_id, t.position, t.achievement_id",
+        array_keys($limits)
+    )->fetchAll();
+
+    $out = [];
+    $seen = [];
+    foreach ($rows as $row) {
+        $userId = (int)$row['user_id'];
+        $position = (int)$row['position'];
+        $achievementId = (int)$row['id'];
+        $limit = $limits[$userId] ?? 0;
+        if ($limit <= 0 || $achievementId <= 0) continue;
+        if ($position < 1 || $position > $limit) continue;
+        if (isset($seen[$userId]['positions'][$position]) || isset($seen[$userId]['achievements'][$achievementId])) continue;
+        if (count($out[$userId] ?? []) >= TROPHY_SHOWCASE_LIMIT) continue;
+        $seen[$userId]['positions'][$position] = true;
+        $seen[$userId]['achievements'][$achievementId] = true;
+        $icon = trim((string)($row['icon'] ?? ''));
+        $out[$userId][] = [
+            'id' => $achievementId,
+            'name' => (string)($row['name'] ?? ''),
+            'description' => (string)($row['description'] ?? ''),
+            'icon' => $icon !== '' ? $icon : '🏆',
+        ];
+    }
+    return $out;
+}
+
+/**
+ * Mini-Vitrine als Daten für JavaScript: Icon, Hinweistext und Profil-Link.
+ *
+ * @param list<array<string,mixed>> $items
+ * @return list<array{id:int,name:string,description:string,icon:string,title:string,url:string}>
+ */
+function mini_showcase_payload(array $items, string $username): array
+{
+    $out = [];
+    foreach ($items as $item) {
+        if (count($out) >= TROPHY_SHOWCASE_LIMIT) break;
+        $id = (int)($item['id'] ?? 0);
+        if ($id <= 0) continue;
+        $name = (string)($item['name'] ?? '');
+        $description = (string)($item['description'] ?? '');
+        $icon = trim((string)($item['icon'] ?? ''));
+        if ($icon === '') $icon = '🏆';
+        $title = 'Erfolg: ' . $name;
+        if ($description !== '') $title .= ' – ' . $description;
+        $title .= ' · Zum Profil von @' . $username;
+        $out[] = [
+            'id' => $id,
+            'name' => $name,
+            'description' => $description,
+            'icon' => $icon,
+            'title' => $title,
+            'url' => url('profile.php?u=' . rawurlencode($username) . '&erfolg=' . $id) . '#erfolg-' . $id,
+        ];
+    }
+    return $out;
+}
+
+/**
+ * Mini-Vitrine als HTML: bis zu drei verlinkte Erfolgs-Icons mit Hinweistext.
+ * Ohne Auswahl entsteht kein Markup.
+ *
+ * @param list<array<string,mixed>> $items
+ */
+function mini_showcase_html(array $items, string $username): string
+{
+    $payload = mini_showcase_payload($items, $username);
+    if (!$payload) return '';
+    $html = '<span class="mini-vitrine" data-mini-vitrine>';
+    foreach ($payload as $item) {
+        $title = e($item['title']);
+        $html .= '<a class="mini-vitrine-item" href="' . e($item['url']) . '"'
+            . ' title="' . $title . '" aria-label="' . $title . '">'
+            . '<span class="mini-vitrine-icon" aria-hidden="true">' . e($item['icon']) . '</span>'
+            . '</a>';
+    }
+    return $html . '</span>';
 }
 
 /**

@@ -290,6 +290,7 @@ if ($board === 'week') {
             $roundsParams = [$user['id'], $game['id']];
             if ($game['game_key'] === 'snake') { $roundsSql .= ' AND variant = ?'; $roundsParams[] = $variant; }
             $ownRow = [
+                'id'       => (int)$user['id'],
                 'username' => $user['username'],
                 'avatar'   => $user['avatar'],
                 'level'    => $user['level'],
@@ -390,6 +391,27 @@ if ($board === 'global' || $board === 'friends') {
     }
 } else {
     $headers = array_map(fn($c) => e($c), $columns);
+}
+
+// Mini-Vitrine: bis zu drei gewählte Erfolge neben jedem Namen (gebündelt).
+$showcaseIds = [];
+foreach ($rows as $r) {
+    if (!empty($r['id'])) $showcaseIds[] = (int)$r['id'];
+}
+if ($user) $showcaseIds[] = (int)$user['id'];
+$miniShowcases = mini_showcase_for_users($showcaseIds);
+foreach ($rows as &$r) {
+    $r['mini_showcase_html'] = mini_showcase_html(
+        $miniShowcases[(int)($r['id'] ?? 0)] ?? [],
+        (string)($r['username'] ?? '')
+    );
+}
+unset($r);
+if ($ownRow && $user) {
+    $ownRow['mini_showcase_html'] = mini_showcase_html(
+        $miniShowcases[(int)$user['id']] ?? [],
+        (string)$user['username']
+    );
 }
 
 $fmtValue = function ($val) use ($board, $game, $hintAssistKeys) {
@@ -517,8 +539,9 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                             <td>
                                 <div class="lb-user">
                                     <?= avatar_html($r, 36) ?>
-                                    <span>
+                                    <span class="lb-user-main">
                                         <a class="name" href="<?= url('profile.php?u=' . urlencode($r['username'])) ?>"><?= e($r['username']) ?></a>
+                                        <?= $r['mini_showcase_html'] ?? '' ?>
                                         <?= $isMe ? ' <span class="badge badge-level">Du</span>' : '' ?>
                                     </span>
                                 </div>

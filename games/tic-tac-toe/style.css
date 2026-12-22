@@ -372,11 +372,23 @@
   min-width: 0;
 }
 
+.gp-tictactoe .ttt-vs-user a { color: inherit; text-decoration: none; }
+.gp-tictactoe .ttt-vs-avatar-link { display: inline-flex; flex: none; }
 .gp-tictactoe .ttt-vs-user-meta strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
+
+.gp-tictactoe .ttt-vs-user-name-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.gp-tictactoe .ttt-vs-user-name-line .mini-vitrine { margin-left: 0; }
 
 .gp-tictactoe .ttt-vs-row-actions {
   display: flex;
@@ -430,7 +442,20 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 160px;
+  min-width: 0;
 }
+
+.gp-tictactoe .ttt-vs-player-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.gp-tictactoe .ttt-vs-player-name .mini-vitrine { margin-left: 0; }
+
+.gp-tictactoe .ttt-vs-player { max-width: 100%; }
 
 .gp-tictactoe .ttt-vs-sym {
   display: inline-grid;

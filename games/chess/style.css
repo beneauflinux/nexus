@@ -539,8 +539,13 @@
 
 .gp-chess .chess-vs-user:hover strong { color: var(--accent-2); }
 
+.gp-chess .chess-vs-user a { color: inherit; text-decoration: none; }
+.gp-chess .chess-vs-avatar-link { display: inline-flex; flex: none; }
 .gp-chess .chess-vs-user-meta { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
-.gp-chess .chess-vs-user-meta strong { font-size: .9rem; }
+.gp-chess .chess-vs-user-name-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.gp-chess .chess-vs-user-name-link { display: inline-flex; min-width: 0; }
+.gp-chess .chess-vs-user-meta strong { font-size: .9rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gp-chess .chess-vs-user-meta .mini-vitrine { margin-left: 0; }
 
 .gp-chess .chess-vs-row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
@@ -601,7 +606,17 @@
 
 .gp-chess .chess-vs-sep { color: var(--muted); font-size: .8rem; font-weight: 700; }
 
-.gp-chess .chess-vs-user-name { font-size: .85rem; font-weight: 700; }
+.gp-chess .chess-vs-user-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: .85rem;
+  font-weight: 700;
+}
+.gp-chess .chess-vs-user-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gp-chess .chess-vs-user-name .mini-vitrine { margin-left: 0; }
 
 /* ------------------------------------------------------------- Elo-Anzeige */
 

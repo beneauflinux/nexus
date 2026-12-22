@@ -41,7 +41,7 @@ function expire_stale(): void
 }
 
 /** Öffentliche Nutzerdaten für Karten (identische Preset-Logik wie api/friends.php). */
-function inv_user(array $row): array
+function inv_user(array $row, array $miniShowcase = []): array
 {
     $preset = $row['avatar'] ?? '';
     if (!in_array($preset, avatar_presets(), true)) {
@@ -56,6 +56,7 @@ function inv_user(array $row): array
         'points' => (int)($row['total_points'] ?? 0),
         'online' => is_online($row['last_seen'] ?? null),
         'ratings' => chess_ratings_public((int)$row['id']),
+        'mini_showcase' => mini_showcase_payload($miniShowcase, (string)$row['username']),
     ];
 }
 
@@ -88,7 +89,9 @@ function inv_user_by_id(int $uid): ?array
           WHERE u.id = ?',
         [$uid]
     );
-    return $row ? inv_user($row) : null;
+    if (!$row) return null;
+    $showcases = mini_showcase_for_users([$uid]);
+    return inv_user($row, $showcases[$uid] ?? []);
 }
 
 /** Pretty-URL zu einer laufenden/angefangenen Partie. */
@@ -100,7 +103,7 @@ function match_url(string $gameKey, int $matchId): string
 /** Eingehende Einladungen (offen, wartender Raum). */
 function list_incoming(int $me): array
 {
-    $stmt = dbq(
+    $rows = dbq(
         'SELECT i.id AS inv_id, i.room_id, i.created_at, r.game_id, r.settings_json,
                 g.game_key, g.name AS game_name,
                 u.id, u.username, u.avatar, u.last_seen, s.level, s.total_points
@@ -112,10 +115,11 @@ function list_incoming(int $me): array
           WHERE i.to_user = ? AND i.status = "pending" AND r.status = "waiting"
           ORDER BY i.created_at DESC',
         [$me]
-    );
+    )->fetchAll();
+    $showcases = mini_showcase_for_users(array_column($rows, 'id'));
     $out = [];
-    foreach ($stmt as $r) {
-        $u = inv_user($r);
+    foreach ($rows as $r) {
+        $u = inv_user($r, $showcases[(int)$r['id']] ?? []);
         $settings = inv_settings($r);
         $out[] = [
             'invitation_id' => (int)$r['inv_id'],
@@ -132,7 +136,7 @@ function list_incoming(int $me): array
 /** Eigene Herausforderungen (offen + bereits angenommene mit Partie-Link). */
 function list_outgoing(int $me): array
 {
-    $stmt = dbq(
+    $rows = dbq(
         'SELECT i.id AS inv_id, i.status, i.room_id, i.created_at, m.id AS match_id,
                 r.settings_json, g.game_key, g.name AS game_name,
                 u.id, u.username, u.avatar, u.last_seen, s.level, s.total_points
@@ -145,11 +149,12 @@ function list_outgoing(int $me): array
           WHERE i.from_user = ? AND (i.status = "pending" OR i.status = "accepted")
           ORDER BY i.created_at DESC',
         [$me]
-    );
+    )->fetchAll();
+    $showcases = mini_showcase_for_users(array_column($rows, 'id'));
     $pending = [];
     $accepted = [];
-    foreach ($stmt as $r) {
-        $u = inv_user($r);
+    foreach ($rows as $r) {
+        $u = inv_user($r, $showcases[(int)$r['id']] ?? []);
         $settings = inv_settings($r);
         $row = [
             'invitation_id' => (int)$r['inv_id'],
@@ -174,7 +179,8 @@ function list_outgoing(int $me): array
 function list_active_matches(int $me): array
 {
     $stmt = dbq(
-        'SELECT m.id AS match_id, m.state, m.created_at, g.game_key, g.name AS game_name, u.username AS opponent_name
+        'SELECT m.id AS match_id, m.state, m.created_at, g.game_key, g.name AS game_name,
+                popp.user_id AS opponent_id, u.username AS opponent_name
            FROM multiplayer_matches m
            JOIN game_rooms r ON r.id = m.room_id
            JOIN games g ON g.id = m.game_id
@@ -185,18 +191,29 @@ function list_active_matches(int $me): array
           ORDER BY m.created_at DESC',
         [$me, $me]
     );
-    $out = [];
+    $valid = [];
     foreach ($stmt as $r) {
         // Verwaiste Partien nicht als laufend anzeigen (sie verfallen beim Öffnen).
         $state = json_decode((string)$r['state'], true);
         if (!is_array($state)) $state = [];
         if (mp_match_is_stale((string)$r['game_key'], $state, (string)$r['created_at'])) continue;
-
+        $valid[] = $r;
+    }
+    $showcases = mini_showcase_for_users(array_column($valid, 'opponent_id'));
+    $out = [];
+    foreach ($valid as $r) {
+        $opponentId = (int)$r['opponent_id'];
+        $opponentName = (string)$r['opponent_name'];
         $out[] = [
             'match_id' => (int)$r['match_id'],
             'game_key' => $r['game_key'],
             'game_name' => $r['game_name'],
-            'opponent_name' => $r['opponent_name'],
+            'opponent_name' => $opponentName,
+            'opponent' => [
+                'id' => $opponentId,
+                'username' => $opponentName,
+                'mini_showcase' => mini_showcase_payload($showcases[$opponentId] ?? [], $opponentName),
+            ],
             'url' => match_url($r['game_key'], (int)$r['match_id']),
         ];
     }
