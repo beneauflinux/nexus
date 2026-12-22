@@ -122,7 +122,8 @@ function minesweeper_flood_open(array $mineMap, array $numbers, int $rows, int $
 
 /**
  * Erzeugt ein deterministisches Feld. Das Startfeld und seine Nachbarn sind
- * immer minenfrei; das Opening darf nicht das ganze Feld räumen.
+ * immer minenfrei; das Opening räumt nicht das ganze Feld und lässt mindestens
+ * drei verdeckte sichere Felder für die kostenlosen Hinweise übrig.
  *
  * @return array{difficulty:string,seed:int,rows:int,cols:int,mines:int,mine_map:int[],numbers:int[],opening:int[]}
  */
@@ -197,8 +198,9 @@ function minesweeper_generate(string $difficulty, int $seed): array
             'opening' => $opening,
         ];
 
-        // Ein Opening, das bereits alle sicheren Felder öffnet, wäre keine Runde.
-        if (count($opening) < $safeTotal) break;
+        // Das Opening muss genug verdeckte sichere Felder für die drei
+        // kostenlosen Hinweise übrig lassen (sonst wäre die Runde fast gelöst).
+        if ($safeTotal - count($opening) >= MINESWEEPER_FREE_HINTS) break;
     }
 
     return $board ?? [

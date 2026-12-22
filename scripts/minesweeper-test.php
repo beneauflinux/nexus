@@ -171,6 +171,15 @@ try {
     ms_check('Opening ist minenfrei', array_intersect($board['opening'], ms_mine_indices($board)) === []);
     ms_check('Opening räumt nicht das ganze Feld', count($board['opening']) < 480 - 99);
     ms_check('Opening ist nicht leer', count($board['opening']) > 0);
+    $tightHidden = [];
+    foreach ([733, 4358, 10074] as $tightSeed) {
+        $tightBoard = minesweeper_generate('easy', $tightSeed);
+        $tightSafe = (int)$tightBoard['rows'] * (int)$tightBoard['cols'] - (int)$tightBoard['mines'];
+        $tightHidden[$tightSeed] = $tightSafe - count($tightBoard['opening']);
+    }
+    ms_check('Opening lässt mindestens drei verdeckte sichere Felder',
+        min($tightHidden) >= MINESWEEPER_FREE_HINTS,
+        'verdeckt=' . json_encode($tightHidden));
 
     $numbersOk = true;
     foreach ($board['mine_map'] as $index => $mine) {
