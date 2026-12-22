@@ -2483,6 +2483,7 @@ select.input { cursor: pointer; }
 /* Trophäen-Vitrine im Profilkopf */
 .profile-trophies {
   flex: 1 0 100%;
+  width: 100%;
   min-width: 0;
   margin-top: 4px;
   padding-top: 16px;
@@ -2561,9 +2562,13 @@ select.input { cursor: pointer; }
   text-transform: uppercase;
 }
 @media (max-width: 720px) {
-  .trophy-vitrine { grid-template-columns: 1fr; }
-  .trophy-tile-link { padding: 10px 12px; }
-  .trophy-emblem { width: 46px; height: 46px; font-size: 1.65rem; }
+  /* Schmal: mittig untereinander, Symbol über Name, Spiel und Abzeichen. */
+  .profile-head .profile-trophies { text-align: center; }
+  .trophy-vitrine { grid-template-columns: 1fr; gap: 8px; max-width: 360px; margin-inline: auto; }
+  .trophy-vitrine .trophy-tile-link { flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px 14px; text-align: center; }
+  .trophy-vitrine .trophy-emblem { width: 46px; height: 46px; font-size: 1.65rem; }
+  .trophy-vitrine .trophy-text { align-items: center; }
+  .trophy-vitrine .trophy-rare { align-self: center; }
 }
 
 .chess-elo-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--border); }

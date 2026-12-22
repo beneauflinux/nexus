@@ -437,24 +437,88 @@ try {
         . ' var links = Array.prototype.slice.call(section.querySelectorAll(".trophy-tile-link"));'
         . ' var names = Array.prototype.slice.call(section.querySelectorAll(".trophy-name"));'
         . ' var cs = grid ? getComputedStyle(grid) : null;'
+        . ' var card = section.closest(".profile-card");'
+        . ' var cardCs = card ? getComputedStyle(card) : null;'
+        . ' var cardRect = card ? card.getBoundingClientRect() : null;'
+        . ' var innerLeft = cardRect ? cardRect.left + parseFloat(cardCs.borderLeftWidth) + parseFloat(cardCs.paddingLeft) : 0;'
+        . ' var innerRight = cardRect ? cardRect.right - parseFloat(cardCs.borderRightWidth) - parseFloat(cardCs.paddingRight) : 0;'
+        . ' var sRect = section.getBoundingClientRect();'
+        . ' var centerOf = function (el) { var r = el.getBoundingClientRect(); return (r.left + r.right) / 2; };'
+        . ' var centered = rects.length === 3 && links.every(function (a) {'
+        . '   var c = centerOf(a); var emblem = a.querySelector(".trophy-emblem"); var name = a.querySelector(".trophy-name");'
+        . '   return !!emblem && !!name && Math.abs(centerOf(emblem) - c) <= 2 && Math.abs(centerOf(name) - c) <= 2;'
+        . ' });'
         . ' return {'
         . '   columns: cs ? cs.gridTemplateColumns.trim().split(/\\s+/).length : 0,'
         . '   rects: rects,'
         . '   stacked: rects.length === 3 && rects[1].top >= rects[0].bottom - 0.5 && rects[2].top >= rects[1].bottom - 0.5,'
         . '   inBounds: rects.length === 3 && rects.every(function (r) { return r.left >= -1 && r.right <= window.innerWidth + 1; }),'
         . '   linksFit: links.every(function (a) { return a.scrollWidth <= a.clientWidth + 1; }),'
-        . '   namesFit: names.every(function (n) { return n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().right <= window.innerWidth + 1; })'
+        . '   namesFit: names.every(function (n) { return n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().right <= window.innerWidth + 1; }),'
+        . '   spansCard: !!cardRect && Math.abs(sRect.left - innerLeft) <= 2 && Math.abs(sRect.right - innerRight) <= 2,'
+        . '   vertical: links.every(function (a) { return getComputedStyle(a).flexDirection === "column"; }),'
+        . '   centered: centered'
         . ' };'
         . '})()'
     );
-    pb_check('Trophäen-Vitrine stapelt sich bei 320 px ohne Überlauf',
+    pb_check('Trophäen-Vitrine stapelt sich bei 320 px mittig und ohne Überlauf',
         is_array($mobileTrophies)
         && (int)($mobileTrophies['columns'] ?? 0) === 1
         && !empty($mobileTrophies['stacked'])
         && !empty($mobileTrophies['inBounds'])
         && !empty($mobileTrophies['linksFit'])
-        && !empty($mobileTrophies['namesFit']),
+        && !empty($mobileTrophies['namesFit'])
+        && !empty($mobileTrophies['spansCard'])
+        && !empty($mobileTrophies['vertical'])
+        && !empty($mobileTrophies['centered']),
         json_encode($mobileTrophies, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // Bei 700 px bleibt die Vitrine mittig, höchstens 360 px breit und ohne Überlauf.
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 700, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    pb_check('Profil lädt bei 700 px neu', pb_reload($cdp));
+    usleep(300000);
+    $tabletTrophies = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.querySelector(".profile-head .profile-trophies");'
+        . ' if (!section) return null;'
+        . ' var grid = section.querySelector(".trophy-vitrine");'
+        . ' var tiles = Array.prototype.slice.call(section.querySelectorAll(".trophy-tile"));'
+        . ' var links = Array.prototype.slice.call(section.querySelectorAll(".trophy-tile-link"));'
+        . ' var card = section.closest(".profile-card");'
+        . ' var cs = getComputedStyle(grid); var cardCs = getComputedStyle(card);'
+        . ' var gr = grid.getBoundingClientRect(); var cr = card.getBoundingClientRect();'
+        . ' var centerOf = function (el) { var r = el.getBoundingClientRect(); return (r.left + r.right) / 2; };'
+        . ' var cardCenter = (cr.left + parseFloat(cardCs.borderLeftWidth) + parseFloat(cardCs.paddingLeft) + cr.right - parseFloat(cardCs.borderRightWidth) - parseFloat(cardCs.paddingRight)) / 2;'
+        . ' var kicker = section.querySelector(".profile-trophies-kicker");'
+        . ' return {'
+        . '   columns: cs.gridTemplateColumns.trim().split(/\\s+/).length,'
+        . '   gridWidth: Math.round(gr.width),'
+        . '   capped: gr.width <= 360.5,'
+        . '   gridCentered: Math.abs(centerOf(grid) - cardCenter) <= 2,'
+        . '   vertical: links.length === 3 && links.every(function (a) { return getComputedStyle(a).flexDirection === "column"; }),'
+        . '   centered: links.length === 3 && links.every(function (a) { var c = centerOf(a); var e = a.querySelector(".trophy-emblem"); var n = a.querySelector(".trophy-name"); return !!e && !!n && Math.abs(centerOf(e) - c) <= 2 && Math.abs(centerOf(n) - c) <= 2; }),'
+        . '   kickerCentered: !!kicker && Math.abs(centerOf(kicker) - cardCenter) <= 2,'
+        . '   stacked: tiles.length === 3 && tiles[1].getBoundingClientRect().top >= tiles[0].getBoundingClientRect().bottom - 0.5 && tiles[2].getBoundingClientRect().top >= tiles[1].getBoundingClientRect().bottom - 0.5,'
+        . '   docWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth'
+        . ' };'
+        . '})()'
+    );
+    pb_check('Trophäen-Vitrine bleibt bei 700 px mittig, höchstens 360 px breit und ohne Überlauf',
+        is_array($tabletTrophies)
+        && (int)($tabletTrophies['columns'] ?? 0) === 1
+        && !empty($tabletTrophies['capped'])
+        && !empty($tabletTrophies['gridCentered'])
+        && !empty($tabletTrophies['vertical'])
+        && !empty($tabletTrophies['centered'])
+        && !empty($tabletTrophies['kickerCentered'])
+        && !empty($tabletTrophies['stacked'])
+        && (int)($tabletTrophies['docWidth'] ?? 9999) <= (int)($tabletTrophies['innerWidth'] ?? 0) + 1,
+        json_encode($tabletTrophies, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 320, 'height' => 800, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
 
     echo "Reduzierte Bewegung\n";
     $cdp->call('Emulation.setEmulatedMedia', [
