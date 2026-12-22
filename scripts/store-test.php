@@ -382,19 +382,24 @@ try {
     $globalStatic = array_filter($static, fn($i) => !store_is_game_cosmetic($i));
     $keys = array_keys($static);
     st_check('Katalogschlüssel sind eindeutig', count($keys) === count(array_unique($keys)));
-    st_check('Globaler Katalog enthält alle 8 Style-Slots', array_values(array_unique(array_column(
+    st_check('Globaler Katalog enthält alle 9 Style-Slots', array_values(array_unique(array_column(
         array_filter($globalStatic, fn($i) => $i['kind'] === 'cosmetic'),
         'slot'
-    ))) === ['avatar_color', 'avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'showcase', 'trophy_showcase']);
-    $slots = ['avatar_color', 'avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'showcase', 'trophy_showcase'];
+    ))) === ['avatar_color', 'avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'showcase', 'trophy_showcase', 'trophy_style']);
+    $slots = ['avatar_color', 'avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'showcase', 'trophy_showcase', 'trophy_style'];
     $slotRegistry = store_profile_slots();
-    st_check('Slot-Registry führt acht Profil-Slots in fester Reihenfolge',
+    st_check('Slot-Registry führt neun Profil-Slots in fester Reihenfolge',
         array_keys($slotRegistry) === $slots
         && $slotRegistry['profile_decor']['label'] === 'Profil-Deko'
         && $slotRegistry['profile_decor']['shop_label'] === 'Profil-Deko'
         && $slotRegistry['trophy_showcase']['shop_label'] === 'Trophäen-Vitrine'
         && $slotRegistry['trophy_showcase']['editor'] === false
-        && $slotRegistry['trophy_showcase']['reward_type'] === 'trophy');
+        && $slotRegistry['trophy_showcase']['reward_type'] === 'trophy'
+        && $slotRegistry['trophy_style']['label'] === 'Vitrinen-Stil'
+        && $slotRegistry['trophy_style']['shop_label'] === 'Vitrinen-Stile'
+        && $slotRegistry['trophy_style']['editor'] === true
+        && $slotRegistry['trophy_style']['empty'] === 'Standard'
+        && $slotRegistry['trophy_style']['reward_type'] === 'vitrine');
     st_check('Trophäen-Vitrine und Plätze haben Preis, Level und Voraussetzung',
         store_item('trophy_showcase')['price'] === 250 && store_item('trophy_showcase')['min_level'] === 6
         && store_item('trophy_slot_2')['price'] === 600 && store_item('trophy_slot_2')['min_level'] === 12
@@ -404,6 +409,78 @@ try {
         && !empty(store_item('trophy_showcase')['no_equip'])
         && !empty(store_item('trophy_slot_2')['no_equip'])
         && !empty(store_item('trophy_slot_3')['no_equip']));
+    st_check('Vitrinen-Stile: drei kaufbare Stile mit Preis, Level und Voraussetzung',
+        store_item('vitrine_glass')['price'] === 450 && store_item('vitrine_glass')['min_level'] === 8
+        && store_item('vitrine_gold')['price'] === 1400 && store_item('vitrine_gold')['min_level'] === 22
+        && store_item('vitrine_neon')['price'] === 2400 && store_item('vitrine_neon')['min_level'] === 32
+        && array_column([store_item('vitrine_glass'), store_item('vitrine_gold'), store_item('vitrine_neon')], 'slot') === ['trophy_style', 'trophy_style', 'trophy_style']
+        && array_column([store_item('vitrine_glass'), store_item('vitrine_gold'), store_item('vitrine_neon')], 'requires') === ['trophy_showcase', 'trophy_showcase', 'trophy_showcase']
+        && array_column([store_item('vitrine_glass'), store_item('vitrine_gold'), store_item('vitrine_neon')], 'css_class') === ['vitrine-glass', 'vitrine-gold', 'vitrine-neon']
+        && empty(store_item('vitrine_glass')['earned_only']) && empty(store_item('vitrine_gold')['earned_only']) && empty(store_item('vitrine_neon')['earned_only']));
+    st_check('Vitrinen-Stile: Kristall und Königs-Vitrine sind verdiente Belohnungen',
+        !empty(store_item('vitrine_crystal')['earned_only']) && empty(store_item('vitrine_crystal')['is_active'])
+        && !empty(store_item('vitrine_royal')['earned_only']) && empty(store_item('vitrine_royal')['is_active'])
+        && store_item('vitrine_crystal')['slot'] === 'trophy_style' && store_item('vitrine_royal')['slot'] === 'trophy_style'
+        && store_item('vitrine_crystal')['css_class'] === 'vitrine-crystal' && store_item('vitrine_royal')['css_class'] === 'vitrine-royal'
+        && achievement_reward_item_keys('level_25') === ['vitrine_crystal']
+        && achievement_reward_item_keys('wins_100') === ['vitrine_royal']);
+    $vitrinePreview = store_cosmetic_preview(store_item('vitrine_gold'));
+    st_check('Vitrinen-Stil-Vorschau zeigt drei Mini-Kacheln im Stil',
+        str_contains($vitrinePreview, 'class="vitrine-preview vitrine-gold"')
+        && substr_count($vitrinePreview, 'vitrine-preview-tile') === 3
+        && str_contains($vitrinePreview, 'aria-hidden="true"'),
+        $vitrinePreview);
+    $vitrineUser = st_user('vitrine', 10000, 32);
+    $createdIds[] = $vitrineUser['id'];
+    $r = store_buy_entitlement(st_fetch($vitrineUser['id']), 'vitrine_glass');
+    st_check('Vitrinen-Stil braucht zuerst die Trophäen-Vitrine',
+        empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'Dafür brauchst du zuerst: Trophäen-Vitrine.')
+        && st_balance($vitrineUser['id']) === 10000 && !user_owns($vitrineUser['id'], 'vitrine_glass'),
+        json_encode($r, JSON_UNESCAPED_UNICODE));
+    dbq('INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "trophy_showcase", "cosmetic", 0, NOW())', [$vitrineUser['id']]);
+    store_clear_cache();
+    $r = store_buy_entitlement(st_fetch($vitrineUser['id']), 'vitrine_gold');
+    st_check('Vitrinen-Stil wird gekauft und im Slot trophy_style ausgerüstet',
+        !empty($r['ok']) && st_spent($vitrineUser['id']) === 1400 && st_balance($vitrineUser['id']) === 8600
+        && user_owns($vitrineUser['id'], 'vitrine_gold')
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$vitrineUser['id']]) === 'vitrine_gold',
+        json_encode($r, JSON_UNESCAPED_UNICODE));
+    $r = store_unequip_cosmetic(st_fetch($vitrineUser['id']), 'trophy_style');
+    $vitrineOff = (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$vitrineUser['id']]);
+    $r2 = store_equip_cosmetic(st_fetch($vitrineUser['id']), 'vitrine_gold');
+    st_check('Vitrinen-Stil lässt sich ablegen und wieder ausrüsten',
+        !empty($r['ok']) && $vitrineOff === '' && !empty($r2['ok'])
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$vitrineUser['id']]) === 'vitrine_gold');
+    $r = store_buy_entitlement(st_fetch($vitrineUser['id']), 'vitrine_royal');
+    st_check('Verdienter Vitrinen-Stil lässt sich nicht kaufen',
+        empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'Erfolg')
+        && !user_owns($vitrineUser['id'], 'vitrine_royal'));
+    $vitrineAchUser = st_user('vitrineach', 0, 25);
+    $createdIds[] = $vitrineAchUser['id'];
+    dbq('DELETE FROM user_entitlements WHERE user_id = ?', [$vitrineAchUser['id']]);
+    unlock_achievement(db(), $vitrineAchUser['id'], 'level_25', 'Test');
+    unlock_achievement(db(), $vitrineAchUser['id'], 'wins_100', 'Test');
+    st_check('Erfolge „Veteran“ und „Serien-Sieger“ vergeben Kristall- und Königs-Vitrine',
+        user_owns($vitrineAchUser['id'], 'vitrine_crystal') && user_owns($vitrineAchUser['id'], 'vitrine_royal')
+        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$vitrineAchUser['id']]) === 0);
+    $r = store_equip_cosmetic(st_fetch($vitrineAchUser['id']), 'vitrine_crystal');
+    $earnedEquipped = (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$vitrineAchUser['id']]);
+    $r2 = store_unequip_cosmetic(st_fetch($vitrineAchUser['id']), 'trophy_style');
+    $earnedOff = (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$vitrineAchUser['id']]);
+    st_check('Verdienter Vitrinen-Stil lässt sich ausrüsten und wieder ablegen',
+        !empty($r['ok']) && $earnedEquipped === 'vitrine_crystal' && !empty($r2['ok']) && $earnedOff === '',
+        json_encode([$r, $r2], JSON_UNESCAPED_UNICODE));
+    $vitrineOld = st_user('vitrineold', 0, 25);
+    $createdIds[] = $vitrineOld['id'];
+    dbq('DELETE FROM user_entitlements WHERE user_id = ?', [$vitrineOld['id']]);
+    dbq('DELETE FROM user_achievements WHERE user_id = ?', [$vitrineOld['id']]);
+    dbq('INSERT INTO user_achievements (user_id, achievement_id) SELECT ?, id FROM achievements WHERE ach_key IN ("level_25", "wins_100")', [$vitrineOld['id']]);
+    $runMigrationFile('migrate-store_105-vitrine-styles.sql');
+    $runMigrationFile('migrate-store_105-vitrine-styles.sql');
+    st_check('Migration trägt verdiente Vitrinen-Stile nach, ohne sie auszurüsten',
+        user_owns($vitrineOld['id'], 'vitrine_crystal') && user_owns($vitrineOld['id'], 'vitrine_royal')
+        && (int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key IN ("vitrine_crystal", "vitrine_royal")', [$vitrineOld['id']]) === 2
+        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$vitrineOld['id']]) === 0);
     st_check('Kontextlabel nutzt die Slot-Registry',
         store_cosmetic_context_label(store_static_item('decor_bonsai')) === 'Profil-Deko'
         && store_cosmetic_context_label(store_static_item('avatar_deepsea')) === 'Avatarfarbe');
@@ -413,10 +490,11 @@ try {
         $rewardLabels[(string)$slotDef['reward_type']] = (string)$slotDef['reward_label'];
     }
     st_check('Profil-Editor und Shop-Belohnungsarten kommen aus der Registry',
-        $editorSlots === ['avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect']
+        $editorSlots === ['avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'trophy_style']
         && ($rewardLabels['decor'] ?? '') === 'Profil-Deko'
         && ($rewardLabels['effect'] ?? '') === 'Namenseffekt'
-        && ($rewardLabels['color'] ?? '') === 'Avatarfarbe');
+        && ($rewardLabels['color'] ?? '') === 'Avatarfarbe'
+        && ($rewardLabels['vitrine'] ?? '') === 'Vitrinen-Stil');
     $slotOk = true;
     foreach ($globalStatic as $item) {
         if ($item['kind'] === 'cosmetic' && !in_array($item['slot'] ?? '', $slots, true)) $slotOk = false;
@@ -1316,6 +1394,26 @@ try {
     st_check('Belohnungen lassen sich nach Art filtern',
         str_contains($rewardsByType, 'id="item-title_boss"')
         && !str_contains($rewardsByType, 'id="item-flappy_bird_ember"'));
+    $rewardsVitrine = $lookClient->request('GET', '/shop.php?tab=style&reward_type=vitrine')['body'];
+    st_check('Belohnungen lassen sich nach Vitrinen-Stil filtern',
+        str_contains($rewardsVitrine, 'Kristall-Vitrine')
+        && str_contains($rewardsVitrine, 'Königs-Vitrine')
+        && str_contains($rewardsVitrine, 'vitrine-preview vitrine-crystal')
+        && str_contains($rewardsVitrine, 'vitrine-preview vitrine-royal')
+        && str_contains($rewardsVitrine, 'id="item-vitrine_crystal"')
+        && str_contains($rewardsVitrine, 'id="item-vitrine_royal"')
+        && !str_contains($rewardsVitrine, 'id="item-title_boss"')
+        && !str_contains($rewardsVitrine, 'id="item-flappy_bird_ember"'),
+        $rewardsVitrine);
+    $lookStyleHtml = $lookClient->request('GET', '/shop.php?tab=style')['body'];
+    $lookVitrineGold = st_shop_card($lookStyleHtml, 'vitrine_gold');
+    st_check('Vitrinen-Stil-Karte ohne Vitrine nennt die Voraussetzung',
+        !user_owns((int)$lookUser['id'], 'trophy_showcase')
+        && $lookVitrineGold !== ''
+        && str_contains($lookVitrineGold, 'Braucht Trophäen-Vitrine')
+        && str_contains($lookVitrineGold, 'disabled')
+        && str_contains($lookVitrineGold, 'vitrine-preview vitrine-gold'),
+        $lookVitrineGold === '' ? 'Karte fehlt' : $lookVitrineGold);
     $rewardsEmpty = $lookClient->request('GET', '/shop.php?tab=style&reward_game=flappy&reward_type=title')['body'];
     st_check('Leere Belohnungsauswahl zeigt einen Hinweis',
         str_contains($rewardsEmpty, 'Keine Belohnungen für diese Auswahl.')
@@ -1637,6 +1735,16 @@ try {
     $shopHtml = $clientA->request('GET', '/shop.php?tab=hints')['body'];
     st_check('Shop zeigt Tipp-Pakete', str_contains($shopHtml, '1 Tipp') && str_contains($shopHtml, 'Tipp-Marken'));
     $styleHtml = $clientA->request('GET', '/shop.php?tab=style')['body'];
+    $vitrineShopCard = st_shop_card($styleHtml, 'vitrine_gold');
+    st_check('Shop zeigt die Vitrinen-Stile mit Vorschau und Preis',
+        str_contains($styleHtml, 'Vitrinen-Stile')
+        && str_contains($styleHtml, 'id="item-vitrine_glass"') && $vitrineShopCard !== ''
+        && str_contains($styleHtml, 'id="item-vitrine_neon"')
+        && str_contains($vitrineShopCard, 'vitrine-preview vitrine-gold')
+        && substr_count($vitrineShopCard, 'vitrine-preview-tile') === 3
+        && str_contains($vitrineShopCard, 'Gold-Vitrine')
+        && str_contains($vitrineShopCard, 'ab Level 22'),
+        $vitrineShopCard === '' ? 'Karte fehlt' : $vitrineShopCard);
     st_check('Shop zeigt Set-Karten mit Ersparnis',
         str_contains($styleHtml, 'id="set-set_copper"')
         && str_contains($styleHtml, 'Kupfer-Set')

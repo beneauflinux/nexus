@@ -48,6 +48,7 @@ function store_profile_slots(): array
         'name_effect'   => ['label' => 'Nameneffekt', 'shop_label' => 'Nameneffekte', 'icon' => 'bolt', 'empty' => 'Kein Effekt', 'editor' => true, 'reward_type' => 'effect', 'reward_label' => 'Namenseffekt'],
         'showcase'      => ['label' => 'Lieblingsspiel-Pin', 'shop_label' => 'Schaufenster', 'icon' => 'target', 'empty' => 'Kein Pin', 'editor' => false, 'reward_type' => 'showcase', 'reward_label' => 'Schaufenster'],
         'trophy_showcase' => ['label' => 'Trophäen-Vitrine', 'shop_label' => 'Trophäen-Vitrine', 'icon' => 'trophy', 'empty' => 'Keine Vitrine', 'editor' => false, 'reward_type' => 'trophy', 'reward_label' => 'Trophäen-Vitrine'],
+        'trophy_style'  => ['label' => 'Vitrinen-Stil', 'shop_label' => 'Vitrinen-Stile', 'icon' => 'trophy', 'empty' => 'Standard', 'editor' => true, 'reward_type' => 'vitrine', 'reward_label' => 'Vitrinen-Stil'],
     ];
 }
 
@@ -541,6 +542,43 @@ function store_global_cosmetic_catalog(): array
             'key' => 'trophy_slot_3', 'kind' => 'cosmetic', 'slot' => 'trophy_showcase',
             'name' => 'Vitrine: Platz 3', 'description' => 'Dritter Platz in deiner Trophäen-Vitrine. Setzt Platz 2 voraus.',
             'price' => 1100, 'min_level' => 20, 'icon' => '🥉', 'no_equip' => true, 'requires' => 'trophy_slot_2',
+        ],
+
+        // ---------------------------------------------------- Vitrinen-Stile
+        // Rahmen und Hintergrund der Trophäen-Vitrine. Die drei kaufbaren
+        // Stile setzen die Vitrine voraus; die zwei verdienten kommen über
+        // Erfolge (achievement_reward_items()).
+        'vitrine_glass' => [
+            'key' => 'vitrine_glass', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
+            'name' => 'Glas-Vitrine', 'description' => 'Klare Glasrahmen mit kühlem Licht und feinen Glanzkanten.',
+            'price' => 450, 'min_level' => 8, 'css_class' => 'vitrine-glass', 'icon' => '🪟',
+            'requires' => 'trophy_showcase',
+        ],
+        'vitrine_gold' => [
+            'key' => 'vitrine_gold', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
+            'name' => 'Gold-Vitrine', 'description' => 'Warmer Goldrahmen mit leuchtenden Kacheln und edlem Schimmer.',
+            'price' => 1400, 'min_level' => 22, 'css_class' => 'vitrine-gold', 'icon' => '🥇',
+            'requires' => 'trophy_showcase',
+        ],
+        'vitrine_neon' => [
+            'key' => 'vitrine_neon', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
+            'name' => 'Neon-Vitrine', 'description' => 'Türkis-violetter Neonrahmen mit leuchtenden Kanten.',
+            'price' => 2400, 'min_level' => 32, 'css_class' => 'vitrine-neon', 'icon' => '🌆',
+            'requires' => 'trophy_showcase',
+        ],
+        'vitrine_crystal' => [
+            'key' => 'vitrine_crystal', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
+            'name' => 'Kristall-Vitrine', 'description' => 'Eisige Facetten und schimmernde Kanten. Belohnung für den Erfolg „Veteran“.',
+            'price' => 3000, 'min_level' => 1, 'css_class' => 'vitrine-crystal', 'icon' => '💠',
+            'is_active' => false, 'earned_only' => true,
+            'reward_hint' => 'Erfolg „Veteran“ (Level 25)',
+        ],
+        'vitrine_royal' => [
+            'key' => 'vitrine_royal', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
+            'name' => 'Königs-Vitrine', 'description' => 'Tiefes Purpur mit Goldkante. Belohnung für den Erfolg „Serien-Sieger“.',
+            'price' => 3500, 'min_level' => 1, 'css_class' => 'vitrine-royal', 'icon' => '👑',
+            'is_active' => false, 'earned_only' => true,
+            'reward_hint' => 'Erfolg „Serien-Sieger“ (100 Siege)',
         ],
     ];
 }
@@ -1054,6 +1092,12 @@ function store_cosmetic_preview(array $item): string
     }
     if ($slot === 'trophy_showcase') {
         return '<span class="shop-item-icon" aria-hidden="true">' . icon('trophy', 26) . '</span>';
+    }
+    if ($slot === 'trophy_style') {
+        $styleClass = (string)($item['css_class'] ?? '');
+        $tile = '<span class="vitrine-preview-tile">' . icon('trophy', 11) . '</span>';
+        return '<span class="vitrine-preview' . ($styleClass !== '' ? ' ' . e($styleClass) : '') . '" aria-hidden="true">'
+            . str_repeat($tile, 3) . '</span>';
     }
     $fallback = match ((string)($item['kind'] ?? '')) {
         'game' => 'gamepad',

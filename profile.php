@@ -452,6 +452,7 @@ if ($adminCanManage && $inventorySnapshot !== null) {
 $themeClass = store_cosmetic_class((string)($profile['cosmetics']['profile_theme'] ?? ''));
 $nameEffect = store_cosmetic_class((string)($profile['cosmetics']['name_effect'] ?? ''));
 $decorClass = store_cosmetic_class((string)($profile['cosmetics']['profile_decor'] ?? ''));
+$trophyStyleClass = store_cosmetic_class((string)($profile['cosmetics']['trophy_style'] ?? ''));
 $profileTitle = store_title_text((string)($profile['cosmetics']['title'] ?? ''));
 
 $profileClasses = trim('profile-view ' . ($themeClass !== '' ? 'has-theme ' . $themeClass : '') . ($decorClass !== '' ? ' has-decor' : ''));
@@ -543,7 +544,7 @@ page_header([
                 </div>
                 <?php endif; ?>
                 <?php if ($trophyShowcase): ?>
-                <section class="profile-trophies" aria-label="Trophäen-Vitrine">
+                <section class="profile-trophies<?= $trophyStyleClass !== '' ? ' ' . e($trophyStyleClass) : '' ?>" aria-label="Trophäen-Vitrine">
                     <span class="profile-trophies-kicker"><?= icon('trophy', 12) ?> Trophäen-Vitrine</span>
                     <ol class="trophy-vitrine">
                         <?php foreach ($trophyShowcase as $trophy):
@@ -1330,7 +1331,7 @@ page_header([
                       <div class="pe-pv-xp"><?= nf($xpIn) ?> / <?= nf($xpNeed) ?> XP bis Level <?= $lvl + 1 ?></div>
                     </div>
                   </div>
-                  <div class="profile-trophies pe-pv-trophies" data-preview-trophies<?= $trophyShowcase ? '' : ' hidden' ?>>
+                  <div class="profile-trophies pe-pv-trophies<?= $trophyStyleClass !== '' ? ' ' . e($trophyStyleClass) : '' ?>" data-preview-trophies<?= $trophyShowcase ? '' : ' hidden' ?>>
                     <span class="profile-trophies-kicker"><?= icon('trophy', 11) ?> Trophäen-Vitrine</span>
                     <ol class="pe-pv-trophy-list" data-preview-trophy-list>
                       <?php foreach ($trophyShowcase as $trophy):

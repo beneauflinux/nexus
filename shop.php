@@ -925,8 +925,8 @@ page_header([
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="buy">
                 <input type="hidden" name="item" value="<?= e($key) ?>">
-                <button class="btn btn-primary btn-sm" type="submit" <?= $locked || $tooPoor ? 'disabled' : '' ?>>
-                  <?= $locked ? 'Gesperrt' : ($tooPoor ? 'Zu wenig Punkte' : 'Kaufen') ?>
+                <button class="btn btn-primary btn-sm" type="submit" <?= $locked || $tooPoor || $missingRequirement ? 'disabled' : '' ?>>
+                  <?= $locked ? 'Gesperrt' : ($missingRequirement ? 'Braucht ' . e($requiredName) : ($tooPoor ? 'Zu wenig Punkte' : 'Kaufen')) ?>
                 </button>
               </form>
             <?php elseif (($item['kind'] ?? '') === 'game'): ?>
@@ -995,8 +995,8 @@ page_header([
                   <?= csrf_field() ?>
                   <input type="hidden" name="action" value="buy">
                   <input type="hidden" name="item" value="<?= e($key) ?>">
-                  <button class="btn btn-primary btn-sm" type="submit" <?= $locked || $tooPoor ? 'disabled' : '' ?>>
-                    <?= $locked ? 'Gesperrt' : ($tooPoor ? 'Zu wenig Punkte' : 'Kaufen') ?>
+                  <button class="btn btn-primary btn-sm" type="submit" <?= $locked || $tooPoor || $missingRequirement ? 'disabled' : '' ?>>
+                    <?= $locked ? 'Gesperrt' : ($missingRequirement ? 'Braucht ' . e($requiredName) : ($tooPoor ? 'Zu wenig Punkte' : 'Kaufen')) ?>
                   </button>
                 </form>
               <?php endif; ?>

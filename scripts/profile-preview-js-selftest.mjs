@@ -6,6 +6,7 @@
  *   - sichtbare Erfolge stehen in Platz-Reihenfolge, Lücken und Doppel fallen weg,
  *   - die Vorschau-Hülle trägt Theme- und Deko-Klassen wie die Profilseite,
  *   - der Avatar verbindet Farbe, Rahmen und Vorschau-Markierung,
+ *   - die Vitrine trägt Rahmen- und Stil-Klassen wie im Profilkopf,
  *   - der Pin-Text folgt der Auswahl oder dem automatischen Lieblingsspiel.
  *
  * Aufruf: bun scripts/profile-preview-js-selftest.mjs
@@ -37,8 +38,9 @@ globalThis.document = {
 await import(pathToFileURL(join(root, 'assets', 'js', 'profile-preview.js')).href);
 const preview = globalThis.NexusProfilePreview;
 check(!!preview && typeof preview.previewSlots === 'function' && typeof preview.viewClasses === 'function'
-  && typeof preview.avatarClasses === 'function' && typeof preview.pinLabel === 'function',
-  'Skript stellt previewSlots, viewClasses, avatarClasses und pinLabel bereit');
+  && typeof preview.avatarClasses === 'function' && typeof preview.trophyClasses === 'function'
+  && typeof preview.pinLabel === 'function',
+  'Skript stellt previewSlots, viewClasses, avatarClasses, trophyClasses und pinLabel bereit');
 
 const eq = (value, expected) => JSON.stringify(value) === JSON.stringify(expected);
 
@@ -65,6 +67,11 @@ check(preview.viewClasses('theme-roses', 'decor-fable') === 'profile-view pe-pre
 check(preview.avatarClasses('c14', 'frame-fable') === 'avatar c14 frame-fable pe-pv-avatar', 'Avatar verbindet Farbe, Rahmen und Vorschau-Markierung');
 check(preview.avatarClasses('a3', '') === 'avatar a3 pe-pv-avatar', 'Ohne Rahmen bleibt nur die Avatarfarbe');
 check(preview.avatarClasses('', '') === 'avatar a1 pe-pv-avatar', 'Ohne Farbe gilt die Standardfarbe a1');
+
+// ---------------------------------------------------------------- Vitrine
+check(preview.trophyClasses('') === 'profile-trophies pe-pv-trophies', 'Ohne Stil bleibt die Standard-Vitrine');
+check(preview.trophyClasses('vitrine-gold') === 'profile-trophies pe-pv-trophies vitrine-gold', 'Stil-Klasse kommt zur Vitrine dazu');
+check(preview.trophyClasses('vitrine-crystal') === 'profile-trophies pe-pv-trophies vitrine-crystal', 'Auch verdiente Stile setzen ihre Klasse an der Vitrine');
 
 // ---------------------------------------------------------------- Pin
 check(preview.pinLabel('0', 'Automatisch: meistgespielt', 'Schach') === 'Schach', 'Automatische Auswahl zeigt das meistgespielte Spiel');

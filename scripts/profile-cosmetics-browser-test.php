@@ -597,7 +597,9 @@ try {
         && ($oldTheme['hitDecor'] ?? true) === false,
         $oldThemeDetail);
 
-    // Für die Vorschau: Titel, zweite Deko und Lieblingsspiel-Pin zusätzlich ausrüsten.
+    // Für die Vorschau: Titel, zweite Deko, Lieblingsspiel-Pin und zwei Vitrinen-Stile zusätzlich ausrüsten.
+    dbq('INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "vitrine_glass", "cosmetic", 0, NOW())', [$userId]);
+    dbq('INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "vitrine_gold", "cosmetic", 0, NOW())', [$userId]);
     dbq('INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "title_tinkerer", "cosmetic", 0, NOW())', [$userId]);
     dbq('INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "decor_bonsai", "cosmetic", 0, NOW())', [$userId]);
     dbq('INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "showcase_pin", "cosmetic", 0, NOW())', [$userId]);
@@ -1015,6 +1017,123 @@ try {
         && ($pvPinToggle['titleHiddenAfter'] ?? true) === false
         && ($pvPinToggle['titleTextAfter'] ?? '') === 'Tüftler',
         json_encode([$pvPinToggle, $pvTitleUnequip], JSON_UNESCAPED_UNICODE));
+
+    // Vitrinen-Stil: Kachel und „Standard“ ändern die Vorschau sofort.
+    $pvStyleEquip = store_equip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$userId]), 'vitrine_gold');
+    store_clear_cache();
+    $cdp->navigate($baseUrl . '/profile.php?edit=1', '/profile.php');
+    chrome_test_wait(
+        $cdp,
+        '(function () { return document.readyState === "complete" && !!document.getElementById("profile-preview") && !!document.querySelector("#profile-edit [data-preview-clear=\\"trophy_style\\"]"); })()',
+        15,
+        'Editor mit Vitrinen-Stil'
+    );
+    usleep(250000);
+    $pvStyleLive = $cdp->evaluate(
+        '(function () {'
+        . ' var root = document.getElementById("profile-preview");'
+        . ' var overlay = document.getElementById("profile-edit");'
+        . ' if (!root || !overlay) return null;'
+        . ' var trophies = root.querySelector("[data-preview-trophies]");'
+        . ' var tile = overlay.querySelector("[data-preview-equip=\\"trophy_style\\"]");'
+        . ' var clearBtn = overlay.querySelector("[data-preview-clear=\\"trophy_style\\"]");'
+        . ' window.__pvStyleBlock = function (e) { e.preventDefault(); };'
+        . ' document.addEventListener("submit", window.__pvStyleBlock, true);'
+        . ' var out = { initial: trophies ? trophies.className : "",'
+        . '   tileClass: tile ? tile.getAttribute("data-preview-class") : "",'
+        . '   tileSwatch: !!(tile && tile.querySelector(".vitrine-preview.vitrine-glass")),'
+        . '   hasClear: !!clearBtn };'
+        . ' if (clearBtn) clearBtn.click();'
+        . ' out.afterClear = trophies ? trophies.className : "missing";'
+        . ' if (tile) tile.click();'
+        . ' out.afterEquip = trophies ? trophies.className : "missing";'
+        . ' document.removeEventListener("submit", window.__pvStyleBlock, true); delete window.__pvStyleBlock;'
+        . ' return out;'
+        . '})()'
+    );
+    pb_check('Vitrinen-Stil wechselt in der Vorschau sofort und „Standard“ entfernt ihn',
+        !empty($pvStyleEquip['ok']) && is_array($pvStyleLive)
+        && ($pvStyleLive['initial'] ?? '') === 'profile-trophies pe-pv-trophies vitrine-gold'
+        && ($pvStyleLive['tileClass'] ?? '') === 'vitrine-glass'
+        && ($pvStyleLive['tileSwatch'] ?? false) === true
+        && ($pvStyleLive['hasClear'] ?? false) === true
+        && ($pvStyleLive['afterClear'] ?? '') === 'profile-trophies pe-pv-trophies'
+        && ($pvStyleLive['afterEquip'] ?? '') === 'profile-trophies pe-pv-trophies vitrine-glass',
+        json_encode([$pvStyleLive, $pvStyleEquip], JSON_UNESCAPED_UNICODE));
+
+    // Gespeicherter Stil: Profilkopf und Editor-Vorschau beim echten Laden.
+    $cdp->navigate($baseUrl . '/profile.php?edit=1', '/profile.php');
+    chrome_test_wait(
+        $cdp,
+        '(function () { return document.readyState === "complete" && !!document.querySelector(".profile-head .profile-trophies.vitrine-gold"); })()',
+        15,
+        'Profil mit Gold-Vitrine'
+    );
+    usleep(250000);
+    $pvStylePage = $cdp->evaluate(
+        '(function () {'
+        . ' var head = document.querySelector(".profile-head .profile-trophies");'
+        . ' var tile = head ? head.querySelector(".trophy-tile-link") : null;'
+        . ' var pv = document.querySelector("#profile-preview [data-preview-trophies]");'
+        . ' return { headClass: head ? head.className : "",'
+        . '   tileBg: tile ? getComputedStyle(tile).backgroundImage : "",'
+        . '   tileBorder: tile ? getComputedStyle(tile).borderTopColor : "",'
+        . '   pvClass: pv ? pv.className : "",'
+        . '   overflow: document.documentElement.scrollWidth <= window.innerWidth + 1 };'
+        . '})()'
+    );
+    pb_check('Gespeicherter Vitrinen-Stil färbt den Profilkopf und erscheint in der Vorschau',
+        is_array($pvStylePage)
+        && ($pvStylePage['headClass'] ?? '') === 'profile-trophies vitrine-gold'
+        && str_contains((string)($pvStylePage['tileBg'] ?? ''), 'gradient')
+        && ($pvStylePage['tileBorder'] ?? '') !== ''
+        && ($pvStylePage['pvClass'] ?? '') === 'profile-trophies pe-pv-trophies vitrine-gold'
+        && ($pvStylePage['overflow'] ?? false) === true,
+        json_encode($pvStylePage, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // Schmaler Bildschirm mit aktivem Stil: kein Überlauf, Stil bleibt sichtbar.
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 320, 'height' => 800, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    $cdp->navigate($baseUrl . '/profile.php', '/profile.php');
+    chrome_test_wait(
+        $cdp,
+        '(function () { return document.readyState === "complete" && !!document.querySelector(".profile-head .profile-trophies.vitrine-gold .trophy-tile-link"); })()',
+        15,
+        'Profil mit Gold-Vitrine bei 320 px'
+    );
+    usleep(250000);
+    $pvStyleMobile = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.querySelector(".profile-head .profile-trophies");'
+        . ' var tile = section ? section.querySelector(".trophy-tile-link") : null;'
+        . ' var r = tile ? tile.getBoundingClientRect() : null;'
+        . ' return { innerWidth: window.innerWidth, scrollWidth: document.documentElement.scrollWidth,'
+        . '   sectionClass: section ? section.className : "",'
+        . '   tileBg: tile ? getComputedStyle(tile).backgroundImage : "",'
+        . '   tileLeft: r ? Math.round(r.left) : -1, tileRight: r ? Math.round(r.right) : 999 };'
+        . '})()'
+    );
+    pb_check('Vitrinen-Stil bei 320 px: kein Überlauf und Stil bleibt erhalten',
+        is_array($pvStyleMobile)
+        && ($pvStyleMobile['innerWidth'] ?? 0) === 320
+        && (int)($pvStyleMobile['scrollWidth'] ?? 999) <= 321
+        && ($pvStyleMobile['sectionClass'] ?? '') === 'profile-trophies vitrine-gold'
+        && str_contains((string)($pvStyleMobile['tileBg'] ?? ''), 'gradient')
+        && (int)($pvStyleMobile['tileLeft'] ?? -99) >= -1
+        && (int)($pvStyleMobile['tileRight'] ?? 999) <= 321,
+        json_encode($pvStyleMobile, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 1100, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    $cdp->navigate($baseUrl . '/profile.php?edit=1', '/profile.php');
+    chrome_test_wait(
+        $cdp,
+        '(function () { return document.readyState === "complete" && !!document.getElementById("profile-preview") && !!document.getElementById("trophy-vitrine"); })()',
+        15,
+        'Editor nach schmalem Profil'
+    );
+    usleep(250000);
 
     $editorTrophies = $cdp->evaluate(
         '(function () {'

@@ -34,6 +34,11 @@
     return 'avatar ' + (preset || 'a1') + (frameClass ? ' ' + frameClass : '') + ' pe-pv-avatar';
   }
 
+  /** Klassen der Vitrine: Grundklassen plus Stil (Glas, Gold, Neon …). */
+  function trophyClasses(styleClass) {
+    return 'profile-trophies pe-pv-trophies' + (styleClass ? ' ' + styleClass : '');
+  }
+
   /** Text des Lieblingsspiel-Pins: eigene Auswahl oder automatisch (0). */
   function pinLabel(value, optionLabel, autoName) {
     if (String(value) === '0' || !optionLabel) return autoName || 'Lieblingsspiel';
@@ -112,6 +117,10 @@
       var value = text || '';
       titleEl.textContent = value;
       titleEl.hidden = value === '';
+    }
+
+    function setTrophyStyle(styleClass) {
+      trophiesEl.className = trophyClasses(styleClass || '');
     }
 
     function setPin(visible, label) {
@@ -200,6 +209,7 @@
         else if (slot === 'profile_decor') setDecor(cls);
         else if (slot === 'name_effect') setNameEffect(cls);
         else if (slot === 'title') setTitle(target.getAttribute('data-preview-title') || '');
+        else if (slot === 'trophy_style') setTrophyStyle(cls);
         return;
       }
       if (target.hasAttribute('data-preview-clear')) {
@@ -209,6 +219,7 @@
         else if (clearSlot === 'profile_decor') setDecor('');
         else if (clearSlot === 'name_effect') setNameEffect('');
         else if (clearSlot === 'title') setTitle('');
+        else if (clearSlot === 'trophy_style') setTrophyStyle('');
         return;
       }
       if (target.hasAttribute('data-preview-pin')) {
@@ -234,6 +245,7 @@
       previewSlots: previewSlots,
       viewClasses: viewClasses,
       avatarClasses: avatarClasses,
+      trophyClasses: trophyClasses,
       pinLabel: pinLabel
     };
   }

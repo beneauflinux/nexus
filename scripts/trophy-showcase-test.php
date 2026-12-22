@@ -1858,6 +1858,49 @@ try {
     ts_check('Ohne Auswahl fehlt der Vitrinen-Bereich im Profilkopf',
         !str_contains($emptyProfile, 'class="profile-trophies"')
         && str_contains($emptyProfile, 'id="trophy-vitrine"'));
+
+    // Vitrinen-Stile: Klassen im Profilkopf und in der Vorschau, Kacheln im Editor,
+    // Ausrüsten und Ablegen per Formular.
+    trophy_showcase_save($aId, [$a1['id']]);
+    dbq('INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "vitrine_glass", "cosmetic", 0, NOW())', [$aId]);
+    dbq('INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "vitrine_gold", "cosmetic", 0, NOW())', [$aId]);
+    store_clear_cache();
+    $styleEquip = store_equip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$aId]), 'vitrine_gold');
+    store_clear_cache();
+    $styleEditor = $clientA->get('/profile.php?edit=1')['body'];
+    ts_check('Profilkopf und Editor-Vorschau tragen den Vitrinen-Stil',
+        !empty($styleEquip['ok'])
+        && preg_match('/<section class="profile-trophies vitrine-gold" aria-label="Trophäen-Vitrine">/', $styleEditor) === 1
+        && str_contains($styleEditor, 'class="profile-trophies pe-pv-trophies vitrine-gold" data-preview-trophies'),
+        substr($styleEditor, max(0, (int)strpos($styleEditor, 'profile-trophies') - 40), 200));
+    $styleSection = '';
+    if (preg_match('/<section class="pe-section">\s*<h4>(?:(?!<\/h4>).)*Vitrinen-Stil<\/h4>.*?<\/section>/s', $styleEditor, $styleMatch) === 1) {
+        $styleSection = $styleMatch[0];
+    }
+    ts_check('Editor zeigt den Abschnitt Vitrinen-Stil mit Kacheln, Vorschau und Standard-Knopf',
+        $styleSection !== ''
+        && str_contains($styleSection, 'data-preview-equip="trophy_style" data-preview-class="vitrine-glass"')
+        && str_contains($styleSection, 'vitrine-preview vitrine-glass')
+        && str_contains($styleSection, 'vitrine-preview vitrine-gold')
+        && str_contains($styleSection, 'data-preview-clear="trophy_style"')
+        && str_contains($styleSection, 'aria-current="true"')
+        && !str_contains($styleSection, 'data-preview-equip="trophy_style" data-preview-class="vitrine-gold"'),
+        substr($styleSection, 0, 600));
+    $styleGuest = $guest->get('/profile.php?u=' . rawurlencode($userA['username']))['body'];
+    ts_check('Gast sieht den Vitrinen-Stil im Profilkopf, aber keine Editor-Vorschau',
+        preg_match('/<section class="profile-trophies vitrine-gold" aria-label="Trophäen-Vitrine">/', $styleGuest) === 1
+        && !str_contains($styleGuest, 'data-preview-trophies'));
+    $styleSwitch = $clientA->postForm('/profile.php', ['action' => 'cosmetic_equip', 'item' => 'vitrine_glass']);
+    ts_check('Vitrinen-Stil wechselt per Formular und der Profilkopf zeigt die neue Klasse',
+        $styleSwitch['code'] === 200
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$aId]) === 'vitrine_glass'
+        && preg_match('/<section class="profile-trophies vitrine-glass" aria-label="Trophäen-Vitrine">/', $styleSwitch['body']) === 1);
+    $styleNone = $clientA->postForm('/profile.php', ['action' => 'cosmetic_unequip', 'slot' => 'trophy_style']);
+    ts_check('Standard entfernt den Vitrinen-Stil und lässt die Vitrine ohne Stil-Klasse zurück',
+        $styleNone['code'] === 200
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$aId]) === ''
+        && str_contains($styleNone['body'], '<section class="profile-trophies" aria-label="Trophäen-Vitrine">')
+        && str_contains($styleNone['body'], 'class="profile-trophies pe-pv-trophies" data-preview-trophies'));
 } catch (Throwable $e) {
     ts_check('Trophäen-Vitrine-Test ohne Ausnahme', false, $e->getMessage());
 } finally {

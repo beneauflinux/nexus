@@ -244,6 +244,8 @@ function achievement_reward_items(): array
         'boss_minesweeper_elite' => 'title_minesweeper_boss',
         'boss_pong_elite' => 'title_pong_boss',
         'boss_all'    => 'title_boss',
+        'level_25'    => 'vitrine_crystal',
+        'wins_100'    => 'vitrine_royal',
     ];
 }
 
