@@ -1902,20 +1902,24 @@ try {
     st_check('Shop verlinkt jeden verdienten Spiel-Look zur Looks-Seite',
         $gameRewardCount >= 25 && $missingRewardLinks === []
         && str_contains($styleHtml, 'aria-label="Looks ansehen: '));
-    $missingProfileLinks = [];
+    $achResponse = $clientA->request('GET', '/achievements.php');
+    $achPage = $achResponse['body'];
+    $missingAchievementLinks = [];
     foreach ($earnedAll as $earnedKey => $earnedItem) {
         $earnedKey = (string)$earnedKey;
         $earnedGame = (string)($earnedItem['game_key'] ?? '');
         $expectedHref = $earnedGame !== ''
             ? 'shop.php?tab=looks&amp;game=' . $earnedGame . '#item-' . $earnedKey
             : 'shop.php?tab=style#item-' . $earnedKey;
-        if (!str_contains($profile, $expectedHref)) $missingProfileLinks[] = $earnedKey;
+        if (!str_contains($achPage, $expectedHref)) $missingAchievementLinks[] = $earnedKey;
     }
     st_check('Erfolgskarten verlinken jede Kosmetik-Belohnung',
-        count($earnedAll) >= 30
-        && $missingProfileLinks === []
-        && str_contains($profile, '<a class="ach-reward"')
-        && str_contains($profile, 'Meister-Blöcke'));
+        $achResponse['code'] === 200
+        && str_contains($achPage, 'id="achievements"')
+        && count($earnedAll) >= 30
+        && $missingAchievementLinks === []
+        && str_contains($achPage, '<a class="ach-reward"')
+        && str_contains($achPage, 'Meister-Blöcke'));
     st_check('Lebenszeitpunkte bleiben nach Ausgaben unverändert', (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$a['id']]) === 10000);
     $unownedAvatar = $clientA->postForm('/profile.php', ['action' => 'avatar', 'preset' => 'c2']);
     st_check('Profilformular weist ungekaufte Avatarfarbe ab',

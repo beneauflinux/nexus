@@ -177,11 +177,30 @@ function apx_section(string $html, string $needle): string
     return $end === false ? '' : substr($html, $start, $end - $start + 10);
 }
 
-/** Ausschnitt ab einem Marker (für kompakte Karten ohne section-Ende). */
-function apx_after(string $html, string $needle, int $length = 3000): string
+/** Vollständiges <div>-Element anhand eines Markers im Start-Tag. */
+function apx_div_block(string $html, string $needle): string
 {
-    $start = strpos($html, $needle);
-    return $start === false ? '' : substr($html, $start, $length);
+    $markerPos = strpos($html, $needle);
+    if ($markerPos === false) return '';
+    $open = strrpos(substr($html, 0, $markerPos), '<div');
+    if ($open === false) return '';
+    $depth = 0;
+    $pos = $open;
+    $len = strlen($html);
+    while ($pos < $len) {
+        $nextOpen = strpos($html, '<div', $pos);
+        $nextClose = strpos($html, '</div>', $pos);
+        if ($nextClose === false) return '';
+        if ($nextOpen !== false && $nextOpen < $nextClose) {
+            $depth++;
+            $pos = $nextOpen + 4;
+        } else {
+            $depth--;
+            $pos = $nextClose + 6;
+            if ($depth === 0) return substr($html, $open, $pos - $open);
+        }
+    }
+    return '';
 }
 
 /** Einzelne Erfolgskarte anhand ihrer ID. */
@@ -697,26 +716,28 @@ try {
         [$idA, $s1, $s2, $s5]
     );
     $ownProfile = $clientA->get('/profile.php')['body'];
-    $profileCard = apx_after($ownProfile, 'class="card mb-3 ach-profile-card"', 3500);
+    $profileCard = apx_div_block($ownProfile, 'class="card mb-3 ach-profile-card"');
+    $ownCardChecks = [
+        'profile'          => $ownProfile !== '',
+        'card_start'       => str_contains($ownProfile, 'class="card mb-3 ach-profile-card" id="achievements"'),
+        'card_block'       => $profileCard !== '',
+        'count'            => str_contains($profileCard, '3 von ' . $totalAchievements . ' freigeschaltet · ' . $pctA . ' %'),
+        'open_link'        => str_contains($profileCard, 'Erfolgsseite öffnen') && str_contains($profileCard, 'achievements.php'),
+        'rarest_heading'   => str_contains($profileCard, 'Seltenste Erfolge'),
+        'rarest_names'     => str_contains($profileCard, 'Alpha seltener Erfolg') && str_contains($profileCard, 'Beta Schlangen-Erfolg'),
+        'edit_link'        => str_contains($profileCard, 'Vitrine bearbeiten'),
+        'no_full_list'     => !str_contains($profileCard, 'class="ach-group') && !str_contains($profileCard, 'value="trophy_pick"'),
+        'no_card_anchor'   => !str_contains($ownProfile, 'id="erfolg-'),
+    ];
     apx_check('Eigenes Profil zeigt kompakte Erfolgskarte statt der vollen Liste',
-        $ownProfile !== ''
-        && str_contains($ownProfile, 'class="card mb-3 ach-profile-card" id="achievements"')
-        && str_contains($profileCard, '3 von ' . $totalAchievements . ' freigeschaltet · ' . $pctA . ' %')
-        && str_contains($profileCard, 'Erfolgsseite öffnen')
-        && str_contains($profileCard, 'achievements.php')
-        && str_contains($profileCard, 'Seltenste Erfolge')
-        && str_contains($profileCard, 'Alpha seltener Erfolg')
-        && str_contains($profileCard, 'Beta Schlangen-Erfolg')
-        && str_contains($profileCard, 'Vitrine bearbeiten')
-        && !str_contains($profileCard, 'class="ach-group')
-        && !str_contains($profileCard, 'value="trophy_pick"')
-        && !str_contains($ownProfile, 'id="erfolg-'),
-        substr($profileCard, 0, 700));
+        !in_array(false, $ownCardChecks, true),
+        json_encode($ownCardChecks, JSON_UNESCAPED_UNICODE) . ' ' . substr($profileCard, 0, 300));
 
     $foreignProfile = $guest->get('/profile.php?u=' . rawurlencode($nameA))['body'];
-    $foreignProfileCard = apx_after($foreignProfile, 'class="card mb-3 ach-profile-card"', 2500);
+    $foreignProfileCard = apx_div_block($foreignProfile, 'class="card mb-3 ach-profile-card"');
     apx_check('Fremdes Profil verlinkt kompakt auf die Erfolgsseite des Spielers',
-        str_contains($foreignProfileCard, 'Alle Erfolge ansehen')
+        $foreignProfileCard !== ''
+        && str_contains($foreignProfileCard, 'Alle Erfolge ansehen')
         && str_contains($foreignProfileCard, 'achievements.php?u=' . rawurlencode($nameA))
         && str_contains($foreignProfileCard, 'Seltenste Erfolge')
         && !str_contains($foreignProfileCard, 'Vitrine bearbeiten')
