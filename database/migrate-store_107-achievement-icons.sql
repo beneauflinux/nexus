@@ -150,7 +150,8 @@ UPDATE achievements
      WHEN 'showcase_second'        THEN 'medal'
      WHEN 'showcase_full'          THEN 'museum'
      ELSE icon
-   END;
+   END
+ WHERE id > 0;
 
 UPDATE achievements
    SET icon = 'trophy'
