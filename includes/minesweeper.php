@@ -16,6 +16,8 @@ require_once __DIR__ . '/game2048.php'; // rng2048_next()
 
 /** Kostenlose Hinweise pro Minesweeper-Runde; danach kostet jeder Hinweis eine Tipp-Marke. */
 const MINESWEEPER_FREE_HINTS = 3;
+/** Opening lässt mindestens so viele verdeckte sichere Felder für Hinweise übrig. */
+const MINESWEEPER_MIN_HIDDEN_SAFE = 6;
 
 /** Alle spielbaren Stufen. Boss ist die vierte Stufe, kein Endlosmodus. */
 function minesweeper_configs(): array
@@ -123,7 +125,7 @@ function minesweeper_flood_open(array $mineMap, array $numbers, int $rows, int $
 /**
  * Erzeugt ein deterministisches Feld. Das Startfeld und seine Nachbarn sind
  * immer minenfrei; das Opening räumt nicht das ganze Feld und lässt mindestens
- * drei verdeckte sichere Felder für die kostenlosen Hinweise übrig.
+ * sechs verdeckte sichere Felder für Hinweise und einen weiteren Versuch übrig.
  *
  * @return array{difficulty:string,seed:int,rows:int,cols:int,mines:int,mine_map:int[],numbers:int[],opening:int[]}
  */
@@ -198,9 +200,10 @@ function minesweeper_generate(string $difficulty, int $seed): array
             'opening' => $opening,
         ];
 
-        // Das Opening muss genug verdeckte sichere Felder für die drei
-        // kostenlosen Hinweise übrig lassen (sonst wäre die Runde fast gelöst).
-        if ($safeTotal - count($opening) >= MINESWEEPER_FREE_HINTS) break;
+        // Das Opening muss genug verdeckte sichere Felder für die drei freien
+        // und zwei bezahlten Hinweise sowie einen weiteren Hinweisversuch ohne
+        // Marke übrig lassen (sonst wäre die Runde fast gelöst).
+        if ($safeTotal - count($opening) >= MINESWEEPER_MIN_HIDDEN_SAFE) break;
     }
 
     return $board ?? [

@@ -172,13 +172,14 @@ try {
     ms_check('Opening räumt nicht das ganze Feld', count($board['opening']) < 480 - 99);
     ms_check('Opening ist nicht leer', count($board['opening']) > 0);
     $tightHidden = [];
-    foreach ([733, 4358, 10074] as $tightSeed) {
+    foreach ([733, 4358, 10074, 3006803814, 1337638306, 3289317104] as $tightSeed) {
         $tightBoard = minesweeper_generate('easy', $tightSeed);
         $tightSafe = (int)$tightBoard['rows'] * (int)$tightBoard['cols'] - (int)$tightBoard['mines'];
         $tightHidden[$tightSeed] = $tightSafe - count($tightBoard['opening']);
     }
-    ms_check('Opening lässt mindestens drei verdeckte sichere Felder',
-        min($tightHidden) >= MINESWEEPER_FREE_HINTS,
+    ms_check('Opening lässt mindestens sechs verdeckte sichere Felder',
+        min($tightHidden) >= MINESWEEPER_MIN_HIDDEN_SAFE
+        && MINESWEEPER_MIN_HIDDEN_SAFE >= MINESWEEPER_FREE_HINTS + 3,
         'verdeckt=' . json_encode($tightHidden));
 
     $numbersOk = true;

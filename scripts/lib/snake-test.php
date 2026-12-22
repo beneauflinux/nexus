@@ -6,7 +6,7 @@ declare(strict_types=1);
  *
  * Die Simulation spiegelt snake_replay() aus includes/snake.php. Sie wird nur
  * von den Tests benutzt, um gültige, serverseitig nachspielbare Züge zu
- * erzeugen (BFS zum Futter, mit freiem Feld als Ausweichweg).
+ * erzeugen (sicherer Weg zum Futter mit Raumprüfung).
  */
 
 require_once __DIR__ . '/../../includes/snake.php';
@@ -126,27 +126,20 @@ function snake_test_blocked(array $st): array
     return $blocked;
 }
 
-/** Erste Richtung eines BFS-Wegs zum Futter; null, wenn keiner frei ist. */
-function snake_test_bfs(array $st): ?string
+/** Erreichbarer freier Raum ab dem Kopf (Körper und Hindernisse blockiert). */
+function snake_test_room(array $st): int
 {
-    if ($st['food'] === null) return null;
-
     $head = $st['body'][0];
     $blocked = snake_test_blocked($st);
     unset($blocked[$head[0] . ',' . $head[1]]);
 
-    $dirs = ['up', 'left', 'down', 'right'];
-    $queue = [[$head[0], $head[1], null]];
+    $queue = [[$head[0], $head[1]]];
     $seen = [$head[0] . ',' . $head[1] => true];
-    $reverse = snake_opposite($st['dir']);
-
-    while ($queue) {
-        [$x, $y, $first] = array_shift($queue);
-        if ($x === $st['food'][0] && $y === $st['food'][1] && $first !== null) {
-            return $first;
-        }
-        foreach ($dirs as $dir) {
-            if ($first === null && $dir === $reverse) continue;
+    $count = 0;
+    for ($qi = 0; $qi < count($queue); $qi++) {
+        [$x, $y] = $queue[$qi];
+        $count++;
+        foreach (['up', 'left', 'down', 'right'] as $dir) {
             $d = snake_test_delta($dir);
             $nx = $x + $d[0];
             $ny = $y + $d[1];
@@ -154,76 +147,78 @@ function snake_test_bfs(array $st): ?string
             if ($nx < 0 || $nx >= $st['cols'] || $ny < 0 || $ny >= $st['rows']) continue;
             if (isset($blocked[$key]) || isset($seen[$key])) continue;
             $seen[$key] = true;
-            $queue[] = [$nx, $ny, $first === null ? $dir : $first];
-        }
-    }
-
-    return null;
-}
-
-/** Erreichbare freie Zellen nach einem Kandidatenzug. */
-function snake_test_space(array $st, string $dir): int
-{
-    $d = snake_test_delta($dir);
-    $head = $st['body'][0];
-    $nx = $head[0] + $d[0];
-    $ny = $head[1] + $d[1];
-
-    if ($nx < 0 || $nx >= $st['cols'] || $ny < 0 || $ny >= $st['rows']
-        || isset($st['obstacles'][$nx . ',' . $ny])) {
-        return -1;
-    }
-
-    $body = $st['body'];
-    $eat = $st['food'] !== null && $nx === $st['food'][0] && $ny === $st['food'][1];
-    $check = $body;
-    if (!$eat) array_pop($check);
-    foreach ($check as $seg) {
-        if ($seg[0] === $nx && $seg[1] === $ny) return -1;
-    }
-
-    $blocked = $st['obstacles'];
-    foreach ($body as $seg) $blocked[$seg[0] . ',' . $seg[1]] = true;
-    unset($blocked[$head[0] . ',' . $head[1]]);
-    $blocked[$nx . ',' . $ny] = true;
-
-    $queue = [[$nx, $ny]];
-    $seen = [$nx . ',' . $ny => true];
-    $count = 0;
-    while ($queue) {
-        [$x, $y] = array_shift($queue);
-        $count++;
-        foreach (['up', 'left', 'down', 'right'] as $d2) {
-            $dd = snake_test_delta($d2);
-            $ax = $x + $dd[0];
-            $ay = $y + $dd[1];
-            $key = $ax . ',' . $ay;
-            if ($ax < 0 || $ax >= $st['cols'] || $ay < 0 || $ay >= $st['rows']) continue;
-            if (isset($blocked[$key]) || isset($seen[$key])) continue;
-            $seen[$key] = true;
-            $queue[] = [$ax, $ay];
+            $queue[] = [$nx, $ny];
         }
     }
     return $count;
 }
 
-/** Nächste Richtung: erst BFS zum Futter, sonst der größte freie Raum. */
+/** Kürzeste Entfernung zum Futter oder null, wenn es nicht erreichbar ist. */
+function snake_test_food_distance(array $st): ?int
+{
+    if ($st['food'] === null) return null;
+    $head = $st['body'][0];
+    $blocked = snake_test_blocked($st);
+    unset($blocked[$head[0] . ',' . $head[1]]);
+
+    $queue = [[$head[0], $head[1], 0]];
+    $seen = [$head[0] . ',' . $head[1] => true];
+    for ($qi = 0; $qi < count($queue); $qi++) {
+        [$x, $y, $dist] = $queue[$qi];
+        if ($x === $st['food'][0] && $y === $st['food'][1]) return $dist;
+        foreach (['up', 'left', 'down', 'right'] as $dir) {
+            $d = snake_test_delta($dir);
+            $nx = $x + $d[0];
+            $ny = $y + $d[1];
+            $key = $nx . ',' . $ny;
+            if ($nx < 0 || $nx >= $st['cols'] || $ny < 0 || $ny >= $st['rows']) continue;
+            if (isset($blocked[$key]) || isset($seen[$key])) continue;
+            $seen[$key] = true;
+            $queue[] = [$nx, $ny, $dist + 1];
+        }
+    }
+    return null;
+}
+
+/**
+ * Nächste Richtung: bevorzugt einen sicheren Weg zum Futter, der genug
+ * freien Raum für den Körper übrig lässt. Reine BFS-Züge können die Schlange
+ * sonst in engen Gängen oder an Hindernissen einsperren.
+ */
 function snake_test_choose(array $st): string
 {
-    $bfs = snake_test_bfs($st);
-    if ($bfs !== null) return $bfs;
-
     $reverse = snake_opposite($st['dir']);
     $best = $st['dir'];
-    $bestSpace = -2;
+    $bestRank = -1;
+    $bestDist = PHP_INT_MAX;
+    $bestRoom = -1;
+
     foreach (['up', 'left', 'down', 'right'] as $dir) {
         if ($dir === $reverse) continue;
-        $space = snake_test_space($st, $dir);
-        if ($space > $bestSpace) {
-            $bestSpace = $space;
+        $next = $st;
+        $turn = $dir !== $st['dir'] ? $dir : null;
+        snake_test_step($next, $turn);
+        if (!empty($next['dead'])) continue;
+
+        $room = snake_test_room($next);
+        $ate = (int)$next['food_eaten'] > (int)$st['food_eaten'];
+        $dist = $ate ? 0 : snake_test_food_distance($next);
+        $foodOk = $ate || $next['food'] === null || $dist !== null;
+        $roomSafe = $room >= count($next['body']) + 1;
+        $rank = $roomSafe ? ($foodOk ? 2 : 1) : 0;
+        $rankDist = $rank === 2 ? ($dist === null ? PHP_INT_MAX : $dist) : 0;
+
+        $better = $rank > $bestRank
+            || ($rank === $bestRank && $rankDist < $bestDist)
+            || ($rank === $bestRank && $rankDist === $bestDist && $room > $bestRoom);
+        if ($better) {
+            $bestRank = $rank;
+            $bestDist = $rankDist;
+            $bestRoom = $room;
             $best = $dir;
         }
     }
+
     return $best;
 }
 

@@ -155,48 +155,65 @@ final class PongRewardClient
 /**
  * Startet eine Runde, spielt sie mit dem Autopiloten und reicht sie ein.
  * Optionen: stop_points, concede (siehe pong_autopilot_run).
+ * Mit $requireRally wird vor dem Einreichen ein Seed mit langer Rallye gesucht;
+ * die KI kann auf seltenen Seeds vor dem 15. Treffer ausrutschen.
  */
-function pr_play(PongRewardClient $client, string $difficulty, bool $daily = false, string $strategy = 'win', array $autoOptions = []): array
+function pr_play(PongRewardClient $client, string $difficulty, bool $daily = false, string $strategy = 'win', array $autoOptions = [], bool $requireRally = false): array
 {
-    $start = $client->api('/api/pong-start.php', [
-        'difficulty' => $difficulty,
-        'daily' => $daily,
-    ]);
-    if (empty($start['ok']) || empty($start['token'])) {
-        return ['start' => $start, 'error' => (string)($start['error'] ?? 'Start fehlgeschlagen')];
+    if ($requireRally && $daily) {
+        throw new InvalidArgumentException('Rallye-Retry ist nur für normale Runden vorgesehen.');
     }
+    $attempts = $requireRally ? 12 : 1;
+    $last = [];
+    for ($attempt = 0; $attempt < $attempts; $attempt++) {
+        $start = $client->api('/api/pong-start.php', [
+            'difficulty' => $difficulty,
+            'daily' => $daily,
+        ]);
+        if (empty($start['ok']) || empty($start['token'])) {
+            return ['start' => $start, 'error' => (string)($start['error'] ?? 'Start fehlgeschlagen')];
+        }
 
-    $seed = (int)$start['seed'];
-    $runDifficulty = (string)($start['difficulty'] ?? $difficulty);
-    if ($daily) $autoOptions['end_at_target'] = true;
-    $auto = pong_autopilot_run($seed, $runDifficulty, $strategy, $autoOptions);
-    $inputs = $auto['inputs'];
-    $endTick = (int)$auto['end_tick'];
-    $replay = pong_replay($seed, $inputs, $runDifficulty, 'ai', [], $endTick, $daily);
-    if (empty($replay['ok'])) {
-        return ['start' => $start, 'error' => 'Autopilot-Replay fehlgeschlagen: ' . (string)($replay['error'] ?? '')];
-    }
+        $seed = (int)$start['seed'];
+        $runDifficulty = (string)($start['difficulty'] ?? $difficulty);
+        $options = $autoOptions;
+        if ($daily) $options['end_at_target'] = true;
+        $auto = pong_autopilot_run($seed, $runDifficulty, $strategy, $options);
+        $inputs = $auto['inputs'];
+        $endTick = (int)$auto['end_tick'];
+        $replay = pong_replay($seed, $inputs, $runDifficulty, 'ai', [], $endTick, $daily);
+        if (empty($replay['ok'])) {
+            return ['start' => $start, 'error' => 'Autopilot-Replay fehlgeschlagen: ' . (string)($replay['error'] ?? '')];
+        }
+        $last = ['start' => $start, 'inputs' => $inputs, 'end_tick' => $endTick, 'replay' => $replay];
+        if ($requireRally && (((int)($replay['flags'] ?? 0)) & 1) !== 1) {
+            dbq('DELETE FROM game_sessions WHERE token = ?', [(string)$start['token']]);
+            continue;
+        }
 
-    $seconds = (int)$replay['duration'] + 10;
-    dbq(
-        'UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL ' . $seconds . ' SECOND) WHERE token = ?',
-        [(string)$start['token']]
-    );
-    if ($daily) {
+        $seconds = (int)$replay['duration'] + 10;
         dbq(
-            'UPDATE daily_attempts da JOIN game_sessions gs ON gs.id = da.session_id
-                SET da.started_at = DATE_SUB(NOW(), INTERVAL ' . $seconds . ' SECOND)
-              WHERE gs.token = ?',
+            'UPDATE game_sessions SET started_at = DATE_SUB(NOW(), INTERVAL ' . $seconds . ' SECOND) WHERE token = ?',
             [(string)$start['token']]
         );
+        if ($daily) {
+            dbq(
+                'UPDATE daily_attempts da JOIN game_sessions gs ON gs.id = da.session_id
+                    SET da.started_at = DATE_SUB(NOW(), INTERVAL ' . $seconds . ' SECOND)
+                  WHERE gs.token = ?',
+                [(string)$start['token']]
+            );
+        }
+
+        $submit = $client->api('/api/submit-score.php', [
+            'token' => (string)$start['token'],
+            'result' => ['inputs' => $inputs, 'end_tick' => $endTick],
+        ]);
+
+        $last['submit'] = $submit;
+        return $last;
     }
-
-    $submit = $client->api('/api/submit-score.php', [
-        'token' => (string)$start['token'],
-        'result' => ['inputs' => $inputs, 'end_tick' => $endTick],
-    ]);
-
-    return ['start' => $start, 'inputs' => $inputs, 'end_tick' => $endTick, 'replay' => $replay, 'submit' => $submit];
+    return $last;
 }
 
 /** Punkte der in einer Antwort freigeschalteten Erfolge. */
@@ -635,7 +652,7 @@ try {
     $bossPage = $client->request('GET', '/games/pong/')['body'];
     pr_check('Boss-Knopf ist nach dem Kauf sichtbar', str_contains($bossPage, 'data-diff="boss"'));
 
-    $bossRun = pr_play($client, 'boss');
+    $bossRun = pr_play($client, 'boss', false, 'win', [], true);
     $bossStart = (array)($bossRun['start'] ?? []);
     $bossSubmit = (array)($bossRun['submit'] ?? []);
     $bossReplay = (array)($bossRun['replay'] ?? []);

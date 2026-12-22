@@ -172,6 +172,12 @@ try {
         !empty($bossRun['ok']) && (int)($bossRun['food'] ?? 0) >= 22,
         json_encode($bossRun));
     sn_check('Boss-Lauf bleibt auf dem Boss-Gitter', (int)$boss['max_ticks'] === 36000);
+    foreach ([960710115, 1095296880] as $hardSeed) {
+        $hardRun = snake_replay($hardSeed, snake_test_autopilot($hardSeed, 'boss', 22), 'boss');
+        sn_check('Boss-Autopilot meistert engen Hindernis-Seed ' . $hardSeed,
+            !empty($hardRun['ok']) && (int)($hardRun['food'] ?? 0) >= 22,
+            json_encode($hardRun));
+    }
 
     echo "\nPunkte\n";
     $expectedEasy = (int)round((12 * 10) * 0.8);
