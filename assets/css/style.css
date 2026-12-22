@@ -997,7 +997,10 @@ select.input { cursor: pointer; }
 .nav-right { display: flex; align-items: center; gap: 8px; flex: none; }
 
 @media (min-width: 1025px) {
-  .navbar .container { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 24px; }
+  /* Beide Außenspalten reservieren mindestens ihren Inhalt, damit die
+     rechte Seite (Suche, Quests, Punkte, Konto) nicht in die mittlere
+     Navigation ragt. */
+  .navbar .container { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); gap: 24px; }
   .navbar .brand { justify-self: start; }
   .navbar .nav-links { justify-self: center; width: auto; flex: none; }
   .navbar .nav-right { justify-self: end; }
