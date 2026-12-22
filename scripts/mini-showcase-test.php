@@ -12,8 +12,9 @@
  *   - Ranglisten (Global, 7 Tage, Pro Spiel, Freunde), Startseite und
  *     Tagesrangliste zeigen die Mini-Vitrine neben dem Namen; Spieler ohne
  *     Vitrine oder ohne freigeschaltete Auswahl bleiben ohne Icons.
- *   - Freundes-API (Liste, Suche), Einladungs-API (Liste, Poll) und
- *     Partie-API (Spieler X/O) liefern mini_showcase mit bis zu drei Einträgen.
+ *   - Freundes-API (Liste, Suche), Einladungs-API (Liste, Poll, Spielwahl)
+ *     und Partie-API (Spieler X/O) liefern mini_showcase mit bis zu drei
+ *     Einträgen.
  *
  * Aufruf:
  *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/mini-showcase-test.php [URL]
@@ -434,6 +435,23 @@ try {
 
     // ---------------------------------------------------------- 5. 1v1-APIs
     echo "1v1-APIs\n";
+    $pickForB = $clientB->api('GET', '/api/invites.php?action=pick&user_id=' . $aId);
+    ms_check('Spielwahl-API liefert die Mini-Vitrine des Gegners (A drei)',
+        !empty($pickForB['ok'])
+        && ($pickForB['username'] ?? '') === $userA['username']
+        && count($pickForB['mini_showcase'] ?? []) === 3
+        && ($pickForB['mini_showcase'][0]['icon'] ?? '') === '🎯'
+        && ($pickForB['mini_showcase'][0]['title'] ?? '') === $payloadA[0]['title']
+        && ($pickForB['mini_showcase'][0]['url'] ?? '') === $payloadA[0]['url'],
+        json_encode($pickForB));
+    $pickForA = $clientA->api('GET', '/api/invites.php?action=pick&user_id=' . $bId);
+    ms_check('Spielwahl-API liefert die Mini-Vitrine des Gegners (B eine)',
+        !empty($pickForA['ok'])
+        && ($pickForA['username'] ?? '') === $userB['username']
+        && count($pickForA['mini_showcase'] ?? []) === 1
+        && ($pickForA['mini_showcase'][0]['id'] ?? 0) === $ach1,
+        json_encode($pickForA));
+
     $send = $clientA->api('POST', '/api/invites.php', ['action' => 'send', 'user_id' => $bId, 'game_key' => 'tic-tac-toe']);
     ms_check('Einladung gesendet', !empty($send['ok']), (string)($send['error'] ?? ''));
 

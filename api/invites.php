@@ -274,11 +274,13 @@ if ($action === 'pick' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     );
     if (!$friendship) json_error('Ihr seid noch keine Freunde – schickt erst eine Freundschaftsanfrage.', 403);
 
+    $showcases = mini_showcase_for_users([$targetId]);
     json_out([
-        'ok'       => true,
-        'user_id'  => $targetId,
-        'username' => $target['username'],
-        'games'    => versus_pick_games($me, $targetId, (string)$target['username']),
+        'ok'           => true,
+        'user_id'      => $targetId,
+        'username'     => $target['username'],
+        'mini_showcase' => mini_showcase_payload($showcases[$targetId] ?? [], (string)$target['username']),
+        'games'        => versus_pick_games($me, $targetId, (string)$target['username']),
     ]);
 }
 

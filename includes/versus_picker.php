@@ -62,10 +62,11 @@ function versus_pick_games(int $meId, int $otherId, string $otherName = ''): arr
  */
 function versus_picker_modal(): string
 {
-    return '<div class="modal-backdrop" id="vs-picker" role="dialog" aria-modal="true" aria-labelledby="vs-picker-title" aria-hidden="true" inert>'
+    return '<div class="modal-backdrop" id="vs-picker" role="dialog" aria-modal="true" aria-labelledby="vs-picker-label" aria-hidden="true" inert>'
         . '<div class="modal-box challenge-picker-box">'
         . '<div class="profile-edit-head">'
-        . '<div><h3 id="vs-picker-title">1v1 gegen <span data-vs-picker-name>diesen Spieler</span></h3>'
+        . '<div><h3 id="vs-picker-title">1v1 gegen <span class="vs-picker-opponent" data-vs-picker-opponent><span data-vs-picker-name>diesen Spieler</span></span></h3>'
+        . '<span class="sr-only" id="vs-picker-label">1v1 gegen diesen Spieler</span>'
         . '<p class="text-muted" style="margin:4px 0 0; font-size:.88rem;">Wähle ein Spiel – die Herausforderung geht direkt an deinen Freund.</p></div>'
         . '<button type="button" class="btn btn-ghost btn-sm" data-vs-picker-close aria-label="Schließen">' . icon('close', 15) . '</button>'
         . '</div>'

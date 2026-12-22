@@ -6,8 +6,10 @@
  * (inklusive Freischaltung beider Spieler) kommen von
  * api/invites.php?action=pick.
  *
- * Nach dem Senden meldet das Skript das Event versus:challenge-sent, damit
- * Seiten ihre Einladungsliste auffrischen können.
+ * Der Gegnername zeigt die Mini-Vitrine aus api/invites.php?action=pick
+ * (Icons mit Hinweistext und Profil-Link). Nach dem Senden meldet das Skript
+ * das Event versus:challenge-sent, damit Seiten ihre Einladungsliste
+ * auffrischen können.
  */
 (function () {
   'use strict';
@@ -17,7 +19,9 @@
   if (!P || !overlay) return;
 
   const grid = document.getElementById('vs-picker-grid');
-  const nameLabel = overlay.querySelector('[data-vs-picker-name]');
+  const opponentWrap = overlay.querySelector('[data-vs-picker-opponent]');
+  const titleLabel = overlay.querySelector('#vs-picker-label');
+  if (!opponentWrap) return;
 
   const ICON_ARROW = '<svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.5 12h15M13 5.5l6.5 6.5-6.5 6.5"/></svg>';
   const ICON_LOCK = '<svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/></svg>';
@@ -30,6 +34,15 @@
 
   function esc(value) {
     return P.escapeHtml(String(value == null ? '' : value));
+  }
+
+  /** Gegnername samt Mini-Vitrine (Icons mit Hinweistext und Profil-Link). */
+  function renderTarget(user) {
+    const name = user && user.username ? String(user.username) : 'diesen Spieler';
+    const mini = user && typeof P.miniShowcaseHtml === 'function' ? P.miniShowcaseHtml(user) : '';
+    opponentWrap.innerHTML = '<span data-vs-picker-name>' + esc(name) + '</span>' + mini;
+    // Der zugängliche Dialogname bleibt reiner Text ohne die Icon-Links.
+    if (titleLabel) titleLabel.textContent = '1v1 gegen ' + name;
   }
 
   function setOpen(open) {
@@ -69,10 +82,10 @@
     const uid = Number(btn.dataset.versusPick);
     if (!uid) return;
     trigger = btn;
-    target = { id: uid, name: btn.dataset.versusName || '' };
+    target = { id: uid, username: btn.dataset.versusName || '', mini_showcase: [] };
     busy = false;
     games = [];
-    if (nameLabel) nameLabel.textContent = target.name || 'diesen Spieler';
+    renderTarget(target);
     grid.innerHTML = '<p class="text-muted mb-0">Wird geladen…</p>';
     setOpen(true);
 
@@ -84,6 +97,9 @@
         + esc((res && res.error) || 'Spiele konnten nicht geladen werden.') + '</p>';
       return;
     }
+    target.username = res.username || target.username;
+    target.mini_showcase = Array.isArray(res.mini_showcase) ? res.mini_showcase : [];
+    renderTarget(target);
     games = res.games || [];
     renderGames();
   }
@@ -148,7 +164,7 @@
     if (event.key === 'Escape') { setOpen(false); return; }
     if (event.key !== 'Tab') return;
     // Fokus im Dialog halten (aria-modal).
-    const list = Array.from(overlay.querySelectorAll('button:not([disabled])'));
+    const list = Array.from(overlay.querySelectorAll('button:not([disabled]), a[href]'));
     if (!list.length) return;
     const first = list[0];
     const last = list[list.length - 1];

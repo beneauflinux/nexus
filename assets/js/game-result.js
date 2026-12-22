@@ -20,7 +20,9 @@
  *     tone: 'win' | 'loss' | 'draw' | 'neutral',
  *     title: 'Runde beendet',
  *     subtitle: '…',
+ *     subtitleHtml: '…',          // optional: sicheres HTML für den Untertitel
  *     stats: [{ label: 'Score', value: '1.234' }],
+ *     // valueHtml: optionales sicheres HTML je Kennzahl (Eingaben vorher escapen)
  *     rewardHtml: '<strong>+80 Punkte</strong> · +12 XP',
  *     note: 'Gastmodus – Ergebnisse werden nicht gespeichert.',
  *     actions: [{ label: 'Neues Spiel', variant: 'primary', onClick: … }],
@@ -376,13 +378,14 @@
     backdrop.className = 'result-hub-backdrop';
     backdrop.innerHTML =
       '<section class="result-hub" role="dialog" aria-modal="true" ' +
-      'aria-labelledby="result-hub-title" aria-describedby="result-hub-sub" tabindex="-1" ' +
+      'aria-labelledby="result-hub-title" aria-describedby="result-hub-desc" tabindex="-1" ' +
       'data-tone="' + (opts.tone || 'neutral') + '">' +
       (closable ? '  <button type="button" class="result-hub-close" aria-label="Ergebnis schließen">✕</button>' : '') +
       '  <div class="result-hub-icon" aria-hidden="true">' + iconFor(opts.tone) + '</div>' +
       '  <p class="result-hub-kicker"></p>' +
       '  <h2 id="result-hub-title"></h2>' +
       '  <p class="result-hub-sub" id="result-hub-sub"></p>' +
+      '  <span class="sr-only" id="result-hub-desc"></span>' +
       '  <div class="result-hub-stats"></div>' +
       '  <div class="result-hub-reward alert alert-success" hidden></div>' +
       '  <p class="result-hub-note" hidden></p>' +
@@ -403,6 +406,7 @@
     const kickerEl = backdrop.querySelector('.result-hub-kicker');
     const titleEl = backdrop.querySelector('#result-hub-title');
     const subEl = backdrop.querySelector('#result-hub-sub');
+    const subDescEl = backdrop.querySelector('#result-hub-desc');
     const statsEl = backdrop.querySelector('.result-hub-stats');
     const rewardEl = backdrop.querySelector('.result-hub-reward');
     const noteEl = backdrop.querySelector('.result-hub-note');
@@ -410,15 +414,21 @@
 
     titleEl.textContent = opts.title || 'Runde beendet';
     kickerEl.textContent = opts.kicker || (opts.daily ? 'Tages-Challenge' : 'Runde abgeschlossen');
-    subEl.textContent = opts.subtitle || '';
-    subEl.hidden = !opts.subtitle;
-    if (!opts.subtitle) dialog.removeAttribute('aria-describedby');
+    const hasSubtitle = !!(opts.subtitle || opts.subtitleHtml);
+    if (opts.subtitleHtml) subEl.innerHTML = String(opts.subtitleHtml);
+    else subEl.textContent = opts.subtitle || '';
+    subEl.hidden = !hasSubtitle;
+    // Die Dialogbeschreibung bleibt reiner Text: Die Icon-Links im sichtbaren
+    // Untertitel sollen nicht Teil der aria-describedby-Ansage sein.
+    subDescEl.textContent = opts.subtitle || '';
+    if (!hasSubtitle) dialog.removeAttribute('aria-describedby');
 
     (opts.stats || []).forEach(function (stat) {
       const box = document.createElement('div');
-      box.className = 'result-hub-stat';
+      box.className = 'result-hub-stat' + (stat.valueHtml ? ' has-rich-value' : '');
       const value = document.createElement('strong');
-      value.textContent = String(stat.value);
+      if (stat.valueHtml) value.innerHTML = String(stat.valueHtml);
+      else value.textContent = String(stat.value);
       const label = document.createElement('span');
       label.textContent = stat.label;
       box.appendChild(value);

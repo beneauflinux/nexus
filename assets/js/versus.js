@@ -391,6 +391,11 @@
 
       const myAward = (m.awards || {})[String(P.user.id)] || (m.awards || {})[P.user.id];
       const opponent = m.my_symbol === 'X' ? (m.players.O || {}) : (m.players.X || {});
+      const opponentName = opponent.username || 'deinen Gegner';
+      const opponentHtml = '<span class="result-opponent"><strong class="result-opponent-name">'
+        + esc(opponentName) + '</strong>'
+        + (opponent.username && typeof P.miniShowcaseHtml === 'function' ? P.miniShowcaseHtml(opponent) : '')
+        + '</span>';
       if (myAward && (myAward.points || myAward.xp)) {
         P.toast('1v1: +' + myAward.points + ' Punkte', 'success');
       }
@@ -399,9 +404,10 @@
         gameKey: cfg.gameKey,
         tone: cls === 'is-win' ? 'win' : (cls === 'is-draw' ? 'draw' : 'loss'),
         title: title,
-        subtitle: m.status === 'aborted'
-          ? 'Die Partie ist abgelaufen.'
-          : 'Freundschaftsspiel gegen ' + (opponent.username || 'deinen Gegner') + '.',
+        subtitle: (m.status === 'aborted' ? 'Die Partie ist abgelaufen. ' : '')
+          + 'Freundschaftsspiel gegen ' + opponentName + '.',
+        subtitleHtml: (m.status === 'aborted' ? 'Die Partie ist abgelaufen. ' : '')
+          + 'Freundschaftsspiel gegen ' + opponentHtml + '.',
         rewardHtml: Result.rewardHtml(myAward),
         note: m.status !== 'aborted' && !myAward ? 'Für diese Partie wurden keine Punkte vergeben.' : '',
         actions: [

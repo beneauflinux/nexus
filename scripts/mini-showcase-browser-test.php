@@ -11,9 +11,12 @@ declare(strict_types=1);
  *     kein horizontaler Überlauf bei 320 px.
  *   - Laufende 1v1-Partie im Navbar-Banner: Gegnername mit Mini-Vitrine.
  *   - Freundesliste: Freund A mit drei Icons, eingehende Anfrage C ohne Icons.
- *   - 1v1 Tic-Tac-Toe: Lobby-Zeile und Spielerleiste (A drei, B eins) samt
- *     Hinweistext, Profil-Link und 320-px-Darstellung.
- *   - 1v1 Schach: eigene Lobby-Zeile und eigene Spielerleiste.
+ *   - 1v1-Spielwahl (Profil): Gegnername mit drei Icons, Hinweistext und
+ *     Profil-Link.
+ *   - 1v1 Tic-Tac-Toe: Lobby-Zeile, Spielerleiste und Ergebnisdialog
+ *     (A drei, B eins) samt Hinweistext, Profil-Link und 320-px-Darstellung.
+ *   - 1v1 Schach: eigene Lobby-Zeile, eigene Spielerleiste und eigener
+ *     Ergebnisdialog mit Mini-Vitrine in der Gegner-Kennzahl.
  *
  * Aufruf:
  *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/mini-showcase-browser-test.php http://127.0.0.1:8080
@@ -255,6 +258,37 @@ function mb_bar_fit(ChromeCdp $cdp, string $barSel, string $playerSel): ?array
         . '     var r = p.getBoundingClientRect();'
         . '     return r.width > 0 && r.left >= -1 && r.right <= window.innerWidth + 1;'
         . '   }),'
+        . '   itemsVisible: items.length > 0 && items.every(function (i) {'
+        . '     var r = i.getBoundingClientRect();'
+        . '     return r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= window.innerWidth + 1;'
+        . '   })'
+        . ' };'
+        . '})()'
+    );
+    return is_array($state) ? $state : null;
+}
+
+/** Prüft den Ergebnisdialog samt Mini-Vitrine auf 320 px. */
+function mb_result_fit(ChromeCdp $cdp): ?array
+{
+    $state = $cdp->evaluate(
+        '(function () {'
+        . ' var hub = document.querySelector(".result-hub");'
+        . ' if (!hub) return null;'
+        . ' var items = Array.prototype.slice.call(hub.querySelectorAll(".mini-vitrine-item"));'
+        . ' var hr = hub.getBoundingClientRect();'
+        . ' var name = hub.querySelector(".result-opponent-name");'
+        . ' var mini = hub.querySelector(".mini-vitrine");'
+        . ' return {'
+        . '   items: items.length,'
+        . '   docWidth: document.documentElement.scrollWidth,'
+        . '   innerWidth: window.innerWidth,'
+        . '   hubFit: hr.width > 0 && hr.left >= -1 && hr.right <= window.innerWidth + 1,'
+        . '   hubOverflow: hub.scrollWidth > hub.clientWidth + 1,'
+        . '   sameLine: !!name && !!mini && (function () {'
+        . '     var nr = name.getBoundingClientRect(); var mr = mini.getBoundingClientRect();'
+        . '     return nr.width > 0 && mr.width > 0 && nr.top < mr.bottom && mr.top < nr.bottom;'
+        . '   })(),'
         . '   itemsVisible: items.length > 0 && items.every(function (i) {'
         . '     var r = i.getBoundingClientRect();'
         . '     return r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= window.innerWidth + 1;'
@@ -531,6 +565,84 @@ try {
         && !empty($profileState['hasTrophies']),
         json_encode($profileState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
+    // 1v1-Spielwahl vom Profil aus öffnen: Gegner samt Mini-Vitrine.
+    $pickerOpened = $cdp->evaluate(
+        '(function () { var b = document.getElementById("btn-challenge"); if (!b) return false; b.click(); return true; })()'
+    );
+    mb_check('1v1-Spielwahl öffnet sich mit der Mini-Vitrine des Gegners',
+        $pickerOpened === true && chrome_test_wait(
+            $cdp,
+            '(document.getElementById("vs-picker") && document.getElementById("vs-picker").classList.contains("open")'
+            . ' && document.querySelectorAll("#vs-picker .vs-picker-opponent .mini-vitrine-item").length >= 3)',
+            15,
+            '1v1-Spielwahl'
+        ));
+    $pickerState = $cdp->evaluate(
+        '(function () {'
+        . ' var overlay = document.getElementById("vs-picker");'
+        . ' if (!overlay) return null;'
+        . ' var wrap = overlay.querySelector("[data-vs-picker-opponent]");'
+        . ' var name = overlay.querySelector("[data-vs-picker-name]");'
+        . ' var mini = wrap ? wrap.querySelector(".mini-vitrine") : null;'
+        . ' var items = wrap ? Array.prototype.slice.call(wrap.querySelectorAll(".mini-vitrine-item")) : [];'
+        . ' var heading = document.getElementById("vs-picker-title");'
+        . ' var label = document.getElementById("vs-picker-label");'
+        . ' return {'
+        . '   open: overlay.classList.contains("open"),'
+        . '   count: items.length,'
+        . '   heading: heading ? heading.textContent : "",'
+        . '   labelledBy: overlay.getAttribute("aria-labelledby") || "",'
+        . '   labelText: label ? label.textContent : "",'
+        . '   labelAnchors: label ? label.querySelectorAll("a").length : -1,'
+        . '   name: name ? name.textContent.trim() : "",'
+        . '   titles: items.map(function (a) { return a.getAttribute("title") || ""; }),'
+        . '   labels: items.map(function (a) { return a.getAttribute("aria-label") || ""; }),'
+        . '   hrefs: items.map(function (a) { return a.getAttribute("href") || ""; }),'
+        . '   nestedAnchors: overlay.querySelectorAll("a a").length,'
+        . '   wrapperDirect: !!mini && mini.children.length === items.length'
+        . '     && Array.prototype.every.call(mini.children, function (ch) { return ch.classList.contains("mini-vitrine-item"); }),'
+        . '   nextToName: !!wrap && !!name && !!mini && name.parentNode === wrap && mini.parentNode === wrap'
+        . '     && name.nextElementSibling === mini,'
+        . '   visible: items.length > 0 && items.every(function (a) {'
+        . '     var r = a.getBoundingClientRect();'
+        . '     return r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= window.innerWidth + 1;'
+        . '   })'
+        . ' };'
+        . '})()'
+    );
+    mb_check('1v1-Spielwahl zeigt drei Icons mit Hinweistext und Profil-Link beim Gegnernamen',
+        is_array($pickerState)
+        && !empty($pickerState['open'])
+        && ($pickerState['count'] ?? 0) === 3
+        && ($pickerState['labelledBy'] ?? '') === 'vs-picker-label'
+        && ($pickerState['labelText'] ?? '') === '1v1 gegen ' . $userA['username']
+        && ($pickerState['labelAnchors'] ?? 1) === 0
+        && ($pickerState['name'] ?? '') === $userA['username']
+        && str_contains((string)($pickerState['heading'] ?? ''), '1v1 gegen')
+        && str_contains((string)($pickerState['heading'] ?? ''), $userA['username'])
+        && ($pickerState['titles'][0] ?? '') === $expectedTitleA1
+        && ($pickerState['labels'][0] ?? '') === $expectedTitleA1
+        && ($pickerState['hrefs'][0] ?? '') === $expectedHrefA1
+        && ($pickerState['nestedAnchors'] ?? 1) === 0
+        && !empty($pickerState['wrapperDirect'])
+        && !empty($pickerState['nextToName'])
+        && !empty($pickerState['visible']),
+        json_encode($pickerState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $pickerClosed = $cdp->evaluate(
+        '(function () {'
+        . ' var overlay = document.getElementById("vs-picker");'
+        . ' var b = overlay && overlay.querySelector("[data-vs-picker-close]");'
+        . ' if (!b) return false; b.click(); return true;'
+        . '})()'
+    );
+    mb_check('1v1-Spielwahl lässt sich schließen',
+        $pickerClosed === true && chrome_test_wait(
+            $cdp,
+            '(!document.getElementById("vs-picker").classList.contains("open"))',
+            5,
+            '1v1-Spielwahl schließen'
+        ));
+
     // ---------------------------------------------------------- 2. Freundesliste
     echo "Freundesliste\n";
     $cdp->navigate($baseUrl . '/friends.php', '/friends.php');
@@ -634,8 +746,92 @@ try {
         'width' => 440, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
     ]);
 
-    // TTT-Partie für die weiteren Schritte abschließen (Banner/Chess-Lobby frei).
-    dbq('UPDATE multiplayer_matches SET status = "finished", finished_at = NOW() WHERE id = ?', [$matchTtt]);
+    // A gibt auf: B bekommt den Ergebnisdialog mit Gegnername und Mini-Vitrine.
+    $resignTtt = $apiA->api('POST', '/api/match.php', ['action' => 'resign', 'match_id' => $matchTtt]);
+    mb_check('A gibt die Tic-Tac-Toe-Partie auf', !empty($resignTtt['ok']), json_encode($resignTtt));
+    mb_check('Tic-Tac-Toe-Ergebnisdialog öffnet sich mit der Mini-Vitrine des Gegners', chrome_test_wait(
+        $cdp,
+        '(document.querySelectorAll(".result-hub-sub .mini-vitrine-item").length >= 3)',
+        15,
+        'TTT-Ergebnisdialog'
+    ));
+    $tttResult = $cdp->evaluate(
+        '(function () {'
+        . ' var hub = document.querySelector(".result-hub");'
+        . ' if (!hub) return null;'
+        . ' var sub = hub.querySelector(".result-hub-sub");'
+        . ' var items = sub ? Array.prototype.slice.call(sub.querySelectorAll(".mini-vitrine-item")) : [];'
+        . ' var mini = sub ? sub.querySelector(".mini-vitrine") : null;'
+        . ' var wrap = sub ? sub.querySelector(".result-opponent") : null;'
+        . ' var name = sub ? sub.querySelector(".result-opponent-name") : null;'
+        . ' var desc = hub.querySelector("#result-hub-desc");'
+        . ' return {'
+        . '   count: items.length,'
+        . '   describedBy: hub.getAttribute("aria-describedby") || "",'
+        . '   descText: desc ? desc.textContent : "",'
+        . '   descAnchors: desc ? desc.querySelectorAll("a").length : -1,'
+        . '   titles: items.map(function (a) { return a.getAttribute("title") || ""; }),'
+        . '   labels: items.map(function (a) { return a.getAttribute("aria-label") || ""; }),'
+        . '   hrefs: items.map(function (a) { return a.getAttribute("href") || ""; }),'
+        . '   subtitle: sub ? sub.textContent : "",'
+        . '   name: name ? name.textContent.trim() : "",'
+        . '   nestedAnchors: hub.querySelectorAll("a a").length,'
+        . '   wrapperDirect: !!mini && mini.children.length === items.length'
+        . '     && Array.prototype.every.call(mini.children, function (ch) { return ch.classList.contains("mini-vitrine-item"); }),'
+        . '   nextToName: !!wrap && !!name && !!mini && wrap.parentNode === sub'
+        . '     && name.parentNode === wrap && mini.parentNode === wrap && name.nextElementSibling === mini,'
+        . '   sameLine: !!name && !!mini && (function () {'
+        . '     var nr = name.getBoundingClientRect(); var mr = mini.getBoundingClientRect();'
+        . '     return nr.width > 0 && mr.width > 0 && nr.top < mr.bottom && mr.top < nr.bottom;'
+        . '   })(),'
+        . '   visible: items.length > 0 && items.every(function (a) {'
+        . '     var r = a.getBoundingClientRect(); return r.width > 0 && r.height > 0;'
+        . '   })'
+        . ' };'
+        . '})()'
+    );
+    mb_check('Tic-Tac-Toe-Ergebnisdialog zeigt beim Gegnernamen drei Icons mit Hinweistext und Profil-Link',
+        is_array($tttResult)
+        && ($tttResult['count'] ?? 0) === 3
+        && ($tttResult['describedBy'] ?? '') === 'result-hub-desc'
+        && ($tttResult['descText'] ?? '') === 'Freundschaftsspiel gegen ' . $userA['username'] . '.'
+        && ($tttResult['descAnchors'] ?? 1) === 0
+        && ($tttResult['name'] ?? '') === $userA['username']
+        && str_contains((string)($tttResult['subtitle'] ?? ''), 'Freundschaftsspiel gegen ' . $userA['username'])
+        && ($tttResult['titles'][0] ?? '') === $expectedTitleA1
+        && ($tttResult['labels'][0] ?? '') === $expectedTitleA1
+        && ($tttResult['hrefs'][0] ?? '') === $expectedHrefA1
+        && ($tttResult['nestedAnchors'] ?? 1) === 0
+        && !empty($tttResult['wrapperDirect'])
+        && !empty($tttResult['nextToName'])
+        && !empty($tttResult['sameLine'])
+        && !empty($tttResult['visible']),
+        json_encode($tttResult, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 320, 'height' => 800, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    usleep(150000);
+    $tttResultFit = mb_result_fit($cdp);
+    mb_check('Tic-Tac-Toe-Ergebnisdialog passt bei 320 px und zeigt die Icons',
+        is_array($tttResultFit)
+        && ($tttResultFit['items'] ?? 0) === 3
+        && !empty($tttResultFit['hubFit'])
+        && empty($tttResultFit['hubOverflow'])
+        && !empty($tttResultFit['sameLine'])
+        && !empty($tttResultFit['itemsVisible'])
+        && (int)($tttResultFit['docWidth'] ?? 9999) <= (int)($tttResultFit['innerWidth'] ?? 0) + 1,
+        json_encode($tttResultFit, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 440, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    usleep(100000);
+
+    $hubClosed = $cdp->evaluate(
+        '(function () { var b = document.querySelector(".result-hub-close"); if (!b) return false; b.click(); return true; })()'
+    );
+    mb_check('Ergebnisdialog lässt sich schließen',
+        $hubClosed === true && chrome_test_wait($cdp, '(!document.querySelector(".result-hub"))', 5, 'Ergebnisdialog schließen'));
 
     // ---------------------------------------------------------- 4. Schach 1v1
     echo "1v1 Schach\n";
@@ -716,6 +912,92 @@ try {
         && !empty($chessFit['itemsVisible'])
         && (int)($chessFit['docWidth'] ?? 9999) <= (int)($chessFit['innerWidth'] ?? 0) + 1,
         json_encode($chessFit, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 440, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    usleep(100000);
+
+    // A gibt auf: B bekommt den Schach-Ergebnisdialog mit Gegner-Kennzahl.
+    $resignChess = $apiA->api('POST', '/api/match.php', ['action' => 'resign', 'match_id' => $matchChess]);
+    mb_check('A gibt die Schach-Partie auf', !empty($resignChess['ok']), json_encode($resignChess));
+    mb_check('Schach-Ergebnisdialog öffnet sich mit der Mini-Vitrine beim Gegnernamen', chrome_test_wait(
+        $cdp,
+        '(document.querySelectorAll(".result-hub-stat .mini-vitrine-item").length >= 3)',
+        20,
+        'Schach-Ergebnisdialog'
+    ));
+    $chessResult = $cdp->evaluate(
+        '(function () {'
+        . ' var hub = document.querySelector(".result-hub");'
+        . ' if (!hub) return null;'
+        . ' var box = Array.prototype.slice.call(hub.querySelectorAll(".result-hub-stat"))'
+        . '   .filter(function (b) { return b.querySelector(".mini-vitrine-item"); })[0];'
+        . ' if (!box) return null;'
+        . ' var items = Array.prototype.slice.call(box.querySelectorAll(".mini-vitrine-item"));'
+        . ' var mini = box.querySelector(".mini-vitrine");'
+        . ' var name = box.querySelector(".result-opponent-name");'
+        . ' var wrap = box.querySelector(".result-opponent");'
+        . ' var value = box.children[0];'
+        . ' var label = box.children[1];'
+        . ' return {'
+        . '   count: items.length,'
+        . '   titles: items.map(function (a) { return a.getAttribute("title") || ""; }),'
+        . '   labels: items.map(function (a) { return a.getAttribute("aria-label") || ""; }),'
+        . '   hrefs: items.map(function (a) { return a.getAttribute("href") || ""; }),'
+        . '   valueText: value ? value.textContent : "",'
+        . '   label: label ? label.textContent.trim() : "",'
+        . '   name: name ? name.textContent.trim() : "",'
+        . '   labelDisplay: label ? getComputedStyle(label).display : "",'
+        . '   nameDisplay: name ? getComputedStyle(name).display : "",'
+        . '   vitrineDisplay: mini ? getComputedStyle(mini).display : "",'
+        . '   nestedAnchors: hub.querySelectorAll("a a").length,'
+        . '   wrapperDirect: !!mini && mini.children.length === items.length'
+        . '     && Array.prototype.every.call(mini.children, function (ch) { return ch.classList.contains("mini-vitrine-item"); }),'
+        . '   nextToName: !!wrap && wrap.parentNode === value && !!name && name.parentNode === wrap'
+        . '     && !!mini && mini.parentNode === wrap && name.nextElementSibling === mini,'
+        . '   sameLine: !!name && !!mini && (function () {'
+        . '     var nr = name.getBoundingClientRect(); var mr = mini.getBoundingClientRect();'
+        . '     return nr.width > 0 && mr.width > 0 && nr.top < mr.bottom && mr.top < nr.bottom;'
+        . '   })(),'
+        . '   visible: items.length > 0 && items.every(function (a) {'
+        . '     var r = a.getBoundingClientRect(); return r.width > 0 && r.height > 0;'
+        . '   })'
+        . ' };'
+        . '})()'
+    );
+    mb_check('Schach-Ergebnisdialog zeigt beim Gegnernamen drei Icons mit Hinweistext und Profil-Link',
+        is_array($chessResult)
+        && ($chessResult['count'] ?? 0) === 3
+        && ($chessResult['label'] ?? '') === 'Gegner'
+        && ($chessResult['name'] ?? '') === $userA['username']
+        && str_contains((string)($chessResult['valueText'] ?? ''), $userA['username'])
+        && ($chessResult['titles'][0] ?? '') === $expectedTitleA1
+        && ($chessResult['labels'][0] ?? '') === $expectedTitleA1
+        && ($chessResult['hrefs'][0] ?? '') === $expectedHrefA1
+        && ($chessResult['nestedAnchors'] ?? 1) === 0
+        && !empty($chessResult['wrapperDirect'])
+        && !empty($chessResult['nextToName'])
+        && !empty($chessResult['sameLine'])
+        && !empty($chessResult['visible'])
+        && ($chessResult['labelDisplay'] ?? '') === 'block'
+        && in_array($chessResult['nameDisplay'] ?? '', ['block', 'inline'], true)
+        && in_array($chessResult['vitrineDisplay'] ?? '', ['flex', 'inline-flex'], true),
+        json_encode($chessResult, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 320, 'height' => 800, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    usleep(150000);
+    $chessResultFit = mb_result_fit($cdp);
+    mb_check('Schach-Ergebnisdialog passt bei 320 px und zeigt die Icons',
+        is_array($chessResultFit)
+        && ($chessResultFit['items'] ?? 0) === 3
+        && !empty($chessResultFit['hubFit'])
+        && empty($chessResultFit['hubOverflow'])
+        && !empty($chessResultFit['sameLine'])
+        && !empty($chessResultFit['itemsVisible'])
+        && (int)($chessResultFit['docWidth'] ?? 9999) <= (int)($chessResultFit['innerWidth'] ?? 0) + 1,
+        json_encode($chessResultFit, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 } catch (Throwable $e) {
     mb_check('Mini-Vitrine-Browser-Test ohne Ausnahme', false, $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
 } finally {

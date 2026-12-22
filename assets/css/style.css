@@ -2032,6 +2032,9 @@ select.input { cursor: pointer; }
 }
 .result-hub h2 { margin: 0 0 8px; font-size: clamp(1.35rem, 4vw, 1.7rem); }
 .result-hub-sub { max-width: 60ch; margin: 0 auto 16px; color: var(--text-dim); font-size: .9rem; }
+.result-hub-sub .result-opponent { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px 4px; vertical-align: middle; }
+.result-hub-sub .mini-vitrine { margin: 0 2px 0 0; }
+.result-hub-sub .result-opponent-name { color: var(--text); font-weight: 600; }
 .result-hub-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
@@ -2057,6 +2060,13 @@ select.input { cursor: pointer; }
   white-space: nowrap;
 }
 .result-hub-stat span { display: block; margin-top: 2px; color: var(--muted); font-size: .68rem; }
+.result-hub-stat.has-rich-value { grid-column: 1 / -1; }
+.result-hub-stat.has-rich-value strong { overflow: visible; white-space: normal; text-overflow: clip; }
+.result-hub-stat .result-opponent { display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 2px 4px; margin-top: 0; color: inherit; font-size: inherit; vertical-align: middle; }
+.result-hub-stat .result-opponent-name { display: inline; margin-top: 0; color: inherit; font-size: inherit; overflow-wrap: anywhere; }
+.result-hub-stat .mini-vitrine { display: inline-flex; margin: 0; color: var(--text); font-size: .84rem; }
+.result-hub-stat .mini-vitrine-item { width: 19px; height: 19px; border-radius: 5px; }
+.result-hub-stat .mini-vitrine-icon { display: block; margin-top: 0; color: inherit; font-size: .72rem; }
 .result-hub-reward { margin: 0 0 14px; text-align: left; }
 .result-hub-achievements { display: block; margin-top: 4px; }
 .result-hub-achievement { display: block; }
@@ -3072,6 +3082,10 @@ select.input { cursor: pointer; }
   max-height: calc(100dvh - 40px); /* mobile: dynamische Browserleiste */
   overflow-y: auto;
 }
+.vs-picker-opponent { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px 4px; vertical-align: middle; }
+.vs-picker-opponent .mini-vitrine { margin-left: 0; }
+.vs-picker-opponent .mini-vitrine-item { width: 20px; height: 20px; border-radius: 5px; }
+.vs-picker-opponent .mini-vitrine-icon { font-size: .74rem; }
 .vs-pick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
 .vs-pick-grid > p { grid-column: 1 / -1; margin: 0; }
 .vs-pick {

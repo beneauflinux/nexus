@@ -655,6 +655,11 @@
 
     const myColor = m.my_color === 'w' ? 'Weiß' : 'Schwarz';
     const opponent = (m.players && (m.my_color === 'w' ? m.players.b : m.players.w)) || {};
+    const opponentName = opponent.username || 'Gegner';
+    const opponentHtml = '<span class="result-opponent"><span class="result-opponent-name">'
+      + escapeHtml(opponentName) + '</span>'
+      + (opponent.username && typeof P.miniShowcaseHtml === 'function' ? P.miniShowcaseHtml(opponent) : '')
+      + '</span>';
     const tc = m.time_control || S.tc;
     Result.show({
       gameKey: GAME_KEY,
@@ -664,7 +669,7 @@
         ? 'Die Partie ist abgelaufen.'
         : (m.result_text || '') + (m.result ? ' · ' + m.result : ''),
       stats: [
-        { label: 'Gegner', value: opponent.username || 'Gegner' },
+        { label: 'Gegner', valueHtml: opponentHtml },
         { label: 'Deine Farbe', value: myColor },
         { label: 'Zeit', value: Math.round((Number(tc.base_seconds) || 0) / 60) + '+' + (Number(tc.increment_seconds) || 0) },
       ],
