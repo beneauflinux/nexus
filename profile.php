@@ -1420,6 +1420,9 @@ page_header([
                 <span class="pe-preview-caption-title"><?= icon('spark', 13) ?> Vorschau</span>
                 <span class="pe-preview-caption-hint">So sehen andere deinen Profilkopf</span>
               </div>
+              <?php if ($showcaseVisibility === 'friends'): ?>
+              <p class="pe-preview-visibility-note" role="note" data-preview-visibility-note><?= icon('lock', 13) ?> <span><strong>Vitrine nur für Freunde:</strong> Gäste und Nicht-Freunde sehen deine Trophäen-Vitrine nicht.</span></p>
+              <?php endif; ?>
               <div class="profile-view pe-preview-view<?= $themeClass !== '' ? ' has-theme ' . e($themeClass) : '' ?><?= $decorClass !== '' ? ' has-decor' : '' ?>" data-preview-view aria-hidden="true">
                 <div class="card profile-card pe-preview-card">
                   <div class="profile-decor <?= e($decorClass) ?>" aria-hidden="true" data-preview-decor<?= $decorClass === '' ? ' hidden' : '' ?>>

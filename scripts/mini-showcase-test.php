@@ -608,6 +608,13 @@ try {
         && str_contains($editorFriends['body'], 'settings.php#vitrine-sichtbarkeit')
         && str_contains($editorFriends['body'], 'Vitrine-Sichtbarkeit')
         && str_contains($editorFriends['body'], 'Bei „Nur Freunde“ sehen Gäste und Nicht-Freunde deine Trophäen-Vitrine und die Mini-Vitrine nicht.'));
+    $previewNotePos = strpos($editorFriends['body'], 'data-preview-visibility-note');
+    $previewViewPos = strpos($editorFriends['body'], 'data-preview-view');
+    ms_check('Editor-Vorschau warnt bei Freunde-Vitrine vor Gästen und Nicht-Freunden',
+        $previewNotePos !== false && $previewViewPos !== false && $previewNotePos < $previewViewPos
+        && str_contains($editorFriends['body'], 'role="note" data-preview-visibility-note')
+        && str_contains($editorFriends['body'], '<strong>Vitrine nur für Freunde:</strong> Gäste und Nicht-Freunde sehen deine Trophäen-Vitrine nicht.')
+        && strpos($editorFriends['body'], 'id="profile-preview"') < $previewNotePos);
 
     $guestProfileFriends = $guest->get('/profile.php?u=' . urlencode($userA['username']));
     ms_check('Gast sieht die Freunde-Vitrine im Profil nicht, die Erfolge bleiben sichtbar',
@@ -708,6 +715,11 @@ try {
         substr_count(ms_row($guestBoardAll['body'], $userA['username']), 'class="mini-vitrine-item"') === 3
         && str_contains($guestProfileAll['body'], '<section class="profile-trophies')
         && substr_count($guestProfileAll['body'], 'class="trophy-tile"') === 3);
+    $editorAll = $clientA->get('/profile.php?edit=1');
+    ms_check('Editor-Vorschau zeigt den Freunde-Hinweis bei Sichtbarkeit für alle nicht',
+        $editorAll['code'] === 200
+        && str_contains($editorAll['body'], 'id="profile-preview"')
+        && !str_contains($editorAll['body'], 'data-preview-visibility-note'));
     $clientA->csrf = $clientACsrf;
 } catch (Throwable $e) {
     ms_check('Mini-Vitrine-Test ohne Ausnahme', false, $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());

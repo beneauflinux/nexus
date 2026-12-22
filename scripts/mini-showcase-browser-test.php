@@ -18,9 +18,10 @@ declare(strict_types=1);
  *   - 1v1 Schach: eigene Lobby-Zeile, eigene Spielerleiste und eigener
  *     Ergebnisdialog mit Mini-Vitrine in der Gegner-Kennzahl.
  *   - Vitrine-Sichtbarkeit: B schaltet „Vitrine nur für Freunde“ in den
- *     Einstellungen ein und wieder aus (Meldung, Häkchen, Datenbank); danach
- *     sieht ein Gast weder Mini-Vitrine in der Rangliste noch die Profil-
- *     Vitrine von A, die Erfolge bleiben sichtbar.
+ *     Einstellungen ein und wieder aus (Meldung, Häkchen, Datenbank); die
+ *     Editor-Vorschau zeigt dabei einen sichtbaren Hinweis für Gäste und
+ *     Nicht-Freunde. Danach sieht ein Gast weder Mini-Vitrine in der Rangliste
+ *     noch die Profil-Vitrine von A, die Erfolge bleiben sichtbar.
  *
  * Aufruf:
  *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/mini-showcase-browser-test.php http://127.0.0.1:8080
@@ -1072,6 +1073,80 @@ try {
     mb_check('Datenbank steht nach dem Einschalten auf friends, das Inventar bleibt unverändert',
         (string)db_val('SELECT showcase_visibility FROM users WHERE id = ?', [$bId]) === 'friends'
         && (string)db_val('SELECT inventory_visibility FROM users WHERE id = ?', [$bId]) === 'all');
+
+    // Editor-Vorschau: klarer Hinweis bei „Vitrine nur für Freunde“.
+    $cdp->navigate($baseUrl . '/profile.php?edit=1&tab=vitrine', '/profile.php');
+    mb_check('Editor-Vorschau zeigt den Hinweis für Gäste und Nicht-Freunde', chrome_test_wait(
+        $cdp,
+        '(function () { var root = document.getElementById("profile-preview"); return document.readyState === "complete" && !!root && !!root.querySelector("[data-preview-visibility-note]"); })()',
+        15,
+        'Vorschau-Hinweis'
+    ));
+    $previewNoteState = $cdp->evaluate(
+        '(function () {'
+        . ' var root = document.getElementById("profile-preview");'
+        . ' if (!root) return null;'
+        . ' var note = root.querySelector("[data-preview-visibility-note]");'
+        . ' var view = root.querySelector("[data-preview-view]");'
+        . ' if (!note || !view) return null;'
+        . ' var r = note.getBoundingClientRect();'
+        . ' var cs = getComputedStyle(note);'
+        . ' return {'
+        . '   text: note.textContent.replace(/\\s+/g, " ").trim(),'
+        . '   role: note.getAttribute("role") || "",'
+        . '   inRoot: root.contains(note),'
+        . '   outsideView: !view.contains(note),'
+        . '   hiddenAncestor: !!note.closest("[aria-hidden=true]"),'
+        . '   beforeView: !!(note.compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING),'
+        . '   display: cs.display,'
+        . '   visible: r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= window.innerWidth + 1,'
+        . '   trophyCount: view.querySelectorAll(".pe-pv-trophy").length,'
+        . '   docWidth: document.documentElement.scrollWidth,'
+        . '   innerWidth: window.innerWidth'
+        . ' };'
+        . '})()'
+    );
+    mb_check('Vorschau-Hinweis nennt „Vitrine nur für Freunde“ und bleibt für Screenreader lesbar',
+        is_array($previewNoteState)
+        && ($previewNoteState['role'] ?? '') === 'note'
+        && str_contains((string)($previewNoteState['text'] ?? ''), 'Vitrine nur für Freunde:')
+        && str_contains((string)($previewNoteState['text'] ?? ''), 'Gäste und Nicht-Freunde sehen deine Trophäen-Vitrine nicht.')
+        && !empty($previewNoteState['inRoot'])
+        && !empty($previewNoteState['outsideView'])
+        && empty($previewNoteState['hiddenAncestor'])
+        && !empty($previewNoteState['beforeView'])
+        && ($previewNoteState['display'] ?? '') === 'flex'
+        && !empty($previewNoteState['visible'])
+        && ($previewNoteState['trophyCount'] ?? 0) >= 1,
+        json_encode($previewNoteState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 320, 'height' => 800, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    usleep(150000);
+    $smallNoteState = $cdp->evaluate(
+        '(function () {'
+        . ' var note = document.querySelector("#profile-preview [data-preview-visibility-note]");'
+        . ' if (!note) return null;'
+        . ' var r = note.getBoundingClientRect();'
+        . ' return {'
+        . '   display: getComputedStyle(note).display,'
+        . '   inBounds: r.left >= -1 && r.right <= window.innerWidth + 1 && r.width > 0 && r.height > 0,'
+        . '   docWidth: document.documentElement.scrollWidth,'
+        . '   innerWidth: window.innerWidth'
+        . ' };'
+        . '})()'
+    );
+    mb_check('Vorschau-Hinweis bleibt bei 320 px sichtbar und ohne Überlauf',
+        is_array($smallNoteState)
+        && ($smallNoteState['display'] ?? '') === 'flex'
+        && !empty($smallNoteState['inBounds'])
+        && (int)($smallNoteState['docWidth'] ?? 9999) <= (int)($smallNoteState['innerWidth'] ?? 0) + 1,
+        json_encode($smallNoteState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 440, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    $cdp->navigate($baseUrl . '/settings.php', '/settings.php');
+    chrome_test_wait($cdp, '(function () { return document.readyState === "complete" && !!document.querySelector("input[name=showcase_visibility][value=friends]"); })()', 15, 'Einstellungen nach Vorschau');
 
     $toggleOff = $cdp->evaluate(
         '(function () {'
