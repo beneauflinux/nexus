@@ -438,9 +438,17 @@ try {
     foreach (['first_game', 'first_win', 'points_1000', 'level_10', 'friends_first'] as $unlockKey) {
         dbq('INSERT INTO user_achievements (user_id, achievement_id) VALUES (?, ?)', [$statsUser['id'], $achIds[$unlockKey]]);
     }
-    $profile = (new AchievementProgressClient($baseUrl))->get('/profile.php?u=' . rawurlencode($statsUser['username']));
-    ap_check('Profil eines fremden Spielers lädt', $profile['code'] === 200 && str_contains($profile['body'], 'id="achievements"'));
-    $cardWins = ap_card($profile['body'], $achIds['wins_10']);
+    $client = new AchievementProgressClient($baseUrl);
+    $profile = $client->get('/profile.php?u=' . rawurlencode($statsUser['username']));
+    ap_check('Profil eines fremden Spielers lädt mit kompakter Erfolgskarte',
+        $profile['code'] === 200
+        && str_contains($profile['body'], 'id="achievements"')
+        && str_contains($profile['body'], 'ach-profile-card')
+        && str_contains($profile['body'], 'achievements.php?u=' . rawurlencode($statsUser['username'])));
+    $achPage = $client->get('/achievements.php?u=' . rawurlencode($statsUser['username']));
+    ap_check('Erfolgsseite des fremden Spielers lädt',
+        $achPage['code'] === 200 && str_contains($achPage['body'], 'id="achievements"'));
+    $cardWins = ap_card($achPage['body'], $achIds['wins_10']);
     ap_check('Gesperrte Karte zeigt Stand, Balken und Titel „Noch gesperrt · 7 von 10 Siegen“',
         str_contains($cardWins, 'class="ach-card locked"')
         && str_contains($cardWins, 'title="Noch gesperrt · 7 von 10 Siegen"')
@@ -449,7 +457,7 @@ try {
         && !str_contains($cardWins, 'Fast geschafft')
         && !str_contains($cardWins, 'is-near'),
         $cardWins);
-    $cardLevel = ap_card($profile['body'], $achIds['level_25']);
+    $cardLevel = ap_card($achPage['body'], $achIds['level_25']);
     ap_check('Fast geschaffte Karte ist markiert und nennt „Fast geschafft · Level 22 von 25“',
         str_contains($cardLevel, 'class="ach-card locked is-near"')
         && str_contains($cardLevel, 'title="Fast geschafft · Level 22 von 25"')
@@ -457,20 +465,20 @@ try {
         && str_contains($cardLevel, 'ach-progress-near">Fast geschafft<')
         && str_contains($cardLevel, 'style="width:88%"'),
         $cardLevel);
-    $cardRecord = ap_card($profile['body'], $achIds['record_break']);
+    $cardRecord = ap_card($achPage['body'], $achIds['record_break']);
     ap_check('Bedingung ohne Zähler bleibt bei „Noch gesperrt“ ohne Balken',
         str_contains($cardRecord, 'class="ach-card locked"')
         && str_contains($cardRecord, 'title="Noch gesperrt"')
         && !str_contains($cardRecord, 'ach-progress'),
         $cardRecord);
-    $cardFirstWin = ap_card($profile['body'], $achIds['first_win']);
+    $cardFirstWin = ap_card($achPage['body'], $achIds['first_win']);
     ap_check('Freigeschaltete Karte zeigt weiter „geschafft“ und keinen Fortschritt',
         preg_match('/class="ach-card\s*"/', $cardFirstWin) === 1
         && str_contains($cardFirstWin, 'title="Freigeschaltet am ')
         && str_contains($cardFirstWin, '>geschafft<')
         && !str_contains($cardFirstWin, 'ach-progress'),
         $cardFirstWin);
-    $cardFriends = ap_card($profile['body'], $achIds['friends_10']);
+    $cardFriends = ap_card($achPage['body'], $achIds['friends_10']);
     ap_check('Freunde-Karte zeigt „2 von 10 Freunden“',
         str_contains($cardFriends, 'ach-progress-text">2 von 10 Freunden<')
         && str_contains($cardFriends, 'style="width:20%"'),

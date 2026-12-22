@@ -31,6 +31,7 @@ function page_header(array $opts = []): void
     $balance = $user ? max(0, (int)$user['total_points'] - (int)($user['points_spent'] ?? 0)) : 0;
     $navGame = $nav === 'games';
     $navCommunity = $nav === 'leaderboard';
+    $navAchievements = $nav === 'achievements';
     $accountNav = static fn(string $key): string => $nav === $key ? ' aria-current="page"' : '';
 ?>
 <!DOCTYPE html>
@@ -98,6 +99,9 @@ function page_header(array $opts = []): void
             <li><a href="<?= url('games.php') ?>"<?= $navGame ? ' class="active" aria-current="page"' : '' ?>>Spiele</a></li>
             <li><a href="<?= url('games.php') ?>#kategorien">Kategorien</a></li>
             <li><a href="<?= url('leaderboard.php') ?>"<?= $navCommunity ? ' class="active" aria-current="page"' : '' ?>>Community</a></li>
+            <?php if ($user): ?>
+            <li><a href="<?= url('achievements.php') ?>"<?= $navAchievements ? ' class="active" aria-current="page"' : '' ?>>Erfolge</a></li>
+            <?php endif; ?>
 
             <?php if ($user): ?>
             <li class="nav-mobile-only nav-mobile-divider"><a href="<?= url('profile.php') ?>"<?= $accountNav('profile') ?>>Profil</a></li>
@@ -156,6 +160,7 @@ function page_header(array $opts = []): void
                         </div>
                         <nav aria-label="Konto">
                             <a href="<?= url('profile.php') ?>"<?= $accountNav('profile') ?>><?= icon('user') ?> Profil</a>
+                            <a href="<?= url('achievements.php') ?>"<?= $accountNav('achievements') ?>><?= icon('trophy') ?> Erfolge</a>
                             <a href="<?= url('daily.php') ?>"<?= $accountNav('daily') ?>><?= icon('calendar') ?> Tägliche Challenge</a>
                             <a href="<?= url('friends.php') ?>"<?= $accountNav('friends') ?>><?= icon('users') ?> Freunde</a>
                             <a href="<?= url('shop.php') ?>"<?= $accountNav('shop') ?>><?= icon('store') ?> Punkte-Shop</a>
@@ -223,6 +228,7 @@ function page_footer(): void
                     <nav aria-label="Gemeinschaft">
                         <a href="<?= url('friends.php') ?>">Freunde</a>
                         <a href="<?= url('profile.php') ?>">Profil</a>
+                        <a href="<?= url('achievements.php') ?>">Erfolge</a>
                         <a href="<?= url('leaderboard.php?board=friends') ?>">Freundes-Rangliste</a>
                     </nav>
                 </div>

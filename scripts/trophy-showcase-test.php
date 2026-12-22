@@ -1147,7 +1147,8 @@ try {
         && str_contains($headSection, achievement_icon((string)$a3['icon'], 28))
         && str_contains($headSection, achievement_icon((string)$a1['icon'], 28))
         && str_contains($ownProfile, 'id="achievements"')
-        && str_contains($ownProfile, 'id="erfolg-' . (int)$a1['id'] . '"'),
+        && str_contains($ownProfile, 'Erfolgsseite öffnen')
+        && !str_contains($ownProfile, 'id="erfolg-'),
         $headSection);
     $rareBadgeCount = (int)$a3RarityNow['rare'] + (int)$a1RarityNow['rare'];
     ts_check('Vitrinen-Kachel zeigt bei seltenen Erfolgen das Abzeichen Selten nur dann',
@@ -1180,8 +1181,9 @@ try {
         && strpos($ownProfile, 'assets/js/profile-preview.js') < strpos($ownProfile, 'assets/js/trophy-picker.js'),
         $ownPreviewSection);
 
-    $ownAchStart = strpos($ownProfile, 'id="achievements"');
-    $ownAchBlock = $ownAchStart !== false ? substr($ownProfile, $ownAchStart) : '';
+    $ownAchPage = $clientA->get('/achievements.php')['body'];
+    $ownAchStart = strpos($ownAchPage, 'id="achievements"');
+    $ownAchBlock = $ownAchStart !== false ? substr($ownAchPage, $ownAchStart) : '';
     ts_check('Eigene Erfolgsliste bietet Kartenanker und direkte Vitrinen-Knöpfe',
         $ownAchBlock !== ''
         && str_contains($ownAchBlock, 'id="erfolg-' . (int)$a1['id'] . '"')
@@ -1193,7 +1195,7 @@ try {
         && str_contains($ownAchBlock, 'name="op" value="remove"')
         && str_contains($ownAchBlock, 'name="op" value="add"')
         && str_contains($ownAchBlock, 'name="action" value="trophy_pick"')
-        && str_contains($ownAchBlock, 'Vitrine bearbeiten')
+        && str_contains($ownAchPage, 'Vitrine bearbeiten')
         && str_contains($ownAchBlock, 'class="ach-rarity"')
         && str_contains($ownAchBlock, e($a1RarityNow['text']))
         && !str_contains($ownAchBlock, 'name="achievement_id" value="' . (int)$lockedAch['id'] . '"'),
@@ -1206,7 +1208,7 @@ try {
         && array_key_exists((string)$lockedAch['icon'], achievement_icon_paths())
         && preg_match('/id="erfolg-' . (int)$a1['id'] . '"[^>]*>\s*' . preg_quote($ownA1Icon, '/') . '/u', $ownAchBlock) === 1
         && preg_match('/id="erfolg-' . (int)$lockedAch['id'] . '"[^>]*>\s*' . preg_quote($ownLockedIcon, '/') . '/u', $ownAchBlock) === 1
-        && substr_count($ownProfile, '<symbol id="ach-sym-') === count(achievement_icon_paths()),
+        && substr_count($ownAchPage, '<symbol id="ach-sym-') === count(achievement_icon_paths()),
         substr($ownAchBlock, 0, 400));
 
     $foreignProfile = $guest->get('/profile.php?u=' . urlencode($userA['username']))['body'];
@@ -1223,10 +1225,10 @@ try {
         && !str_contains($foreignProfile, 'id="profile-preview"')
         && !str_contains($foreignProfile, 'assets/js/profile-preview.js'));
 
-    $foreignErfolgLink = 'profile.php?u=' . rawurlencode($userA['username']) . '&amp;erfolg=' . (int)$a3['id'] . '#erfolg-' . (int)$a3['id'];
+    $foreignErfolgLink = 'achievements.php?u=' . rawurlencode($userA['username']) . '&amp;erfolg=' . (int)$a3['id'] . '#erfolg-' . (int)$a3['id'];
     ts_check('Fremde Vitrine verlinkt mit Profilname und Erfolgs-Sprungziel',
         ($foreignSection !== '' && str_contains($foreignSection, $foreignErfolgLink))
-        && str_contains($foreignSection, 'profile.php?u=' . rawurlencode($userA['username']) . '&amp;erfolg=' . (int)$a1['id'] . '#erfolg-' . (int)$a1['id'])
+        && str_contains($foreignSection, 'achievements.php?u=' . rawurlencode($userA['username']) . '&amp;erfolg=' . (int)$a1['id'] . '#erfolg-' . (int)$a1['id'])
         && !str_contains($foreignProfile, 'value="trophy_pick"'));
 
     $friendView = $clientB->get('/profile.php?u=' . urlencode($userA['username']))['body'];
@@ -1638,18 +1640,18 @@ try {
         && str_contains($fullA4Btn, 'value="pick:2:' . (int)$a4['id'] . '"')
         && str_contains($fullA4Btn, '>In Platz 2 legen</span>') && !str_contains($fullA4Btn, 'disabled'),
         json_encode([$fullA1Btn, $fullA4Btn], JSON_UNESCAPED_UNICODE));
-    $ownFull = $clientA->get('/profile.php')['body'];
+    $ownFull = $clientA->get('/achievements.php')['body'];
     $ownFullAch = strpos($ownFull, 'id="achievements"') !== false ? substr($ownFull, strpos($ownFull, 'id="achievements"')) : '';
     ts_check('Erfolgsliste sperrt freie Erfolge bei voller Vitrine',
         $ownFullAch !== ''
-        && str_contains($ownFullAch, 'Vitrine: 3 von 3 Plätzen belegt')
+        && str_contains($ownFull, '3 von 3 Plätzen belegt')
         && preg_match('/name="achievement_id" value="' . (int)$a4['id'] . '">\s*<input type="hidden" name="op" value="add">\s*<button[^>]*disabled title="Die Vitrine ist voll/', $ownFullAch) === 1,
         substr($ownFullAch, 0, 500));
     trophy_showcase_save($aId, [$a3['id'], $a1['id']]);
 
     // Sprungziel ?erfolg=<id>: Gruppe öffnen und Karte markieren.
-    $baseProfile = $clientA->get('/profile.php')['body'];
-    $ownTarget = $clientA->get('/profile.php?erfolg=' . (int)$a3['id'])['body'];
+    $baseProfile = $clientA->get('/achievements.php')['body'];
+    $ownTarget = $clientA->get('/achievements.php?erfolg=' . (int)$a3['id'])['body'];
     $targetPos = strpos($ownTarget, 'id="erfolg-' . (int)$a3['id'] . '"');
     $detailsBefore = $targetPos !== false ? substr($ownTarget, 0, $targetPos) : '';
     $lastDetails = strrpos($detailsBefore, '<details');
@@ -1664,9 +1666,9 @@ try {
         && str_contains($ownTarget, 'id="erfolg-' . (int)$a1['id'] . '"'),
         $targetGroupTag);
 
-    $lockedTarget = $clientA->get('/profile.php?erfolg=' . (int)$lockedAch['id'])['body'];
-    $unknownTarget = $clientA->get('/profile.php?erfolg=999999')['body'];
-    $badTarget = $clientA->get('/profile.php?erfolg=abc')['body'];
+    $lockedTarget = $clientA->get('/achievements.php?erfolg=' . (int)$lockedAch['id'])['body'];
+    $unknownTarget = $clientA->get('/achievements.php?erfolg=999999')['body'];
+    $badTarget = $clientA->get('/achievements.php?erfolg=abc')['body'];
     ts_check('Gesperrte und unbekannte Erfolgs-IDs öffnen keine Gruppe',
         preg_match_all('/<details class="ach-group[^"]*" open>/', $lockedTarget) === 0
         && !str_contains($lockedTarget, 'is-target')
@@ -1675,7 +1677,7 @@ try {
         && preg_match_all('/<details class="ach-group[^"]*" open>/', $badTarget) === 0,
         '');
 
-    $foreignTarget = $guest->get('/profile.php?u=' . rawurlencode($userA['username']) . '&erfolg=' . (int)$a3['id'])['body'];
+    $foreignTarget = $guest->get('/achievements.php?u=' . rawurlencode($userA['username']) . '&erfolg=' . (int)$a3['id'])['body'];
     $foreignTargetPos = strpos($foreignTarget, 'id="erfolg-' . (int)$a3['id'] . '"');
     $foreignDetailsBefore = $foreignTargetPos !== false ? substr($foreignTarget, 0, $foreignTargetPos) : '';
     $foreignLastDetails = strrpos($foreignDetailsBefore, '<details');
@@ -1770,7 +1772,8 @@ try {
         && !user_owns($legacyId, 'vitrine_triumph'));
     $clientLegacy = new TrophyClient($baseUrl);
     ts_check('Konto mit bestehender Vitrine kann sich anmelden', $clientLegacy->login($legacyUser['username'], TROPHY_TEST_PASSWORD));
-    $legacyBody = $clientLegacy->get('/profile.php')['body'];
+    $legacyProfile = $clientLegacy->get('/profile.php')['body'];
+    $legacyBody = $clientLegacy->get('/achievements.php')['body'];
     ts_check('Bestehende volle Vitrine erhält Vitrine-Erfolge und Triumph-Vitrine beim Öffnen des eigenen Profils',
         (int)db_val('SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
                       WHERE ua.user_id = ? AND a.ach_key IN ("showcase_first", "showcase_second", "showcase_full")', [$legacyId]) === 3
@@ -1779,7 +1782,7 @@ try {
         && (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$legacyId]) === $legacyXpBefore + 60 + 120 + 250
         && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$legacyId]) === 0
         && preg_match('/<div class="ach-card(?![^"]*locked)[^"]*" id="erfolg-' . $showcaseFullId . '"/', $legacyBody) === 1
-        && str_contains($legacyBody, 'Verfügbare Punkte: ' . nf($legacyBefore + 60 + 120 + 250)),
+        && str_contains($legacyProfile, 'Verfügbare Punkte: ' . nf($legacyBefore + 60 + 120 + 250)),
         substr($legacyBody, 0, 200));
     $legacyAgain = $clientLegacy->get('/profile.php')['body'];
     ts_check('Zweiter Profilaufruf schreibt die Erfolgsbelohnung nicht erneut gut',
@@ -1807,7 +1810,7 @@ try {
         && user_owns($notifyId, 'vitrine_triumph')
         && trophy_showcase_ids($notifyId) === [(int)$a1['id'], (int)$a2['id'], (int)$a3['id']],
         substr($notifyThird['body'], 0, 400));
-    $notifyProfile = $clientNotify->get('/profile.php')['body'];
+    $notifyProfile = $clientNotify->get('/achievements.php')['body'];
     $notifyFullId = (int)db_val('SELECT id FROM achievements WHERE ach_key = "showcase_full"');
     $notifyFullCard = '';
     if ($notifyFullId > 0) {
@@ -1868,7 +1871,7 @@ try {
     ], false);
     ts_check('Erfolgsliste leitet nach dem Entfernen zur Erfolgskarte zurück',
         $pickRemoveRedirect['code'] === 302
-        && str_contains($pickRemoveRedirect['location'], 'profile.php?erfolg=' . (int)$a2['id'] . '#erfolg-' . (int)$a2['id'])
+        && str_contains($pickRemoveRedirect['location'], 'achievements.php?erfolg=' . (int)$a2['id'] . '#erfolg-' . (int)$a2['id'])
         && trophy_showcase_ids($aId) === [(int)$a3['id'], (int)$a1['id']],
         json_encode($pickRemoveRedirect, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     $clientA->postForm('/profile.php', [

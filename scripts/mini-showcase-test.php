@@ -332,8 +332,8 @@ try {
     $payloadA = mini_showcase_payload($itemsA, $userA['username']);
     ms_check('Payload enthält Hinweistext und Profil-Link mit Erfolgs-Sprungziel',
         count($payloadA) === 3
-        && ($payloadA[0]['title'] ?? '') === 'Erfolg: Test-Erfolg Eins – Beschreibung mit "Zitat" & <b> · Zum Profil von @' . $userA['username']
-        && str_contains((string)($payloadA[0]['url'] ?? ''), 'profile.php?u=' . rawurlencode($userA['username']) . '&erfolg=' . $ach1 . '#erfolg-' . $ach1)
+        && ($payloadA[0]['title'] ?? '') === 'Erfolg: Test-Erfolg Eins – Beschreibung mit "Zitat" & <b> · Zur Erfolgsseite von @' . $userA['username']
+        && str_contains((string)($payloadA[0]['url'] ?? ''), 'achievements.php?u=' . rawurlencode($userA['username']) . '&erfolg=' . $ach1 . '#erfolg-' . $ach1)
         && ($payloadA[0]['icon'] ?? '') === 'target'
         && ($payloadA[1]['icon'] ?? '') === 'flask'
         && ($payloadA[2]['icon'] ?? '') === 'trophy');
@@ -342,9 +342,9 @@ try {
     ms_check('HTML zeigt drei verlinkte Icons mit Title und aria-label',
         substr_count($htmlA, 'class="mini-vitrine-item"') === 3
         && substr_count($htmlA, 'data-mini-vitrine') === 1
-        && str_contains($htmlA, 'title="Erfolg: Test-Erfolg Eins – Beschreibung mit &quot;Zitat&quot; &amp; &lt;b&gt; · Zum Profil von @' . $userA['username'] . '"')
+        && str_contains($htmlA, 'title="Erfolg: Test-Erfolg Eins – Beschreibung mit &quot;Zitat&quot; &amp; &lt;b&gt; · Zur Erfolgsseite von @' . $userA['username'] . '"')
         && str_contains($htmlA, 'aria-label="Erfolg: Test-Erfolg Eins')
-        && str_contains($htmlA, 'profile.php?u=' . rawurlencode($userA['username']) . '&amp;erfolg=' . $ach1 . '#erfolg-' . $ach1 . '"')
+        && str_contains($htmlA, 'achievements.php?u=' . rawurlencode($userA['username']) . '&amp;erfolg=' . $ach1 . '#erfolg-' . $ach1 . '"')
         && substr_count($htmlA, 'data-ach-icon="target"') === 1
         && substr_count($htmlA, 'data-ach-icon="flask"') === 1
         && substr_count($htmlA, 'data-ach-icon="trophy"') === 1
@@ -391,7 +391,7 @@ try {
     // ---------------------------------------------------------- 3. Ranglisten & Startseite
     echo "Ranglisten & Startseite\n";
     $guest = new MiniClient($baseUrl);
-    $expectedLinksA = 'profile.php?u=' . rawurlencode($userA['username']) . '&amp;erfolg=' . $ach1 . '#erfolg-' . $ach1 . '"';
+    $expectedLinksA = 'achievements.php?u=' . rawurlencode($userA['username']) . '&amp;erfolg=' . $ach1 . '#erfolg-' . $ach1 . '"';
 
     $boards = [
         'Global'    => ['/leaderboard.php?board=global', $aId, $bId, $cId],
@@ -416,7 +416,7 @@ try {
             && substr_count($rowHtmlA, '<use href="#ach-sym-target"></use>') === 1
             && substr_count($rowHtmlA, '<use href="#ach-sym-flask"></use>') === 1
             && substr_count($rowHtmlA, '<use href="#ach-sym-trophy"></use>') === 1
-            && str_contains($rowHtmlA, 'title="Erfolg: Test-Erfolg Eins – Beschreibung mit &quot;Zitat&quot; &amp; &lt;b&gt; · Zum Profil von @' . $userA['username'] . '"')
+            && str_contains($rowHtmlA, 'title="Erfolg: Test-Erfolg Eins – Beschreibung mit &quot;Zitat&quot; &amp; &lt;b&gt; · Zur Erfolgsseite von @' . $userA['username'] . '"')
             && str_contains($rowHtmlA, $expectedLinksA),
             substr($rowHtmlA, 0, 500));
         ms_check($label . ': B zeigt nur ein Icon, C keine Mini-Vitrine',
@@ -466,8 +466,8 @@ try {
         is_array($friendA)
         && count($friendA['mini_showcase'] ?? []) === 3
         && ($friendA['mini_showcase'][0]['icon'] ?? '') === 'target'
-        && str_contains((string)($friendA['mini_showcase'][0]['title'] ?? ''), 'Zum Profil von @' . $userA['username'])
-        && str_contains((string)($friendA['mini_showcase'][0]['url'] ?? ''), 'profile.php?u=' . rawurlencode($userA['username']) . '&erfolg=' . $ach1 . '#erfolg-' . $ach1),
+        && str_contains((string)($friendA['mini_showcase'][0]['title'] ?? ''), 'Zur Erfolgsseite von @' . $userA['username'])
+        && str_contains((string)($friendA['mini_showcase'][0]['url'] ?? ''), 'achievements.php?u=' . rawurlencode($userA['username']) . '&erfolg=' . $ach1 . '#erfolg-' . $ach1),
         json_encode($list));
     ms_check('Eingehende Anfrage von C liefert leere Mini-Vitrine',
         is_array($incomingC) && ($incomingC['mini_showcase'] ?? null) === []);

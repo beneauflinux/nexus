@@ -1159,6 +1159,189 @@ function achievement_rarity(int $achievementId, array $stats): array
 }
 
 /**
+ * Seltenste freigeschaltete Erfolge eines Spielers.
+ * Sortiert nach dem kleinsten Anteil aller aktiven Spielkonten, danach nach
+ * der kleinsten Zahl an Freischaltungen und dem Namen.
+ *
+ * @param array{players?:int,unlocked?:array<int,int>}|null $rarityStats Vorab geladene Seltenheitszahlen; null lädt sie.
+ * @param array{unlocked:int,total:int,groups:array<string,array>}|null $overview Vorab geladene Übersicht; null lädt sie.
+ * @return list<array<string,mixed>>
+ */
+function achievement_rarest_unlocked(int $userId, ?array $rarityStats = null, int $limit = 5, ?array $overview = null): array
+{
+    if ($userId <= 0 || $limit <= 0) return [];
+    $limit = min($limit, 20);
+    if ($rarityStats === null) $rarityStats = achievement_rarity_stats();
+    if ($overview === null) $overview = achievement_overview($userId);
+
+    $dates = [];
+    foreach (dbq('SELECT achievement_id, unlocked_at FROM user_achievements WHERE user_id = ?', [$userId])->fetchAll() as $row) {
+        $dates[(int)$row['achievement_id']] = (string)$row['unlocked_at'];
+    }
+
+    $items = [];
+    foreach ($overview['groups'] as $group) {
+        foreach ($group['items'] as $a) {
+            if (empty($a['unlocked'])) continue;
+            $id = (int)$a['id'];
+            $rarity = achievement_rarity($id, $rarityStats);
+            $items[] = [
+                'id'             => $id,
+                'ach_key'        => (string)($a['ach_key'] ?? ''),
+                'name'           => (string)($a['name'] ?? ''),
+                'description'    => (string)($a['description'] ?? ''),
+                'icon'           => achievement_icon_name((string)($a['icon'] ?? '')),
+                'game_key'       => $group['game_key'],
+                'game_name'      => (string)$group['name'],
+                'unlocked_at'    => $dates[$id] ?? '',
+                'unlocked_count' => $rarity['unlocked_count'],
+                'player_count'   => $rarity['player_count'],
+                'percent'        => $rarity['percent'],
+                'rare'           => $rarity['rare'],
+                'rarity_text'    => $rarity['text'],
+            ];
+        }
+    }
+    usort($items, static function (array $x, array $y): int {
+        return ($x['percent'] <=> $y['percent'])
+            ?: ($x['unlocked_count'] <=> $y['unlocked_count'])
+            ?: strnatcasecmp($x['name'], $y['name']);
+    });
+    return array_slice($items, 0, $limit);
+}
+
+/**
+ * Kompakte Erfolgsübersicht für Profilkarte und Erfolgsseite.
+ * Enthält Zahl und Anteil der freigeschalteten Erfolge, seltene und fast
+ * geschaffte Ziele sowie die seltensten eigenen Erfolge.
+ *
+ * @param array{unlocked:int,total:int,groups:array<string,array>}|null $overview
+ * @param array{players?:int,unlocked?:array<int,int>}|null $rarityStats
+ * @return array{unlocked:int,total:int,percent:int,rare_count:int,near_count:int,rarest:list<array<string,mixed>>}
+ */
+function achievement_user_summary(int $userId, ?array $overview = null, ?array $rarityStats = null, int $rarestLimit = 3): array
+{
+    if ($rarityStats === null) $rarityStats = achievement_rarity_stats();
+    if ($overview === null) $overview = achievement_overview($userId);
+
+    $unlocked = (int)$overview['unlocked'];
+    $total = (int)$overview['total'];
+    $rareCount = 0;
+    $nearCount = 0;
+    foreach ($overview['groups'] as $group) {
+        foreach ($group['items'] as $a) {
+            $id = (int)$a['id'];
+            if (!empty($a['unlocked'])) {
+                if (achievement_rarity($id, $rarityStats)['rare']) $rareCount++;
+            } elseif ($userId > 0) {
+                $progress = achievement_progress($userId, (string)$a['condition_type'], (int)$a['condition_value']);
+                if ($progress !== null && !empty($progress['near'])) $nearCount++;
+            }
+        }
+    }
+
+    return [
+        'unlocked'    => $unlocked,
+        'total'       => $total,
+        'percent'     => $total > 0 ? (int)round($unlocked * 100 / $total) : 0,
+        'rare_count'  => $rareCount,
+        'near_count'  => $nearCount,
+        'rarest'      => achievement_rarest_unlocked($userId, $rarityStats, $rarestLimit, $overview),
+    ];
+}
+
+/**
+ * Vergleich der eigenen Erfolgszahl mit bestätigten Freunden.
+ * Die Liste enthält den eigenen Eintrag und alle aktiven Freunde, sortiert
+ * nach freigeschalteten Erfolgen (bei Gleichstand alphabetisch). Spieler mit
+ * gleich vielen Erfolgen teilen sich denselben Rang (Wettkampf-Rangliste:
+ * 1, 1, 3).
+ *
+ * @return array{total:int,own_unlocked:int,own_percent:int,own_rank:int,friend_count:int,rows:list<array<string,mixed>>,ahead:int,behind:int,tied:int}
+ */
+function achievement_friend_comparison(int $userId): array
+{
+    $empty = [
+        'total' => 0, 'own_unlocked' => 0, 'own_percent' => 0, 'own_rank' => 0,
+        'friend_count' => 0, 'rows' => [], 'ahead' => 0, 'behind' => 0, 'tied' => 0,
+    ];
+    $own = db_row('SELECT id, username, avatar FROM users WHERE id = ? AND is_active = 1', [$userId]);
+    if (!$own) return $empty;
+
+    $total = (int)db_val('SELECT COUNT(*) FROM achievements');
+    $ownUnlocked = (int)db_val('SELECT COUNT(*) FROM user_achievements WHERE user_id = ?', [$userId]);
+    $friends = dbq(
+        'SELECT u.id, u.username, u.avatar,
+                (SELECT COUNT(*) FROM user_achievements ua WHERE ua.user_id = u.id) AS unlocked
+           FROM friendships f
+           JOIN users u ON u.id = CASE WHEN f.user_id_a = ? THEN f.user_id_b ELSE f.user_id_a END
+          WHERE f.status = "accepted"
+            AND (f.user_id_a = ? OR f.user_id_b = ?)
+            AND u.is_active = 1
+            AND u.id <> ?',
+        [$userId, $userId, $userId, $userId]
+    )->fetchAll();
+
+    $percentOf = static fn(int $count): int => $total > 0 ? (int)round($count * 100 / $total) : 0;
+    $rows = [[
+        'id' => (int)$own['id'],
+        'username' => (string)$own['username'],
+        'avatar' => (string)($own['avatar'] ?? ''),
+        'unlocked' => $ownUnlocked,
+        'percent' => $percentOf($ownUnlocked),
+        'is_own' => true,
+        'diff' => 0,
+        'rank' => 0,
+    ]];
+    $ahead = $behind = $tied = 0;
+    foreach ($friends as $friend) {
+        $count = (int)$friend['unlocked'];
+        if ($count > $ownUnlocked) $ahead++;
+        elseif ($count < $ownUnlocked) $behind++;
+        else $tied++;
+        $rows[] = [
+            'id' => (int)$friend['id'],
+            'username' => (string)$friend['username'],
+            'avatar' => (string)($friend['avatar'] ?? ''),
+            'unlocked' => $count,
+            'percent' => $percentOf($count),
+            'is_own' => false,
+            'diff' => $count - $ownUnlocked,
+            'rank' => 0,
+        ];
+    }
+    usort($rows, static function (array $x, array $y): int {
+        return ($y['unlocked'] <=> $x['unlocked'])
+            ?: strnatcasecmp($x['username'], $y['username']);
+    });
+    $ownRank = 0;
+    $lastCount = null;
+    $lastRank = 0;
+    foreach ($rows as $index => &$row) {
+        $count = (int)$row['unlocked'];
+        if ($lastCount === null || $count !== $lastCount) {
+            $lastRank = $index + 1;
+            $lastCount = $count;
+        }
+        $row['rank'] = $lastRank;
+        if ($row['is_own']) $ownRank = $row['rank'];
+    }
+    unset($row);
+
+    return [
+        'total'        => $total,
+        'own_unlocked' => $ownUnlocked,
+        'own_percent'  => $percentOf($ownUnlocked),
+        'own_rank'     => $ownRank,
+        'friend_count' => count($friends),
+        'rows'         => $rows,
+        'ahead'        => $ahead,
+        'behind'       => $behind,
+        'tied'         => $tied,
+    ];
+}
+
+/**
  * Gewählte Erfolge für die Anzeige im Profilkopf (nur gekaufte Plätze).
  * position ist der feste Platz 1 bis 3; leere Plätze fehlen in der Liste.
  *
@@ -1354,14 +1537,14 @@ function mini_showcase_payload(array $items, string $username): array
         $icon = achievement_icon_name((string)($item['icon'] ?? ''));
         $title = 'Erfolg: ' . $name;
         if ($description !== '') $title .= ' – ' . $description;
-        $title .= ' · Zum Profil von @' . $username;
+        $title .= ' · Zur Erfolgsseite von @' . $username;
         $out[] = [
             'id' => $id,
             'name' => $name,
             'description' => $description,
             'icon' => $icon,
             'title' => $title,
-            'url' => url('profile.php?u=' . rawurlencode($username) . '&erfolg=' . $id) . '#erfolg-' . $id,
+            'url' => url('achievements.php?u=' . rawurlencode($username) . '&erfolg=' . $id) . '#erfolg-' . $id,
         ];
     }
     return $out;

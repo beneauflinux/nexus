@@ -380,7 +380,7 @@ try {
     $desktopTrophyHrefsOk = count($desktopTrophies['hrefs'] ?? []) === 3;
     foreach (($desktopTrophies['hrefs'] ?? []) as $trophyHrefIndex => $trophyHref) {
         $trophyHrefId = $trophyPickIds[$trophyHrefIndex] ?? 0;
-        if (!is_string($trophyHref) || !str_ends_with($trophyHref, 'profile.php?erfolg=' . $trophyHrefId . '#erfolg-' . $trophyHrefId)) {
+        if (!is_string($trophyHref) || !str_ends_with($trophyHref, 'achievements.php?erfolg=' . $trophyHrefId . '#erfolg-' . $trophyHrefId)) {
             $desktopTrophyHrefsOk = false;
         }
     }
@@ -2640,7 +2640,7 @@ try {
         && !empty($stripState['stripOpen']),
         json_encode($stripState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
-    // Eigenes Profil: direkte Auswahl, Sprungziel und Seltenheit in der Erfolgsliste.
+    // Eigenes Profil: Vitrine, kompakte Erfolgskarte und Link zur Erfolgsseite.
     $cdp->navigate($baseUrl . '/profile.php', '/profile.php');
     pb_check('Profil zeigt nach dem Speichern die neue Vitrine', chrome_test_wait(
         $cdp,
@@ -2655,6 +2655,46 @@ try {
         . ' var section = document.querySelector(".profile-head .profile-trophies");'
         . ' if (!achCard || !section) return null;'
         . ' var tiles = Array.prototype.slice.call(section.querySelectorAll(".trophy-tile-link"));'
+        . ' return {'
+        . '   names: tiles.map(function (a) { var n = a.querySelector(".trophy-name"); return n ? n.textContent.trim() : ""; }),'
+        . '   hrefs: tiles.map(function (a) { return a.getAttribute("href") || ""; }),'
+        . '   editLink: Array.prototype.some.call(achCard.querySelectorAll("a"), function (a) { return (a.getAttribute("href") || "").indexOf("edit=1") !== -1; }),'
+        . '   linkToAchievements: Array.prototype.some.call(achCard.querySelectorAll("a"), function (a) { return (a.getAttribute("href") || "").indexOf("achievements.php") !== -1; }),'
+        . '   compactCard: achCard.classList.contains("ach-profile-card"),'
+        . '   hasProgress: !!achCard.querySelector(".ach-profile-progress"),'
+        . '   cardCount: achCard.querySelectorAll(".ach-card").length'
+        . ' };'
+        . '})()'
+    );
+    $ownHrefsOk = is_array($ownProfileState) && count($ownProfileState['hrefs'] ?? []) === 3;
+    foreach ((array)($ownProfileState['hrefs'] ?? []) as $ownHrefIndex => $ownHref) {
+        $ownHrefId = $expectedTrophyOrder[$ownHrefIndex] ?? 0;
+        if (!str_ends_with((string)$ownHref, 'achievements.php?erfolg=' . $ownHrefId . '#erfolg-' . $ownHrefId)) $ownHrefsOk = false;
+    }
+    pb_check('Eigenes Profil zeigt Vitrine und kompakte Erfolgskarte statt der vollen Liste', (
+        is_array($ownProfileState)
+        && ($ownProfileState['names'] ?? []) === [$trophyPickNames[0], $trophyExtraName, $trophyPickNames[1]]
+        && $ownHrefsOk
+        && !empty($ownProfileState['editLink'])
+        && !empty($ownProfileState['linkToAchievements'])
+        && !empty($ownProfileState['compactCard'])
+        && !empty($ownProfileState['hasProgress'])
+        && (int)($ownProfileState['cardCount'] ?? -1) === 0
+    ), json_encode($ownProfileState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // Eigene Erfolgsseite: Karten mit direkter Auswahl, Seltenheit und Ankern.
+    $cdp->navigate($baseUrl . '/achievements.php', '/achievements.php');
+    pb_check('Eigene Erfolgsseite lädt mit allen Erfolgskarten', chrome_test_wait(
+        $cdp,
+        'document.readyState === "complete" && !!document.getElementById("erfolg-' . $trophyPickIds[0] . '") && document.querySelectorAll(".ach-card").length > 3',
+        15,
+        'Erfolgsseite mit Karten'
+    ));
+    usleep(200000);
+    $ownAchState = $cdp->evaluate(
+        '(function () {'
+        . ' var achCard = document.getElementById("achievements");'
+        . ' if (!achCard) return null;'
         . ' function cardById(id) {'
         . '   var cards = achCard.querySelectorAll(".ach-card");'
         . '   for (var i = 0; i < cards.length; i++) { if (cards[i].id === "erfolg-" + id) return cards[i]; }'
@@ -2679,9 +2719,7 @@ try {
         . '     desc: desc ? desc.textContent.trim() : "", groupOpen: group ? group.open : null };'
         . ' }'
         . ' return {'
-        . '   names: tiles.map(function (a) { var n = a.querySelector(".trophy-name"); return n ? n.textContent.trim() : ""; }),'
-        . '   hrefs: tiles.map(function (a) { return a.getAttribute("href") || ""; }),'
-        . '   editLink: Array.prototype.some.call(achCard.querySelectorAll("a"), function (a) { return (a.getAttribute("href") || "").indexOf("edit=1") !== -1; }),'
+        . '   editLink: Array.prototype.some.call(document.querySelectorAll("a"), function (a) { var h = a.getAttribute("href") || ""; return h.indexOf("edit=1") !== -1 && h.indexOf("tab=vitrine") !== -1; }),'
         . '   pick0: cardState(' . $trophyPickIds[0] . '),'
         . '   pick1: cardState(' . $trophyPickIds[1] . '),'
         . '   pick2: cardState(' . $trophyPickIds[2] . '),'
@@ -2689,32 +2727,25 @@ try {
         . ' };'
         . '})()'
     );
-    $ownHrefsOk = is_array($ownProfileState) && count($ownProfileState['hrefs'] ?? []) === 3;
-    foreach ((array)($ownProfileState['hrefs'] ?? []) as $ownHrefIndex => $ownHref) {
-        $ownHrefId = $expectedTrophyOrder[$ownHrefIndex] ?? 0;
-        if (!str_ends_with((string)$ownHref, 'profile.php?erfolg=' . $ownHrefId . '#erfolg-' . $ownHrefId)) $ownHrefsOk = false;
-    }
-    pb_check('Eigenes Profil zeigt Vitrine und Erfolgskarten mit direkter Auswahl', (
-        is_array($ownProfileState)
-        && ($ownProfileState['names'] ?? []) === [$trophyPickNames[0], $trophyExtraName, $trophyPickNames[1]]
-        && $ownHrefsOk
-        && !empty($ownProfileState['editLink'])
-        && ($ownProfileState['pick0']['op'] ?? '') === 'remove'
-        && str_contains((string)($ownProfileState['pick0']['badge'] ?? ''), 'Platz 1 in der Vitrine')
-        && str_contains((string)($ownProfileState['pick0']['rarity'] ?? ''), $trophyRarityTexts[0])
-        && ($ownProfileState['pick0']['desc'] ?? '') === $trophyPickDescs[0]
-        && ($ownProfileState['pick0']['icon'] ?? '') === $trophyPickIcons[0]
-        && ($ownProfileState['pick1']['icon'] ?? '') === $trophyPickIcons[1]
-        && ($ownProfileState['extra']['icon'] ?? '') === $trophyExtraIcon
-        && ($ownProfileState['pick0']['groupOpen'] ?? true) === false
-        && ($ownProfileState['pick1']['op'] ?? '') === 'remove'
-        && str_contains((string)($ownProfileState['pick1']['badge'] ?? ''), 'Platz 3 in der Vitrine')
-        && ($ownProfileState['pick2']['op'] ?? '') === 'add'
-        && ($ownProfileState['pick2']['buttonDisabled'] ?? false) === true
-        && str_contains((string)($ownProfileState['pick2']['buttonTitle'] ?? ''), 'Vitrine ist voll')
-        && str_contains((string)($ownProfileState['extra']['badge'] ?? ''), 'Platz 2 in der Vitrine')
-        && str_contains((string)($ownProfileState['extra']['rarity'] ?? ''), $trophyExtraRarity['text'])
-    ), json_encode($ownProfileState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    pb_check('Eigene Erfolgsseite zeigt Karten mit direkter Vitrinen-Auswahl', (
+        is_array($ownAchState)
+        && !empty($ownAchState['editLink'])
+        && ($ownAchState['pick0']['op'] ?? '') === 'remove'
+        && str_contains((string)($ownAchState['pick0']['badge'] ?? ''), 'Platz 1 in der Vitrine')
+        && str_contains((string)($ownAchState['pick0']['rarity'] ?? ''), $trophyRarityTexts[0])
+        && ($ownAchState['pick0']['desc'] ?? '') === $trophyPickDescs[0]
+        && ($ownAchState['pick0']['icon'] ?? '') === $trophyPickIcons[0]
+        && ($ownAchState['pick1']['icon'] ?? '') === $trophyPickIcons[1]
+        && ($ownAchState['extra']['icon'] ?? '') === $trophyExtraIcon
+        && ($ownAchState['pick0']['groupOpen'] ?? true) === false
+        && ($ownAchState['pick1']['op'] ?? '') === 'remove'
+        && str_contains((string)($ownAchState['pick1']['badge'] ?? ''), 'Platz 3 in der Vitrine')
+        && ($ownAchState['pick2']['op'] ?? '') === 'add'
+        && ($ownAchState['pick2']['buttonDisabled'] ?? false) === true
+        && str_contains((string)($ownAchState['pick2']['buttonTitle'] ?? ''), 'Vitrine ist voll')
+        && str_contains((string)($ownAchState['extra']['badge'] ?? ''), 'Platz 2 in der Vitrine')
+        && str_contains((string)($ownAchState['extra']['rarity'] ?? ''), $trophyExtraRarity['text'])
+    ), json_encode($ownAchState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
     // Gesperrte Erfolge: Stand, „Fast geschafft“ und lesbare Darstellung.
     $nearWinId = (int)db_val("SELECT id FROM achievements WHERE condition_type = 'gamemaxscore:stack' AND condition_value = 25");
@@ -2768,7 +2799,7 @@ try {
         . ' return state;'
         . '})()'
     );
-    pb_check('Profil zeigt gesperrte Erfolge mit Stand, Balken und Fast-geschafft-Markierung',
+    pb_check('Erfolgsseite zeigt gesperrte Erfolge mit Stand, Balken und Fast-geschafft-Markierung',
         is_array($achProgressState)
         && str_contains((string)($achProgressState['nearClass'] ?? ''), 'locked')
         && str_contains((string)($achProgressState['nearClass'] ?? ''), 'is-near')
@@ -2784,7 +2815,7 @@ try {
         && (float)($achProgressState['nearOpacity'] ?? 0) === 1.0
         && (float)($achProgressState['textOpacity'] ?? 0) === 1.0,
         json_encode($achProgressState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-    pb_check('Profil zeigt unter 75 % ohne Markierung und blendet Balken bei 0 oder ohne Zähler aus',
+    pb_check('Erfolgsseite zeigt unter 75 % ohne Markierung und blendet Balken bei 0 oder ohne Zähler aus',
         is_array($achProgressState)
         && ($achProgressState['farClass'] ?? '') === 'ach-card locked'
         && ($achProgressState['farTitle'] ?? '') === 'Noch gesperrt · Bestwert 22 von 50'
@@ -2797,7 +2828,14 @@ try {
         && ($achProgressState['recordTitle'] ?? '') === 'Noch gesperrt',
         json_encode($achProgressState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
-    // Klick auf die erste Vitrinen-Kachel führt zur Erfolgskarte.
+    // Klick auf die erste Vitrinen-Kachel im Profil führt zur Erfolgskarte.
+    $cdp->navigate($baseUrl . '/profile.php', '/profile.php');
+    pb_check('Profil lädt für den Klick auf die Vitrinen-Kachel', chrome_test_wait(
+        $cdp,
+        'document.readyState === "complete" && !!document.querySelector(".profile-head .profile-trophies .trophy-tile-link")',
+        15,
+        'Profil mit Vitrinen-Kachel'
+    ));
     try {
         $cdp->evaluate(
             '(function () {'
@@ -2814,6 +2852,7 @@ try {
         $cdp,
         '(function () { var card = document.getElementById("erfolg-' . $firstPickId . '");'
         . ' if (!card || document.readyState !== "complete") return false;'
+        . ' if (String(location.pathname) !== "/achievements.php") return false;'
         . ' if (location.hash !== "#erfolg-' . $firstPickId . '" || location.search.indexOf("erfolg=' . $firstPickId . '") === -1) return false;'
         . ' var group = card.closest("details");'
         . ' var r = card.getBoundingClientRect();'
@@ -2884,24 +2923,46 @@ try {
         . ' var btn = form ? form.querySelector("button") : null;'
         . ' var op = form ? form.querySelector("input[name=op]") : null;'
         . ' var badge = card ? card.querySelector(".ach-vitrine-state") : null;'
-        . ' var tiles = document.querySelectorAll(".profile-head .profile-trophies .trophy-tile");'
+        . ' var side = document.querySelector(".ach-side-card .card-sub");'
         . ' var alert = document.querySelector("#achievements .alert-success[role=status]");'
         . ' return { op: op ? op.value : "", button: btn ? btn.textContent.replace(/\\s+/g, " ").trim() : "", disabled: btn ? btn.disabled : null,'
-        . '   hasBadge: !!badge, tiles: tiles.length, alertInCard: !!(alert && alert.closest("#achievements")),'
+        . '   hasBadge: !!badge, sideText: side ? side.textContent.replace(/\\s+/g, " ").trim() : "", alertInCard: !!(alert && alert.closest("#achievements")),'
         . '   active: !!(card && document.activeElement === card) };'
         . '})()'
     );
-    pb_check('Entfernen über die Liste aktualisiert Karte, Kopf, Fokus und Datenbank', (
+    pb_check('Entfernen über die Liste aktualisiert Karte, Seitenkarte, Fokus und Datenbank', (
         is_array($afterListRemove)
         && ($afterListRemove['op'] ?? '') === 'add'
         && ($afterListRemove['button'] ?? '') === 'In die Vitrine'
         && ($afterListRemove['disabled'] ?? true) === false
         && ($afterListRemove['hasBadge'] ?? true) === false
-        && (int)($afterListRemove['tiles'] ?? 0) === 2
+        && ($afterListRemove['sideText'] ?? '') === '2 von 3 Plätzen belegt'
         && !empty($afterListRemove['alertInCard'])
         && !empty($afterListRemove['active'])
         && trophy_showcase_ids($userId) === [$trophyPickIds[0], $trophyExtraId]
     ), json_encode([$afterListRemove, trophy_showcase_ids($userId)], JSON_UNESCAPED_UNICODE));
+
+    $cdp->navigate($baseUrl . '/profile.php', '/profile.php');
+    pb_check('Profilkopf zeigt nach dem Entfernen zwei Vitrinen-Kacheln', chrome_test_wait(
+        $cdp,
+        'document.readyState === "complete" && document.querySelectorAll(".profile-head .profile-trophies .trophy-tile").length === 2',
+        15,
+        'Profilkopf mit zwei Kacheln'
+    ));
+    $headAfterRemove = $cdp->evaluate(
+        '(function () { return Array.prototype.map.call(document.querySelectorAll(".profile-head .profile-trophies .trophy-tile .trophy-name"), function (n) { return n.textContent.trim(); }); })()'
+    );
+    pb_check('Profilkopf zeigt nach dem Entfernen die verbliebenen Erfolge',
+        $headAfterRemove === [$trophyPickNames[0], $trophyExtraName],
+        json_encode($headAfterRemove, JSON_UNESCAPED_UNICODE));
+
+    $cdp->navigate($baseUrl . '/achievements.php?erfolg=' . $trophyPickIds[1], '/achievements.php');
+    pb_check('Erfolgsseite öffnet nach dem Zurücknavigieren die Karte wieder', chrome_test_wait(
+        $cdp,
+        'document.readyState === "complete" && !!document.getElementById("erfolg-' . $trophyPickIds[1] . '") && !!document.querySelector("details.ach-group[open]")',
+        15,
+        'Erfolgsseite mit offener Zielgruppe'
+    ));
 
     try {
         $cdp->evaluate(
@@ -2938,25 +2999,66 @@ try {
         . ' var btn = form ? form.querySelector("button") : null;'
         . ' var op = form ? form.querySelector("input[name=op]") : null;'
         . ' var badge = card ? card.querySelector(".ach-vitrine-state") : null;'
-        . ' var tiles = Array.prototype.map.call(document.querySelectorAll(".profile-head .profile-trophies .trophy-tile .trophy-name"), function (n) { return n.textContent.trim(); });'
+        . ' var side = document.querySelector(".ach-side-card .card-sub");'
         . ' var fullCard = document.getElementById("erfolg-' . $trophyPickIds[2] . '");'
         . ' var fullBtn = fullCard ? fullCard.querySelector("form button") : null;'
         . ' return { op: op ? op.value : "", badge: badge ? badge.textContent.replace(/\\s+/g, " ").trim() : "",'
-        . '   badgeHidden: badge ? badge.hidden : null, tiles: tiles,'
+        . '   badgeHidden: badge ? badge.hidden : null, sideText: side ? side.textContent.replace(/\\s+/g, " ").trim() : "",'
         . '   fullDisabled: fullBtn ? fullBtn.disabled : null,'
         . '   fullTitle: fullBtn ? (fullBtn.getAttribute("title") || "") : "" };'
         . '})()'
     );
-    pb_check('Aufnehmen über die Liste stellt Vitrine, Abzeichen und Sperre wieder her', (
+    pb_check('Aufnehmen über die Liste stellt Karte, Abzeichen, Seitenkarte und Sperre wieder her', (
         is_array($afterListAdd)
         && ($afterListAdd['op'] ?? '') === 'remove'
         && str_contains((string)($afterListAdd['badge'] ?? ''), 'Platz 3 in der Vitrine')
         && ($afterListAdd['badgeHidden'] ?? true) === false
-        && ($afterListAdd['tiles'] ?? []) === [$trophyPickNames[0], $trophyExtraName, $trophyPickNames[1]]
+        && ($afterListAdd['sideText'] ?? '') === '3 von 3 Plätzen belegt'
         && ($afterListAdd['fullDisabled'] ?? false) === true
         && str_contains((string)($afterListAdd['fullTitle'] ?? ''), 'Vitrine ist voll')
         && trophy_showcase_ids($userId) === $expectedTrophyOrder
     ), json_encode([$afterListAdd, trophy_showcase_ids($userId)], JSON_UNESCAPED_UNICODE));
+
+    // 320 px: eigene Erfolgsseite ohne horizontalen Überlauf.
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 320, 'height' => 800, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    $cdp->navigate($baseUrl . '/achievements.php', '/achievements.php');
+    pb_check('Erfolgsseite lädt bei 320 px', chrome_test_wait(
+        $cdp,
+        'document.readyState === "complete" && !!document.querySelector(".ach-filters") && !!document.getElementById("achievements")',
+        15,
+        'Erfolgsseite bei 320 px'
+    ));
+    usleep(150000);
+    $mobileAch = $cdp->evaluate(
+        '(function () {'
+        . ' var filter = document.querySelector(".ach-filters");'
+        . ' var fr = filter ? filter.getBoundingClientRect() : null;'
+        . ' var search = document.querySelector(".ach-filter-search input");'
+        . ' var sr = search ? search.getBoundingClientRect() : null;'
+        . ' var progress = document.querySelector(".ach-progress-card");'
+        . ' var pr = progress ? progress.getBoundingClientRect() : null;'
+        . ' return {'
+        . '   innerWidth: window.innerWidth,'
+        . '   docWidth: document.documentElement.scrollWidth,'
+        . '   filterFits: !!fr && fr.width > 0 && fr.left >= -1 && fr.right <= window.innerWidth + 1,'
+        . '   searchFits: !!sr && sr.width > 0 && sr.left >= -1 && sr.right <= window.innerWidth + 1,'
+        . '   progressFits: !!pr && pr.width > 0 && pr.left >= -1 && pr.right <= window.innerWidth + 1'
+        . ' };'
+        . '})()'
+    );
+    pb_check('Erfolgsseite bleibt bei 320 px ohne Überlauf und mit sichtbarer Suche',
+        is_array($mobileAch)
+        && ($mobileAch['innerWidth'] ?? 0) === 320
+        && (int)($mobileAch['docWidth'] ?? 9999) <= 321
+        && !empty($mobileAch['filterFits'])
+        && !empty($mobileAch['searchFits'])
+        && !empty($mobileAch['progressFits']),
+        json_encode($mobileAch, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 440, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
 
     $cdp->navigate($baseUrl . '/shop.php?tab=style', '/shop.php');
     $shop = $cdp->evaluate(

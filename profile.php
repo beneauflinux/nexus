@@ -45,9 +45,15 @@ if ($param !== '') {
 $isOwn = $me && (int)$me['id'] === (int)$profile['id'];
 $profile['cosmetics'] = store_equipped((int)$profile['id']);
 
-// Sprungziel aus der Trophäen-Vitrine: ?erfolg=<id> öffnet die Erfolgsgruppe.
+// Alte Erfolgs-Sprungziele auf die eigene Erfolgsseite umleiten.
 $rawErfolg = $_GET['erfolg'] ?? null;
 $targetAchievementId = is_scalar($rawErfolg) ? max(0, (int)$rawErfolg) : 0;
+if ($targetAchievementId > 0 && ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+    $targetQuery = $isOwn
+        ? '?erfolg=' . $targetAchievementId
+        : '?u=' . rawurlencode((string)$profile['username']) . '&erfolg=' . $targetAchievementId;
+    redirect('achievements.php' . $targetQuery . '#erfolg-' . $targetAchievementId);
+}
 
 // Admin-Meldungen erscheinen in der Inventar-Karte, nicht oben auf der Seite.
 $inventoryFlash = $_SESSION['inventory_flash'] ?? null;
@@ -190,10 +196,9 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $result = trophy_showcase_pick((int)$me['id'], $pickAchId, (string)($_POST['op'] ?? ''));
         if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Trophäen-Vitrine gespeichert.');
         else $error = (string)($result['error'] ?? 'Trophäen-Vitrine konnte nicht gespeichert werden.');
-        // Erfolg führt zurück zur Erfolgskarte, Fehler zur sichtbaren Meldung oben in der Erfolgskarte.
-        $redirectAfterPost = 'profile.php'
-            . ($pickAchId > 0 ? '?erfolg=' . $pickAchId : '')
-            . ($pickAchId > 0 && $error === '' ? '#erfolg-' . $pickAchId : '#achievements');
+        // Erfolg führt zurück zur Erfolgskarte auf der Erfolgsseite, Fehler zur sichtbaren Meldung oben im Erfolgsbereich.
+        $redirectAfterPost = 'achievements.php'
+            . ($pickAchId > 0 && $error === '' ? '?erfolg=' . $pickAchId . '#erfolg-' . $pickAchId : '#achievements');
     } elseif ($action === 'cosmetic_equip') {
         $result = store_equip_cosmetic($me, (string)($_POST['item'] ?? ''));
         if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Ausgerüstet.');
@@ -350,7 +355,9 @@ if ($showcaseEquipped) {
 }
 
 // Trophäen-Vitrine: gekaufte Plätze (0 = nicht gekauft), feste Platznummern.
+$achOverview = achievement_overview((int)$profile['id']);
 $rarityStats = achievement_rarity_stats();
+$achSummary = achievement_user_summary((int)$profile['id'], $achOverview, $rarityStats, 3);
 $trophyShowcaseAvailable = trophy_showcase_owned_slots((int)$profile['id']);
 $trophyShowcaseOwned = $trophyShowcaseAvailable > 0;
 $trophyShowcaseSlots = trophy_showcase_slots((int)$profile['id']);
@@ -426,8 +433,6 @@ $allAch = dbq('SELECT * FROM achievements ORDER BY sort_order, id')->fetchAll();
 $unlockedMap = [];
 $rows = dbq('SELECT achievement_id, unlocked_at FROM user_achievements WHERE user_id = ?', [$profile['id']])->fetchAll();
 foreach ($rows as $r) $unlockedMap[(int)$r['achievement_id']] = $r['unlocked_at'];
-// Nur freigeschaltete Erfolge lassen sich aus der Vitrine anspringen.
-$targetShowcaseId = ($targetAchievementId > 0 && isset($unlockedMap[$targetAchievementId])) ? $targetAchievementId : 0;
 
 // Letzte Partien
 $recentGames = dbq(
@@ -615,8 +620,8 @@ page_header([
                             $trophyLine = (string)$trophy['game_name']
                                 . ($trophyDate !== '' ? ' · ' . $trophyDate : '');
                             $trophyHref = ($isOwn
-                                ? url('profile.php?erfolg=' . $trophyId)
-                                : url('profile.php?u=' . rawurlencode((string)$profile['username']) . '&erfolg=' . $trophyId))
+                                ? url('achievements.php?erfolg=' . $trophyId)
+                                : url('achievements.php?u=' . rawurlencode((string)$profile['username']) . '&erfolg=' . $trophyId))
                                 . '#erfolg-' . $trophyId;
                         ?>
                         <li class="trophy-tile">
@@ -1188,106 +1193,51 @@ page_header([
             </div>
 
             <div>
-                <!-- Achievements -->
-                <?php $achOverview = achievement_overview((int)$profile['id']); ?>
-                <div class="card mb-3" id="achievements">
+                <!-- Achievements: kompakte Übersicht, die vollständige Liste steht auf achievements.php -->
+                <?php $achPageParams = $isOwn ? [] : ['u' => (string)$profile['username']]; ?>
+                <div class="card mb-3 ach-profile-card" id="achievements">
                     <div class="card-head">
                         <div>
                             <h2>Erfolge</h2>
-                            <p class="card-sub"><?= (int)$achOverview['unlocked'] ?> von <?= (int)$achOverview['total'] ?> freigeschaltet<?php if ($isOwn && $trophyShowcaseOwned && (int)$achOverview['unlocked'] > 0): ?> · Vitrine: <?= count($trophyShowcaseIds) ?> von <?= $trophyShowcaseAvailable ?> Plätzen belegt<?php endif; ?></p>
+                            <p class="card-sub"><?= (int)$achSummary['unlocked'] ?> von <?= (int)$achSummary['total'] ?> freigeschaltet · <?= (int)$achSummary['percent'] ?> %</p>
                         </div>
-                        <?php if ($isOwn && $trophyShowcaseOwned && (int)$achOverview['unlocked'] > 0): ?>
-                        <a class="btn btn-ghost btn-sm" href="<?= url('profile.php?edit=1&tab=vitrine') ?>#trophy-vitrine"><?= icon('trophy', 13) ?> Vitrine bearbeiten</a>
-                        <?php endif; ?>
+                        <div class="ach-profile-actions">
+                            <?php if ($isOwn && $trophyShowcaseOwned && (int)$achSummary['unlocked'] > 0): ?>
+                            <a class="btn btn-ghost btn-sm" href="<?= url('profile.php?edit=1&tab=vitrine') ?>#trophy-vitrine"><?= icon('trophy', 13) ?> Vitrine bearbeiten</a>
+                            <?php endif; ?>
+                            <a class="btn btn-secondary btn-sm" href="<?= url('achievements.php' . ($achPageParams ? '?' . http_build_query($achPageParams) : '')) ?>"><?= icon('trophy', 13) ?> <?= $isOwn ? 'Erfolgsseite öffnen' : 'Alle Erfolge ansehen' ?></a>
+                        </div>
                     </div>
-                    <?php if ($alerts !== '' && $flashContext === 'achievements' && ($error !== '' || $targetShowcaseId <= 0)): ?><?= $alerts ?><?php endif; ?>
-                    <p class="text-muted" style="font-size:.82rem; margin:0 0 14px;">
-                        Nach Spiel gruppiert – tippe auf ein Spiel, um alle Erfolge und die noch fehlenden zu sehen.
-                    </p>
-                    <div class="ach-groups">
-                        <?php foreach ($achOverview['groups'] as $group):
-                            $gDone  = (int)$group['unlocked'];
-                            $gTotal = (int)$group['total'];
-                            $gPct   = $gTotal > 0 ? (int)round($gDone * 100 / $gTotal) : 0;
-                            $gDoneAll = $gDone === $gTotal;
-                            $groupHasTarget = $targetShowcaseId > 0
-                                && in_array($targetShowcaseId, array_map('intval', array_column($group['items'], 'id')), true);
-                        ?>
-                        <details class="ach-group<?= $gDoneAll ? ' complete' : '' ?>"<?= $groupHasTarget ? ' open' : '' ?>>
-                            <summary>
-                                <span class="ach-group-icon" aria-hidden="true"><?= game_art((string)($group['game_key'] ?? 'default')) ?></span>
-                                <span class="ach-group-name"><?= e($group['name']) ?></span>
-                                <span class="ach-group-count"><?= $gDone ?>/<?= $gTotal ?></span>
-                                <span class="ach-group-bar" aria-hidden="true"><span style="width:<?= $gPct ?>%"></span></span>
-                                <span class="ach-group-state" aria-hidden="true"><?= $gDoneAll ? icon('check', 12) : '' ?></span>
-                                <span class="ach-group-caret" aria-hidden="true">▾</span>
-                            </summary>
-                            <div class="ach-grid">
-                                <?php foreach ($group['items'] as $a):
-                                    $unlocked = !empty($a['unlocked']);
-                                    $achId = (int)$a['id'];
-                                    $isTarget = $targetShowcaseId === $achId;
-                                    $achRewards = achievement_reward_catalog_items((string)$a['ach_key']);
-                                    $achRarity = achievement_rarity($achId, $rarityStats);
-                                    $achTrophyPos = (int)($trophyShowcaseMap[$achId] ?? 0);
-                                    $achIcon = trim((string)($a['icon'] ?? ''));
-                                    $achProgress = $unlocked ? null : achievement_progress((int)$profile['id'], (string)$a['condition_type'], (int)$a['condition_value']);
-                                    $achProgressHtml = achievement_progress_html($achProgress);
-                                    $achNear = $achProgressHtml !== '' && !empty($achProgress['near']);
-                                    $achTitle = $unlocked
-                                        ? 'Freigeschaltet am ' . date('d.m.Y', strtotime($unlockedMap[$achId]))
-                                        : ($achProgressHtml !== '' ? ($achNear ? 'Fast geschafft' : 'Noch gesperrt') . ' · ' . (string)$achProgress['text'] : 'Noch gesperrt');
-                                ?>
-                                <div class="ach-card <?= $unlocked ? '' : 'locked' ?><?= $achNear ? ' is-near' : '' ?><?= $isTarget ? ' is-target' : '' ?>" id="erfolg-<?= $achId ?>"<?= $isTarget ? ' tabindex="-1"' : '' ?> title="<?= e($achTitle) ?>">
-                                    <div class="ach-icon" aria-hidden="true"><?= $achIcon !== '' ? achievement_icon($achIcon, 18) : ($unlocked ? icon('trophy', 18) : icon('lock', 16)) ?></div>
-                                    <div class="ach-body">
-                                        <?php if ($alerts !== '' && $flashContext === 'achievements' && $error === '' && $isTarget): ?><?= $alerts ?><?php endif; ?>
-                                        <h4><?= e($a['name']) ?></h4>
-                                        <p><?= e($a['description']) ?></p>
-                                        <?= $achProgressHtml ?>
-                                        <div class="ach-meta">
-                                            <span class="ach-xp"><?= $unlocked ? 'geschafft' : '+' . (int)$a['xp_reward'] . ' XP' ?></span>
-                                            <?php if ($achRarity['text'] !== ''): ?><span class="ach-rarity">· <?= e($achRarity['text']) ?></span><?php endif; ?>
-                                            <?php if ($achRarity['rare']): ?><span class="ach-rare-badge">Selten</span><?php endif; ?>
-                                        </div>
-                                        <?php foreach ($achRewards as $achReward):
-                                            $achRewardKey = (string)($achReward['key'] ?? '');
-                                            if ($achRewardKey === '') continue;
-                                            // Inaktive Spiele haben keine Looks-Seite mehr.
-                                            $achRewardHref = store_earned_cosmetic_href($achReward);
-                                            if ($achRewardHref === null) continue;
-                                        ?>
-                                        <a class="ach-reward" href="<?= e($achRewardHref) ?>" title="Kosmetik-Belohnung im Shop ansehen"><?= icon('spark', 10) ?> <?= e((string)($achReward['name'] ?? $achRewardKey)) ?></a>
-                                        <?php endforeach; ?>
-                                        <?php if ($isOwn && $unlocked && trophy_showcase_ready() && $trophyShowcaseOwned): ?>
-                                        <div class="ach-vitrine-actions">
-                                            <?php if ($achTrophyPos > 0): ?>
-                                            <span class="ach-vitrine-state"><?= icon('trophy', 11) ?> Platz <?= $achTrophyPos ?> in der Vitrine</span>
-                                            <form method="post" action="<?= url('profile.php') ?>">
-                                                <?= csrf_field() ?>
-                                                <input type="hidden" name="action" value="trophy_pick">
-                                                <input type="hidden" name="achievement_id" value="<?= $achId ?>">
-                                                <input type="hidden" name="op" value="remove">
-                                                <button type="submit" class="btn btn-ghost btn-sm" aria-label="<?= e((string)$a['name']) ?> aus der Vitrine entfernen">Aus Vitrine entfernen</button>
-                                            </form>
-                                            <?php else: ?>
-                                            <form method="post" action="<?= url('profile.php') ?>">
-                                                <?= csrf_field() ?>
-                                                <input type="hidden" name="action" value="trophy_pick">
-                                                <input type="hidden" name="achievement_id" value="<?= $achId ?>">
-                                                <input type="hidden" name="op" value="add">
-                                                <button type="submit" class="btn btn-ghost btn-sm" aria-label="<?= e((string)$a['name']) ?> in die Vitrine legen"<?= $trophyShowcaseFull ? ' disabled title="' . e($trophyFullTitle) . '"' : '' ?>><?= icon('trophy', 12) ?> In die Vitrine</button>
-                                            </form>
-                                            <?php endif; ?>
-                                        </div>
-                                        <?php endif; ?>
-                                    </div>
-                                </div>
-                                <?php endforeach; ?>
-                            </div>
-                        </details>
-                        <?php endforeach; ?>
+                    <div class="progress ach-profile-progress" role="progressbar" aria-label="Erfolgsfortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= (int)$achSummary['percent'] ?>">
+                        <div class="bar" style="width:<?= (int)$achSummary['percent'] ?>%"></div>
                     </div>
+                    <div class="ach-profile-stats">
+                        <span><strong><?= (int)$achSummary['unlocked'] ?></strong> freigeschaltet</span>
+                        <span><strong><?= (int)$achSummary['near_count'] ?></strong> fast geschafft</span>
+                        <span><strong><?= (int)$achSummary['rare_count'] ?></strong> selten</span>
+                    </div>
+                    <?php if ($achSummary['rarest']): ?>
+                    <div class="ach-profile-rarest">
+                        <h3>Seltenste Erfolge</h3>
+                        <ul class="ach-rarest-list ach-profile-rarest-list">
+                            <?php foreach ($achSummary['rarest'] as $rarest):
+                                $rarestPct = max(0, min(100, (int)$rarest['percent']));
+                                $rarestLine = (string)$rarest['rarity_text'] !== '' ? (string)$rarest['rarity_text'] : 'Noch keine Spielerzahlen';
+                            ?>
+                            <li class="ach-rarest-item">
+                                <span class="ach-icon" aria-hidden="true"><?= achievement_icon((string)$rarest['icon'], 16) ?></span>
+                                <span class="ach-rarest-body">
+                                    <span class="ach-rarest-name"><?= e((string)$rarest['name']) ?></span>
+                                    <span class="ach-rarest-meta"><?= e((string)$rarest['game_name']) ?> · <?= e($rarestLine) ?></span>
+                                    <span class="ach-progress-bar" aria-hidden="true"><span style="width:<?= $rarestPct ?>%"></span></span>
+                                </span>
+                            </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </div>
+                    <?php else: ?>
+                    <p class="text-muted ach-profile-empty">Noch keine Erfolge freigeschaltet. Schließe ein Spiel ab, um deinen ersten Erfolg zu sammeln.</p>
+                    <?php endif; ?>
                 </div>
 
         <?php if ($isOwn):
@@ -1946,15 +1896,6 @@ document.getElementById('btn-add-friend')?.addEventListener('click', async funct
             first.focus();
         }
     });
-})();
-</script>
-<?php endif; ?>
-
-<?php if ($targetShowcaseId > 0): ?>
-<script>
-(function () {
-    var target = document.getElementById('erfolg-<?= (int)$targetShowcaseId ?>');
-    if (target) target.focus({ preventScroll: true });
 })();
 </script>
 <?php endif; ?>

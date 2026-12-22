@@ -306,10 +306,10 @@ function mb_result_fit(ChromeCdp $cdp): ?array
     return is_array($state) ? $state : null;
 }
 
-/** Erwarteter Profil-Link eines Erfolgs (HTML-escaped für href-Abfragen). */
+/** Erwarteter Link zur Erfolgsseite eines Spielers mit Sprungziel. */
 function mb_expected_href(string $username, int $achId, string $baseUrl): string
 {
-    return $baseUrl . '/profile.php?u=' . rawurlencode($username) . '&erfolg=' . $achId . '#erfolg-' . $achId;
+    return $baseUrl . '/achievements.php?u=' . rawurlencode($username) . '&erfolg=' . $achId . '#erfolg-' . $achId;
 }
 
 $createdUserIds = [];
@@ -476,7 +476,7 @@ try {
     $stateB = mb_row_state($cdp, $userB['username']);
     $stateC = mb_row_state($cdp, $userC['username']);
     $expectedHrefA1 = mb_expected_href($userA['username'], $ach1, $baseUrl);
-    $expectedTitleA1 = 'Erfolg: Browser-Erfolg Eins – Beschreibung eins. · Zum Profil von @' . $userA['username'];
+    $expectedTitleA1 = 'Erfolg: Browser-Erfolg Eins – Beschreibung eins. · Zur Erfolgsseite von @' . $userA['username'];
     mb_check('Rangliste zeigt bei A drei Icons mit Hinweistext und Profil-Link',
         is_array($stateA)
         && ($stateA['count'] ?? 0) === 3
@@ -550,7 +550,7 @@ try {
     ]);
     usleep(100000);
 
-    // Klick auf das erste Icon öffnet das Profil beim Erfolg.
+    // Klick auf das erste Icon öffnet die Erfolgsseite beim Erfolg.
     $clicked = $cdp->evaluate(
         '(function () {'
         . ' var name = ' . json_encode($userA['username']) . ';'
@@ -564,33 +564,46 @@ try {
     );
     $arrived = $clicked === true && chrome_test_wait(
         $cdp,
-        '(String(location.pathname) === "/profile.php" && location.search.indexOf("erfolg=' . $ach1 . '") !== -1'
+        '(String(location.pathname) === "/achievements.php" && location.search.indexOf("erfolg=' . $ach1 . '") !== -1'
         . ' && document.readyState === "complete" && !!document.getElementById("erfolg-' . $ach1 . '"))',
         15,
-        'Profil-Link'
+        'Erfolgsseite mit Zielkarte'
     );
     $profileState = $arrived ? $cdp->evaluate(
         '(function () {'
+        . ' var target = document.getElementById("erfolg-' . $ach1 . '");'
+        . ' var group = target ? target.closest("details.ach-group") : null;'
         . ' return {'
         . '   path: location.pathname,'
         . '   search: location.search,'
         . '   hash: location.hash,'
-        . '   hasTarget: !!document.getElementById("erfolg-' . $ach1 . '"),'
-        . '   hasTrophies: !!document.querySelector(".profile-trophies")'
+        . '   hasTarget: !!target,'
+        . '   isTarget: !!(target && target.classList.contains("is-target")),'
+        . '   groupOpen: !!(group && group.open),'
+        . '   hasList: !!document.getElementById("achievements")'
         . ' };'
         . '})()'
     ) : null;
-    mb_check('Klick auf ein Mini-Icon öffnet das Profil beim gewählten Erfolg',
+    mb_check('Klick auf ein Mini-Icon öffnet die Erfolgsseite bei der Zielkarte',
         is_array($profileState)
-        && ($profileState['path'] ?? '') === '/profile.php'
+        && ($profileState['path'] ?? '') === '/achievements.php'
         && str_contains((string)($profileState['search'] ?? ''), 'u=' . rawurlencode($userA['username']))
         && str_contains((string)($profileState['search'] ?? ''), 'erfolg=' . $ach1)
         && ($profileState['hash'] ?? '') === '#erfolg-' . $ach1
         && !empty($profileState['hasTarget'])
-        && !empty($profileState['hasTrophies']),
+        && !empty($profileState['isTarget'])
+        && !empty($profileState['groupOpen'])
+        && !empty($profileState['hasList']),
         json_encode($profileState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
-    // 1v1-Spielwahl vom Profil aus öffnen: Gegner samt Mini-Vitrine.
+    // Profil öffnen: 1v1-Spielwahl samt Mini-Vitrine des Gegners.
+    $cdp->navigate($baseUrl . '/profile.php?u=' . rawurlencode($userA['username']), '/profile.php');
+    mb_check('Profil des Freundes lädt für die 1v1-Spielwahl', chrome_test_wait(
+        $cdp,
+        '(document.readyState === "complete" && !!document.getElementById("btn-challenge"))',
+        15,
+        'Profil mit Herausfordern-Knopf'
+    ));
     $pickerOpened = $cdp->evaluate(
         '(function () { var b = document.getElementById("btn-challenge"); if (!b) return false; b.click(); return true; })()'
     );
@@ -1224,21 +1237,40 @@ try {
     $cdp->navigate($baseUrl . '/profile.php?u=' . rawurlencode($userA['username']), '/profile.php');
     $guestProfileState = $cdp->evaluate(
         '(function () {'
+        . ' var achCard = document.getElementById("achievements");'
         . ' return {'
         . '   trophies: document.querySelectorAll(".profile-trophies").length,'
         . '   tiles: document.querySelectorAll(".trophy-tile").length,'
-        . '   achievements: !!document.getElementById("achievements"),'
-        . '   successText: document.body.textContent.indexOf("Browser-Erfolg Eins") !== -1'
+        . '   achievements: !!achCard,'
+        . '   compactCard: !!(achCard && achCard.classList.contains("ach-profile-card")),'
+        . '   linkText: document.body.textContent.indexOf("Alle Erfolge ansehen") !== -1'
         . ' };'
         . '})()'
     );
-    mb_check('Gast sieht die Profil-Vitrine von A nicht, die Erfolge bleiben sichtbar',
+    mb_check('Gast sieht die Profil-Vitrine von A nicht, die kompakte Erfolgskarte bleibt sichtbar',
         is_array($guestProfileState)
         && ($guestProfileState['trophies'] ?? -1) === 0
         && ($guestProfileState['tiles'] ?? -1) === 0
         && !empty($guestProfileState['achievements'])
-        && !empty($guestProfileState['successText']),
+        && !empty($guestProfileState['compactCard'])
+        && !empty($guestProfileState['linkText']),
         json_encode($guestProfileState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $cdp->navigate($baseUrl . '/achievements.php?u=' . rawurlencode($userA['username']), '/achievements.php');
+    $guestPageState = $cdp->evaluate(
+        '(function () {'
+        . ' return {'
+        . '   page: !!document.getElementById("achievements"),'
+        . '   card: !!document.getElementById("erfolg-' . $ach1 . '"),'
+        . '   successText: document.body.textContent.indexOf("Browser-Erfolg Eins") !== -1'
+        . ' };'
+        . '})()'
+    );
+    mb_check('Gast sieht auf der Erfolgsseite weiterhin die Erfolge von A',
+        is_array($guestPageState)
+        && !empty($guestPageState['page'])
+        && !empty($guestPageState['card'])
+        && !empty($guestPageState['successText']),
+        json_encode($guestPageState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 } catch (Throwable $e) {
     mb_check('Mini-Vitrine-Browser-Test ohne Ausnahme', false, $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
 } finally {
