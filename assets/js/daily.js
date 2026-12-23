@@ -27,13 +27,27 @@
     return 'unter einer Minute';
   }
 
+  // Der Serien-Hinweis ist nach Mitternacht falsch („läuft heute ab“) und
+  // verschwindet deshalb, sobald sein Countdown null erreicht. Reine
+  // Countdown-Anzeigen wie auf der Daily bleiben unverändert stehen.
+  function expireWarning(el) {
+    if (!el.closest || !el.closest('#streak-warning')) return;
+    const warn = document.getElementById('streak-warning');
+    if (warn) warn.remove();
+  }
+
   function tick() {
     document.querySelectorAll('[data-countdown]').forEach(function (el) {
       const left = parseInt(el.getAttribute('data-ends-in'), 10);
-      if (!Number.isFinite(left) || left <= 0) return;
+      if (!Number.isFinite(left)) return;
+      if (left <= 0) {
+        expireWarning(el);
+        return;
+      }
       const next = left - 1;
       el.setAttribute('data-ends-in', String(next));
       el.textContent = format(next);
+      if (next <= 0) expireWarning(el);
     });
   }
 

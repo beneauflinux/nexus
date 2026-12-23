@@ -362,6 +362,57 @@ function daily_streak(int $userId): array
 }
 
 /**
+ * Hinweis, wenn eine bestehende Serie heute noch nicht gesichert ist.
+ *
+ * Die Serie lebt weiter, solange der letzte Abschluss gestern war (oder
+ * heute). War der letzte Abschluss gestern und wurde heute noch keine
+ * Tages-Challenge abgeschlossen, verfällt sie um Mitternacht. Liegt der
+ * letzte Abschluss länger zurück, ist die Serie bereits verloren – dann
+ * gibt es nichts mehr zu warnen. Ein laufender Versuch wird als Link zum
+ * Fortsetzen angeboten, zählt aber erst nach seinem Abschluss.
+ *
+ * @return array{streak:int,ends_in:int,attempt_game:?string,attempt_label:?string,url:string,cta:string}|null
+ */
+function daily_streak_warning(int $userId): ?array
+{
+    if (!db_table_exists('user_daily_streaks') || !db_table_exists('daily_attempts')) return null;
+
+    $row = db_row(
+        'SELECT current_streak, (last_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)) AS at_risk
+           FROM user_daily_streaks WHERE user_id = ?',
+        [$userId]
+    );
+    if (!$row || (int)$row['current_streak'] <= 0 || (int)($row['at_risk'] ?? 0) !== 1) {
+        return null;
+    }
+
+    // Nur ein wirklich laufender Versuch lässt sich fortsetzen. Ist die
+    // Session schon abgerechnet, gilt der Versuch wie in daily_attempt_view()
+    // als gewertet und wird hier nicht als offener Versuch angeboten.
+    $attemptGame = db_val(
+        'SELECT da.game_key
+           FROM daily_attempts da
+           JOIN game_sessions gs ON gs.id = da.session_id
+          WHERE da.user_id = ? AND da.challenge_date = CURDATE()
+            AND da.finished_at IS NULL AND gs.status = "active"
+          ORDER BY da.started_at DESC, da.game_key ASC
+          LIMIT 1',
+        [$userId]
+    );
+    $attemptGame = is_string($attemptGame) && $attemptGame !== '' ? $attemptGame : null;
+    $cfg = $attemptGame !== null ? daily_config($attemptGame) : null;
+
+    return [
+        'streak'        => (int)$row['current_streak'],
+        'ends_in'       => daily_ends_in(),
+        'attempt_game'  => $cfg ? $attemptGame : null,
+        'attempt_label' => $cfg ? (string)$cfg['label'] : null,
+        'url'           => $cfg ? game_url((string)$attemptGame) . '?daily=1' : url('daily.php'),
+        'cta'           => $cfg ? 'Versuch fortsetzen' : 'Serie retten',
+    ];
+}
+
+/**
  * Tages-Challenge starten: Versuch anlegen und Session mit Tagesseed erzeugen.
  * Ein zweiter Start am selben Tag wird abgelehnt (auch nach Abbruch).
  */

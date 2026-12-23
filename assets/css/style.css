@@ -1094,6 +1094,25 @@ select.input { cursor: pointer; }
 .nav-quest:hover { border-color: var(--border-strong); color: var(--text); }
 .nav-quest .icon { width: 15px; height: 15px; }
 .nav-quest.is-complete { border-color: rgba(54, 211, 153, 0.35); color: var(--green); }
+.nav-streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid rgba(240, 180, 91, 0.45);
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.nav-streak .icon { width: 15px; height: 15px; }
+.nav-streak:hover { border-color: var(--amber); color: #ffd591; }
+.nav-streak-label { color: var(--text); }
+.nav-streak:hover .nav-streak-label { color: #fff; }
 
 /* Account menu */
 .account-menu { position: relative; }
@@ -1152,6 +1171,35 @@ select.input { cursor: pointer; }
 .account-panel nav a.is-danger { color: #fca5a5; }
 .account-panel nav a.is-danger .icon { color: #fca5a5; }
 .account-sep { height: 1px; margin: 6px 4px; background: var(--border); }
+
+/* ------------------------------------------------------------------ Serien-Hinweis */
+
+.streak-warning {
+  border-bottom: 1px solid rgba(240, 180, 91, 0.3);
+  background: var(--amber-soft);
+}
+.streak-warning-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+.streak-warning-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--amber);
+}
+.streak-warning-text { flex: 1; min-width: 0; font-size: 0.82rem; line-height: 1.4; }
+.streak-warning-text strong { display: block; color: var(--text); font-weight: 600; }
+.streak-warning-text > span { display: block; margin-top: 1px; color: var(--text-dim); }
+.streak-warning-text > span strong { display: inline; font-variant-numeric: tabular-nums; }
+.streak-warning-cta { flex: none; white-space: nowrap; }
+@media (max-width: 640px) {
+  .streak-warning-inner { flex-wrap: wrap; gap: 8px 10px; }
+  .streak-warning-text { flex-basis: calc(100% - 32px); }
+  .streak-warning-cta { width: 100%; }
+}
 
 .nav-toggle {
   display: none;
@@ -4775,7 +4823,7 @@ body.consent-open { overflow: hidden; }
   .nav-search { width: 150px; }
 }
 @media (min-width: 1025px) and (max-width: 1150px) {
-  .nav-quest { display: none; }
+  .nav-quest, .nav-streak-label { display: none; }
 }
 
 @media (max-width: 1024px) {
@@ -4810,6 +4858,8 @@ body.consent-open { overflow: hidden; }
   .nav-right { margin-left: auto; }
   .brand { margin-right: 0; }
   .nav-quest { display: none; }
+  .nav-streak { height: 44px; }
+  .nav-streak-label { display: none; }
   .btn-sm { min-height: 44px; }
   .account-menu > summary { min-height: 44px; }
   .nav-toggle .icon { width: 20px; height: 20px; }
@@ -4987,6 +5037,7 @@ body.consent-open { overflow: hidden; }
   .games-grid { grid-template-columns: 1fr; }
   .scoreline-label { font-size: 0.7rem; }
   .points-pill { display: none; }
+  .nav-streak { padding: 0 8px; }
   .footer-cols { grid-template-columns: 1fr; }
 }
 

@@ -5,9 +5,10 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 54 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
- * die Quest-Rotation, Minesweeper, die Spiele-Einstellungen und die Replay-Tests
- * der Extra-Chancen, danach die Ablauftests:
+ * Der Lauf umfasst 59 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
+ * die Quest-Rotation, der Serien-Hinweis (HTTP und Browser), Minesweeper, die
+ * Spiele-Einstellungen und die Replay-Tests der Extra-Chancen, danach die
+ * Ablauftests:
  *
  *   - Smoke, Schnellstart im Browser, Kontakt, Reversi, Admin-Login und Ledger-Korrektur,
  *   - Passwort-Reset, Labyrinth, Shop, Wörtle-Wortliste und Newsletter,
@@ -211,6 +212,8 @@ $tests = [
     ['Interne Anker',       'scripts/anchor-check.php'],
     ['Block-Blast-Formen',  'scripts/blockblast-shapes-test.php'],
     ['Quest-Rotation',      'scripts/quests-test.php'],
+    ['Serien-Hinweis',      'scripts/daily-streak-warning-test.php'],
+    ['Serien-Hinweis (Browser)', 'scripts/daily-streak-warning-browser-test.php'],
     ['Minesweeper',         'scripts/minesweeper-test.php'],
     ['Minesweeper-Tipps (Browser)', 'scripts/minesweeper-hint-browser-test.php'],
     ['Spiele-Einstellungen (JS)', 'scripts/game-settings-js-selftest.mjs'],

@@ -32,6 +32,16 @@ function page_header(array $opts = []): void
     $navGame = $nav === 'games';
     $navCommunity = $nav === 'leaderboard';
     $navAchievements = $nav === 'achievements';
+    // Serien-Hinweis für angemeldete Konten, außer auf der Daily selbst:
+    // Dort steht die Challenge bereits im Mittelpunkt. Auf Spielseiten
+    // erscheint nur der kompakte Pill in der festen Navigation, damit das
+    // Spielfeld nicht nach unten rutscht.
+    $streakWarning = ($user && $nav !== 'daily')
+        ? daily_streak_warning((int)$user['id'])
+        : null;
+    if ($streakWarning && !in_array('assets/js/daily.js', $GLOBALS['page_js'], true)) {
+        $GLOBALS['page_js'][] = 'assets/js/daily.js';
+    }
     $accountNav = static fn(string $key): string => $nav === $key ? ' aria-current="page"' : '';
 ?>
 <!DOCTYPE html>
@@ -136,6 +146,11 @@ function page_header(array $opts = []): void
             </form>
 
             <?php if ($user): ?>
+                <?php if ($streakWarning): ?>
+                <a class="nav-streak" id="nav-streak" href="<?= e($streakWarning['url']) ?>" title="Serie retten – deine Serie von <?= nf((int)$streakWarning['streak']) ?> <?= (int)$streakWarning['streak'] === 1 ? 'Tag' : 'Tagen' ?> läuft heute um Mitternacht ab" aria-label="Serie retten – deine Serie von <?= nf((int)$streakWarning['streak']) ?> <?= (int)$streakWarning['streak'] === 1 ? 'Tag' : 'Tagen' ?> läuft heute um Mitternacht ab">
+                    <?= icon('flame', 15) ?><span><?= nf((int)$streakWarning['streak']) ?></span><span class="nav-streak-label">Serie retten</span>
+                </a>
+                <?php endif; ?>
                 <?php if ((int)$questNav['total'] > 0): ?>
                 <a class="nav-quest<?= (int)$questNav['done'] >= (int)$questNav['total'] ? ' is-complete' : '' ?>" href="<?= url('profile.php') ?>#quests" title="Tagesquests: <?= (int)$questNav['done'] ?> von <?= (int)$questNav['total'] ?> abgeschlossen">
                     <?= icon('target', 15) ?><span><?= (int)$questNav['done'] ?>/<?= (int)$questNav['total'] ?></span>
@@ -187,6 +202,26 @@ function page_header(array $opts = []): void
         </div>
     </div>
 </header>
+
+<?php if ($streakWarning && $gameKey === ''): ?>
+<aside class="streak-warning" id="streak-warning" aria-label="Hinweis zur Tages-Serie">
+    <div class="container streak-warning-inner">
+        <span class="streak-warning-icon"><?= icon('flame', 18) ?></span>
+        <div class="streak-warning-text">
+            <strong>Deine Serie von <?= nf((int)$streakWarning['streak']) ?> <?= (int)$streakWarning['streak'] === 1 ? 'Tag' : 'Tagen' ?> läuft heute um Mitternacht ab.</strong>
+            <span>
+                <?php if ($streakWarning['attempt_label'] !== null): ?>
+                Dein Versuch bei <?= e((string)$streakWarning['attempt_label']) ?> läuft noch. Schließe ihn ab, um die Serie zu halten.
+                <?php else: ?>
+                Du hast heute noch keine Tages-Challenge gespielt. Spiel eine, um die Serie zu halten.
+                <?php endif; ?>
+                Endet in <strong data-countdown data-ends-in="<?= (int)$streakWarning['ends_in'] ?>"><?= e(format_remaining((int)$streakWarning['ends_in'])) ?></strong>.
+            </span>
+        </div>
+        <a class="btn btn-primary btn-sm streak-warning-cta" href="<?= e($streakWarning['url']) ?>"><?= icon($streakWarning['attempt_label'] !== null ? 'play' : 'calendar', 13) ?> <?= e($streakWarning['cta']) ?></a>
+    </div>
+</aside>
+<?php endif; ?>
 
 <div id="main-content" class="site-main" tabindex="-1">
 <?php
