@@ -73,12 +73,15 @@ $editorTabs = [
 // Meldung nach dem Ausrüsten: Der Redirect hält den Editor offen und zeigt
 // das Ergebnis dort an.
 $flashContext = '';
+$flashCard = $flashDir = '';
 $flash = $_SESSION['profile_flash'] ?? null;
 if (is_array($flash)) {
     unset($_SESSION['profile_flash']);
     if (($flash['type'] ?? '') === 'success') $notice = (string)($flash['message'] ?? '');
     else $error = (string)($flash['message'] ?? '');
     $flashContext = (string)($flash['context'] ?? '');
+    $flashCard = (string)($flash['card'] ?? '');
+    $flashDir = (string)($flash['dir'] ?? '');
 }
 
 // Admin-Inventar: nur auf fremden Profilen und nur mit Admin-Rechten.
@@ -231,6 +234,13 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $result = store_profile_look_restore_previous((int)$me['id']);
         if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Vorheriger Look wiederhergestellt.');
         else $error = (string)($result['error'] ?? 'Vorheriger Look konnte nicht wiederhergestellt werden.');
+    } elseif ($action === 'dashboard_order') {
+        $dashboardMoveCard = is_scalar($_POST['card'] ?? null) ? (string)$_POST['card'] : '';
+        $dashboardMoveDir = is_scalar($_POST['dir'] ?? null) ? (string)$_POST['dir'] : '';
+        $result = dashboard_layout_move((int)$me['id'], $dashboardMoveCard, $dashboardMoveDir);
+        if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Dashboard-Reihenfolge gespeichert.');
+        else $error = (string)($result['error'] ?? 'Dashboard-Reihenfolge konnte nicht gespeichert werden.');
+        $redirectAfterPost = 'profile.php?anordnen=1#dashboard-order';
     } elseif (in_array($action, ['username', 'password', 'email', 'delete_account', 'analytics', 'newsletter'], true)) {
         // Die Kontoeinstellungen sind auf eine eigene Seite umgezogen.
         $error = 'Diese Einstellung findest du jetzt unter Einstellungen.';
@@ -254,6 +264,11 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     ];
     if ($action === 'trophy_pick') $_SESSION['profile_flash']['context'] = 'achievements';
     if ($trophyBuySlot > 0) $_SESSION['profile_flash']['context'] = 'trophy';
+    if ($action === 'dashboard_order') {
+        $_SESSION['profile_flash']['context'] = 'dashboard';
+        $_SESSION['profile_flash']['card'] = $dashboardMoveCard ?? '';
+        $_SESSION['profile_flash']['dir'] = $dashboardMoveDir ?? '';
+    }
     redirect($redirectAfterPost);
 }
 
@@ -377,6 +392,13 @@ if ($showcaseEquipped) {
     $showcaseGame = store_showcase_game((int)$profile['id']);
     if ($isOwn) $showcaseGameId = store_showcase_game_id((int)$profile['id']);
 }
+
+// Dashboard-Karten (nur eigenes Profil): Reihenfolge und Inhalte der neuen Karten.
+$dashboardOrderReady = $isOwn && dashboard_layout_ready();
+$dashboardOrder = $isOwn ? dashboard_layout((int)$profile['id']) : [];
+$dashboardOrderOpen = $isOwn && ((($_GET['anordnen'] ?? '') === '1') || $flashContext === 'dashboard');
+$dashboardFavorites = $isOwn ? dashboard_favorite_games((int)$profile['id'], 4, $profile['cosmetics']) : [];
+$dashboardFriends = $isOwn ? dashboard_friends_overview((int)$profile['id'], 6) : ['friends' => [], 'total' => 0, 'incoming' => 0];
 
 // Trophäen-Vitrine: gekaufte Plätze (0 = nicht gekauft), feste Platznummern.
 $achOverview = achievement_overview((int)$profile['id']);
@@ -582,7 +604,7 @@ page_header([
 <main class="<?= e($profileClasses) ?>">
     <div class="container section">
 
-        <?php if ($alerts !== '' && !$editOpen && $flashContext !== 'achievements'): ?><?= $alerts ?><?php endif; ?>
+        <?php if ($alerts !== '' && !$editOpen && $flashContext !== 'achievements' && !($flashContext === 'dashboard' && $dashboardOrderReady)): ?><?= $alerts ?><?php endif; ?>
 
         <!-- Profil-Kopf -->
         <div class="card profile-card mb-3">
@@ -714,6 +736,246 @@ page_header([
             </div>
             <?php endif; ?>
         </div>
+
+        <?php if ($isOwn): ?>
+        <?php $dashboardCardDefs = dashboard_card_definitions(); ?>
+        <div class="dashboard-board" id="dashboard">
+            <?php if ($dashboardOrderReady): ?>
+            <details class="dashboard-order" id="dashboard-order"<?= $dashboardOrderOpen ? ' open' : '' ?>>
+                <summary class="dashboard-order-summary">
+                    <span class="dashboard-order-title"><?= icon('grid', 14) ?> Dein Dashboard</span>
+                    <span class="dashboard-order-toggle">
+                        <span class="dashboard-order-toggle-open">Karten anordnen</span>
+                        <span class="dashboard-order-toggle-close">Fertig</span>
+                        <?= icon('chevron-down', 15, 'dashboard-order-caret') ?>
+                    </span>
+                </summary>
+                <div class="dashboard-order-body">
+                    <p class="dashboard-order-hint">Lege fest, welche Karte oben steht. Die Reihenfolge gilt nur für dein Profil.</p>
+                    <?php if ($flashContext === 'dashboard' && $alerts !== ''): ?><div class="dashboard-order-alert"><?= $alerts ?></div><?php endif; ?>
+                    <ol class="dashboard-order-list">
+                        <?php foreach ($dashboardOrder as $position => $cardKey):
+                            $cardDef = $dashboardCardDefs[$cardKey] ?? ['label' => $cardKey, 'icon' => 'grid'];
+                            $isFirst = $position === 0;
+                            $isLast = $position === count($dashboardOrder) - 1;
+                            $rowFocus = $flashContext === 'dashboard' && $flashCard === $cardKey;
+                            $focusChoice = '';
+                            if ($rowFocus) {
+                                if ($flashDir === 'up' && !$isFirst) $focusChoice = 'up';
+                                elseif ($flashDir === 'down' && !$isLast) $focusChoice = 'down';
+                                elseif (!$isFirst) $focusChoice = 'up';
+                                elseif (!$isLast) $focusChoice = 'down';
+                            }
+                        ?>
+                        <li class="dashboard-order-row" data-card="<?= e($cardKey) ?>">
+                            <span class="dashboard-order-icon" aria-hidden="true"><?= icon((string)$cardDef['icon'], 14) ?></span>
+                            <span class="dashboard-order-name"><?= e((string)$cardDef['label']) ?></span>
+                            <span class="dashboard-order-pos" aria-hidden="true"><?= $position + 1 ?>/<?= count($dashboardOrder) ?></span>
+                            <?php foreach ([['dir' => 'up', 'title' => 'Nach oben', 'aria' => 'nach oben'], ['dir' => 'down', 'title' => 'Nach unten', 'aria' => 'nach unten']] as $move):
+                                $moveDir = $move['dir'];
+                                $moveDisabled = ($moveDir === 'up' && $isFirst) || ($moveDir === 'down' && $isLast);
+                            ?>
+                            <form method="post" action="<?= url('profile.php') ?>" class="dashboard-order-form">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="action" value="dashboard_order">
+                                <input type="hidden" name="card" value="<?= e($cardKey) ?>">
+                                <input type="hidden" name="dir" value="<?= e($moveDir) ?>">
+                                <button type="submit" class="btn btn-ghost btn-sm dashboard-order-btn" aria-label="<?= e((string)$cardDef['label'] . ' ' . $move['aria']) ?>" title="<?= e($move['title']) ?>"<?= $moveDisabled ? ' disabled' : '' ?><?= $focusChoice === $moveDir ? ' autofocus' : '' ?>><?= icon('arrow-right', 14, 'dashboard-order-arrow is-' . $moveDir) ?></button>
+                            </form>
+                            <?php endforeach; ?>
+                        </li>
+                        <?php endforeach; ?>
+                    </ol>
+                </div>
+            </details>
+            <?php endif; ?>
+            <div class="dashboard-cards">
+                <?php foreach ($dashboardOrder as $cardKey): ?>
+                <?php if ($cardKey === 'daily' && $dailyItems): ?>
+                <section class="card daily-card mb-3" id="dashboard-daily">
+                    <div class="card-head">
+                        <div>
+                            <h2>Tägliche Challenges</h2>
+                            <p class="card-sub">Ein Versuch pro Tag, Wertung nach dem letzten Level.</p>
+                        </div>
+                        <div class="daily-meta">
+                            <span class="daily-chip"><?= icon('flame', 13) ?> <strong><?= nf($dailyStreak['current']) ?></strong> Tage Serie</span>
+                            <span class="daily-chip"><?= icon('clock', 13) ?> Endet in <strong data-countdown data-ends-in="<?= $dailyEndsIn ?>"><?= e(format_remaining((int)$dailyEndsIn)) ?></strong></span>
+                        </div>
+                    </div>
+                    <div class="daily-list">
+                        <?php foreach ($dailyItems as $d): ?>
+                        <div class="daily-item">
+                            <span class="dash-game-mark" aria-hidden="true"><?= game_art((string)$d['cover_key']) ?></span>
+                            <div class="daily-info">
+                                <strong><?= e($d['label']) ?> <span class="badge badge-<?= e($d['difficulty']) ?>"><?= e(difficulty_label($d['difficulty'])) ?></span></strong>
+                                <span>
+                                    <?php if ($d['finished']): ?>
+                                        Gewertet<?= $d['rank'] ? ' · Rang #' . nf($d['rank']) : '' ?><?= $d['assisted'] ? ' · Tipp-Hilfe' : '' ?>
+                                        <?php if ($d['result_text'] !== null): ?>
+                                            · <?= e($d['result_text']) ?>
+                                        <?php else: ?>
+                                            · <?= e($d['score_text']) ?> <?= e($d['score_label']) ?> · <?= nf($d['points']) ?> Punkte
+                                        <?php endif; ?>
+                                    <?php elseif ($d['locked']): ?>
+                                        Premium-Spiel – zum Spielen freischalten
+                                    <?php elseif ($d['started']): ?>
+                                        Versuch läuft – heute nicht neu startbar
+                                    <?php else: ?>
+                                        Noch offen – <?= $d['levels'] > 0 ? (int)$d['levels'] . ' Level, Wertung automatisch' : 'jetzt deinen Versuch starten' ?>
+                                    <?php endif; ?>
+                                </span>
+                            </div>
+                            <div class="daily-result">
+                                <?php if ($d['locked']): ?>
+                                    <span class="badge badge-ach"><?= icon('lock', 11) ?> Premium<?= $d['unlock_price'] > 0 ? ' · ' . nf($d['unlock_price']) . ' Punkte' : '' ?></span>
+                                    <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>?daily=1">Freischalten</a>
+                                <?php elseif ($d['finished']): ?>
+                                    <span class="daily-score"><?= e($d['result_text'] ?? $d['score_text']) ?></span>
+                                    <a class="btn btn-ghost btn-sm" href="<?= url('daily.php?game=' . urlencode($d['key'])) ?>">Rangliste</a>
+                                <?php elseif ($d['started']): ?>
+                                    <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>?daily=1">Fortsetzen <?= icon('play', 12) ?></a>
+                                <?php else: ?>
+                                    <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>?daily=1">Spielen <?= icon('play', 12) ?></a>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                    <a class="daily-more" href="<?= url('daily.php') ?>">Zur Tagesrangliste <?= icon('arrow-right', 13) ?></a>
+                </section>
+                <?php elseif ($cardKey === 'quests' && $quests): ?>
+                <section class="card quest-card mb-3" id="quests">
+                    <?php if ($questFlash): ?>
+                    <div class="alert alert-success"><?= icon('check', 15) ?> Quest „<?= e($questFlash['title']) ?>“ abgeholt: +<?= nf($questFlash['points']) ?> Punkte, +<?= nf($questFlash['xp']) ?> XP.</div>
+                    <?php endif; ?>
+                    <?php if ($questError): ?>
+                    <div class="alert alert-danger"><?= e($questError) ?></div>
+                    <?php endif; ?>
+                    <div class="card-head">
+                        <div>
+                            <h2>Quests</h2>
+                            <p class="card-sub">Dein Login-Geschenk plus drei wechselnde Ziele am Tag, vier wechselnde Ziele in der Woche.</p>
+                        </div>
+                        <div class="quest-meta">
+                            <span class="daily-chip"><?= icon('check', 12) ?> <strong><?= $quests['daily_done'] ?>/<?= count($quests['daily']) ?></strong> heute</span>
+                            <span class="daily-chip"><?= icon('calendar', 12) ?> <strong><?= $quests['weekly_done'] ?>/<?= count($quests['weekly']) ?></strong> diese Woche</span>
+                        </div>
+                    </div>
+
+                    <?php foreach ([['Heute', $quests['daily'], $quests['day_ends_in']], ['Diese Woche', $quests['weekly'], $quests['week_ends_in']]] as [$questGroup, $questItems, $questEndsIn]): ?>
+                    <h3 class="quest-group"><?= e($questGroup) ?> <span>· endet in <?= e(format_remaining((int)$questEndsIn)) ?></span></h3>
+                    <?php foreach ($questItems as $q): ?>
+                    <?php $isLoginGift = $q['key'] === 'd_login'; ?>
+                    <div class="quest-item<?= $q['done'] ? ' is-done' : '' ?><?= $isLoginGift ? ' is-gift' : '' ?>">
+                        <span class="quest-icon"><?= icon($isLoginGift ? 'coin' : 'target', 15) ?></span>
+                        <div class="quest-info">
+                            <strong><?= e($q['title']) ?></strong>
+                            <span><?= e($q['desc']) ?></span>
+                            <?php if (!$isLoginGift): ?>
+                                <div class="progress quest-bar"><div class="bar" style="width:<?= (int)$q['pct'] ?>%"></div></div>
+                            <?php endif; ?>
+                        </div>
+                        <div class="quest-side">
+                            <?php if ($isLoginGift): ?>
+                                <?php if ($q['claimed']): ?>
+                                    <span class="quest-done"><?= icon('check', 12) ?> Abgeholt</span>
+                                <?php else: ?>
+                                    <form method="post" action="<?= url('dashboard.php') ?>">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="action" value="claim_quest">
+                                        <input type="hidden" name="quest" value="<?= e($q['key']) ?>">
+                                        <button type="submit" class="btn btn-primary btn-sm">Abholen</button>
+                                    </form>
+                                    <span class="quest-reward">+<?= nf($q['xp']) ?> XP · +<?= nf($q['points']) ?> P</span>
+                                <?php endif; ?>
+                            <?php else: ?>
+                                <span class="quest-count"><?= nf($q['progress']) ?> / <?= nf($q['target']) ?></span>
+                                <?php if ($q['claimed']): ?>
+                                    <span class="quest-done"><?= icon('check', 12) ?> Abgeholt</span>
+                                <?php elseif ($q['done']): ?>
+                                    <form method="post" action="<?= url('dashboard.php') ?>">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="action" value="claim_quest">
+                                        <input type="hidden" name="quest" value="<?= e($q['key']) ?>">
+                                        <button type="submit" class="btn btn-primary btn-sm">Abholen</button>
+                                    </form>
+                                <?php else: ?>
+                                    <span class="quest-reward">+<?= nf($q['xp']) ?> XP · +<?= nf($q['points']) ?> P</span>
+                                <?php endif; ?>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    <?php endforeach; ?>
+                    <?php endforeach; ?>
+                </section>
+                <?php elseif ($cardKey === 'favorites'): ?>
+                <section class="card dashboard-favorites mb-3" id="dashboard-favorites" aria-labelledby="dashboard-favorites-title">
+                    <div class="card-head">
+                        <div>
+                            <h2 id="dashboard-favorites-title">Lieblingsspiele</h2>
+                            <p class="card-sub">Deine meistgespielten Spiele. Mit ausgerüstetem Pin steht dein Lieblingsspiel oben.</p>
+                        </div>
+                        <a class="card-link" href="<?= url('games.php') ?>">Zur Spiele-Bibliothek <?= icon('arrow-right', 13) ?></a>
+                    </div>
+                    <?php if ($dashboardFavorites): ?>
+                    <div class="dashboard-favorites-list">
+                        <?php foreach ($dashboardFavorites as $favGame): ?>
+                        <div class="dashboard-favorite<?= !empty($favGame['favorite']) ? ' is-favorite' : '' ?>">
+                            <span class="dash-game-mark" aria-hidden="true"><?= game_art((string)$favGame['cover_key']) ?></span>
+                            <div class="dashboard-favorite-main">
+                                <div class="dashboard-favorite-title">
+                                    <a href="<?= e(game_url((string)$favGame['game_key'])) ?>"><strong><?= e((string)$favGame['name']) ?></strong></a>
+                                    <?php if (!empty($favGame['favorite'])): ?><span class="badge badge-ach"><?= icon('star', 11) ?> Lieblingsspiel</span><?php endif; ?>
+                                </div>
+                                <span class="dashboard-favorite-meta"><?= (int)$favGame['rounds'] === 1 ? '1 Runde' : nf((int)$favGame['rounds']) . ' Runden' ?> gespielt</span>
+                            </div>
+                            <a class="btn btn-secondary btn-sm" href="<?= e(game_url((string)$favGame['game_key'])) ?>">Spielen <?= icon('play', 12) ?></a>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                    <?php else: ?>
+                    <p class="text-muted mb-0">Noch keine Lieblingsspiele. Starte eine Runde – danach erscheint das Spiel hier.</p>
+                    <?php endif; ?>
+                </section>
+                <?php elseif ($cardKey === 'friends'): ?>
+                <section class="card dashboard-friends mb-3" id="dashboard-friends" aria-labelledby="dashboard-friends-title">
+                    <div class="card-head">
+                        <div>
+                            <h2 id="dashboard-friends-title">Freunde</h2>
+                            <p class="card-sub"><?= $dashboardFriends['total'] > 0 ? nf($dashboardFriends['total']) . ' ' . ($dashboardFriends['total'] === 1 ? 'Freund' : 'Freunde') . ' · Online zuerst' : 'Deine bestätigten Freunde auf einen Blick.' ?></p>
+                        </div>
+                        <a class="card-link" href="<?= url('friends.php') ?>">Freunde verwalten <?= icon('arrow-right', 13) ?></a>
+                    </div>
+                    <?php if ($dashboardFriends['incoming'] > 0): ?>
+                    <p class="dashboard-friends-inbox"><?= icon('mail', 14) ?> <strong><?= nf($dashboardFriends['incoming']) ?></strong> <?= $dashboardFriends['incoming'] === 1 ? 'offene Anfrage' : 'offene Anfragen' ?> – <a href="<?= url('friends.php') ?>">jetzt beantworten</a></p>
+                    <?php endif; ?>
+                    <?php if ($dashboardFriends['friends']): ?>
+                    <ul class="dashboard-friends-list">
+                        <?php foreach ($dashboardFriends['friends'] as $friend):
+                            $friendOnline = is_online($friend['last_seen'] ?? null);
+                            $friendHref = url('profile.php?u=' . rawurlencode((string)$friend['username']));
+                            $friendStatus = $friendOnline ? 'online' : 'zuletzt ' . time_ago($friend['last_seen'] ?? null);
+                        ?>
+                        <li class="dashboard-friend">
+                            <span class="online-dot<?= $friendOnline ? '' : ' offline' ?>" title="<?= $friendOnline ? 'Online' : 'Offline' ?>"></span>
+                            <a class="dashboard-friend-avatar" href="<?= e($friendHref) ?>" aria-label="Profil von @<?= e((string)$friend['username']) ?>"><?= avatar_html($friend, 34) ?></a>
+                            <span class="dashboard-friend-main">
+                                <a class="dashboard-friend-name" href="<?= e($friendHref) ?>"><?= e((string)$friend['username']) ?></a>
+                                <span class="dashboard-friend-meta">Lv. <?= (int)$friend['level'] ?> · <?= nf((int)$friend['total_points']) ?> Punkte · <?= e($friendStatus) ?></span>
+                            </span>
+                        </li>
+                        <?php endforeach; ?>
+                    </ul>
+                    <?php else: ?>
+                    <p class="text-muted mb-0">Noch keine Freunde. <a href="<?= url('friends.php') ?>">Spieler suchen und anfragen</a>.</p>
+                    <?php endif; ?>
+                </section>
+                <?php endif; ?>
+                <?php endforeach; ?>
+            </div>
+        </div>
+        <?php endif; ?>
 
         <section class="scoreline profile-scoreline" aria-label="Profilstatistiken">
             <div class="scoreline-item">
@@ -885,128 +1147,6 @@ page_header([
             </div>
             <?php endif; ?>
             <?php endif; ?>
-        </section>
-        <?php endif; ?>
-
-        <?php if ($isOwn && $dailyItems): ?>
-        <section class="card daily-card mb-3">
-            <div class="card-head">
-                <div>
-                    <h2>Tägliche Challenges</h2>
-                    <p class="card-sub">Ein Versuch pro Tag, Wertung nach dem letzten Level.</p>
-                </div>
-                <div class="daily-meta">
-                    <span class="daily-chip"><?= icon('flame', 13) ?> <strong><?= nf($dailyStreak['current']) ?></strong> Tage Serie</span>
-                    <span class="daily-chip"><?= icon('clock', 13) ?> Endet in <strong data-countdown data-ends-in="<?= $dailyEndsIn ?>"><?= e(format_remaining((int)$dailyEndsIn)) ?></strong></span>
-                </div>
-            </div>
-            <div class="daily-list">
-                <?php foreach ($dailyItems as $d): ?>
-                <div class="daily-item">
-                    <span class="dash-game-mark" aria-hidden="true"><?= game_art((string)$d['cover_key']) ?></span>
-                    <div class="daily-info">
-                        <strong><?= e($d['label']) ?> <span class="badge badge-<?= e($d['difficulty']) ?>"><?= e(difficulty_label($d['difficulty'])) ?></span></strong>
-                        <span>
-                            <?php if ($d['finished']): ?>
-                                Gewertet<?= $d['rank'] ? ' · Rang #' . nf($d['rank']) : '' ?><?= $d['assisted'] ? ' · Tipp-Hilfe' : '' ?>
-                                <?php if ($d['result_text'] !== null): ?>
-                                    · <?= e($d['result_text']) ?>
-                                <?php else: ?>
-                                    · <?= e($d['score_text']) ?> <?= e($d['score_label']) ?> · <?= nf($d['points']) ?> Punkte
-                                <?php endif; ?>
-                            <?php elseif ($d['locked']): ?>
-                                Premium-Spiel – zum Spielen freischalten
-                            <?php elseif ($d['started']): ?>
-                                Versuch läuft – heute nicht neu startbar
-                            <?php else: ?>
-                                Noch offen – <?= $d['levels'] > 0 ? (int)$d['levels'] . ' Level, Wertung automatisch' : 'jetzt deinen Versuch starten' ?>
-                            <?php endif; ?>
-                        </span>
-                    </div>
-                    <div class="daily-result">
-                        <?php if ($d['locked']): ?>
-                            <span class="badge badge-ach"><?= icon('lock', 11) ?> Premium<?= $d['unlock_price'] > 0 ? ' · ' . nf($d['unlock_price']) . ' Punkte' : '' ?></span>
-                            <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>?daily=1">Freischalten</a>
-                        <?php elseif ($d['finished']): ?>
-                            <span class="daily-score"><?= e($d['result_text'] ?? $d['score_text']) ?></span>
-                            <a class="btn btn-ghost btn-sm" href="<?= url('daily.php?game=' . urlencode($d['key'])) ?>">Rangliste</a>
-                        <?php elseif ($d['started']): ?>
-                            <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>?daily=1">Fortsetzen <?= icon('play', 12) ?></a>
-                        <?php else: ?>
-                            <a class="btn btn-primary btn-sm" href="<?= e($d['url']) ?>?daily=1">Spielen <?= icon('play', 12) ?></a>
-                        <?php endif; ?>
-                    </div>
-                </div>
-                <?php endforeach; ?>
-            </div>
-            <a class="daily-more" href="<?= url('daily.php') ?>">Zur Tagesrangliste <?= icon('arrow-right', 13) ?></a>
-        </section>
-        <?php endif; ?>
-
-        <?php if ($isOwn && $quests): ?>
-        <section class="card quest-card mb-3" id="quests">
-            <?php if ($questFlash): ?>
-            <div class="alert alert-success"><?= icon('check', 15) ?> Quest „<?= e($questFlash['title']) ?>“ abgeholt: +<?= nf($questFlash['points']) ?> Punkte, +<?= nf($questFlash['xp']) ?> XP.</div>
-            <?php endif; ?>
-            <?php if ($questError): ?>
-            <div class="alert alert-danger"><?= e($questError) ?></div>
-            <?php endif; ?>
-            <div class="card-head">
-                <div>
-                    <h2>Quests</h2>
-                    <p class="card-sub">Dein Login-Geschenk plus drei wechselnde Ziele am Tag, vier wechselnde Ziele in der Woche.</p>
-                </div>
-                <div class="quest-meta">
-                    <span class="daily-chip"><?= icon('check', 12) ?> <strong><?= $quests['daily_done'] ?>/<?= count($quests['daily']) ?></strong> heute</span>
-                    <span class="daily-chip"><?= icon('calendar', 12) ?> <strong><?= $quests['weekly_done'] ?>/<?= count($quests['weekly']) ?></strong> diese Woche</span>
-                </div>
-            </div>
-
-            <?php foreach ([['Heute', $quests['daily'], $quests['day_ends_in']], ['Diese Woche', $quests['weekly'], $quests['week_ends_in']]] as [$questGroup, $questItems, $questEndsIn]): ?>
-            <h3 class="quest-group"><?= e($questGroup) ?> <span>· endet in <?= e(format_remaining((int)$questEndsIn)) ?></span></h3>
-            <?php foreach ($questItems as $q): ?>
-            <?php $isLoginGift = $q['key'] === 'd_login'; ?>
-            <div class="quest-item<?= $q['done'] ? ' is-done' : '' ?><?= $isLoginGift ? ' is-gift' : '' ?>">
-                <span class="quest-icon"><?= icon($isLoginGift ? 'coin' : 'target', 15) ?></span>
-                <div class="quest-info">
-                    <strong><?= e($q['title']) ?></strong>
-                    <span><?= e($q['desc']) ?></span>
-                    <?php if (!$isLoginGift): ?>
-                        <div class="progress quest-bar"><div class="bar" style="width:<?= (int)$q['pct'] ?>%"></div></div>
-                    <?php endif; ?>
-                </div>
-                <div class="quest-side">
-                    <?php if ($isLoginGift): ?>
-                        <?php if ($q['claimed']): ?>
-                            <span class="quest-done"><?= icon('check', 12) ?> Abgeholt</span>
-                        <?php else: ?>
-                            <form method="post" action="<?= url('dashboard.php') ?>">
-                                <?= csrf_field() ?>
-                                <input type="hidden" name="action" value="claim_quest">
-                                <input type="hidden" name="quest" value="<?= e($q['key']) ?>">
-                                <button type="submit" class="btn btn-primary btn-sm">Abholen</button>
-                            </form>
-                            <span class="quest-reward">+<?= nf($q['xp']) ?> XP · +<?= nf($q['points']) ?> P</span>
-                        <?php endif; ?>
-                    <?php else: ?>
-                        <span class="quest-count"><?= nf($q['progress']) ?> / <?= nf($q['target']) ?></span>
-                        <?php if ($q['claimed']): ?>
-                            <span class="quest-done"><?= icon('check', 12) ?> Abgeholt</span>
-                        <?php elseif ($q['done']): ?>
-                            <form method="post" action="<?= url('dashboard.php') ?>">
-                                <?= csrf_field() ?>
-                                <input type="hidden" name="action" value="claim_quest">
-                                <input type="hidden" name="quest" value="<?= e($q['key']) ?>">
-                                <button type="submit" class="btn btn-primary btn-sm">Abholen</button>
-                            </form>
-                        <?php else: ?>
-                            <span class="quest-reward">+<?= nf($q['xp']) ?> XP · +<?= nf($q['points']) ?> P</span>
-                        <?php endif; ?>
-                    <?php endif; ?>
-                </div>
-            </div>
-            <?php endforeach; ?>
-            <?php endforeach; ?>
         </section>
         <?php endif; ?>
 
@@ -2083,6 +2223,20 @@ document.getElementById('btn-add-friend')?.addEventListener('click', async funct
             first.focus();
         }
     });
+})();
+</script>
+<?php endif; ?>
+
+<?php if ($isOwn && $dashboardOrderOpen): ?>
+<script>
+(function () {
+    // Nach dem Verschieben den Fokus auf dem nächsten Pfeil der Karte halten.
+    function focusMovedCard() {
+        var target = document.querySelector('#dashboard-order button[autofocus]');
+        if (target && !target.disabled) target.focus();
+    }
+    if (document.readyState === 'complete') focusMovedCard();
+    else window.addEventListener('load', focusMovedCard);
 })();
 </script>
 <?php endif; ?>

@@ -86,6 +86,7 @@ require_once __DIR__ . '/chess_rating.php';
 require_once __DIR__ . '/scoring.php';
 require_once __DIR__ . '/achievements.php';
 require_once __DIR__ . '/quests.php';
+require_once __DIR__ . '/dashboard.php';
 require_once __DIR__ . '/header.php';
 
 // ---------- Session sicher starten ----------
