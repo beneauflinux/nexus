@@ -207,6 +207,19 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $result = store_unequip_cosmetic($me, (string)($_POST['slot'] ?? ''));
         if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Entfernt.');
         else $error = (string)($result['error'] ?? 'Entfernen fehlgeschlagen.');
+    } elseif (in_array($action, ['profile_look_save', 'profile_look_apply'], true)) {
+        $lookKey = is_scalar($_POST['look'] ?? null) ? (string)$_POST['look'] : '';
+        $redirectAfterPost = 'profile.php?edit=1&tab=look';
+        $result = $action === 'profile_look_save'
+            ? store_profile_look_save((int)$me['id'], $lookKey)
+            : store_profile_look_apply((int)$me['id'], $lookKey);
+        if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Look gespeichert.');
+        else $error = (string)($result['error'] ?? 'Look konnte nicht gespeichert werden.');
+    } elseif ($action === 'profile_look_random') {
+        $redirectAfterPost = 'profile.php?edit=1&tab=look';
+        $result = store_profile_look_random((int)$me['id']);
+        if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Zufalls-Look angewendet.');
+        else $error = (string)($result['error'] ?? 'Zufalls-Look konnte nicht angewendet werden.');
     } elseif (in_array($action, ['username', 'password', 'email', 'delete_account', 'analytics', 'newsletter'], true)) {
         // Die Kontoeinstellungen sind auf eine eigene Seite umgezogen.
         $error = 'Diese Einstellung findest du jetzt unter Einstellungen.';
@@ -1258,6 +1271,9 @@ page_header([
                 $avatarNames[(string)($avatarItem['avatar_value'] ?? '')] = (string)$avatarItem['name'];
             }
             $slotDefs = store_profile_slots();
+            $profileLookSlots = store_profile_look_slots();
+            $profileLooksReady = store_profile_looks_ready();
+            $profileLooks = $profileLooksReady ? store_profile_looks((int)$me['id']) : [];
             $peSections = [];
             foreach ($slotDefs as $peSlot => $peDef) {
                 if (empty($peDef['editor'])) continue;
@@ -1466,6 +1482,117 @@ page_header([
                   <?php endforeach; ?>
                 </div>
               </form>
+            </section>
+
+            <section class="pe-section pe-looks" id="look-slots" aria-labelledby="pe-looks-title">
+              <div class="pe-looks-head">
+                <div>
+                  <h4 id="pe-looks-title"><?= icon('spark', 14) ?> Meine Looks</h4>
+                  <p class="text-muted pe-looks-hint">Speichere deinen aktuellen Look in einen Platz und wende ihn später wieder an.</p>
+                </div>
+                <?php if ($profileLooksReady): ?>
+                <form method="post" action="<?= url('profile.php') ?>" class="pe-looks-random-form">
+                  <?= csrf_field() ?>
+                  <input type="hidden" name="action" value="profile_look_random">
+                  <input type="hidden" name="editor_tab" value="look">
+                  <button type="submit" class="btn btn-secondary btn-sm"><?= icon('refresh', 13) ?> Zufalls-Look</button>
+                </form>
+                <?php endif; ?>
+              </div>
+              <?php if (!$profileLooksReady): ?>
+              <p class="text-muted pe-looks-hint">Die Look-Plätze sind noch nicht eingerichtet. Bitte den Administrator informieren.</p>
+              <?php else: ?>
+              <div class="pe-look-grid">
+                <?php foreach ($profileLookSlots as $lookKey => $lookDef):
+                    $savedLook = $profileLooks[$lookKey] ?? null;
+                    $savedResolved = $savedLook !== null ? store_profile_look_resolve((int)$me['id'], $savedLook) : null;
+                    $savedParts = [];
+                    if ($savedResolved !== null) {
+                        foreach (store_profile_look_cosmetic_slots() as $partSlot) {
+                            $partKey = (string)$savedResolved[$partSlot];
+                            if ($partKey === '') continue;
+                            $partItem = store_static_item($partKey);
+                            if ($partItem === null) continue;
+                            $savedParts[] = [
+                                'icon' => (string)($partItem['icon'] ?? '•'),
+                                'name' => (string)($partItem['name'] ?? $partKey),
+                            ];
+                        }
+                        if ($savedResolved['showcase']) {
+                            $savedPinGameId = (int)$savedResolved['showcase_game_id'];
+                            $savedPinName = 'Automatisch';
+                            if ($savedPinGameId > 0) {
+                                foreach ($games as $pickGame) {
+                                    if ((int)$pickGame['id'] === $savedPinGameId) {
+                                        $savedPinName = (string)$pickGame['name'];
+                                        break;
+                                    }
+                                }
+                            }
+                            $savedParts[] = ['icon' => '📌', 'name' => 'Lieblingsspiel: ' . $savedPinName];
+                        }
+                    }
+                    $savedAvatarPreset = $savedResolved !== null ? (string)$savedResolved['avatar'] : '';
+                    $savedAvatarName = $avatarNames[$savedAvatarPreset] ?? 'Standard';
+                    $savedAvatarProfile = [
+                        'username' => (string)$me['username'],
+                        'avatar' => $savedAvatarPreset,
+                        'cosmetics' => ['avatar_frame' => $savedResolved !== null ? (string)$savedResolved['avatar_frame'] : ''],
+                    ];
+                ?>
+                <article class="pe-look-card<?= $savedLook !== null ? ' is-filled' : '' ?>" data-look-card="<?= e($lookKey) ?>">
+                  <div class="pe-look-card-head">
+                    <span class="pe-look-icon" aria-hidden="true"><?= icon((string)$lookDef['icon'], 16) ?></span>
+                    <div>
+                      <h5 class="pe-look-title"><?= e((string)$lookDef['label']) ?></h5>
+                      <span class="pe-look-state"><?= $savedLook !== null ? 'Gespeichert' : 'Noch leer' ?></span>
+                    </div>
+                  </div>
+                  <?php if ($savedLook !== null && $savedResolved !== null): ?>
+                  <div class="pe-look-summary">
+                    <div class="pe-look-avatar-row">
+                      <?= avatar_html($savedAvatarProfile, 34, 'pe-look-avatar') ?>
+                      <span class="pe-look-avatar-name"><?= e($savedAvatarName) ?></span>
+                    </div>
+                    <?php if ($savedParts !== []): ?>
+                    <ul class="pe-look-parts" aria-label="Gespeicherte Teile">
+                      <?php foreach ($savedParts as $savedPart): ?>
+                      <li class="pe-look-part"><span class="pe-look-part-icon" aria-hidden="true"><?= e((string)$savedPart['icon']) ?></span><?= e((string)$savedPart['name']) ?></li>
+                      <?php endforeach; ?>
+                    </ul>
+                    <?php endif; ?>
+                  </div>
+                  <div class="pe-look-actions">
+                    <form method="post" action="<?= url('profile.php') ?>">
+                      <?= csrf_field() ?>
+                      <input type="hidden" name="action" value="profile_look_apply">
+                      <input type="hidden" name="look" value="<?= e($lookKey) ?>">
+                      <input type="hidden" name="editor_tab" value="look">
+                      <button type="submit" class="btn btn-primary btn-sm" aria-label="<?= e((string)$lookDef['label']) ?> anwenden"><?= icon('check', 12) ?> Anwenden</button>
+                    </form>
+                    <form method="post" action="<?= url('profile.php') ?>">
+                      <?= csrf_field() ?>
+                      <input type="hidden" name="action" value="profile_look_save">
+                      <input type="hidden" name="look" value="<?= e($lookKey) ?>">
+                      <input type="hidden" name="editor_tab" value="look">
+                      <button type="submit" class="btn btn-ghost btn-sm" aria-label="<?= e((string)$lookDef['label']) ?> mit aktuellem Look überschreiben" title="Überschreibt den gespeicherten Look"><?= icon('save', 12) ?> Überschreiben</button>
+                    </form>
+                  </div>
+                  <?php else: ?>
+                  <p class="pe-look-empty">Speichere deinen aktuellen Look und wende ihn später mit einem Klick wieder an.</p>
+                  <form method="post" action="<?= url('profile.php') ?>">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="profile_look_save">
+                    <input type="hidden" name="look" value="<?= e($lookKey) ?>">
+                    <input type="hidden" name="editor_tab" value="look">
+                    <button type="submit" class="btn btn-secondary btn-sm" aria-label="Aktuellen Look in <?= e((string)$lookDef['label']) ?> speichern"><?= icon('save', 12) ?> Speichern</button>
+                  </form>
+                  <?php endif; ?>
+                </article>
+                <?php endforeach; ?>
+              </div>
+              <p class="pe-looks-note">Gespeichert werden Avatarfarbe, Rahmen, Theme, Deko, Titel, Namenseffekt und Lieblingsspiel-Pin. Der Zufalls-Look nutzt nur freie und gekaufte Teile aus deinem Besitz.</p>
+              <?php endif; ?>
             </section>
 
             <?php foreach ($peSections as $slot => $section):

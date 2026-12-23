@@ -14,7 +14,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS multiplayer_matches, game_participants, game_invitations,
   newsletter_campaign_recipients, newsletter_campaigns, newsletter_subscribers, game_rooms, leaderboard_cache, user_achievements, achievements, login_attempts, contact_requests, password_resets,
   remember_tokens, friendships, xp_transactions, point_transactions, game_sessions,
-  user_trophy_showcase, user_showcase, user_consumables, user_cosmetic_equipment, user_entitlements, user_game_settings, store_catalog_overrides,
+  user_trophy_showcase, user_profile_looks, user_showcase, user_consumables, user_cosmetic_equipment, user_entitlements, user_game_settings, store_catalog_overrides,
   wordle_daily_words, wordle_words,
   chess_rating_history, chess_ratings, game_saves, game_scores, games, user_stats, users,
   analytics_pageviews, analytics_daily, user_quest_claims, schema_migrations;
@@ -252,6 +252,27 @@ CREATE TABLE user_showcase (
   KEY idx_showcase_game (game_id),
   CONSTRAINT fk_showcase_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
   CONSTRAINT fk_showcase_game FOREIGN KEY (game_id) REFERENCES games (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------------------------
+-- Gespeicherte Profil-Looks: drei feste Plätze pro Nutzer
+-- --------------------------------------------------------------------------
+CREATE TABLE user_profile_looks (
+  user_id          INT UNSIGNED NOT NULL,
+  look_key         ENUM('alltag','abend','event') NOT NULL,
+  avatar           VARCHAR(4)   NOT NULL DEFAULT '',
+  avatar_frame     VARCHAR(64)  NOT NULL DEFAULT '',
+  profile_theme    VARCHAR(64)  NOT NULL DEFAULT '',
+  profile_decor    VARCHAR(64)  NOT NULL DEFAULT '',
+  title            VARCHAR(64)  NOT NULL DEFAULT '',
+  name_effect      VARCHAR(64)  NOT NULL DEFAULT '',
+  showcase         TINYINT(1)   NOT NULL DEFAULT 0,
+  showcase_game_id INT UNSIGNED NULL DEFAULT NULL,
+  saved_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, look_key),
+  KEY idx_profile_look_game (showcase_game_id),
+  CONSTRAINT fk_profile_look_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_profile_look_game FOREIGN KEY (showcase_game_id) REFERENCES games (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------------------------

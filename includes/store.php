@@ -37,6 +37,22 @@ function store_free_avatar_presets(): array
  *
  * @return array<string,array{label:string,shop_label:string,icon:string,empty:string,editor:bool,reward_type:string,reward_label:string}>
  */
+/** Drei feste, eigene Look-Plätze im Profil-Editor. */
+function store_profile_look_slots(): array
+{
+    return [
+        'alltag' => ['label' => 'Alltag', 'icon' => 'calendar'],
+        'abend'  => ['label' => 'Abend', 'icon' => 'clock'],
+        'event'  => ['label' => 'Event', 'icon' => 'spark'],
+    ];
+}
+
+/** Kosmetik-Slots, die ein gespeicherter Profil-Look enthält. */
+function store_profile_look_cosmetic_slots(): array
+{
+    return ['avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect'];
+}
+
 function store_profile_slots(): array
 {
     return [
@@ -2393,6 +2409,347 @@ function store_unequip_cosmetic(array $user, string $slot): array
         if ($pdo->inTransaction()) $pdo->rollBack();
         return ['ok' => false, 'error' => 'Entfernen fehlgeschlagen.'];
     }
+}
+
+// ---------------------------------------------------------------- Gespeicherte Profil-Looks
+
+/** Ist die Tabelle für die gespeicherten Looks eingerichtet? */
+function store_profile_looks_ready(): bool
+{
+    return db_table_exists('user_profile_looks');
+}
+
+/** Leerer Look mit allen Feldern eines gespeicherten Profil-Looks. */
+function store_profile_look_empty(): array
+{
+    return [
+        'avatar'           => '',
+        'avatar_frame'     => '',
+        'profile_theme'    => '',
+        'profile_decor'    => '',
+        'title'            => '',
+        'name_effect'      => '',
+        'showcase'         => false,
+        'showcase_game_id' => 0,
+    ];
+}
+
+/** Datenbankzeile in die feste Look-Struktur umwandeln. */
+function store_profile_look_row_data(array $row): array
+{
+    $out = store_profile_look_empty();
+    $out['avatar'] = (string)($row['avatar'] ?? '');
+    foreach (store_profile_look_cosmetic_slots() as $slot) {
+        $out[$slot] = (string)($row[$slot] ?? '');
+    }
+    $out['showcase'] = (int)($row['showcase'] ?? 0) === 1;
+    $out['showcase_game_id'] = max(0, (int)($row['showcase_game_id'] ?? 0));
+    return $out;
+}
+
+/**
+ * Ein einzelnes Look-Teil, wenn es im passenden Slot liegt und dem Nutzer gehört.
+ *
+ * @return array<string,mixed>|null
+ */
+function store_profile_look_item(int $userId, string $slot, string $itemKey): ?array
+{
+    if ($userId <= 0 || $itemKey === '') return null;
+    if (!in_array($slot, store_profile_look_cosmetic_slots(), true) && $slot !== 'showcase') return null;
+    $item = store_static_item($itemKey);
+    if (!is_array($item) || ($item['kind'] ?? '') !== 'cosmetic') return null;
+    if (store_is_game_cosmetic($item) || !empty($item['no_equip'])) return null;
+    if ((string)($item['slot'] ?? '') !== $slot) return null;
+    return user_owns($userId, $itemKey) ? $item : null;
+}
+
+/**
+ * Look gegen aktuellen Besitz und Katalog prüfen.
+ *
+ * Nicht mehr besessene oder ungültige Teile werden verworfen, damit ein
+ * angewendeter Look nie fremde oder nicht verfügbare Teile ausrüstet.
+ */
+function store_profile_look_resolve(int $userId, array $look): array
+{
+    $out = store_profile_look_empty();
+    $avatar = (string)($look['avatar'] ?? '');
+    if ($avatar !== '' && store_avatar_allowed($userId, $avatar)) {
+        $out['avatar'] = $avatar;
+    }
+    foreach (store_profile_look_cosmetic_slots() as $slot) {
+        $itemKey = (string)($look[$slot] ?? '');
+        if ($itemKey !== '' && store_profile_look_item($userId, $slot, $itemKey) !== null) {
+            $out[$slot] = $itemKey;
+        }
+    }
+    $out['showcase'] = !empty($look['showcase'])
+        && store_profile_look_item($userId, 'showcase', 'showcase_pin') !== null;
+    if ($out['showcase']) {
+        $gameId = max(0, (int)($look['showcase_game_id'] ?? 0));
+        if ($gameId > 0 && db_val('SELECT 1 FROM games WHERE id = ? AND is_active = 1', [$gameId]) !== null) {
+            $out['showcase_game_id'] = $gameId;
+        }
+    }
+    return $out;
+}
+
+/** Aktuellen Look eines Nutzers als Snapshot lesen. */
+function store_profile_look_snapshot(int $userId): array
+{
+    $snapshot = store_profile_look_empty();
+    if ($userId <= 0) return $snapshot;
+    $user = db_row('SELECT username, avatar FROM users WHERE id = ?', [$userId]);
+    if ($user) {
+        $avatar = avatar_resolved_preset($user);
+        if ($avatar !== '' && store_avatar_allowed($userId, $avatar)) {
+            $snapshot['avatar'] = $avatar;
+        }
+    }
+    $equipped = store_equipped($userId);
+    foreach (store_profile_look_cosmetic_slots() as $slot) {
+        $itemKey = (string)($equipped[$slot] ?? '');
+        if ($itemKey !== '' && store_profile_look_item($userId, $slot, $itemKey) !== null) {
+            $snapshot[$slot] = $itemKey;
+        }
+    }
+    $pin = store_profile_look_item($userId, 'showcase', 'showcase_pin');
+    $snapshot['showcase'] = $pin !== null && (string)($equipped['showcase'] ?? '') === 'showcase_pin';
+    // Die gewählte Lieblingsspiel-Auswahl auch bei abgelegtem Pin merken,
+    // damit ein Zufalls-Look sie beim Anzeigen des Pins nicht zurücksetzt.
+    $snapshot['showcase_game_id'] = store_showcase_game_id($userId);
+    return $snapshot;
+}
+
+/** Alle gespeicherten Looks eines Nutzers, in fester Platz-Reihenfolge. */
+function store_profile_looks(int $userId): array
+{
+    if ($userId <= 0 || !store_profile_looks_ready()) return [];
+    $rows = [];
+    foreach (dbq('SELECT * FROM user_profile_looks WHERE user_id = ?', [$userId])->fetchAll() as $row) {
+        $rows[(string)$row['look_key']] = store_profile_look_row_data($row);
+    }
+    $out = [];
+    foreach (array_keys(store_profile_look_slots()) as $lookKey) {
+        if (isset($rows[$lookKey])) $out[$lookKey] = $rows[$lookKey];
+    }
+    return $out;
+}
+
+/** Einen gespeicherten Look lesen; null, wenn der Platz leer ist. */
+function store_profile_look_get(int $userId, string $lookKey): ?array
+{
+    if ($userId <= 0 || !store_profile_looks_ready()) return null;
+    if (!isset(store_profile_look_slots()[$lookKey])) return null;
+    $row = db_row(
+        'SELECT * FROM user_profile_looks WHERE user_id = ? AND look_key = ?',
+        [$userId, $lookKey]
+    );
+    return $row ? store_profile_look_row_data($row) : null;
+}
+
+/** Aktuellen Look in einem der drei Plätze speichern (überschreibt ihn). */
+function store_profile_look_save(int $userId, string $lookKey): array
+{
+    $lookKey = strtolower(trim($lookKey));
+    $slots = store_profile_look_slots();
+    if (!isset($slots[$lookKey])) {
+        return ['ok' => false, 'error' => 'Diesen Look-Platz gibt es nicht.'];
+    }
+    if ($userId <= 0) {
+        return ['ok' => false, 'error' => 'Look konnte nicht gespeichert werden.'];
+    }
+    if (!store_profile_looks_ready()) {
+        return ['ok' => false, 'error' => 'Die Look-Plätze sind noch nicht eingerichtet. Bitte den Administrator informieren.'];
+    }
+
+    $look = store_profile_look_resolve($userId, store_profile_look_snapshot($userId));
+    $gameId = $look['showcase_game_id'] > 0 ? $look['showcase_game_id'] : null;
+    try {
+        dbq(
+            'INSERT INTO user_profile_looks
+                (user_id, look_key, avatar, avatar_frame, profile_theme, profile_decor, `title`, name_effect, showcase, showcase_game_id, saved_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+             ON DUPLICATE KEY UPDATE
+                avatar = VALUES(avatar), avatar_frame = VALUES(avatar_frame),
+                profile_theme = VALUES(profile_theme), profile_decor = VALUES(profile_decor),
+                `title` = VALUES(`title`), name_effect = VALUES(name_effect),
+                showcase = VALUES(showcase), showcase_game_id = VALUES(showcase_game_id),
+                saved_at = NOW()',
+            [
+                $userId, $lookKey, $look['avatar'], $look['avatar_frame'], $look['profile_theme'],
+                $look['profile_decor'], $look['title'], $look['name_effect'],
+                $look['showcase'] ? 1 : 0, $gameId,
+            ]
+        );
+        return [
+            'ok' => true,
+            'message' => 'Look „' . $slots[$lookKey]['label'] . '“ gespeichert.',
+            'look' => $look,
+        ];
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Profil-Look speichern: ' . $e->getMessage());
+        return ['ok' => false, 'error' => 'Look konnte nicht gespeichert werden.'];
+    }
+}
+
+/**
+ * Bereits geprüfte Look-Daten ausrüsten. Alle Teile werden in einer
+ * Transaktion gesetzt; leere Slots werden dabei bewusst geleert.
+ */
+function store_profile_look_apply_data(int $userId, array $look): array
+{
+    $resolved = store_profile_look_resolve($userId, $look);
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $deleteSlot = $pdo->prepare('DELETE FROM user_cosmetic_equipment WHERE user_id = ? AND slot = ?');
+
+        // Avatarfarbe: freie Presets stehen in users.avatar, gekaufte zusätzlich
+        // als Avatar-Color-Entitlement in der Ausrüstung.
+        $avatar = $resolved['avatar'];
+        if ($avatar === '') {
+            $pdo->prepare('UPDATE users SET avatar = "" WHERE id = ?')->execute([$userId]);
+            $deleteSlot->execute([$userId, 'avatar_color']);
+        } else {
+            $avatarItem = store_avatar_item_for_value($avatar);
+            if ($avatarItem !== null) {
+                store_equip_internal($pdo, $userId, $avatarItem);
+            } else {
+                $pdo->prepare('UPDATE users SET avatar = ? WHERE id = ?')->execute([$avatar, $userId]);
+                $deleteSlot->execute([$userId, 'avatar_color']);
+            }
+        }
+
+        foreach (store_profile_look_cosmetic_slots() as $slot) {
+            $itemKey = $resolved[$slot];
+            $item = $itemKey !== '' ? store_profile_look_item($userId, $slot, $itemKey) : null;
+            if ($item !== null) {
+                store_equip_internal($pdo, $userId, $item);
+            } else {
+                $deleteSlot->execute([$userId, $slot]);
+            }
+        }
+
+        if ($resolved['showcase']) {
+            $pin = store_profile_look_item($userId, 'showcase', 'showcase_pin');
+            if ($pin !== null) store_equip_internal($pdo, $userId, $pin);
+            if ($resolved['showcase_game_id'] > 0) {
+                $pdo->prepare(
+                    'INSERT INTO user_showcase (user_id, game_id, updated_at) VALUES (?, ?, NOW())
+                     ON DUPLICATE KEY UPDATE game_id = VALUES(game_id), updated_at = NOW()'
+                )->execute([$userId, $resolved['showcase_game_id']]);
+            } else {
+                $pdo->prepare('DELETE FROM user_showcase WHERE user_id = ?')->execute([$userId]);
+            }
+        } else {
+            $deleteSlot->execute([$userId, 'showcase']);
+        }
+
+        $pdo->commit();
+        store_clear_cache();
+        return ['ok' => true, 'look' => $resolved];
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('[GamingPlatform] Profil-Look anwenden: ' . $e->getMessage());
+        return ['ok' => false, 'error' => 'Look konnte nicht angewendet werden.'];
+    }
+}
+
+/** Einen gespeicherten Look erneut prüfen und ausrüsten. */
+function store_profile_look_apply(int $userId, string $lookKey): array
+{
+    $lookKey = strtolower(trim($lookKey));
+    $slots = store_profile_look_slots();
+    if (!isset($slots[$lookKey])) {
+        return ['ok' => false, 'error' => 'Diesen Look-Platz gibt es nicht.'];
+    }
+    if (!store_profile_looks_ready()) {
+        return ['ok' => false, 'error' => 'Die Look-Plätze sind noch nicht eingerichtet. Bitte den Administrator informieren.'];
+    }
+    $saved = store_profile_look_get($userId, $lookKey);
+    if ($saved === null) {
+        return ['ok' => false, 'error' => 'Für „' . $slots[$lookKey]['label'] . '“ ist noch kein Look gespeichert.'];
+    }
+    $result = store_profile_look_apply_data($userId, $saved);
+    if (empty($result['ok'])) return $result;
+    return [
+        'ok' => true,
+        'message' => 'Look „' . $slots[$lookKey]['label'] . '“ angewendet.',
+        'look' => (array)($result['look'] ?? $saved),
+    ];
+}
+
+/**
+ * Zufälliges Teil aus den Optionen wählen; die aktuelle Auswahl wird
+ * ausgelassen, wenn es eine Alternative gibt.
+ *
+ * @param list<string> $options
+ */
+function store_profile_look_choose(array $options, string $current, callable $pick): string
+{
+    $options = array_values(array_unique(array_map('strval', $options)));
+    if ($options === []) return '';
+    if (count($options) > 1 && $current !== '' && in_array($current, $options, true)) {
+        $withoutCurrent = array_values(array_filter(
+            $options,
+            static fn(string $option): bool => $option !== $current
+        ));
+        if ($withoutCurrent !== []) $options = $withoutCurrent;
+    }
+    $choice = (string)$pick($options);
+    return in_array($choice, $options, true) ? $choice : $options[0];
+}
+
+/**
+ * Zufalls-Look aus freien und eigenen Profil-Teilen mischen und ausrüsten.
+ *
+ * Der optionale Wähler bekommt die Kandidatenliste und liefert einen Wert
+ * daraus; ohne ihn entscheidet random_int(). Gespeicherte Looks bleiben
+ * unverändert.
+ */
+function store_profile_look_random(int $userId, ?callable $pick = null): array
+{
+    if ($userId <= 0) {
+        return ['ok' => false, 'error' => 'Zufalls-Look konnte nicht angewendet werden.'];
+    }
+    $picker = $pick ?? static fn(array $options): string => (string)$options[random_int(0, count($options) - 1)];
+    $current = store_profile_look_snapshot($userId);
+    $look = store_profile_look_empty();
+
+    $avatarOptions = store_available_avatars($userId);
+    if ($avatarOptions === []) $avatarOptions = [''];
+    $look['avatar'] = store_profile_look_choose($avatarOptions, $current['avatar'], $picker);
+
+    $availableBySlot = [];
+    foreach (array_keys(store_owned($userId, 'cosmetic')) as $ownedKey) {
+        $item = store_static_item((string)$ownedKey);
+        if (!is_array($item) || ($item['kind'] ?? '') !== 'cosmetic') continue;
+        if (store_is_game_cosmetic($item) || !empty($item['no_equip'])) continue;
+        $slot = (string)($item['slot'] ?? '');
+        if (!in_array($slot, store_profile_look_cosmetic_slots(), true)) continue;
+        $availableBySlot[$slot][] = (string)$ownedKey;
+    }
+    foreach (store_profile_look_cosmetic_slots() as $slot) {
+        $look[$slot] = store_profile_look_choose(
+            $availableBySlot[$slot] ?? [],
+            (string)$current[$slot],
+            $picker
+        );
+    }
+
+    if (store_profile_look_item($userId, 'showcase', 'showcase_pin') !== null) {
+        $currentPin = $current['showcase'] ? '1' : '0';
+        $look['showcase'] = store_profile_look_choose(['0', '1'], $currentPin, $picker) === '1';
+        $look['showcase_game_id'] = $look['showcase'] ? (int)$current['showcase_game_id'] : 0;
+    }
+
+    $result = store_profile_look_apply_data($userId, $look);
+    if (empty($result['ok'])) return $result;
+    return [
+        'ok' => true,
+        'message' => 'Zufalls-Look angewendet.',
+        'look' => (array)($result['look'] ?? $look),
+    ];
 }
 
 // ---------------------------------------------------------------- Zugriffsgates

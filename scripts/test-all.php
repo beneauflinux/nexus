@@ -247,6 +247,8 @@ $tests = [
     ['Shop-Fokus (Browser)', 'scripts/store-focus-browser-test.php'],
     ['Look-Anprobe (Browser)', 'scripts/look-try-browser-test.php'],
     ['Profil-Kosmetik (Browser)', 'scripts/profile-cosmetics-browser-test.php'],
+    ['Profil-Looks',        'scripts/profile-looks-test.php'],
+    ['Profil-Looks (Browser)', 'scripts/profile-looks-browser-test.php'],
     ['Mini-Vitrine (Browser)', 'scripts/mini-showcase-browser-test.php'],
     ['Look-Kontrast',       'scripts/look-contrast-test.php'],
     ['Kosmetik-Assets',     'scripts/cosmetics-assets-test.php'],
