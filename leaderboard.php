@@ -78,7 +78,7 @@ function lb_count_better(string $key, int $mine, string $dir): int
         case 'streak':
             $sql = "SELECT COUNT(*) FROM user_stats s
                       JOIN user_daily_streaks ds ON ds.user_id = s.user_id
-                     WHERE s.games_played > 0 AND ds.current_streak $op ?";
+                     WHERE s.games_played > 0 AND " . daily_streak_sql_current('ds') . " $op ?";
             break;
         case 'flappy':
             $sql = "SELECT COUNT(*) FROM user_stats s
@@ -192,7 +192,7 @@ if ($board === 'week') {
     $rows = dbq(
         "SELECT u.id, u.username, u.avatar, s.level, s.total_points, s.games_played, s.wins,
                 COALESCE(f.best, 0) AS flappy_best,
-                COALESCE(ds.current_streak, 0) AS streak
+                " . daily_streak_sql_current('ds') . " AS streak
            FROM user_stats s
            JOIN users u ON u.id = s.user_id
            LEFT JOIN (SELECT gs.user_id, MAX(gs.score_value) AS best
@@ -216,7 +216,7 @@ if ($board === 'week') {
     $rows = dbq(
         "SELECT u.id, u.username, u.avatar, s.level, s.total_points, s.games_played, s.wins,
                 COALESCE(f.best, 0) AS flappy_best,
-                COALESCE(ds.current_streak, 0) AS streak
+                " . daily_streak_sql_current('ds') . " AS streak
            FROM user_stats s
            JOIN users u ON u.id = s.user_id
            LEFT JOIN (SELECT gs.user_id, MAX(gs.score_value) AS best

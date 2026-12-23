@@ -350,14 +350,40 @@ function daily_attempt_view(array $attempt): array
     return $attempt;
 }
 
-/** Serie eines Spielers (0/0, wenn noch keine). */
+/**
+ * SQL-Ausdruck für die aktuelle Tages-Serie eines Spielers.
+ *
+ * Eine Serie zählt nur, solange der letzte Abschluss heute oder gestern
+ * liegt. Ältere oder fehlende Abschlüsse ergeben 0.
+ */
+function daily_streak_sql_current(string $alias = 'ds'): string
+{
+    return "CASE WHEN {$alias}.last_date >= DATE_SUB(CURDATE(), INTERVAL 1 DAY)"
+        . " THEN {$alias}.current_streak ELSE 0 END";
+}
+
+/**
+ * Serie eines Spielers (0/0, wenn noch keine).
+ *
+ * Eine verfallene Serie – letzter Abschluss vor gestern oder ohne Datum –
+ * gilt als 0. Die längste Serie bleibt unabhängig davon erhalten.
+ *
+ * @return array{current:int,longest:int,last_date:?string}
+ */
 function daily_streak(int $userId): array
 {
-    $row = db_row('SELECT * FROM user_daily_streaks WHERE user_id = ?', [$userId]);
+    $row = db_row(
+        'SELECT ' . daily_streak_sql_current('user_daily_streaks') . ' AS current_streak, longest_streak, last_date
+           FROM user_daily_streaks WHERE user_id = ?',
+        [$userId]
+    );
+    if (!$row) {
+        return ['current' => 0, 'longest' => 0, 'last_date' => null];
+    }
     return [
-        'current' => $row ? (int)$row['current_streak'] : 0,
-        'longest' => $row ? (int)$row['longest_streak'] : 0,
-        'last_date' => $row['last_date'] ?? null,
+        'current' => (int)$row['current_streak'],
+        'longest' => (int)$row['longest_streak'],
+        'last_date' => $row['last_date'],
     ];
 }
 

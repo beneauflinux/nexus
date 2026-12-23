@@ -12,7 +12,10 @@
  *   - Anzeige im Kopf auf Profil, Spieleübersicht, Startseite und Rangliste,
  *     aber nicht auf der Daily-Seite, auf Spielseiten, für Gäste und für
  *     Konten ohne Serie,
- *   - Einzahl „1 Tag“ sowie Verschwinden nach dem heutigen Abschluss.
+ *   - Einzahl „1 Tag“ sowie Verschwinden nach dem heutigen Abschluss,
+ *   - verfallene Serien: daily_streak() liefert 0 und die längste Serie bleibt
+ *     erhalten; Profil, Spieleübersicht, Daily-Seite, API und Rangliste
+ *     zeigen keine alte Serie mehr als aktuell.
  *
  * Aufruf:
  *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/daily-streak-warning-test.php [URL]
@@ -148,7 +151,7 @@ function dsw_dates(): array
     ];
 }
 
-function dsw_set_streak(int $userId, int $current, ?string $lastDate): void
+function dsw_set_streak(int $userId, int $current, ?string $lastDate, ?int $longest = null): void
 {
     dbq(
         'INSERT INTO user_daily_streaks (user_id, current_streak, longest_streak, last_date)
@@ -156,7 +159,7 @@ function dsw_set_streak(int $userId, int $current, ?string $lastDate): void
          ON DUPLICATE KEY UPDATE current_streak = VALUES(current_streak),
                                  longest_streak = VALUES(longest_streak),
                                  last_date = VALUES(last_date)',
-        [$userId, $current, max(0, $current), $lastDate]
+        [$userId, $current, $longest ?? max(0, $current), $lastDate]
     );
 }
 
@@ -205,6 +208,54 @@ function dsw_nav_streak_href(string $html): string
         return html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
     }
     return '';
+}
+
+/** Aktuelle Serie aus dem Tages-Chip im Profil. */
+function dsw_profile_streak(string $html): ?int
+{
+    if (preg_match('~<span class="daily-chip">.*?<strong>([^<]+)</strong> Tage Serie~su', $html, $m) === 1) {
+        return (int)$m[1];
+    }
+    return null;
+}
+
+/** Aktuelle Serie aus dem Tages-Banner der Spieleübersicht. */
+function dsw_games_streak(string $html): ?int
+{
+    if (preg_match('~<div class="daily-banner-meta">.*?<strong>([^<]+)</strong> Tage Serie~su', $html, $m) === 1) {
+        return (int)$m[1];
+    }
+    return null;
+}
+
+/** Wert einer Kennzahl der Daily-Seite (z. B. „Tage Serie“). */
+function dsw_daily_value(string $html, string $label): ?int
+{
+    if (preg_match('~<span class="scoreline-value">([^<]+)</span>\s*<span class="scoreline-label">' . preg_quote($label, '~') . '</span>~u', $html, $m) === 1) {
+        return (int)$m[1];
+    }
+    return null;
+}
+
+/**
+ * Tabellenzeile eines Spielers in der Rangliste samt Position im HTML.
+ *
+ * @return array{offset:int, cells:array<int, string>}|null
+ */
+function dsw_lb_user_row(string $html, string $username): ?array
+{
+    if (preg_match_all('~<tr\b[^>]*>.*?</tr>~su', $html, $rows, PREG_OFFSET_CAPTURE) < 1) return null;
+    $needle = '>' . e($username) . '<';
+    foreach ($rows[0] as [$row, $offset]) {
+        if (!str_contains($row, $needle)) continue;
+        preg_match_all('~<td\b[^>]*>(.*?)</td>~su', $row, $tds);
+        $cells = array_map(
+            static fn(string $cell): string => trim(html_entity_decode(strip_tags($cell), ENT_QUOTES | ENT_HTML5, 'UTF-8')),
+            $tds[1]
+        );
+        return ['offset' => (int)$offset, 'cells' => $cells];
+    }
+    return null;
 }
 
 $createdIds = [];
@@ -300,6 +351,49 @@ try {
         && ($warnStale['cta'] ?? '') === 'Serie retten',
         json_encode($warnStale, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     dsw_clear_attempt($userA['id'], 'wordle', $today);
+
+    echo "\nFunktion daily_streak()\n";
+
+    $noStreak = daily_streak($userB['id']);
+    dsw_check('Ohne Serienzeile gilt Serie 0',
+        $noStreak === ['current' => 0, 'longest' => 0, 'last_date' => null],
+        json_encode($noStreak));
+
+    dsw_set_streak($userA['id'], 5, $today, 7);
+    $streakToday = daily_streak($userA['id']);
+    dsw_check('Heute abgeschlossene Serie bleibt aktuell',
+        $streakToday['current'] === 5 && $streakToday['longest'] === 7 && $streakToday['last_date'] === $today,
+        json_encode($streakToday));
+
+    dsw_set_streak($userA['id'], 5, $yesterday, 7);
+    $streakYesterday = daily_streak($userA['id']);
+    dsw_check('Serie vom Vortag zählt noch bis Mitternacht',
+        $streakYesterday['current'] === 5 && $streakYesterday['longest'] === 7,
+        json_encode($streakYesterday));
+
+    dsw_set_streak($userA['id'], 5, $twoDays, 9);
+    $streakExpired = daily_streak($userA['id']);
+    dsw_check('Verfallene Serie zählt als 0, längste Serie bleibt erhalten',
+        $streakExpired['current'] === 0 && $streakExpired['longest'] === 9 && $streakExpired['last_date'] === $twoDays,
+        json_encode($streakExpired));
+
+    dsw_set_streak($userA['id'], 4, null, 6);
+    $streakNoDate = daily_streak($userA['id']);
+    dsw_check('Serie ohne Datum zählt als 0, längste Serie bleibt erhalten',
+        $streakNoDate['current'] === 0 && $streakNoDate['longest'] === 6 && $streakNoDate['last_date'] === null,
+        json_encode($streakNoDate));
+
+    dsw_check('SQL-Ausdruck für die aktuelle Serie liefert bei verfallenem Datum 0',
+        (int)db_val(
+            'SELECT ' . daily_streak_sql_current('ds') . ' FROM user_daily_streaks ds WHERE ds.user_id = ?',
+            [$userA['id']]
+        ) === 0);
+    dsw_set_streak($userA['id'], 5, $yesterday, 9);
+    dsw_check('SQL-Ausdruck für die aktuelle Serie liefert bei Datum von gestern den Stand',
+        (int)db_val(
+            'SELECT ' . daily_streak_sql_current('ds') . ' FROM user_daily_streaks ds WHERE ds.user_id = ?',
+            [$userA['id']]
+        ) === 5);
 
     echo "\nHTTP-Anzeige\n";
     $clientA = new DswClient($baseUrl);
@@ -430,6 +524,79 @@ try {
     dsw_check('Serie 0 zeigt weder Hinweis noch Serien-Pill',
         !str_contains($profileZero['body'], 'id="streak-warning"')
         && !str_contains($profileZero['body'], 'id="nav-streak"'));
+
+    echo "\nVerfallene Serie in den Anzeigen\n";
+
+    dsw_set_streak($userA['id'], 5, $twoDays, 9);
+    dsw_set_streak($userB['id'], 2, $today, 3);
+
+    $profileExpired = $clientA->request('GET', '/profile.php');
+    dsw_check('Profil zeigt eine verfallene Serie als 0 Tage',
+        $profileExpired['code'] === 200
+        && dsw_profile_streak($profileExpired['body']) === 0
+        && !str_contains($profileExpired['body'], 'id="streak-warning"')
+        && !str_contains($profileExpired['body'], 'id="nav-streak"'),
+        'HTTP ' . $profileExpired['code'] . ' Serie=' . var_export(dsw_profile_streak($profileExpired['body']), true));
+
+    $gamesExpired = $clientA->request('GET', '/games.php');
+    dsw_check('Spieleübersicht zeigt eine verfallene Serie als 0 Tage',
+        $gamesExpired['code'] === 200
+        && dsw_games_streak($gamesExpired['body']) === 0
+        && !str_contains($gamesExpired['body'], 'id="streak-warning"')
+        && !str_contains($gamesExpired['body'], 'id="nav-streak"'),
+        'HTTP ' . $gamesExpired['code'] . ' Serie=' . var_export(dsw_games_streak($gamesExpired['body']), true));
+
+    $dailyExpired = $clientA->request('GET', '/daily.php');
+    dsw_check('Daily-Seite zeigt die verfallene Serie als 0 und die längste Serie weiter an',
+        $dailyExpired['code'] === 200
+        && dsw_daily_value($dailyExpired['body'], 'Tage Serie') === 0
+        && dsw_daily_value($dailyExpired['body'], 'Längste Serie') === 9,
+        'HTTP ' . $dailyExpired['code']
+        . ' Serie=' . var_export(dsw_daily_value($dailyExpired['body'], 'Tage Serie'), true)
+        . ' Längste=' . var_export(dsw_daily_value($dailyExpired['body'], 'Längste Serie'), true));
+
+    $apiExpired = $clientA->request('GET', '/api/daily.php');
+    $apiStreak = json_decode($apiExpired['body'], true)['streak'] ?? null;
+    dsw_check('API liefert die verfallene Serie als 0 und die längste Serie weiter',
+        $apiExpired['code'] === 200
+        && is_array($apiStreak)
+        && (int)($apiStreak['current'] ?? -1) === 0
+        && (int)($apiStreak['longest'] ?? -1) === 9
+        && ($apiStreak['last_date'] ?? '') === $twoDays,
+        'HTTP ' . $apiExpired['code'] . ' ' . json_encode($apiStreak));
+
+    // Beide Konten sicher in die Top 100 heben, unabhängig von der Testdatenbank.
+    $topPoints = min(2147483640, (int)db_val('SELECT COALESCE(MAX(total_points), 0) FROM user_stats') + 2);
+    dbq('UPDATE user_stats SET total_points = ?, games_played = 1 WHERE user_id = ?', [$topPoints, $userA['id']]);
+    dbq('UPDATE user_stats SET total_points = ?, games_played = 1 WHERE user_id = ?', [$topPoints - 1, $userB['id']]);
+    $boardExpired = $clientB->request('GET', '/leaderboard.php?board=global&sort=streak&dir=desc');
+    $rowA = dsw_lb_user_row($boardExpired['body'], $userA['username']);
+    $rowB = dsw_lb_user_row($boardExpired['body'], $userB['username']);
+    dsw_check('Rangliste zeigt die verfallene Serie als „–“ und sortiert sie hinter eine aktive Serie',
+        $boardExpired['code'] === 200
+        && $rowA !== null && ($rowA['cells'][5] ?? '') === '–'
+        && $rowB !== null && ($rowB['cells'][5] ?? '') === '2'
+        && $rowB['offset'] < $rowA['offset'],
+        'HTTP ' . $boardExpired['code']
+        . ' A=' . json_encode($rowA['cells'] ?? null, JSON_UNESCAPED_UNICODE)
+        . ' B=' . json_encode($rowB['cells'] ?? null, JSON_UNESCAPED_UNICODE));
+
+    dbq(
+        'INSERT INTO friendships (user_id_a, user_id_b, status, responded_at) VALUES (?, ?, "accepted", NOW())',
+        [$userA['id'], $userB['id']]
+    );
+    // Die Freundes-Rangliste listet nur Freunde: B sieht A, A sieht B.
+    $friendsB = $clientB->request('GET', '/leaderboard.php?board=friends&sort=streak&dir=desc');
+    $friendRowA = dsw_lb_user_row($friendsB['body'], $userA['username']);
+    $friendsA = $clientA->request('GET', '/leaderboard.php?board=friends&sort=streak&dir=desc');
+    $friendRowB = dsw_lb_user_row($friendsA['body'], $userB['username']);
+    dsw_check('Freundes-Rangliste zeigt die verfallene Serie als „–“ und die aktive Serie mit Stand',
+        $friendsB['code'] === 200 && $friendsA['code'] === 200
+        && $friendRowA !== null && ($friendRowA['cells'][5] ?? '') === '–'
+        && $friendRowB !== null && ($friendRowB['cells'][5] ?? '') === '2',
+        'HTTP ' . $friendsB['code'] . '/' . $friendsA['code']
+        . ' A=' . json_encode($friendRowA['cells'] ?? null, JSON_UNESCAPED_UNICODE)
+        . ' B=' . json_encode($friendRowB['cells'] ?? null, JSON_UNESCAPED_UNICODE));
 } catch (Throwable $e) {
     dsw_check('Test ohne Ausnahme', false, $e->getMessage());
 } finally {
