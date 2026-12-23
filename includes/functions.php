@@ -434,8 +434,10 @@ function game_activity_sql(string $gameAlias = 'g', string $scoreAlias = 'gs'): 
 /**
  * Spielkarte für Startseite und Spiele-Bibliothek.
  * $variant: 'default' oder 'featured' (breite Karte mit größerer Grafik).
+ * $favorite: markiert das Lieblingsspiel aus dem Pin; Abzeichen und Screenreader-Text
+ * zeigt die Bibliothek nur in der Ansicht „Meine Spiele“ (Grid-Klasse is-mine).
  */
-function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?bool $hasSave = null, string $variant = 'default'): string
+function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?bool $hasSave = null, string $variant = 'default', bool $favorite = false): string
 {
     $plays = (int)($stats['plays'] ?? 0);
     $achUser = current_user();
@@ -456,7 +458,7 @@ function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?b
     $target = game_url((string)$game['game_key']);
     $saved = (bool)($hasSave ?? false);
     $buttonLabel = $locked ? 'Freischalten' : ($saved ? 'Weiter spielen' : 'Spielen');
-    $classes = 'game-card card-hover' . ($variant === 'featured' ? ' is-featured' : '');
+    $classes = 'game-card card-hover' . ($variant === 'featured' ? ' is-featured' : '') . ($favorite ? ' is-favorite' : '');
 
     ob_start(); ?>
     <article class="<?= e($classes) ?>">
@@ -465,13 +467,16 @@ function game_card(array $game, ?array $stats = null, ?string $myBest = null, ?b
             <?php if ($locked): ?>
             <span class="game-cover-badge"><?= icon('lock', 11) ?> Premium</span>
             <?php endif; ?>
+            <?php if ($favorite): ?>
+            <span class="game-fav-badge"><?= icon('star', 11) ?> Lieblingsspiel</span>
+            <?php endif; ?>
         </a>
         <div class="card-body">
             <div class="card-meta">
                 <span class="cat"><?= e($game['category']) ?></span>
                 <span class="plays" title="<?= e($activityTitle) ?>"><?= nf($activity) ?> <?= $activityLabel ?></span>
             </div>
-            <h3><a href="<?= $target ?>"><?= e($game['name']) ?></a></h3>
+            <h3><a href="<?= $target ?>"><?= e($game['name']) ?></a><?php if ($favorite): ?><span class="sr-only game-fav-sr"> – Lieblingsspiel</span><?php endif; ?></h3>
             <p class="game-desc"><?= e($game['description']) ?></p>
             <?php if ($locked || $achGroup): ?>
             <div class="card-tags">

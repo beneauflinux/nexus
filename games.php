@@ -20,8 +20,17 @@ $games = dbq(
 // Persönliche Bestwerte & gespeicherte Spielstände
 $myBests = [];
 $mySaves = [];
+$myRounds = [];
 $hintAssistKeys = store_hint_assisted_game_keys();
 if ($user) {
+    // Eigene gewertete Runden je Spiel für die Sortierung „Meine Spiele“.
+    foreach (dbq(
+        'SELECT game_id, COUNT(*) AS rounds FROM game_scores WHERE user_id = ? GROUP BY game_id',
+        [$user['id']]
+    )->fetchAll() as $r) {
+        $myRounds[(int)$r['game_id']] = (int)$r['rounds'];
+    }
+
     $assistPlaceholders = implode(', ', array_fill(0, count($hintAssistKeys), '?'));
     $rows = dbq(
         'SELECT g.id, g.score_direction, g.score_mode, g.score_label,
@@ -80,6 +89,13 @@ if ($user) {
         }
     }
 }
+
+// „Meine Spiele“: Lieblingsspiel aus dem Pin oben anheften, selten gespielte
+// Spiele ausblenden. Produktentscheidung: selten gespielt heißt höchstens eine
+// eigene gewertete Runde (Schwelle 2); das angeheftete Lieblingsspiel bleibt
+// unabhängig von der Rundenzahl sichtbar.
+$mineMinRounds = 2;
+$favoriteId = $showcaseGame ? (int)$showcaseGame['id'] : 0;
 
 // Kategorien für die Filterleiste
 $categories = [];
@@ -179,11 +195,11 @@ page_header([
         <div class="games-filter" id="kategorien">
             <div class="games-chips" id="games-chips" role="group" aria-label="Nach Kategorie filtern">
                 <button type="button" class="games-chip active" data-cat="all" aria-pressed="true">
-                    Alle <span class="chip-count"><?= count($games) ?></span>
+                    Alle <span class="chip-count" data-total="<?= count($games) ?>"><?= count($games) ?></span>
                 </button>
                 <?php foreach ($categories as $cat => $count): ?>
                 <button type="button" class="games-chip" data-cat="<?= e($cat) ?>" aria-pressed="false">
-                    <?= e($cat) ?> <span class="chip-count"><?= $count ?></span>
+                    <?= e($cat) ?> <span class="chip-count" data-total="<?= $count ?>"><?= $count ?></span>
                 </button>
                 <?php endforeach; ?>
             </div>
@@ -196,21 +212,35 @@ page_header([
             <div class="games-sort" id="games-sort" role="group" aria-label="Spiele sortieren">
                 <button type="button" class="games-sort-btn active" data-sort="popular" aria-pressed="true">Beliebteste</button>
                 <button type="button" class="games-sort-btn" data-sort="category" aria-pressed="false">Kategorie</button>
+                <?php if ($user): ?>
+                <button type="button" class="games-sort-btn" data-sort="mine" aria-pressed="false" title="Lieblingsspiel oben anheften, selten gespielte ausblenden">Meine Spiele</button>
+                <?php endif; ?>
             </div>
         </div>
 
+        <?php if ($user): ?>
+        <p class="games-sort-note" id="games-sort-note" role="status" hidden>
+            <?= icon('star', 13) ?>
+            <span>Meine Spiele: Dein Lieblingsspiel steht oben und bleibt sichtbar; Spiele mit weniger als <?= (int)$mineMinRounds ?> eigenen Runden sind ausgeblendet.</span>
+        </p>
+        <?php endif; ?>
+
         <div class="games-grid mt-2" id="games-grid"
              data-initial-cat="<?= e($initialCategory) ?>"
-             data-initial-q="<?= e($initialQuery) ?>">
+             data-initial-q="<?= e($initialQuery) ?>"
+             data-mine-min="<?= (int)$mineMinRounds ?>">
             <?php foreach ($games as $g):
                 $best = $myBests[$g['id']] ?? null;
                 $bestText = $best ? (is_string($best['value']) ? $best['value'] : nf($best['value'])) : null;
                 if ($best && in_array($g['game_key'], $hintAssistKeys, true)) $bestText = format_time((int)$best['value']);
                 $haystack = mb_strtolower($g['name'] . ' ' . $g['description'] . ' ' . $g['category']);
+                $ownRounds = $myRounds[(int)$g['id']] ?? 0;
+                $isFavorite = $favoriteId > 0 && (int)$g['id'] === $favoriteId;
             ?>
             <div class="game-slot" data-cat="<?= e($g['category']) ?>" data-search="<?= e($haystack) ?>"
-                 data-plays="<?= (int)$g['units'] ?>" data-order="<?= (int)$g['sort_order'] ?>" data-name="<?= e($g['name']) ?>">
-                <?= game_card($g, ['plays' => (int)$g['plays'], 'units' => (int)$g['units']], $bestText, isset($mySaves[$g['id']])) ?>
+                 data-plays="<?= (int)$g['units'] ?>" data-order="<?= (int)$g['sort_order'] ?>" data-name="<?= e($g['name']) ?>"
+                 data-mine="<?= (int)$ownRounds ?>" data-fav="<?= $isFavorite ? '1' : '0' ?>">
+                <?= game_card($g, ['plays' => (int)$g['plays'], 'units' => (int)$g['units']], $bestText, isset($mySaves[$g['id']]), 'default', $isFavorite) ?>
             </div>
             <?php endforeach; ?>
         </div>

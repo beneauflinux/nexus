@@ -1466,6 +1466,26 @@ select.input { cursor: pointer; }
   letter-spacing: 0.01em;
 }
 .game-cover-badge .icon { width: 11px; height: 11px; }
+.game-fav-badge {
+  position: absolute;
+  top: 10px; right: 10px;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid rgba(54, 211, 153, .45);
+  border-radius: 4px;
+  background: rgba(16, 17, 20, 0.86);
+  color: var(--green);
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.game-fav-badge .icon { width: 11px; height: 11px; }
+.game-fav-sr { display: none; }
+.games-grid.is-mine .game-fav-badge { display: inline-flex; }
+.games-grid.is-mine .game-fav-sr { display: inline; }
+.games-grid.is-mine .game-card.is-favorite { border-color: rgba(54, 211, 153, .55); }
 
 .cover-sudoku, .cover-chess, .cover-meowdoku, .cover-connect-tracks, .cover-memory, .cover-wordle,
 .cover-tic-tac-toe, .cover-g2048, .cover-blockfill, .cover-maze, .cover-blockblast,
@@ -3809,6 +3829,16 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 }
 .games-sort-btn:hover { color: var(--text); }
 .games-sort-btn.active { background: var(--surface-2); color: var(--text); }
+.games-sort-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: -2px 0 14px;
+  color: var(--text-dim);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+.games-sort-note .icon { width: 13px; height: 13px; margin-top: 3px; color: var(--green); flex: none; }
 .games-empty { margin-top: 18px; color: var(--text-dim); font-size: 0.9rem; }
 
 .continue-strip {
