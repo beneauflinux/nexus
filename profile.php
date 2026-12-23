@@ -273,8 +273,8 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // ---- Daten für das Profil ----
-// Bestehende Vitrinen erhalten ihre Vitrine-Erfolge und die Triumph-Vitrine
-// beim Öffnen des eigenen Profils, ohne erneutes Speichern oder Spielen.
+// Bestehende Vitrinen erhalten ihre Vitrine-Erfolge beim Öffnen des eigenen
+// Profils, ohne erneutes Speichern oder Spielen.
 // Nur wenn etwas nachgetragen wurde, laden wir Punkte/XP neu – samt Kopfzeile.
 if ($isOwn && trophy_showcase_sync_achievements((int)$me['id'])) {
     $freshMe = current_user(true);

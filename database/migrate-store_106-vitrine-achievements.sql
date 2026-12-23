@@ -3,8 +3,9 @@
 -- ============================================================================
 -- Ergänzt drei Erfolge für belegte Vitrinen-Plätze: „Erste Trophäe“ (1 Platz),
 -- „Zweite Trophäe“ (2 Plätze) und „Volle Vitrine“ (3 Plätze). Belohnt werden
--- Punkte und XP; „Volle Vitrine“ schaltet zusätzlich die Triumph-Vitrine frei.
--- Trägt die Triumph-Vitrine für bereits freigeschaltete „Volle Vitrine“ nach.
+-- Punkte und XP. Die Triumph-Vitrine ist inzwischen kaufbar; diese Migration
+-- trägt sie einmalig historisch für bereits freigeschaltete „Volle Vitrine“
+-- nach, damit alter Besitz erhalten bleibt.
 -- Wiederholbar (idempotent); es wird nichts ausgerüstet.
 -- ============================================================================
 
@@ -26,7 +27,7 @@ ON DUPLICATE KEY UPDATE
   xp_reward = VALUES(xp_reward),
   sort_order = VALUES(sort_order);
 
--- Belohnung für bereits freigeschaltete Erfolge nachtragen. INSERT IGNORE
+-- Historische Nachvergabe für bereits freigeschaltete Erfolge. INSERT IGNORE
 -- macht den Lauf wiederholbar; es wird nichts ausgerüstet.
 INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at)
 SELECT ua.user_id, 'vitrine_triumph', 'cosmetic', 0, NOW()

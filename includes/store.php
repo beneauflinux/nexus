@@ -561,9 +561,9 @@ function store_global_cosmetic_catalog(): array
         ],
 
         // ---------------------------------------------------- Vitrinen-Stile
-        // Rahmen und Hintergrund der Trophäen-Vitrine. Die drei kaufbaren
-        // Stile setzen die Vitrine voraus; die drei verdienten kommen über
-        // Erfolge (achievement_reward_items()).
+        // Rahmen und Hintergrund der Trophäen-Vitrine. Acht Stile sind einzeln
+        // kaufbar und setzen die Vitrine voraus; drei weitere gibt es exklusiv
+        // in den hochstufigen Sets (set_only).
         'vitrine_glass' => [
             'key' => 'vitrine_glass', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
             'name' => 'Glas-Vitrine', 'description' => 'Klare Glasrahmen mit kühlem Licht und feinen Glanzkanten.',
@@ -576,32 +576,59 @@ function store_global_cosmetic_catalog(): array
             'price' => 1400, 'min_level' => 22, 'css_class' => 'vitrine-gold', 'icon' => '🥇',
             'requires' => 'trophy_showcase',
         ],
+        'vitrine_crystal' => [
+            'key' => 'vitrine_crystal', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
+            'name' => 'Kristall-Vitrine', 'description' => 'Eisige Facetten und schimmernde Kanten in Blau, Silber und Violett.',
+            'price' => 1900, 'min_level' => 27, 'css_class' => 'vitrine-crystal', 'icon' => '💠',
+            'requires' => 'trophy_showcase',
+        ],
+        'vitrine_sakura' => [
+            'key' => 'vitrine_sakura', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
+            'name' => 'Blüten-Vitrine', 'description' => 'Zarte Kirschblüten in Rosa mit warmem Licht und weichen Blütenkanten.',
+            'price' => 2000, 'min_level' => 29, 'css_class' => 'vitrine-sakura', 'icon' => '🌸',
+            'requires' => 'trophy_showcase',
+        ],
         'vitrine_neon' => [
             'key' => 'vitrine_neon', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
             'name' => 'Neon-Vitrine', 'description' => 'Türkis-violetter Neonrahmen mit leuchtenden Kanten.',
             'price' => 2400, 'min_level' => 32, 'css_class' => 'vitrine-neon', 'icon' => '🌆',
             'requires' => 'trophy_showcase',
         ],
-        'vitrine_crystal' => [
-            'key' => 'vitrine_crystal', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
-            'name' => 'Kristall-Vitrine', 'description' => 'Eisige Facetten und schimmernde Kanten. Belohnung für den Erfolg „Veteran“.',
-            'price' => 3000, 'min_level' => 1, 'css_class' => 'vitrine-crystal', 'icon' => '💠',
-            'is_active' => false, 'earned_only' => true,
-            'reward_hint' => 'Erfolg „Veteran“ (Level 25)',
+        'vitrine_aurora' => [
+            'key' => 'vitrine_aurora', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
+            'name' => 'Nordlicht-Vitrine', 'description' => 'Nordlicht aus Grün, Türkis und Violett mit leuchtendem Schein.',
+            'price' => 2800, 'min_level' => 34, 'css_class' => 'vitrine-aurora', 'icon' => '🌌',
+            'requires' => 'trophy_showcase',
         ],
         'vitrine_royal' => [
             'key' => 'vitrine_royal', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
-            'name' => 'Königs-Vitrine', 'description' => 'Tiefes Purpur mit Goldkante. Belohnung für den Erfolg „Serien-Sieger“.',
-            'price' => 3500, 'min_level' => 1, 'css_class' => 'vitrine-royal', 'icon' => '👑',
-            'is_active' => false, 'earned_only' => true,
-            'reward_hint' => 'Erfolg „Serien-Sieger“ (100 Siege)',
+            'name' => 'Königs-Vitrine', 'description' => 'Tiefes Purpur mit goldener Kante und funkelndem Hof.',
+            'price' => 3000, 'min_level' => 36, 'css_class' => 'vitrine-royal', 'icon' => '👑',
+            'requires' => 'trophy_showcase',
         ],
         'vitrine_triumph' => [
             'key' => 'vitrine_triumph', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
-            'name' => 'Triumph-Vitrine', 'description' => 'Karmesinroter Rahmen mit warmem Goldschimmer. Belohnung für den Erfolg „Volle Vitrine“.',
-            'price' => 3800, 'min_level' => 1, 'css_class' => 'vitrine-triumph', 'icon' => '🏆',
-            'is_active' => false, 'earned_only' => true,
-            'reward_hint' => 'Erfolg „Volle Vitrine“ (3 belegte Plätze)',
+            'name' => 'Triumph-Vitrine', 'description' => 'Karmesinroter Rahmen mit warmem Goldschimmer für die höchste Stufe.',
+            'price' => 4200, 'min_level' => 46, 'css_class' => 'vitrine-triumph', 'icon' => '🏆',
+            'requires' => 'trophy_showcase',
+        ],
+        'vitrine_deepsea' => [
+            'key' => 'vitrine_deepsea', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
+            'name' => 'Tiefsee-Vitrine', 'description' => 'Tiefblaues Wasser mit Perlenlicht, Kaustik und schimmernden Blasen. Nur im Tiefsee-Set.',
+            'price' => 2200, 'min_level' => 35, 'css_class' => 'vitrine-deepsea', 'icon' => '🌊',
+            'set_only' => true,
+        ],
+        'vitrine_clockwork' => [
+            'key' => 'vitrine_clockwork', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
+            'name' => 'Uhrwerk-Vitrine', 'description' => 'Messing, Zahnräder und warmes Werkstattlicht. Nur im Uhrwerk-Set.',
+            'price' => 2800, 'min_level' => 40, 'css_class' => 'vitrine-clockwork', 'icon' => '⚙️',
+            'set_only' => true,
+        ],
+        'vitrine_fable' => [
+            'key' => 'vitrine_fable', 'kind' => 'cosmetic', 'slot' => 'trophy_style',
+            'name' => 'Märchenwald-Vitrine', 'description' => 'Abendwald mit Leuchtpilzen, Ranken und Feenlicht. Nur im Märchenwald-Set.',
+            'price' => 3400, 'min_level' => 50, 'css_class' => 'vitrine-fable', 'icon' => '🍄',
+            'set_only' => true,
         ],
     ];
 }
@@ -681,30 +708,31 @@ function store_global_set_catalog(): array
             'items' => ['avatar_ember', 'frame_ember', 'theme_ember', 'effect_ember'],
             'icon' => '🔥',
         ],
-        // Hochstufige Sets mit fünf Teilen inklusive Profil-Deko. Alle Teile
-        // sind set_only und damit nur komplett erhältlich.
+        // Hochstufige Sets mit sechs Teilen inklusive Profil-Deko und eigenem
+        // Vitrinen-Stil. Alle Teile sind set_only und damit nur komplett
+        // erhältlich.
         'set_deepsea' => [
             'key' => 'set_deepsea', 'kind' => 'set',
             'name' => 'Tiefsee-Set',
-            'description' => 'Fünf Teile für tiefes Wasser: Avatar, Perlen-Rahmen, gemaltes Tiefsee-Theme, Aquarium-Kuppel und Meeresleuchten. Die Teile gibt es nur im Set.',
+            'description' => 'Sechs Teile für tiefes Wasser: Avatar, Perlen-Rahmen, gemaltes Tiefsee-Theme, Aquarium-Kuppel, Meeresleuchten und Tiefsee-Vitrine. Die Teile gibt es nur im Set.',
             'discount' => 1000,
-            'items' => ['avatar_deepsea', 'frame_deepsea', 'theme_deepsea', 'decor_deepsea', 'effect_deepsea'],
+            'items' => ['avatar_deepsea', 'frame_deepsea', 'theme_deepsea', 'decor_deepsea', 'effect_deepsea', 'vitrine_deepsea'],
             'icon' => '🌊',
         ],
         'set_clockwork' => [
             'key' => 'set_clockwork', 'kind' => 'set',
             'name' => 'Uhrwerk-Set',
-            'description' => 'Fünf Teile aus Messing: Avatar, Zahnrad-Rahmen, gemaltes Uhrwerk-Theme, drehende Zahnräder und Messingglanz. Die Teile gibt es nur im Set.',
+            'description' => 'Sechs Teile aus Messing: Avatar, Zahnrad-Rahmen, gemaltes Uhrwerk-Theme, drehende Zahnräder, Messingglanz und Uhrwerk-Vitrine. Die Teile gibt es nur im Set.',
             'discount' => 1000,
-            'items' => ['avatar_clockwork', 'frame_clockwork', 'theme_clockwork', 'decor_clockwork', 'effect_clockwork'],
+            'items' => ['avatar_clockwork', 'frame_clockwork', 'theme_clockwork', 'decor_clockwork', 'effect_clockwork', 'vitrine_clockwork'],
             'icon' => '⚙️',
         ],
         'set_fable' => [
             'key' => 'set_fable', 'kind' => 'set',
             'name' => 'Märchenwald-Set',
-            'description' => 'Fünf Teile aus dem Abendwald: Avatar, Ranken-Rahmen, gemaltes Märchenwald-Theme, Leuchtpilze und Feenlicht. Die Teile gibt es nur im Set.',
+            'description' => 'Sechs Teile aus dem Abendwald: Avatar, Ranken-Rahmen, gemaltes Märchenwald-Theme, Leuchtpilze, Feenlicht und Märchenwald-Vitrine. Die Teile gibt es nur im Set.',
             'discount' => 1200,
-            'items' => ['avatar_fable', 'frame_fable', 'theme_fable', 'decor_fable', 'effect_fable'],
+            'items' => ['avatar_fable', 'frame_fable', 'theme_fable', 'decor_fable', 'effect_fable', 'vitrine_fable'],
             'icon' => '🍄',
         ],
     ];

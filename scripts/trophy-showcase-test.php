@@ -27,7 +27,7 @@
  *     Fehlbetrag und lassen sich direkt im Editor kaufen (Feld trophy_buy_slot
  *     im Vitrinen-Formular, Auswahl wird mitgespeichert).
  *   - Vitrine-Erfolge: „Erste Trophäe“, „Zweite Trophäe“ und „Volle Vitrine“
- *     (nur gekaufte belegte Plätze), Punkte/XP, Meldung und Triumph-Vitrine.
+ *     (nur gekaufte belegte Plätze), Punkte/XP und Meldung (ohne Kosmetik-Belohnung).
  *
  * Aufruf:
  *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/trophy-showcase-test.php [URL]
@@ -519,7 +519,7 @@ try {
         && achievement_unlocked_notice([
             ['key' => 'showcase_first', 'name' => 'Erste Trophäe'],
             ['key' => 'showcase_full', 'name' => 'Volle Vitrine'],
-        ]) === ' Neue Erfolge: Erste Trophäe, Volle Vitrine (Triumph-Vitrine freigeschaltet).');
+        ]) === ' Neue Erfolge: Erste Trophäe, Volle Vitrine.');
     $r = trophy_showcase_pick($aId, (int)$a1['id'], 'add');
     ts_check('Voller einziger Platz verweist auf weitere Plätze im Shop',
         empty($r['ok'])
@@ -573,11 +573,11 @@ try {
         && ($items[0]['rarity_text'] ?? '') === $itemsRarity['text']
         && $itemsRarity['text'] !== '',
         json_encode($itemsRarity, JSON_UNESCAPED_UNICODE));
-    ts_check('Dritter belegter Platz schaltet „Volle Vitrine“ und die Triumph-Vitrine frei',
+    ts_check('Dritter belegter Platz schaltet „Volle Vitrine“ frei, vergibt aber keinen Vitrinen-Stil',
         array_column(is_array($res['unlocked'] ?? null) ? $res['unlocked'] : [], 'key') === ['showcase_full']
-        && user_owns($aId, 'vitrine_triumph')
+        && !user_owns($aId, 'vitrine_triumph')
         && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$aId]) === 0
-        && achievement_reward_item_keys('showcase_full') === ['vitrine_triumph'],
+        && achievement_reward_item_keys('showcase_full') === [],
         json_encode($res['unlocked'] ?? null, JSON_UNESCAPED_UNICODE));
 
     // Feste Plätze: Ersetzen und Leeren lassen die anderen Plätze stehen.
@@ -609,7 +609,7 @@ try {
         && (int)db_val('SELECT COUNT(*) FROM user_trophy_showcase WHERE user_id = ?', [$aId]) === 0);
     ts_check('Erfolge bleiben nach dem Leeren der Vitrine freigeschaltet',
         ($res['unlocked'] ?? null) === []
-        && user_owns($aId, 'vitrine_triumph')
+        && !user_owns($aId, 'vitrine_triumph')
         && (int)db_val('SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
                          WHERE ua.user_id = ? AND a.ach_key IN ("showcase_first", "showcase_second", "showcase_full")', [$aId]) === 3);
 
@@ -1744,8 +1744,8 @@ try {
         json_encode([$legacyKeys($legacyOneUser['id']), $legacyKeys($legacyTwoUser['id'])]));
 
     // Bestehende volle Vitrine ohne Vitrine-Erfolge (z. B. aus der Zeit vor den
-    // Erfolgen): Das Öffnen des eigenen Profils trägt Erfolge, Punkte, XP und die
-    // Triumph-Vitrine nach – ohne neues Speichern oder Spielen.
+    // Erfolgen): Das Öffnen des eigenen Profils trägt Erfolge, Punkte und XP
+    // nach – ohne neues Speichern oder Spielen und ohne Kosmetik-Belohnung.
     $legacyUser = ts_user('legacy');
     $createdUserIds[] = $legacyUser['id'];
     $legacyId = $legacyUser['id'];
@@ -1774,10 +1774,10 @@ try {
     ts_check('Konto mit bestehender Vitrine kann sich anmelden', $clientLegacy->login($legacyUser['username'], TROPHY_TEST_PASSWORD));
     $legacyProfile = $clientLegacy->get('/profile.php')['body'];
     $legacyBody = $clientLegacy->get('/achievements.php')['body'];
-    ts_check('Bestehende volle Vitrine erhält Vitrine-Erfolge und Triumph-Vitrine beim Öffnen des eigenen Profils',
+    ts_check('Bestehende volle Vitrine erhält Vitrine-Erfolge beim Öffnen des eigenen Profils, aber keinen Vitrinen-Stil',
         (int)db_val('SELECT COUNT(*) FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id
                       WHERE ua.user_id = ? AND a.ach_key IN ("showcase_first", "showcase_second", "showcase_full")', [$legacyId]) === 3
-        && user_owns($legacyId, 'vitrine_triumph')
+        && !user_owns($legacyId, 'vitrine_triumph')
         && user_points_balance($legacyId) === $legacyBefore + 60 + 120 + 250
         && (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$legacyId]) === $legacyXpBefore + 60 + 120 + 250
         && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$legacyId]) === 0
@@ -1803,11 +1803,11 @@ try {
     $notifyFirst = $clientNotify->postForm('/profile.php', ['action' => 'trophy_pick', 'achievement_id' => $a1['id'], 'op' => 'add']);
     $notifySecond = $clientNotify->postForm('/profile.php', ['action' => 'trophy_pick', 'achievement_id' => $a2['id'], 'op' => 'add']);
     $notifyThird = $clientNotify->postForm('/profile.php', ['action' => 'trophy_pick', 'achievement_id' => $a3['id'], 'op' => 'add']);
-    ts_check('Direkte Auswahl meldet neue Vitrine-Erfolge samt Belohnung in der Erfolgskarte',
+    ts_check('Direkte Auswahl meldet neue Vitrine-Erfolge in der Erfolgskarte',
         ts_flash_in_achievements($notifyFirst['body'], 'In die Vitrine aufgenommen (Platz 1). Neuer Erfolg: Erste Trophäe.', 'status')
         && ts_flash_in_achievements($notifySecond['body'], 'In die Vitrine aufgenommen (Platz 2). Neuer Erfolg: Zweite Trophäe.', 'status')
-        && ts_flash_in_achievements($notifyThird['body'], 'In die Vitrine aufgenommen (Platz 3). Neuer Erfolg: Volle Vitrine (Triumph-Vitrine freigeschaltet).', 'status')
-        && user_owns($notifyId, 'vitrine_triumph')
+        && ts_flash_in_achievements($notifyThird['body'], 'In die Vitrine aufgenommen (Platz 3). Neuer Erfolg: Volle Vitrine.', 'status')
+        && !user_owns($notifyId, 'vitrine_triumph')
         && trophy_showcase_ids($notifyId) === [(int)$a1['id'], (int)$a2['id'], (int)$a3['id']],
         substr($notifyThird['body'], 0, 400));
     $notifyProfile = $clientNotify->get('/achievements.php')['body'];
@@ -1821,10 +1821,11 @@ try {
             $notifyFullCard = substr($notifyProfile, (int)$notifyStart, ($notifyNext === false ? strlen($notifyProfile) : $notifyNext) - (int)$notifyStart);
         }
     }
-    ts_check('Erfolgskarte „Volle Vitrine“ zeigt die Triumph-Vitrine als verlinkte Belohnung',
+    ts_check('Erfolgskarte „Volle Vitrine“ zeigt keine Kosmetik-Belohnung mehr',
         $notifyFullCard !== ''
-        && str_contains($notifyFullCard, 'Triumph-Vitrine')
-        && str_contains($notifyFullCard, 'shop.php?tab=style#item-vitrine_triumph'),
+        && str_contains($notifyFullCard, 'Volle Vitrine')
+        && !str_contains($notifyFullCard, 'ach-reward')
+        && !str_contains($notifyFullCard, 'vitrine_triumph'),
         $notifyFullCard);
 
     // Direkte Auswahl aus der Erfolgsliste (trophy_pick).
@@ -2226,13 +2227,15 @@ try {
         && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$aId]) === ''
         && str_contains($styleNone['body'], '<section class="profile-trophies" aria-label="Trophäen-Vitrine">')
         && str_contains($styleNone['body'], 'class="profile-trophies pe-pv-trophies" data-preview-trophies'));
+    dbq('INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "vitrine_triumph", "cosmetic", 0, NOW())', [$aId]);
+    store_clear_cache();
     $triumphEquip = store_equip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$aId]), 'vitrine_triumph');
     store_clear_cache();
     $triumphProfile = $clientA->get('/profile.php')['body'];
     $triumphEditor = $clientA->get('/profile.php?edit=1&tab=vitrine')['body'];
     $triumphHeadline = '/<section class="profile-trophies vitrine-triumph" aria-label="Trophäen-Vitrine">/';
     $triumphActiveTile = '/<div class="pe-tile is-active" aria-current="true">\s*<span class="pe-preview"><span class="vitrine-preview vitrine-triumph"/';
-    ts_check('Triumph-Vitrine aus „Volle Vitrine“ lässt sich ausrüsten und gestaltet Profilkopf und Vorschau',
+    ts_check('Gekaufte Triumph-Vitrine lässt sich ausrüsten und gestaltet Profilkopf und Vorschau',
         !empty($triumphEquip['ok'])
         && preg_match($triumphHeadline, $triumphProfile) === 1
         && preg_match($triumphHeadline, $triumphEditor) === 1

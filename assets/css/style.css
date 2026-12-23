@@ -3039,6 +3039,81 @@ a.ach-rarest-name:hover, a.ach-rarest-name:focus-visible { color: var(--green); 
   --vt-name: #ffe8d6;
   --vt-name-shadow: 0 0 10px rgba(255, 140, 100, 0.3);
 }
+.profile-trophies.vitrine-sakura {
+  --vt-line: rgba(255, 170, 200, 0.65);
+  --vt-ink: #ffd0e0;
+  --vt-border: rgba(255, 176, 204, 0.82);
+  --vt-bg: linear-gradient(135deg, rgba(104, 30, 62, 0.9), rgba(52, 16, 40, 0.92) 52%, rgba(130, 54, 84, 0.86));
+  --vt-shadow: inset 0 1px 0 rgba(255, 230, 240, 0.36), 0 8px 22px rgba(255, 120, 170, 0.22);
+  --vt-emblem-border: rgba(255, 196, 216, 0.82);
+  --vt-emblem-bg: rgba(48, 12, 32, 0.8);
+  --vt-emblem-shadow: 0 0 10px rgba(255, 140, 180, 0.26);
+  --vt-hover-border: rgba(255, 224, 236, 0.96);
+  --vt-hover-bg: linear-gradient(135deg, rgba(130, 42, 78, 0.93), rgba(66, 22, 50, 0.94) 52%, rgba(156, 72, 102, 0.9));
+  --vt-kicker-shadow: 0 0 10px rgba(255, 150, 190, 0.38);
+  --vt-name: #ffe4ee;
+  --vt-name-shadow: 0 0 10px rgba(255, 140, 180, 0.28);
+}
+.profile-trophies.vitrine-aurora {
+  --vt-line: rgba(104, 255, 196, 0.62);
+  --vt-ink: #b6ffe4;
+  --vt-border: rgba(116, 248, 206, 0.82);
+  --vt-bg: linear-gradient(135deg, rgba(8, 58, 54, 0.9), rgba(20, 30, 80, 0.9) 52%, rgba(78, 28, 110, 0.88));
+  --vt-shadow: inset 0 1px 0 rgba(210, 255, 240, 0.34), 0 8px 22px rgba(60, 220, 190, 0.24);
+  --vt-emblem-border: rgba(142, 248, 222, 0.8);
+  --vt-emblem-bg: rgba(8, 28, 44, 0.8);
+  --vt-emblem-shadow: 0 0 10px rgba(92, 230, 204, 0.3);
+  --vt-hover-border: rgba(196, 255, 236, 0.94);
+  --vt-hover-bg: linear-gradient(135deg, rgba(12, 76, 68, 0.92), rgba(28, 40, 100, 0.92) 52%, rgba(96, 38, 132, 0.9));
+  --vt-kicker-shadow: 0 0 10px rgba(104, 255, 196, 0.4);
+  --vt-name: #dcfff4;
+  --vt-name-shadow: 0 0 12px rgba(92, 230, 204, 0.32);
+}
+.profile-trophies.vitrine-deepsea {
+  --vt-line: rgba(82, 196, 255, 0.64);
+  --vt-ink: #a6e6ff;
+  --vt-border: rgba(92, 200, 255, 0.82);
+  --vt-bg: linear-gradient(135deg, rgba(10, 48, 86, 0.92), rgba(5, 22, 50, 0.94) 52%, rgba(10, 66, 96, 0.88));
+  --vt-shadow: inset 0 1px 0 rgba(210, 244, 255, 0.3), 0 8px 22px rgba(40, 150, 255, 0.24);
+  --vt-emblem-border: rgba(122, 214, 255, 0.82);
+  --vt-emblem-bg: rgba(4, 22, 42, 0.82);
+  --vt-emblem-shadow: 0 0 10px rgba(64, 180, 255, 0.3);
+  --vt-hover-border: rgba(198, 238, 255, 0.95);
+  --vt-hover-bg: linear-gradient(135deg, rgba(14, 64, 108, 0.94), rgba(8, 30, 64, 0.95) 52%, rgba(14, 84, 120, 0.9));
+  --vt-kicker-shadow: 0 0 10px rgba(82, 196, 255, 0.42);
+  --vt-name: #d6f3ff;
+  --vt-name-shadow: 0 0 10px rgba(64, 180, 255, 0.3);
+}
+.profile-trophies.vitrine-clockwork {
+  --vt-line: rgba(240, 196, 106, 0.66);
+  --vt-ink: #ffe0a0;
+  --vt-border: rgba(240, 196, 106, 0.84);
+  --vt-bg: linear-gradient(135deg, rgba(80, 54, 18, 0.94), rgba(38, 26, 10, 0.95) 52%, rgba(96, 66, 22, 0.88));
+  --vt-shadow: inset 0 1px 0 rgba(255, 234, 180, 0.36), 0 8px 22px rgba(200, 140, 40, 0.22);
+  --vt-emblem-border: rgba(244, 204, 124, 0.84);
+  --vt-emblem-bg: rgba(30, 20, 6, 0.82);
+  --vt-emblem-shadow: 0 0 10px rgba(220, 160, 60, 0.26);
+  --vt-hover-border: rgba(255, 236, 188, 0.96);
+  --vt-hover-bg: linear-gradient(135deg, rgba(104, 72, 24, 0.95), rgba(48, 34, 12, 0.96) 52%, rgba(122, 86, 30, 0.92));
+  --vt-kicker-shadow: 0 0 10px rgba(240, 196, 106, 0.4);
+  --vt-name: #fff0cc;
+  --vt-name-shadow: 0 0 10px rgba(220, 160, 60, 0.28);
+}
+.profile-trophies.vitrine-fable {
+  --vt-line: rgba(154, 232, 130, 0.62);
+  --vt-ink: #ccffb6;
+  --vt-border: rgba(158, 232, 134, 0.82);
+  --vt-bg: linear-gradient(135deg, rgba(16, 60, 38, 0.9), rgba(10, 32, 46, 0.92) 52%, rgba(48, 34, 86, 0.88));
+  --vt-shadow: inset 0 1px 0 rgba(226, 255, 210, 0.32), 0 8px 22px rgba(100, 210, 120, 0.22);
+  --vt-emblem-border: rgba(182, 240, 150, 0.82);
+  --vt-emblem-bg: rgba(8, 28, 24, 0.82);
+  --vt-emblem-shadow: 0 0 10px rgba(126, 220, 132, 0.28);
+  --vt-hover-border: rgba(220, 255, 204, 0.95);
+  --vt-hover-bg: linear-gradient(135deg, rgba(22, 78, 48, 0.92), rgba(14, 42, 60, 0.92) 52%, rgba(62, 44, 108, 0.9));
+  --vt-kicker-shadow: 0 0 10px rgba(154, 232, 130, 0.4);
+  --vt-name: #e6ffd8;
+  --vt-name-shadow: 0 0 10px rgba(126, 220, 132, 0.3);
+}
 .profile-trophies[class*="vitrine-"] { border-top-color: var(--vt-line); }
 .profile-trophies[class*="vitrine-"] .profile-trophies-kicker { color: var(--vt-ink); text-shadow: var(--vt-kicker-shadow, none); }
 .profile-trophies[class*="vitrine-"] .trophy-tile-link,
@@ -4033,6 +4108,46 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
   --vp-tile-border: rgba(255, 204, 158, 0.8);
   --vp-tile-bg: rgba(46, 10, 20, 0.82);
   --vp-glow: 0 0 10px rgba(255, 116, 88, 0.3);
+}
+.vitrine-preview.vitrine-sakura {
+  --vp-border: rgba(255, 170, 200, 0.85);
+  --vp-bg: linear-gradient(135deg, rgba(96, 28, 58, 0.92), rgba(48, 16, 36, 0.94));
+  --vp-ink: #ffd4e2;
+  --vp-tile-border: rgba(255, 190, 214, 0.78);
+  --vp-tile-bg: rgba(46, 12, 30, 0.82);
+  --vp-glow: 0 0 10px rgba(255, 130, 176, 0.28);
+}
+.vitrine-preview.vitrine-aurora {
+  --vp-border: rgba(104, 255, 196, 0.82);
+  --vp-bg: linear-gradient(135deg, rgba(8, 58, 54, 0.9), rgba(18, 28, 76, 0.92) 52%, rgba(72, 26, 102, 0.9));
+  --vp-ink: #b6ffe4;
+  --vp-tile-border: rgba(132, 236, 255, 0.72);
+  --vp-tile-bg: rgba(8, 28, 44, 0.82);
+  --vp-glow: 0 0 10px rgba(88, 230, 200, 0.3);
+}
+.vitrine-preview.vitrine-deepsea {
+  --vp-border: rgba(82, 196, 255, 0.82);
+  --vp-bg: linear-gradient(135deg, rgba(8, 44, 78, 0.94), rgba(4, 20, 46, 0.96));
+  --vp-ink: #9fe4ff;
+  --vp-tile-border: rgba(112, 210, 255, 0.72);
+  --vp-tile-bg: rgba(4, 22, 42, 0.84);
+  --vp-glow: 0 0 10px rgba(56, 172, 255, 0.3);
+}
+.vitrine-preview.vitrine-clockwork {
+  --vp-border: rgba(240, 196, 106, 0.85);
+  --vp-bg: linear-gradient(135deg, rgba(72, 48, 16, 0.94), rgba(34, 24, 10, 0.96));
+  --vp-ink: #ffe0a0;
+  --vp-tile-border: rgba(228, 180, 96, 0.72);
+  --vp-tile-bg: rgba(28, 18, 6, 0.84);
+  --vp-glow: 0 0 10px rgba(220, 160, 60, 0.26);
+}
+.vitrine-preview.vitrine-fable {
+  --vp-border: rgba(154, 232, 130, 0.82);
+  --vp-bg: linear-gradient(135deg, rgba(14, 54, 34, 0.92), rgba(10, 30, 42, 0.94) 52%, rgba(44, 32, 78, 0.9));
+  --vp-ink: #c8ffb0;
+  --vp-tile-border: rgba(174, 236, 140, 0.72);
+  --vp-tile-bg: rgba(8, 28, 24, 0.84);
+  --vp-glow: 0 0 10px rgba(126, 220, 132, 0.28);
 }
 .theme-preview { display: grid; place-items: center; width: 96px; height: 60px; border: 1px solid var(--border-strong); border-radius: 6px; font-weight: 700; }
 .theme-preview.theme-midnight { background: #232a34; }

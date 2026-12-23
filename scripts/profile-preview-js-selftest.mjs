@@ -71,7 +71,7 @@ check(preview.avatarClasses('', '') === 'avatar a1 pe-pv-avatar', 'Ohne Farbe gi
 // ---------------------------------------------------------------- Vitrine
 check(preview.trophyClasses('') === 'profile-trophies pe-pv-trophies', 'Ohne Stil bleibt die Standard-Vitrine');
 check(preview.trophyClasses('vitrine-gold') === 'profile-trophies pe-pv-trophies vitrine-gold', 'Stil-Klasse kommt zur Vitrine dazu');
-check(preview.trophyClasses('vitrine-crystal') === 'profile-trophies pe-pv-trophies vitrine-crystal', 'Auch verdiente Stile setzen ihre Klasse an der Vitrine');
+check(preview.trophyClasses('vitrine-crystal') === 'profile-trophies pe-pv-trophies vitrine-crystal', 'Auch andere Stile setzen ihre Klasse an der Vitrine');
 
 // ---------------------------------------------------------------- Pin
 check(preview.pinLabel('0', 'Automatisch: meistgespielt', 'Schach') === 'Schach', 'Automatische Auswahl zeigt das meistgespielte Spiel');

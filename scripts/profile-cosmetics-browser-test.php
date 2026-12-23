@@ -161,7 +161,10 @@ try {
         [$userId, 20000, xp_for_level(50), 50]);
 
     $buy = store_buy_set(db_row('SELECT * FROM users WHERE id = ?', [$userId]), 'set_fable');
-    pb_check('Testkonto kauft das Märchenwald-Set', !empty($buy['ok']), (string)($buy['error'] ?? ''));
+    pb_check('Testkonto kauft das Märchenwald-Set und erhält die Märchenwald-Vitrine',
+        !empty($buy['ok']) && user_owns($userId, 'vitrine_fable')
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$userId]) === 'vitrine_fable',
+        (string)($buy['error'] ?? ''));
 
     // Trophäen-Vitrine: alle drei Plätze gekauft (Platz 1 in der Vitrine, Platz 2 und 3 extra).
     foreach (['trophy_showcase', 'trophy_slot_2', 'trophy_slot_3'] as $trophyItemKey) {
@@ -292,13 +295,13 @@ try {
     $mainSyncBalance = user_points_balance($userId);
     $mainSyncXp = (int)db_val('SELECT total_xp FROM user_stats WHERE user_id = ?', [$userId]);
     $mainSyncLevel = (int)db_val('SELECT level FROM user_stats WHERE user_id = ?', [$userId]);
-    pb_check('Profilaufruf trägt Vitrine-Erfolge und Triumph-Vitrine für die bestehende Vitrine nach',
+    pb_check('Profilaufruf trägt Vitrine-Erfolge für die bestehende Vitrine nach, ohne Triumph-Vitrine zu vergeben',
         $mainSyncShowcase === 3
-        && user_owns($userId, 'vitrine_triumph')
+        && !user_owns($userId, 'vitrine_triumph')
         && $mainSyncBalance === $mainBalanceBefore + 60 + 120 + 250
         && $mainSyncXp === $mainXpBefore + 60 + 120 + 250
         && $mainSyncLevel === 50
-        && (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$userId]) === 0,
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "trophy_style"', [$userId]) === 'vitrine_fable',
         json_encode([$mainSyncShowcase, $mainSyncBalance, $mainSyncXp, $mainSyncLevel]));
     // 4 Seed-Erfolge + 3 Vitrine-Erfolge, die der Profilaufruf nachgetragen hat.
     $mainCardCount = (int)db_val('SELECT COUNT(*) FROM user_achievements WHERE user_id = ?', [$userId]);
@@ -340,6 +343,19 @@ try {
     pb_check('Profil läuft bei 1100 px nicht horizontal über',
         (int)($desktop['scrollWidth'] ?? 0) <= (int)($desktop['innerWidth'] ?? 0) + 1,
         $desktopDetail);
+
+    $setTrophyStyle = $cdp->evaluate(
+        '(function () {'
+        . ' var section = document.querySelector(".profile-head .profile-trophies");'
+        . ' var tile = section ? section.querySelector(".trophy-tile-link") : null;'
+        . ' return section ? { cls: section.className, tileBg: tile ? getComputedStyle(tile).backgroundImage : "" } : null;'
+        . '})()'
+    );
+    pb_check('Märchenwald-Vitrine aus dem Set gestaltet den Profilkopf im Browser',
+        is_array($setTrophyStyle)
+        && ($setTrophyStyle['cls'] ?? '') === 'profile-trophies vitrine-fable'
+        && str_contains((string)($setTrophyStyle['tileBg'] ?? ''), 'gradient'),
+        json_encode($setTrophyStyle, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
     $desktopTrophies = $cdp->evaluate(
         '(function () {'

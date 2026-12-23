@@ -1,9 +1,10 @@
 -- ============================================================================
---  Migration: Vitrinen-Stile – verdiente Stile nachtragen
+--  Migration: Vitrinen-Stile – historische Nachvergabe
 -- ============================================================================
--- Trägt die zwei verdienten Vitrinen-Stile für bereits freigeschaltete
--- Erfolge nach: „Veteran“ (level_25) vergibt die Kristall-Vitrine,
--- „Serien-Sieger“ (wins_100) vergibt die Königs-Vitrine.
+-- Trägt die zwei früheren Erfolgs-Stile einmalig für bereits freigeschaltete
+-- Erfolge nach: „Veteran“ (level_25) erhielt die Kristall-Vitrine,
+-- „Serien-Sieger“ (wins_100) erhielt die Königs-Vitrine. Beide Stile sind
+-- inzwischen kaufbar; bestehende Freischaltungen bleiben erhalten.
 -- Wiederholbar (idempotent); es wird nichts ausgerüstet.
 -- ============================================================================
 

@@ -544,9 +544,6 @@ function achievement_reward_items(): array
         'boss_minesweeper_elite' => 'title_minesweeper_boss',
         'boss_pong_elite' => 'title_pong_boss',
         'boss_all'    => 'title_boss',
-        'level_25'      => 'vitrine_crystal',
-        'wins_100'      => 'vitrine_royal',
-        'showcase_full' => 'vitrine_triumph',
     ];
 }
 
@@ -914,7 +911,7 @@ function trophy_showcase_count(int $userId): int
  * Erfolgen angelegt wurden). Es zählen nur belegte Plätze auf gekauften
  * Plätzen; welche Erfolge dazu gehören, steht in der Erfolgstabelle
  * (`trophy_showcase`, Wert = nötige Plätze). unlock_achievement() vergibt
- * Punkte, XP und die Triumph-Vitrine dabei genau einmal.
+ * Punkte und XP dabei genau einmal.
  *
  * @return bool true, wenn mindestens ein Erfolg nachgetragen wurde
  */
