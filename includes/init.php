@@ -75,6 +75,7 @@ require_once __DIR__ . '/store.php';
 require_once __DIR__ . '/consent.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/game_settings.php';
+require_once __DIR__ . '/comfort.php';
 require_once __DIR__ . '/admin-log.php';
 require_once __DIR__ . '/mailer.php';
 require_once __DIR__ . '/password-reset.php';

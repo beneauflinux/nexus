@@ -457,3 +457,53 @@
 .reduce-motion .name-effect-embers {
   animation: none !important;
 }
+
+/* ---------------------------------------------------------------- Ruhiger Modus / Hoher Kontrast */
+
+/* Ohne Hintergrundbilder: gemalte Themes, Deko-Ebenen und Vorschauen werden
+   zu ruhigen Flächen; Profiltexte bleiben dank der Kontrastwerte aus
+   style.css klar lesbar. */
+html.calm-mode .profile-view.has-theme {
+  --muted: var(--text-dim);
+  --pt-line: var(--border-strong);
+}
+html.calm-mode .profile-view.has-theme .profile-card {
+  background: var(--surface) !important;
+  background-image: none !important;
+  border-color: var(--border-strong) !important;
+}
+html.calm-mode .profile-view.has-decor .profile-card {
+  background-image: none !important;
+  background-color: var(--surface) !important;
+}
+html.calm-mode .profile-view:is(.theme-deepsea, .theme-clockwork, .theme-fable, .theme-aurora, .theme-lagoon, .theme-autumn) .profile-card::before,
+html.calm-mode .profile-view.theme-roses .profile-card::before,
+html.calm-mode .profile-view.theme-roses .profile-card::after {
+  content: none !important;
+  display: none !important;
+}
+html.calm-mode .profile-decor { display: none !important; }
+
+/* Vorschauen in Shop, Inventar und Profil-Editor: keine Bildflächen. */
+html.calm-mode .theme-preview:is(.theme-deepsea, .theme-clockwork, .theme-fable, .theme-aurora, .theme-lagoon, .theme-autumn) {
+  background-image: none !important;
+  background-color: var(--surface) !important;
+  color: var(--text) !important;
+  border-color: var(--border-strong);
+}
+html.calm-mode .decor-preview-art {
+  background-image: none !important;
+  background: transparent !important;
+}
+html.calm-mode .decor-preview {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+html.calm-mode .decor-preview::after {
+  content: "Ohne Bild";
+  color: var(--muted);
+  font-size: 0.65rem;
+  font-weight: 600;
+}
+html.calm-mode .profile-view .profile-card::before,
+html.calm-mode .profile-view .profile-card::after { animation: none !important; }

@@ -36,6 +36,67 @@
     apiBase: (document.querySelector('meta[name="api-base"]') || {}).content || '/api',
   };
 
+  // ---------------------------------------------------------------- Ruhiger Modus (Komfort, Gäste lokal)
+
+  const CALM_STORAGE_KEY = 'nexus_calm_mode_v1';
+
+  function readStoredCalmMode() {
+    try { return localStorage.getItem(CALM_STORAGE_KEY) === '1'; } catch (e) { return false; }
+  }
+
+  function syncCalmToggles() {
+    const on = document.documentElement.classList.contains('calm-mode');
+    const buttons = document.querySelectorAll('[data-calm-toggle]');
+    for (let i = 0; i < buttons.length; i++) {
+      buttons[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
+  if (Platform.isGuest) {
+    document.documentElement.classList.toggle('calm-mode', readStoredCalmMode());
+  }
+
+  Platform.calmMode = function () {
+    if (Platform.isGuest) return readStoredCalmMode();
+    return document.documentElement.classList.contains('calm-mode');
+  };
+
+  Platform.setCalmMode = function (on) {
+    if (!Platform.isGuest) return false;
+    const value = !!on;
+    try {
+      if (value) localStorage.setItem(CALM_STORAGE_KEY, '1');
+      else localStorage.removeItem(CALM_STORAGE_KEY);
+    } catch (e) {
+      return false;
+    }
+    document.documentElement.classList.toggle('calm-mode', value);
+    syncCalmToggles();
+    return true;
+  };
+
+  function bindCalmToggles() {
+    syncCalmToggles();
+    const buttons = document.querySelectorAll('[data-calm-toggle]');
+    for (let i = 0; i < buttons.length; i++) {
+      buttons[i].addEventListener('click', function () {
+        Platform.setCalmMode(!Platform.calmMode());
+      });
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindCalmToggles);
+  } else {
+    bindCalmToggles();
+  }
+
+  window.addEventListener('storage', function (e) {
+    if (e.key !== CALM_STORAGE_KEY || !Platform.isGuest) return;
+    document.documentElement.classList.toggle('calm-mode', readStoredCalmMode());
+    syncCalmToggles();
+  });
+
   /** Start-Gate der aktuellen Spielseite (falls vorhanden). */
   function startGateEl() {
     return document.querySelector('[data-game-start-gate]');

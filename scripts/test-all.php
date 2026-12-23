@@ -222,6 +222,8 @@ $tests = [
     ['Minesweeper',         'scripts/minesweeper-test.php'],
     ['Minesweeper-Tipps (Browser)', 'scripts/minesweeper-hint-browser-test.php'],
     ['Spiele-Einstellungen (JS)', 'scripts/game-settings-js-selftest.mjs'],
+    ['Ruhiger Modus',       'scripts/calm-mode-test.php'],
+    ['Ruhiger Modus (Browser)', 'scripts/calm-mode-browser-test.php'],
     ['Pong (JS)',           'scripts/pong-js-selftest.mjs'],
     ['Look-Anprobe (JS)',   'scripts/look-preview-js-selftest.mjs'],
     ['Extra-Chancen-Replay', 'scripts/revive-replay-selftest.php'],

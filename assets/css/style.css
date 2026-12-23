@@ -3760,9 +3760,24 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
   color: var(--muted);
   font-size: 0.72rem;
 }
+.footer-bottom-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .footer-bottom nav { display: flex; gap: 16px; flex-wrap: wrap; }
 .footer-bottom a { color: var(--muted); }
 .footer-bottom a:hover { color: var(--text); }
+.footer-calm-toggle {
+  padding: 3px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+.footer-calm-toggle::before { content: "○ "; }
+.footer-calm-toggle:hover { color: var(--text); border-color: var(--blue); }
+.footer-calm-toggle[aria-pressed="true"] { color: var(--green); border-color: var(--green); background: var(--green-soft); }
+.footer-calm-toggle[aria-pressed="true"]::before { content: "● "; }
 
 /* ------------------------------------------------------------------ Games library */
 
@@ -5584,6 +5599,86 @@ html.reduce-motion *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
+}
+
+/* Komfort-Option „Ruhiger Modus (Hoher Kontrast)“: kräftigere Farben für
+   Text, Rahmen, Formulare und Fokus. Die Hintergrundbilder der Kosmetik
+   werden in assets/css/cosmetics.css ausgeblendet. */
+html.calm-mode {
+  --bg: #0a0b0e;
+  --bg-soft: #111318;
+  --surface: #15181e;
+  --surface-2: #1d2129;
+  --surface-3: #262b35;
+  --border: #6c7787;
+  --border-strong: #b6c0ce;
+
+  --text: #ffffff;
+  --text-dim: #dde1e8;
+  --muted: #b9c0cc;
+
+  --green: #55f2bb;
+  --green-strong: #78f8cb;
+  --green-soft: rgba(85, 242, 187, 0.16);
+  --blue: #93cdff;
+  --blue-soft: rgba(147, 205, 255, 0.16);
+  --amber: #ffd489;
+  --amber-soft: rgba(255, 212, 137, 0.16);
+  --red: #ffa3a3;
+  --red-soft: rgba(255, 163, 163, 0.16);
+
+  --accent: var(--green);
+  --accent-2: var(--blue);
+  --accent-soft: var(--green-soft);
+  --accent-2-soft: var(--blue-soft);
+  --success: var(--green);
+  --success-soft: var(--green-soft);
+  --danger: var(--red);
+  --danger-soft: var(--red-soft);
+  --warning: var(--amber);
+  --warning-soft: var(--amber-soft);
+  --gradient: var(--green);
+  --gradient-bright: var(--green);
+  --text-muted: var(--text-dim);
+}
+html.calm-mode :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid #ffffff !important;
+  outline-offset: 2px;
+  /* Dunkle Außenkante, damit der Ring auch auf hellen Spielbrettern sichtbar bleibt. */
+  box-shadow: 0 0 0 7px #000000 !important;
+}
+html.calm-mode .input,
+html.calm-mode select.input,
+html.calm-mode textarea.input {
+  background: var(--bg-soft);
+  border-color: var(--border-strong);
+}
+html.calm-mode .input:hover,
+html.calm-mode select.input:hover,
+html.calm-mode textarea.input:hover { border-color: #ffffff; }
+html.calm-mode .input:focus,
+html.calm-mode select.input:focus,
+html.calm-mode textarea.input:focus {
+  background: var(--surface);
+  border-color: #ffffff;
+}
+html.calm-mode .btn-secondary:hover,
+html.calm-mode .btn-ghost:hover { border-color: #ffffff; }
+html.calm-mode .alert-error { border-color: var(--red); }
+html.calm-mode .alert-success { border-color: var(--green); }
+html.calm-mode .alert-info { border-color: var(--blue); }
+html.calm-mode .alert-warning { border-color: var(--amber); }
+
+/* Namenseffekte mit Verlaufsschrift werden im ruhigen Modus zu klarem,
+   einfarbigem Text ohne Animation und Leuchten. */
+html.calm-mode [class*="name-effect-"] {
+  background: none !important;
+  -webkit-background-clip: border-box !important;
+  background-clip: border-box !important;
+  color: var(--text) !important;
+  filter: none !important;
+  text-shadow: none !important;
+  animation: none !important;
 }
 
 /* ------------------------------------------------------------------ Dashboard (eigenes Profil) */

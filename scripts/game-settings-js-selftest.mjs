@@ -136,6 +136,15 @@ check(guest.motionMs('tic-tac-toe', 400, 100) === 100,
 check(guest.motionMs('tic-tac-toe', 400) === 100,
   'motionMs deckelt die Standardkürzung auf 120 ms');
 
+check(guest.calmMode() === false, 'Ruhiger Modus ist als Gast standardmäßig aus');
+check(guest.setCalmMode(true) === true, 'Gast schaltet den ruhigen Modus lokal ein');
+check(guest.calmMode() === true && htmlClasses.has('calm-mode')
+  && storage.get('nexus_calm_mode_v1') === '1',
+  'Gast-Auswahl setzt calm-mode und liegt in localStorage');
+check(guest.setCalmMode(false) === true && guest.calmMode() === false
+  && !htmlClasses.has('calm-mode') && !storage.has('nexus_calm_mode_v1'),
+  'Gast schaltet den ruhigen Modus wieder aus');
+
 res = await guest.setGameSetting('tic-tac-toe', 'quick_start', null);
 check(res.ok === true && guest.quickStart('tic-tac-toe') === false,
   'Zurücksetzen erbt wieder den Standard');
@@ -177,6 +186,8 @@ check(account.quickStart('sudoku') === false,
   'Andere Spiele nutzen den globalen Standard');
 check(htmlClasses.has('reduce-motion'),
   'Gespeicherte Kürzung wird beim Laden sofort angewendet');
+check(account.setCalmMode(true) === false && !htmlClasses.has('calm-mode'),
+  'Konto ändert den ruhigen Modus nicht lokal (serverseitige Klasse)');
 
 globalThis.__GAME_RESULT_TEST__ = true;
 await import(pathToFileURL(join(root, 'assets', 'js', 'game-result.js')).href + '?settings-test');

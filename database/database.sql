@@ -38,6 +38,7 @@ CREATE TABLE users (
   game_autostart TINYINT(1) NOT NULL DEFAULT 1,               -- 1 = Solo-Runden automatisch starten, 0 = Start-Gate
   game_quick_start TINYINT(1) NOT NULL DEFAULT 0,             -- 1 = Ergebnis-Hub überspringen, direkt nächste Runde
   game_reduce_motion TINYINT(1) NOT NULL DEFAULT 0,           -- 1 = Animationen und Wartezeiten kürzen
+  calm_mode     TINYINT(1)   NOT NULL DEFAULT 0,             -- 1 = Ruhiger Modus: ohne Hintergrundbilder, stärkere Kontraste
   is_active     TINYINT(1)   NOT NULL DEFAULT 1,
   blocked_reason VARCHAR(300) NULL DEFAULT NULL,              -- Grund der Sperre (nur nach Login prüfen)
   blocked_until DATETIME     NULL DEFAULT NULL,                -- optionales Sperrende; NULL = unbefristet

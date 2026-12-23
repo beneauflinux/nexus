@@ -15,6 +15,9 @@ $newsletterMailFailed = false;
 $gameAutostartReady = array_key_exists('game_autostart', $me) && $me['game_autostart'] !== null;
 $gameDefaultsReady = game_settings_global_ready();
 $gameDefaults = $gameDefaultsReady ? game_settings_defaults($me) : ['quick_start' => false, 'reduce_motion' => false];
+$calmModeReady = comfort_calm_mode_ready();
+$calmMode = comfort_calm_mode_enabled($me);
+$calmNotice = '';
 $inventoryVisibilityReady = store_inventory_visibility_ready();
 $inventoryVisibility = store_inventory_visibility($me);
 $showcaseVisibilityReady = showcase_visibility_ready();
@@ -29,6 +32,9 @@ if (is_array($flash)) {
     else $error = (string)($flash['message'] ?? '');
     if (($flash['target'] ?? '') === 'spiele') {
         $gameNotice = $notice;
+        $notice = '';
+    } elseif (($flash['target'] ?? '') === 'darstellung') {
+        $calmNotice = $notice;
         $notice = '';
     }
 }
@@ -104,6 +110,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'message' => 'Standardeinstellungen gespeichert. Sie gelten für alle Spiele ohne eigene Auswahl.',
             ];
             redirect('settings.php#spiele');
+        }
+    } elseif ($action === 'calm_mode') {
+        if (!$calmModeReady) {
+            $error = 'Die Datenbank-Migration für den ruhigen Modus fehlt. Bitte den Administrator informieren.';
+        } else {
+            $enabled = (isset($_POST['calm_mode']) && $_POST['calm_mode'] === '1') ? 1 : 0;
+            dbq('UPDATE users SET calm_mode = ? WHERE id = ?', [$enabled, (int)$me['id']]);
+            $_SESSION['settings_flash'] = [
+                'type' => 'success',
+                'target' => 'darstellung',
+                'message' => $enabled
+                    ? 'Ruhiger Modus aktiviert: Hintergrundbilder sind aus, die Kontraste sind stärker.'
+                    : 'Ruhiger Modus deaktiviert.',
+            ];
+            redirect('settings.php#darstellung');
         }
     } elseif ($action === 'inventory_visibility') {
         if (!$inventoryVisibilityReady) {
@@ -233,7 +254,7 @@ page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
             <div>
                 <span class="settings-kicker">Konto</span>
                 <h1>Einstellungen</h1>
-                <p class="text-muted">Benutzername, E-Mail, Passwort, Spiele, Newsletter und Privatsphäre – alles an einem Ort.</p>
+                <p class="text-muted">Benutzername, E-Mail, Passwort, Spiele, Darstellung, Newsletter und Privatsphäre – alles an einem Ort.</p>
             </div>
             <a class="btn btn-ghost" href="<?= url('profile.php') ?>"><?= icon('arrow-left', 15) ?> Zurück zum Profil</a>
         </div>
@@ -415,6 +436,39 @@ page_header(['title' => 'Einstellungen – ' . APP_NAME, 'nav' => 'settings']);
                         Tages-Challenges und 1v1-Partien starten immer manuell.
                         Pause gibt es nur bei Sudoku und Snake.
                     </p>
+                </div>
+
+                <div class="card mb-3" id="darstellung">
+                    <div class="card-head">
+                        <h2>Darstellung</h2>
+                        <span class="badge">Komfort</span>
+                    </div>
+                    <?php if ($calmNotice): ?>
+                    <div class="alert alert-success"><?= icon('check', 15) ?> <?= e($calmNotice) ?></div>
+                    <?php endif; ?>
+                    <p class="text-muted" style="font-size:.85rem; margin-top:0;">
+                        Eine kostenlose Komfort-Option für ruhigeres Lesen und Bedienen. Sie gilt für die ganze Seite.
+                    </p>
+
+                    <?php if ($calmModeReady): ?>
+                    <form method="post" action="<?= url('settings.php') ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="calm_mode">
+                        <div class="settings-choice-list" role="group" aria-label="Darstellung">
+                            <label class="settings-choice">
+                                <input type="checkbox" name="calm_mode" value="1" <?= $calmMode ? 'checked' : '' ?>>
+                                <span><strong>Ruhiger Modus (Hoher Kontrast)</strong>
+                                    <small>Blendet Hintergrundbilder aus und verstärkt Kontraste bei Text, Rahmen und Fokus.</small></span>
+                            </label>
+                        </div>
+                        <button type="submit" class="btn btn-secondary btn-sm">Darstellung speichern</button>
+                    </form>
+                    <?php else: ?>
+                    <div class="alert alert-warning" style="margin-bottom:0;">
+                        Die Datenbank-Migration <code>database/migrate-calm-mode.sql</code> fehlt.
+                        Bitte den Administrator informieren.
+                    </div>
+                    <?php endif; ?>
                 </div>
 
                 <?php if (newsletter_schema_ready()): ?>

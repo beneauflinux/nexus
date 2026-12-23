@@ -25,6 +25,11 @@ function page_header(array $opts = []): void
     $GLOBALS['page_js'] = $opts['js'] ?? [];
     $gameKey = game_settings_game_key_from_uri();
     $gameSettings = $gameKey !== '' ? game_settings_header_data($gameKey, $user) : null;
+    $calmMode = comfort_calm_mode_enabled($user);
+    $htmlClasses = [];
+    if ($gameSettings && $gameSettings['effective']['reduce_motion']) $htmlClasses[] = 'reduce-motion';
+    if ($calmMode) $htmlClasses[] = 'calm-mode';
+    $htmlClassAttr = $htmlClasses ? ' class="' . e(implode(' ', $htmlClasses)) . '"' : '';
 
     [$lvl] = $user ? level_from_xp((int)$user['total_xp']) : [1];
     $questNav = $user ? quest_nav_summary((int)$user['id']) : ['done' => 0, 'total' => 0];
@@ -45,7 +50,7 @@ function page_header(array $opts = []): void
     $accountNav = static fn(string $key): string => $nav === $key ? ' aria-current="page"' : '';
 ?>
 <!DOCTYPE html>
-<html lang="de"<?= $gameKey !== '' ? ' data-game-key="' . e($gameKey) . '"' : '' ?><?= $gameSettings && $gameSettings['effective']['reduce_motion'] ? ' class="reduce-motion"' : '' ?>>
+<html lang="de"<?= $gameKey !== '' ? ' data-game-key="' . e($gameKey) . '"' : '' ?><?= $htmlClassAttr ?>>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -57,7 +62,7 @@ function page_header(array $opts = []): void
     <!-- PWA: App-Installation (Android/Chrome) + iOS-Home-Screen -->
     <link rel="manifest" href="<?= asset_url('manifest.json') ?>">
     <meta name="asset-version" content="<?= e(asset_version()) ?>">
-    <meta name="theme-color" content="#101114">
+    <meta name="theme-color" content="<?= $calmMode ? '#0a0b0e' : '#101114' ?>">
     <link rel="icon" href="<?= asset_url('assets/img/favicon.svg') ?>" type="image/svg+xml">
     <link rel="apple-touch-icon" href="<?= asset_url('assets/img/apple-touch-icon.png') ?>">
     <meta name="mobile-web-app-capable" content="yes">
@@ -283,12 +288,19 @@ function page_footer(): void
         </div>
         <div class="footer-bottom">
             <span>© <?= date('Y') ?> <?= e(APP_NAME) ?></span>
-            <nav aria-label="Rechtliches">
-                <a href="<?= url('impressum.php') ?>">Impressum</a>
-                <a href="<?= url('datenschutz.php') ?>">Datenschutz</a>
-                <a href="<?= url('nutzungsbedingungen.php') ?>">Nutzungsbedingungen</a>
-                <a href="<?= url('kontakt.php') ?>">Kontakt</a>
-            </nav>
+            <div class="footer-bottom-actions">
+                <?php if (!$user): ?>
+                <button type="button" class="footer-calm-toggle" data-calm-toggle aria-pressed="false"
+                        aria-label="Ruhiger Modus (Hoher Kontrast)"
+                        title="Ohne Hintergrundbilder und mit stärkeren Kontrasten">Ruhiger Modus</button>
+                <?php endif; ?>
+                <nav aria-label="Rechtliches">
+                    <a href="<?= url('impressum.php') ?>">Impressum</a>
+                    <a href="<?= url('datenschutz.php') ?>">Datenschutz</a>
+                    <a href="<?= url('nutzungsbedingungen.php') ?>">Nutzungsbedingungen</a>
+                    <a href="<?= url('kontakt.php') ?>">Kontakt</a>
+                </nav>
+            </div>
         </div>
     </div>
 </footer>
