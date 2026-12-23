@@ -2419,6 +2419,12 @@ function store_profile_looks_ready(): bool
     return db_table_exists('user_profile_looks');
 }
 
+/** Ist die Tabelle für den vorherigen Look eingerichtet? */
+function store_profile_look_previous_ready(): bool
+{
+    return db_table_exists('user_profile_look_previous');
+}
+
 /** Leerer Look mit allen Feldern eines gespeicherten Profil-Looks. */
 function store_profile_look_empty(): array
 {
@@ -2432,6 +2438,25 @@ function store_profile_look_empty(): array
         'showcase'         => false,
         'showcase_game_id' => 0,
     ];
+}
+
+/** Look-Stand für Vergleiche normalisieren (Spiel nur bei sichtbarem Pin). */
+function store_profile_look_normalize(array $look): array
+{
+    $out = store_profile_look_empty();
+    $out['avatar'] = (string)($look['avatar'] ?? '');
+    foreach (store_profile_look_cosmetic_slots() as $slot) {
+        $out[$slot] = (string)($look[$slot] ?? '');
+    }
+    $out['showcase'] = !empty($look['showcase']);
+    $out['showcase_game_id'] = $out['showcase'] ? max(0, (int)($look['showcase_game_id'] ?? 0)) : 0;
+    return $out;
+}
+
+/** Zwei Look-Stände sichtbar gleich? */
+function store_profile_look_same(array $a, array $b): bool
+{
+    return store_profile_look_normalize($a) === store_profile_look_normalize($b);
 }
 
 /** Datenbankzeile in die feste Look-Struktur umwandeln. */
@@ -2547,6 +2572,50 @@ function store_profile_look_get(int $userId, string $lookKey): ?array
     return $row ? store_profile_look_row_data($row) : null;
 }
 
+/** Vorherigen Look lesen; null, wenn kein Stand gemerkt ist. */
+function store_profile_look_previous_get(int $userId): ?array
+{
+    if ($userId <= 0 || !store_profile_look_previous_ready()) return null;
+    $row = db_row('SELECT * FROM user_profile_look_previous WHERE user_id = ?', [$userId]);
+    return $row ? store_profile_look_row_data($row) : null;
+}
+
+/** Einen Look als vorherigen Stand merken; false ohne Tabelle oder bei Fehler. */
+function store_profile_look_previous_set(int $userId, array $look): bool
+{
+    if ($userId <= 0 || !store_profile_look_previous_ready()) return false;
+    $resolved = store_profile_look_resolve($userId, $look);
+    // Auch bei abgelegtem Pin die gewählte Lieblingsspiel-Auswahl merken,
+    // damit „Vorheriger Look“ den Stand vollständig wiederherstellt.
+    $choice = max(0, (int)($look['showcase_game_id'] ?? 0));
+    if ($choice > 0 && db_val('SELECT 1 FROM games WHERE id = ? AND is_active = 1', [$choice]) === null) {
+        $choice = 0;
+    }
+    $gameId = $choice > 0 ? $choice : null;
+    try {
+        dbq(
+            'INSERT INTO user_profile_look_previous
+                (user_id, avatar, avatar_frame, profile_theme, profile_decor, `title`, name_effect, showcase, showcase_game_id, saved_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+             ON DUPLICATE KEY UPDATE
+                avatar = VALUES(avatar), avatar_frame = VALUES(avatar_frame),
+                profile_theme = VALUES(profile_theme), profile_decor = VALUES(profile_decor),
+                `title` = VALUES(`title`), name_effect = VALUES(name_effect),
+                showcase = VALUES(showcase), showcase_game_id = VALUES(showcase_game_id),
+                saved_at = NOW()',
+            [
+                $userId, $resolved['avatar'], $resolved['avatar_frame'], $resolved['profile_theme'],
+                $resolved['profile_decor'], $resolved['title'], $resolved['name_effect'],
+                $resolved['showcase'] ? 1 : 0, $gameId,
+            ]
+        );
+        return true;
+    } catch (Throwable $e) {
+        error_log('[GamingPlatform] Vorherigen Profil-Look speichern: ' . $e->getMessage());
+        return false;
+    }
+}
+
 /** Aktuellen Look in einem der drei Plätze speichern (überschreibt ihn). */
 function store_profile_look_save(int $userId, string $lookKey): array
 {
@@ -2592,11 +2661,26 @@ function store_profile_look_save(int $userId, string $lookKey): array
     }
 }
 
+/** Lieblingsspiel-Auswahl setzen; 0 stellt die automatische Auswahl wieder her. */
+function store_profile_look_set_showcase_game(PDO $pdo, int $userId, int $gameId): void
+{
+    if ($gameId > 0) {
+        $pdo->prepare(
+            'INSERT INTO user_showcase (user_id, game_id, updated_at) VALUES (?, ?, NOW())
+             ON DUPLICATE KEY UPDATE game_id = VALUES(game_id), updated_at = NOW()'
+        )->execute([$userId, $gameId]);
+        return;
+    }
+    $pdo->prepare('DELETE FROM user_showcase WHERE user_id = ?')->execute([$userId]);
+}
+
 /**
  * Bereits geprüfte Look-Daten ausrüsten. Alle Teile werden in einer
  * Transaktion gesetzt; leere Slots werden dabei bewusst geleert.
+ * Ein $gameChoiceOverride setzt die Lieblingsspiel-Auswahl auch bei
+ * abgelegtem Pin (für „Vorheriger Look“).
  */
-function store_profile_look_apply_data(int $userId, array $look): array
+function store_profile_look_apply_data(int $userId, array $look, ?int $gameChoiceOverride = null): array
 {
     $resolved = store_profile_look_resolve($userId, $look);
     $pdo = db();
@@ -2633,16 +2717,20 @@ function store_profile_look_apply_data(int $userId, array $look): array
         if ($resolved['showcase']) {
             $pin = store_profile_look_item($userId, 'showcase', 'showcase_pin');
             if ($pin !== null) store_equip_internal($pdo, $userId, $pin);
-            if ($resolved['showcase_game_id'] > 0) {
-                $pdo->prepare(
-                    'INSERT INTO user_showcase (user_id, game_id, updated_at) VALUES (?, ?, NOW())
-                     ON DUPLICATE KEY UPDATE game_id = VALUES(game_id), updated_at = NOW()'
-                )->execute([$userId, $resolved['showcase_game_id']]);
-            } else {
-                $pdo->prepare('DELETE FROM user_showcase WHERE user_id = ?')->execute([$userId]);
-            }
+            $gameChoice = $gameChoiceOverride !== null
+                ? max(0, (int)$gameChoiceOverride)
+                : (int)$resolved['showcase_game_id'];
+            $validChoice = $gameChoice > 0
+                && db_val('SELECT 1 FROM games WHERE id = ? AND is_active = 1', [$gameChoice]) !== null;
+            store_profile_look_set_showcase_game($pdo, $userId, $validChoice ? $gameChoice : 0);
         } else {
             $deleteSlot->execute([$userId, 'showcase']);
+            if ($gameChoiceOverride !== null) {
+                $choice = max(0, (int)$gameChoiceOverride);
+                $validChoice = $choice > 0
+                    && db_val('SELECT 1 FROM games WHERE id = ? AND is_active = 1', [$choice]) !== null;
+                store_profile_look_set_showcase_game($pdo, $userId, $validChoice ? $choice : 0);
+            }
         }
 
         $pdo->commit();
@@ -2653,6 +2741,23 @@ function store_profile_look_apply_data(int $userId, array $look): array
         error_log('[GamingPlatform] Profil-Look anwenden: ' . $e->getMessage());
         return ['ok' => false, 'error' => 'Look konnte nicht angewendet werden.'];
     }
+}
+
+/**
+ * Look anwenden und den bisherigen Stand als „vorherigen Look“ merken.
+ * $alwaysRemember merkt den Stand auch ohne sichtbare Änderung, damit
+ * „Vorheriger Look“ zwischen zwei Ständen tauschen kann.
+ */
+function store_profile_look_apply_with_history(int $userId, array $look, ?int $gameChoiceOverride = null, bool $alwaysRemember = false): array
+{
+    $current = store_profile_look_snapshot($userId);
+    $result = store_profile_look_apply_data($userId, $look, $gameChoiceOverride);
+    if (empty($result['ok'])) return $result;
+    $applied = (array)($result['look'] ?? $look);
+    if ($alwaysRemember || !store_profile_look_same($current, $applied)) {
+        store_profile_look_previous_set($userId, $current);
+    }
+    return ['ok' => true, 'look' => $applied];
 }
 
 /** Einen gespeicherten Look erneut prüfen und ausrüsten. */
@@ -2670,12 +2775,40 @@ function store_profile_look_apply(int $userId, string $lookKey): array
     if ($saved === null) {
         return ['ok' => false, 'error' => 'Für „' . $slots[$lookKey]['label'] . '“ ist noch kein Look gespeichert.'];
     }
-    $result = store_profile_look_apply_data($userId, $saved);
+    $result = store_profile_look_apply_with_history($userId, $saved);
     if (empty($result['ok'])) return $result;
     return [
         'ok' => true,
         'message' => 'Look „' . $slots[$lookKey]['label'] . '“ angewendet.',
-        'look' => (array)($result['look'] ?? $saved),
+        'look' => $result['look'],
+    ];
+}
+
+/**
+ * Den zuletzt gemerkten Look wiederherstellen und den bisherigen Stand
+ * als neuen „vorherigen Look“ merken (ein Klick nimmt den Wechsel zurück).
+ */
+function store_profile_look_restore_previous(int $userId): array
+{
+    if ($userId <= 0) {
+        return ['ok' => false, 'error' => 'Vorheriger Look konnte nicht wiederhergestellt werden.'];
+    }
+    if (!store_profile_looks_ready() || !store_profile_look_previous_ready()) {
+        return ['ok' => false, 'error' => 'Die Look-Plätze sind noch nicht eingerichtet. Bitte den Administrator informieren.'];
+    }
+    $previous = store_profile_look_previous_get($userId);
+    if ($previous === null) {
+        return ['ok' => false, 'error' => 'Es gibt noch keinen vorherigen Look.'];
+    }
+    // Auch die bei abgelegtem Pin gemerkte Spielauswahl wiederherstellen und
+    // den verlassenen Stand immer als neuen vorherigen Look merken.
+    $previousChoice = max(0, (int)($previous['showcase_game_id'] ?? 0));
+    $result = store_profile_look_apply_with_history($userId, $previous, $previousChoice, true);
+    if (empty($result['ok'])) return $result;
+    return [
+        'ok' => true,
+        'message' => 'Vorheriger Look wiederhergestellt.',
+        'look' => $result['look'],
     ];
 }
 
@@ -2743,12 +2876,12 @@ function store_profile_look_random(int $userId, ?callable $pick = null): array
         $look['showcase_game_id'] = $look['showcase'] ? (int)$current['showcase_game_id'] : 0;
     }
 
-    $result = store_profile_look_apply_data($userId, $look);
+    $result = store_profile_look_apply_with_history($userId, $look);
     if (empty($result['ok'])) return $result;
     return [
         'ok' => true,
         'message' => 'Zufalls-Look angewendet.',
-        'look' => (array)($result['look'] ?? $look),
+        'look' => $result['look'],
     ];
 }
 

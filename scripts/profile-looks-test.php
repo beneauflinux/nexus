@@ -266,6 +266,23 @@ try {
             'user_id', 'look_key', 'avatar', 'avatar_frame', 'profile_theme', 'profile_decor',
             'title', 'name_effect', 'showcase', 'showcase_game_id', 'saved_at',
         ], implode(', ', $lookColumns));
+    $previousMigrationOk = true;
+    $previousMigrationError = '';
+    try {
+        migration_run_file('migrate-profile-look-previous.sql');
+        migration_run_file('migrate-profile-look-previous.sql');
+    } catch (Throwable $e) {
+        $previousMigrationOk = false;
+        $previousMigrationError = $e->getMessage();
+    }
+    pl_check('Migration für den vorherigen Look ist wiederholbar und Tabelle vorhanden',
+        $previousMigrationOk && store_profile_look_previous_ready(), $previousMigrationError);
+    $previousColumns = dbq('SHOW COLUMNS FROM user_profile_look_previous')->fetchAll(PDO::FETCH_COLUMN);
+    pl_check('Tabelle für den vorherigen Look hat die erwarteten Spalten',
+        $previousColumns === [
+            'user_id', 'avatar', 'avatar_frame', 'profile_theme', 'profile_decor',
+            'title', 'name_effect', 'showcase', 'showcase_game_id', 'saved_at',
+        ], implode(', ', $previousColumns));
     pl_check('Drei feste Look-Plätze heißen Alltag, Abend und Event',
         array_keys(store_profile_look_slots()) === ['alltag', 'abend', 'event']
         && array_column(store_profile_look_slots(), 'label') === ['Alltag', 'Abend', 'Event']);
@@ -601,16 +618,142 @@ try {
     pl_check('Zufalls-Look legt keine ungekauften Teile an',
         (int)db_val('SELECT COUNT(*) FROM user_cosmetic_equipment WHERE user_id = ?', [$n['id']]) === 0);
 
+    // -------------------------------------------------------------- 4b. Schnellwechsel & vorheriger Look
+    echo "\nSchnellwechsel und vorheriger Look\n";
+    $f = pl_user('quick');
+    $createdIds[] = $f['id'];
+    $noPrevious = store_profile_look_restore_previous($f['id']);
+    pl_check('Ohne gemerkten Stand meldet Wiederherstellen einen klaren Hinweis',
+        empty($noPrevious['ok'])
+        && ($noPrevious['error'] ?? '') === 'Es gibt noch keinen vorherigen Look.');
+    foreach (['avatar_polar', 'avatar_ocean', 'frame_gold', 'frame_neon', 'theme_cosmos', 'theme_midnight', 'showcase_pin'] as $key) {
+        pl_grant($f['id'], $key);
+    }
+    pl_equip($f['id'], 'avatar_polar');
+    pl_equip($f['id'], 'frame_gold');
+    pl_equip($f['id'], 'theme_cosmos');
+    pl_equip($f['id'], 'showcase_pin');
+    pl_set_pin_game($f['id'], $gameA);
+    store_profile_look_save($f['id'], 'alltag');
+    pl_equip($f['id'], 'avatar_ocean');
+    pl_equip($f['id'], 'frame_neon');
+    pl_equip($f['id'], 'theme_midnight');
+    pl_unequip($f['id'], 'showcase');
+    pl_set_pin_game($f['id'], $gameB);
+    store_profile_look_save($f['id'], 'abend');
+    $quickBeforeApply = store_profile_look_snapshot($f['id']);
+    $quickApply = store_profile_look_apply($f['id'], 'alltag');
+    $quickPrevious = store_profile_look_previous_get($f['id']);
+    pl_check('Anwenden merkt den vorherigen Look für den Schnellwechsel',
+        !empty($quickApply['ok'])
+        && is_array($quickPrevious)
+        && store_profile_look_same($quickPrevious, $quickBeforeApply),
+        json_encode($quickPrevious));
+    $quickApplyAgain = store_profile_look_apply($f['id'], 'alltag');
+    pl_check('Erneutes Anwenden des aktiven Looks überschreibt den vorherigen Look nicht',
+        !empty($quickApplyAgain['ok'])
+        && store_profile_look_same((array)store_profile_look_previous_get($f['id']), $quickBeforeApply));
+
+    $quickRestore = store_profile_look_restore_previous($f['id']);
+    store_clear_cache();
+    $quickRestoredState = store_profile_look_snapshot($f['id']);
+    $quickRestoredEquipped = store_equipped($f['id']);
+    $quickSwapped = store_profile_look_previous_get($f['id']);
+    pl_check('Vorheriger Look stellt den Stand vor dem Wechsel wieder her',
+        !empty($quickRestore['ok'])
+        && ($quickRestore['message'] ?? '') === 'Vorheriger Look wiederhergestellt.'
+        && store_profile_look_same($quickRestoredState, $quickBeforeApply)
+        && (string)db_val('SELECT avatar FROM users WHERE id = ?', [$f['id']]) === 'c3'
+        && ($quickRestoredEquipped['avatar_frame'] ?? '') === 'frame_neon'
+        && ($quickRestoredEquipped['profile_theme'] ?? '') === 'theme_midnight'
+        && !isset($quickRestoredEquipped['showcase'])
+        && store_showcase_game_id($f['id']) === $gameB,
+        json_encode($quickRestoredEquipped));
+    $quickAlltagSaved = store_profile_look_resolve($f['id'], (array)store_profile_look_get($f['id'], 'alltag'));
+    pl_check('Wiederherstellen merkt den verlassenen Stand für den nächsten Wechsel',
+        is_array($quickSwapped) && store_profile_look_same($quickSwapped, $quickAlltagSaved),
+        json_encode($quickSwapped));
+
+    $quickBeforeRandom = store_profile_look_snapshot($f['id']);
+    $quickRandom = store_profile_look_random($f['id'], static fn(array $options): string => (string)$options[0]);
+    $quickRandomPrevious = store_profile_look_previous_get($f['id']);
+    $quickRandomRestore = store_profile_look_restore_previous($f['id']);
+    store_clear_cache();
+    pl_check('Zufalls-Look merkt den bisherigen Look und lässt sich zurücknehmen',
+        !empty($quickRandom['ok'])
+        && is_array($quickRandomPrevious)
+        && store_profile_look_same($quickRandomPrevious, $quickBeforeRandom)
+        && !empty($quickRandomRestore['ok'])
+        && store_profile_look_same(store_profile_look_snapshot($f['id']), $quickBeforeRandom),
+        json_encode($quickRandomPrevious));
+
+    // Manipulierter vorheriger Stand: Berechtigung entzogen, fremde Teile eingetragen.
+    $h = pl_user('prevstale');
+    $createdIds[] = $h['id'];
+    pl_grant($h['id'], 'frame_gold');
+    pl_grant($h['id'], 'theme_cosmos');
+    pl_equip($h['id'], 'frame_gold');
+    pl_equip($h['id'], 'theme_cosmos');
+    store_profile_look_previous_set($h['id'], store_profile_look_snapshot($h['id']));
+    dbq('DELETE FROM user_entitlements WHERE user_id = ? AND item_key = "frame_gold"', [$h['id']]);
+    dbq(
+        'UPDATE user_profile_look_previous
+            SET avatar = "c99", profile_theme = "theme_cosmos", `title` = "title_legend",
+                showcase = 1, showcase_game_id = ?
+          WHERE user_id = ?',
+        [$gameA, $h['id']]
+    );
+    store_clear_cache();
+    $staleRestore = store_profile_look_restore_previous($h['id']);
+    store_clear_cache();
+    $staleEquipped = store_equipped($h['id']);
+    $staleSnapshot = store_profile_look_snapshot($h['id']);
+    pl_check('Vorheriger Look prüft Besitz und Katalog erneut',
+        !empty($staleRestore['ok'])
+        && $staleEquipped === ['profile_theme' => 'theme_cosmos']
+        && ($staleSnapshot['avatar_frame'] ?? '') === ''
+        && ($staleSnapshot['title'] ?? '') === ''
+        && empty($staleSnapshot['showcase'])
+        && (string)db_val('SELECT avatar FROM users WHERE id = ?', [$h['id']]) === '',
+        json_encode($staleRestore) . ' ' . json_encode($staleEquipped));
+
+    // Zwei Stände, die sich nur in der Auswahl bei abgelegtem Pin unterscheiden.
+    $gameBeforeToggle = store_showcase_game_id($h['id']);
+    $toggleOne = store_profile_look_restore_previous($h['id']);
+    $gameAfterToggleOne = store_showcase_game_id($h['id']);
+    $toggleTwo = store_profile_look_restore_previous($h['id']);
+    $gameAfterToggleTwo = store_showcase_game_id($h['id']);
+    pl_check('Wiederherstellen tauscht auch bei abgelegtem Pin die gemerkte Spielauswahl',
+        $gameBeforeToggle === $gameA
+        && !empty($toggleOne['ok'])
+        && $gameAfterToggleOne === 0
+        && !empty($toggleTwo['ok'])
+        && $gameAfterToggleTwo === $gameA,
+        "vorher={$gameBeforeToggle}, nach1={$gameAfterToggleOne}, nach2={$gameAfterToggleTwo}");
+
     // -------------------------------------------------------------- 5. Kaskade
     echo "\nAufräumen per Kaskade\n";
     $e = pl_user('cascade');
     $createdIds[] = $e['id'];
     store_profile_look_save($e['id'], 'event');
+    $cascadeDefaultAvatar = avatar_resolved_preset(pl_fetch($e['id']));
+    $cascadeOtherAvatar = '';
+    foreach (store_free_avatar_presets() as $preset) {
+        if ($preset !== $cascadeDefaultAvatar) {
+            $cascadeOtherAvatar = $preset;
+            break;
+        }
+    }
+    pl_free_avatar($e['id'], $cascadeOtherAvatar);
+    store_profile_look_apply($e['id'], 'event');
     $cascadeBefore = (int)db_val('SELECT COUNT(*) FROM user_profile_looks WHERE user_id = ?', [$e['id']]);
+    $cascadePrevBefore = (int)db_val('SELECT COUNT(*) FROM user_profile_look_previous WHERE user_id = ?', [$e['id']]);
     dbq('DELETE FROM users WHERE id = ?', [$e['id']]);
     $cascadeAfter = (int)db_val('SELECT COUNT(*) FROM user_profile_looks WHERE user_id = ?', [$e['id']]);
-    pl_check('Gelöschtes Konto entfernt seine Look-Plätze',
-        $cascadeBefore === 1 && $cascadeAfter === 0, "vorher={$cascadeBefore}, nachher={$cascadeAfter}");
+    $cascadePrevAfter = (int)db_val('SELECT COUNT(*) FROM user_profile_look_previous WHERE user_id = ?', [$e['id']]);
+    pl_check('Gelöschtes Konto entfernt seine Look-Plätze und den vorherigen Look',
+        $cascadeBefore === 1 && $cascadeAfter === 0 && $cascadePrevBefore === 1 && $cascadePrevAfter === 0,
+        "vorher={$cascadeBefore}/{$cascadePrevBefore}, nachher={$cascadeAfter}/{$cascadePrevAfter}");
 
     // -------------------------------------------------------------- 6. HTTP & Profil-Editor
     echo "\nProfil-Editor und HTTP\n";
@@ -671,7 +814,21 @@ try {
     $guest = new ProfileLookClient($baseUrl);
     $guestProfile = $guest->request('GET', '/profile.php?u=' . rawurlencode($d['username']));
     pl_check('Fremde Profile und Gäste sehen keine Look-Plätze',
-        $guestProfile['code'] === 200 && !str_contains($guestProfile['body'], 'id="look-slots"'));
+        $guestProfile['code'] === 200
+        && !str_contains($guestProfile['body'], 'id="look-slots"')
+        && !str_contains($guestProfile['body'], 'id="profile-looks"'));
+
+    $guestStateBefore = store_profile_look_snapshot($d['id']);
+    $guestQuickPost = $guest->postForm('/profile.php', [
+        'action' => 'profile_look_quick_apply',
+        'look' => 'alltag',
+    ]);
+    $guestPreviousPost = $guest->postForm('/profile.php', ['action' => 'profile_look_previous'], false);
+    pl_check('Gast kann Schnellwechsel und vorherigen Look nicht auslösen',
+        str_contains($guestQuickPost['url'], 'login.php')
+        && $guestPreviousPost['code'] >= 300 && $guestPreviousPost['code'] < 400
+        && store_profile_look_same(store_profile_look_snapshot($d['id']), $guestStateBefore),
+        'URL=' . $guestQuickPost['url'] . ' HTTP ' . $guestPreviousPost['code']);
 
     // Speichern ohne CSRF wird abgewiesen.
     $noCsrf = $client->postForm('/profile.php', [
@@ -711,6 +868,37 @@ try {
         && str_contains($abendCard, 'pe-look-card"')
         && str_contains($abendCard, 'Noch leer'),
         $alltagCard);
+
+    $ownProfileQuick = $client->request('GET', '/profile.php');
+    pl_check('Eigenes Profil zeigt Schnellwechsel mit Alltag, Abend, Event und Vorheriger Look',
+        $ownProfileQuick['code'] === 200
+        && str_contains($ownProfileQuick['body'], 'id="profile-looks" role="group" aria-label="Schnellwechsel der Looks"')
+        && str_contains($ownProfileQuick['body'], 'Schnellwechsel')
+        && preg_match('/data-quick-look="alltag"[^>]*aria-pressed="true"/', $ownProfileQuick['body']) === 1
+        && preg_match('/<button[^>]*data-quick-look="abend"[^>]*disabled/', $ownProfileQuick['body']) === 1
+        && preg_match('/<button[^>]*data-quick-look="event"[^>]*disabled/', $ownProfileQuick['body']) === 1
+        && preg_match('/data-quick-look="previous"[^>]*disabled/', $ownProfileQuick['body']) === 1
+        && str_contains($ownProfileQuick['body'], 'Vorheriger Look'),
+        'HTTP ' . $ownProfileQuick['code']);
+
+    $emptyProfileUser = pl_user('emptylooks');
+    $createdIds[] = $emptyProfileUser['id'];
+    $emptyClient = new ProfileLookClient($baseUrl);
+    $emptyLoggedIn = $emptyClient->login($emptyProfileUser['username'], $emptyProfileUser['password']);
+    $emptyProfile = $emptyLoggedIn ? $emptyClient->request('GET', '/profile.php') : ['code' => 0, 'body' => '', 'url' => ''];
+    $emptyEditorLink = 'href="' . e(url('profile.php?edit=1&tab=look#look-slots')) . '"';
+    pl_check('Eigenes Profil ohne gespeicherte Looks zeigt deaktivierten Schnellwechsel und Editor-Link',
+        $emptyLoggedIn
+        && $emptyProfile['code'] === 200
+        && str_contains($emptyProfile['body'], 'id="profile-looks"')
+        && preg_match('/<button[^>]*data-quick-look="alltag"[^>]*disabled/', $emptyProfile['body']) === 1
+        && preg_match('/<button[^>]*data-quick-look="abend"[^>]*disabled/', $emptyProfile['body']) === 1
+        && preg_match('/<button[^>]*data-quick-look="event"[^>]*disabled/', $emptyProfile['body']) === 1
+        && preg_match('/data-quick-look="previous"[^>]*disabled/', $emptyProfile['body']) === 1
+        && substr_count($emptyProfile['body'], 'data-quick-look=') === 4
+        && str_contains($emptyProfile['body'], 'Looks im Editor speichern')
+        && str_contains($emptyProfile['body'], $emptyEditorLink),
+        'HTTP ' . $emptyProfile['code'] . ' Login=' . ($emptyLoggedIn ? 'ok' : $emptyClient->error()));
 
     // Aktuellen Look verstellen, dann gespeicherten Alltag per Formular anwenden.
     pl_free_avatar($d['id'], 'a2');
@@ -799,6 +987,56 @@ try {
     pl_check('Zufalls-Look per Formular ändert gespeicherte Plätze nicht',
         store_profile_look_get($d['id'], 'alltag') !== null
         && (string)db_val('SELECT avatar_frame FROM user_profile_looks WHERE user_id = ? AND look_key = "alltag"', [$d['id']]) === 'frame_gold');
+
+    echo "\nSchnellwechsel im Profil per HTTP\n";
+    $quickProfileBefore = store_profile_look_snapshot($d['id']);
+    $quickApplyHttp = $client->postForm('/profile.php', [
+        'csrf_token' => $client->csrf,
+        'action' => 'profile_look_quick_apply',
+        'look' => 'alltag',
+    ]);
+    store_clear_cache();
+    $quickEquippedHttp = store_equipped($d['id']);
+    $quickActiveState = store_profile_look_snapshot($d['id']);
+    pl_check('Schnellwechsel per Formular wendet Alltag an und bleibt auf dem Profil',
+        $quickApplyHttp['code'] === 200
+        && str_contains($quickApplyHttp['url'], '/profile.php')
+        && !str_contains($quickApplyHttp['url'], 'edit=1')
+        && str_contains($quickApplyHttp['body'], 'Look „Alltag“ angewendet.')
+        && preg_match('/data-quick-look="alltag"[^>]*aria-pressed="true"/', $quickApplyHttp['body']) === 1
+        && preg_match('/data-quick-look="previous"[^>]*disabled/', $quickApplyHttp['body']) === 0
+        && (string)db_val('SELECT avatar FROM users WHERE id = ?', [$d['id']]) === 'c1'
+        && ($quickEquippedHttp['avatar_frame'] ?? '') === 'frame_gold'
+        && ($quickEquippedHttp['profile_theme'] ?? '') === 'theme_cosmos'
+        && store_profile_look_same($quickActiveState, store_profile_look_resolve($d['id'], (array)store_profile_look_get($d['id'], 'alltag')))
+        && store_profile_look_same((array)store_profile_look_previous_get($d['id']), $quickProfileBefore),
+        'URL=' . $quickApplyHttp['url'] . ' ' . json_encode($quickEquippedHttp));
+    $quickNoCsrf = $client->postForm('/profile.php', [
+        'action' => 'profile_look_previous',
+    ], false, false);
+    pl_check('Vorheriger Look ohne CSRF wird abgewiesen',
+        $quickNoCsrf['code'] === 403
+        && store_profile_look_same(store_profile_look_snapshot($d['id']), $quickActiveState),
+        'HTTP ' . $quickNoCsrf['code']);
+    $quickUndoHttp = $client->postForm('/profile.php', [
+        'csrf_token' => $client->csrf,
+        'action' => 'profile_look_previous',
+    ]);
+    store_clear_cache();
+    $quickUndoneState = store_profile_look_snapshot($d['id']);
+    $quickUndoneEquipped = store_equipped($d['id']);
+    pl_check('Vorheriger Look per Formular nimmt den Schnellwechsel zurück',
+        $quickUndoHttp['code'] === 200
+        && str_contains($quickUndoHttp['url'], '/profile.php')
+        && !str_contains($quickUndoHttp['url'], 'edit=1')
+        && str_contains($quickUndoHttp['body'], 'Vorheriger Look wiederhergestellt.')
+        && store_profile_look_same($quickUndoneState, $quickProfileBefore)
+        && ($quickUndoneEquipped['avatar_frame'] ?? '') === 'frame_neon'
+        && ($quickUndoneEquipped['profile_theme'] ?? '') === 'theme_midnight'
+        && !isset($quickUndoneEquipped['showcase'])
+        && preg_match('/data-quick-look="alltag"[^>]*aria-pressed="false"/', $quickUndoHttp['body']) === 1
+        && preg_match('/data-quick-look="previous"[^>]*disabled/', $quickUndoHttp['body']) === 0,
+        'URL=' . $quickUndoHttp['url'] . ' ' . json_encode($quickUndoneEquipped));
 } catch (Throwable $e) {
     pl_check('Test ohne Ausnahme', false, $e->getMessage());
 } finally {

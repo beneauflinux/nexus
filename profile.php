@@ -220,6 +220,17 @@ if ($isOwn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $result = store_profile_look_random((int)$me['id']);
         if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Zufalls-Look angewendet.');
         else $error = (string)($result['error'] ?? 'Zufalls-Look konnte nicht angewendet werden.');
+    } elseif ($action === 'profile_look_quick_apply') {
+        $lookKey = is_scalar($_POST['look'] ?? null) ? (string)$_POST['look'] : '';
+        $redirectAfterPost = 'profile.php';
+        $result = store_profile_look_apply((int)$me['id'], $lookKey);
+        if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Look angewendet.');
+        else $error = (string)($result['error'] ?? 'Look konnte nicht angewendet werden.');
+    } elseif ($action === 'profile_look_previous') {
+        $redirectAfterPost = 'profile.php';
+        $result = store_profile_look_restore_previous((int)$me['id']);
+        if (!empty($result['ok'])) $notice = (string)($result['message'] ?? 'Vorheriger Look wiederhergestellt.');
+        else $error = (string)($result['error'] ?? 'Vorheriger Look konnte nicht wiederhergestellt werden.');
     } elseif (in_array($action, ['username', 'password', 'email', 'delete_account', 'analytics', 'newsletter'], true)) {
         // Die Kontoeinstellungen sind auf eine eigene Seite umgezogen.
         $error = 'Diese Einstellung findest du jetzt unter Einstellungen.';
@@ -530,6 +541,23 @@ $profileTitle = store_title_text((string)($profile['cosmetics']['title'] ?? ''))
 
 $profileClasses = trim('profile-view ' . ($themeClass !== '' ? 'has-theme ' . $themeClass : '') . ($decorClass !== '' ? ' has-decor' : ''));
 
+// Schnellwechsel im eigenen Profil: gespeicherte Looks und vorheriger Look.
+$profileQuickReady = $isOwn && store_profile_looks_ready();
+$profileQuickSlots = $profileQuickReady ? store_profile_look_slots() : [];
+$profileQuickLooks = $profileQuickReady ? store_profile_looks((int)$profile['id']) : [];
+$profileQuickActive = '';
+$profileQuickPreviousAvailable = false;
+if ($profileQuickReady) {
+    $quickCurrent = store_profile_look_snapshot((int)$profile['id']);
+    foreach ($profileQuickLooks as $quickKey => $quickSaved) {
+        if (store_profile_look_same($quickCurrent, store_profile_look_resolve((int)$profile['id'], $quickSaved))) {
+            $profileQuickActive = (string)$quickKey;
+            break;
+        }
+    }
+    $profileQuickPreviousAvailable = store_profile_look_previous_get((int)$profile['id']) !== null;
+}
+
 // Editor-Meldungen erscheinen im offenen Editor, sonst oben auf der Seite.
 $alerts = '';
 $profileEditModal = '';
@@ -654,6 +682,37 @@ page_header([
                 </section>
                 <?php endif; ?>
             </div>
+            <?php if ($isOwn && $profileQuickReady): ?>
+            <div class="profile-looks-bar" id="profile-looks" role="group" aria-label="Schnellwechsel der Looks">
+                <span class="profile-looks-label"><?= icon('refresh', 12) ?> Schnellwechsel</span>
+                <div class="profile-looks-group" role="group" aria-label="Gespeicherte Looks">
+                    <?php foreach ($profileQuickSlots as $quickKey => $quickDef):
+                        $quickSaved = $profileQuickLooks[$quickKey] ?? null;
+                        $quickIsActive = $quickSaved !== null && $profileQuickActive === $quickKey;
+                        $quickLabel = (string)$quickDef['label'];
+                    ?>
+                    <?php if ($quickSaved !== null): ?>
+                    <form method="post" action="<?= url('profile.php') ?>" class="profile-looks-form">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="profile_look_quick_apply">
+                        <input type="hidden" name="look" value="<?= e($quickKey) ?>">
+                        <button type="submit" class="btn btn-sm <?= $quickIsActive ? 'btn-primary' : 'btn-secondary' ?> profile-quick-look" data-quick-look="<?= e($quickKey) ?>" aria-pressed="<?= $quickIsActive ? 'true' : 'false' ?>" title="<?= e($quickIsActive ? $quickLabel . ' ist aktuell aktiv' : $quickLabel . ' anwenden') ?>"><?= icon((string)$quickDef['icon'], 13) ?> <?= e($quickLabel) ?></button>
+                    </form>
+                    <?php else: ?>
+                    <button type="button" class="btn btn-sm btn-ghost profile-quick-look" data-quick-look="<?= e($quickKey) ?>" aria-pressed="false" disabled aria-label="<?= e($quickLabel . ': noch nicht gespeichert') ?>" title="Noch nicht gespeichert"><?= icon((string)$quickDef['icon'], 13) ?> <?= e($quickLabel) ?></button>
+                    <?php endif; ?>
+                    <?php endforeach; ?>
+                </div>
+                <form method="post" action="<?= url('profile.php') ?>" class="profile-looks-form profile-looks-undo">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="profile_look_previous">
+                    <button type="submit" class="btn btn-sm btn-ghost" data-quick-look="previous"<?= $profileQuickPreviousAvailable ? '' : ' disabled' ?> title="<?= $profileQuickPreviousAvailable ? 'Zum vorherigen Look zurückwechseln' : 'Noch kein vorheriger Look vorhanden' ?>"><?= icon('arrow-left', 13) ?> Vorheriger Look</button>
+                </form>
+                <?php if ($profileQuickLooks === []): ?>
+                <a class="profile-looks-save-link" href="<?= e(url('profile.php?edit=1&tab=look#look-slots')) ?>">Looks im Editor speichern</a>
+                <?php endif; ?>
+            </div>
+            <?php endif; ?>
         </div>
 
         <section class="scoreline profile-scoreline" aria-label="Profilstatistiken">
@@ -1271,9 +1330,10 @@ page_header([
                 $avatarNames[(string)($avatarItem['avatar_value'] ?? '')] = (string)$avatarItem['name'];
             }
             $slotDefs = store_profile_slots();
-            $profileLookSlots = store_profile_look_slots();
-            $profileLooksReady = store_profile_looks_ready();
-            $profileLooks = $profileLooksReady ? store_profile_looks((int)$me['id']) : [];
+            // Schnellwechsel und Editor teilen sich die bereits geladenen Looks.
+            $profileLookSlots = $profileQuickSlots;
+            $profileLooksReady = $profileQuickReady;
+            $profileLooks = $profileQuickLooks;
             $peSections = [];
             foreach ($slotDefs as $peSlot => $peDef) {
                 if (empty($peDef['editor'])) continue;

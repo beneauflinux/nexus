@@ -2664,6 +2664,35 @@ a.ach-rarest-name:hover, a.ach-rarest-name:focus-visible { color: var(--green); 
 .profile-head .ph-meta { margin: 0; color: var(--muted); font-size: 0.82rem; }
 .profile-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
+/* Schnellwechsel gespeicherter Looks im eigenen Profil. */
+.profile-looks-bar {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--pt-line, var(--border));
+}
+.profile-looks-label { display: inline-flex; align-items: center; gap: 5px; color: var(--text-dim); font-size: 0.74rem; font-weight: 600; letter-spacing: 0.03em; white-space: nowrap; }
+.profile-looks-group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.profile-looks-form { margin: 0; }
+.profile-looks-undo { margin-left: auto; }
+.profile-quick-look { white-space: nowrap; }
+.profile-quick-look[aria-pressed="true"] { font-weight: 700; }
+.profile-looks-save-link { color: var(--text-dim); font-size: 0.76rem; text-decoration: underline; }
+.profile-looks-save-link:hover { color: var(--text); }
+@media (max-width: 640px) {
+  .profile-looks-bar { align-items: flex-start; gap: 8px; }
+  .profile-looks-group { width: 100%; }
+  .profile-looks-group .profile-quick-look { flex: 1 1 0; min-width: 0; justify-content: center; }
+  .profile-looks-undo { width: 100%; margin-left: 0; }
+  .profile-looks-undo .btn { width: 100%; justify-content: center; }
+  .profile-looks-save-link { width: 100%; }
+}
+
 .profile-view .stats-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .profile-view .card,
 .profile-view .stat-card { border-color: var(--pt-line); }

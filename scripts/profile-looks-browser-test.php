@@ -146,6 +146,55 @@ function plb_desktop_state(ChromeCdp $cdp): array
     return is_array($state) ? $state : [];
 }
 
+/** Zustand des Schnellwechsels im eigenen Profil. */
+function plb_quick_state(ChromeCdp $cdp): array
+{
+    $state = $cdp->evaluate(
+        '(function () {'
+        . ' var bar = document.getElementById("profile-looks");'
+        . ' if (!bar) return null;'
+        . ' var items = {};'
+        . ' Array.prototype.forEach.call(bar.querySelectorAll("[data-quick-look]"), function (b) {'
+        . '   var r = b.getBoundingClientRect();'
+        . '   var key = b.getAttribute("data-quick-look");'
+        . '   var t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);'
+        . '   items[key] = {'
+        . '     text: b.textContent.replace(/\\s+/g, " ").trim(),'
+        . '     disabled: !!b.disabled,'
+        . '     pressed: b.getAttribute("aria-pressed") || "",'
+        . '     active: b.classList.contains("btn-primary"),'
+        . '     hit: !!(t && (t === b || b.contains(t))),'
+        . '     height: Math.round(r.height), width: Math.round(r.width),'
+        . '     left: Math.round(r.left), right: Math.round(r.right)'
+        . '   };'
+        . ' });'
+        . ' var notice = document.querySelector("main .alert");'
+        . ' var decor = document.querySelector(".profile-decor");'
+        . ' var barZ = parseInt(getComputedStyle(bar).zIndex, 10) || 0;'
+        . ' var decorZ = decor ? (parseInt(getComputedStyle(decor).zIndex, 10) || 0) : 0;'
+        . ' var view = document.querySelector("main.profile-view");'
+        . ' var avatar = document.querySelector(".profile-head .avatar");'
+        . ' var pin = document.querySelector(".profile-head .profile-pin-row");'
+        . ' var r = bar.getBoundingClientRect();'
+        . ' return {'
+        . '   visible: r.height > 0,'
+        . '   overlayOpen: !!(document.getElementById("profile-edit") && document.getElementById("profile-edit").classList.contains("open")),'
+        . '   label: (bar.querySelector(".profile-looks-label") || { textContent: "" }).textContent.replace(/\\s+/g, " ").trim(),'
+        . '   items: items,'
+        . '   notice: notice ? notice.textContent.replace(/\\s+/g, " ").trim() : "",'
+        . '   path: location.pathname, search: location.search,'
+        . '   themeClass: view ? view.className : "",'
+        . '   avatarClass: avatar ? avatar.className : "",'
+        . '   pinHidden: pin ? pin.hidden : true,'
+        . '   decorLayer: !!decor, aboveDecor: !decor || barZ > decorZ,'
+        . '   scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth,'
+        . '   fits: r.left >= -1 && r.right <= window.innerWidth + 1 && bar.scrollWidth <= bar.clientWidth + 1'
+        . ' };'
+        . '})()'
+    );
+    return is_array($state) ? $state : [];
+}
+
 /** Vorschau-Zustand nach einer Aktion. */
 function plb_preview_state(ChromeCdp $cdp): array
 {
@@ -476,6 +525,131 @@ try {
         && !empty($mobile['randomVisible'])
         && !empty($mobile['buttonsTouch']),
         json_encode($mobile, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    echo "\nSchnellwechsel im eigenen Profil\n";
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 1100, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    $cdp->navigate($baseUrl . '/profile.php', '/profile.php');
+    plb_check('Schnellwechsel ist im eigenen Profil geladen', chrome_test_wait(
+        $cdp,
+        '(function () { return document.readyState === "complete" && !!document.getElementById("profile-looks") && !!document.querySelector("#profile-looks [data-quick-look=\\"alltag\\"]"); })()',
+        15,
+        'Schnellwechsel'
+    ));
+    usleep(250000);
+    $quickInitial = plb_quick_state($cdp);
+    $quickInitialDetail = json_encode($quickInitial, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    plb_check('Schnellwechsel zeigt Alltag, Abend, Event und Vorheriger Look ohne Editor',
+        !empty($quickInitial['visible'])
+        && empty($quickInitial['overlayOpen'])
+        && str_contains((string)($quickInitial['label'] ?? ''), 'Schnellwechsel')
+        && ($quickInitial['items']['alltag']['text'] ?? '') === 'Alltag'
+        && empty($quickInitial['items']['alltag']['disabled'])
+        && ($quickInitial['items']['alltag']['pressed'] ?? '') === 'false'
+        && !empty($quickInitial['items']['alltag']['hit'])
+        && !empty($quickInitial['items']['abend']['disabled'])
+        && !empty($quickInitial['items']['event']['disabled'])
+        && ($quickInitial['items']['previous']['text'] ?? '') === 'Vorheriger Look'
+        && empty($quickInitial['items']['previous']['disabled'])
+        && !empty($quickInitial['items']['previous']['hit'])
+        && str_contains((string)($quickInitial['themeClass'] ?? ''), 'theme-midnight')
+        && str_contains((string)($quickInitial['avatarClass'] ?? ''), 'frame-neon'),
+        $quickInitialDetail);
+
+    $quickBeforeAvatar = $avatarRandom;
+    store_clear_cache();
+    $quickBeforeEquipped = store_equipped($userId);
+    $clickQuickAlltag = $cdp->evaluate(
+        '(function () { var b = document.querySelector("#profile-looks [data-quick-look=\\"alltag\\"]"); if (!b) return "fehlt"; b.click(); return "ok"; })()'
+    );
+    plb_check('Alltag-Knopf im Schnellwechsel ist bedienbar', $clickQuickAlltag === 'ok', (string)$clickQuickAlltag);
+    plb_check('Schnellwechsel wendet Alltag an und bleibt auf dem Profil', chrome_test_wait(
+        $cdp,
+        '(function () { var bar = document.getElementById("profile-looks"); var b = bar ? bar.querySelector("[data-quick-look=\\"alltag\\"]") : null; var p = bar ? bar.querySelector("[data-quick-look=\\"previous\\"]") : null; var a = document.querySelector("main .alert"); var v = document.querySelector("main.profile-view"); var av = document.querySelector(".profile-head .avatar"); var o = document.getElementById("profile-edit"); return document.readyState === "complete" && !!b && b.getAttribute("aria-pressed") === "true" && b.classList.contains("btn-primary") && !!p && !p.disabled && !!a && a.textContent.indexOf("Look „Alltag“ angewendet.") !== -1 && !!v && v.className.indexOf("theme-cosmos") !== -1 && !!av && av.className.indexOf("frame-gold") !== -1 && av.className.indexOf("c1") !== -1 && location.search.indexOf("edit=1") === -1 && !(o && o.classList.contains("open")); })()',
+        15,
+        'Schnellwechsel Alltag'
+    ));
+    usleep(200000);
+    $quickApplied = plb_quick_state($cdp);
+    store_clear_cache();
+    $quickAppliedEquipped = store_equipped($userId);
+    $quickAppliedAvatar = (string)db_val('SELECT avatar FROM users WHERE id = ?', [$userId]);
+    plb_check('Schnellwechsel und Server stimmen nach Alltag überein',
+        ($quickApplied['items']['alltag']['pressed'] ?? '') === 'true'
+        && !empty($quickApplied['items']['previous']['hit'])
+        && empty($quickApplied['items']['previous']['disabled'])
+        && empty($quickApplied['overlayOpen'])
+        && str_contains((string)($quickApplied['notice'] ?? ''), 'Look „Alltag“ angewendet.')
+        && $quickAppliedAvatar === 'c1'
+        && ($quickAppliedEquipped['avatar_frame'] ?? '') === 'frame_gold'
+        && ($quickAppliedEquipped['profile_theme'] ?? '') === 'theme_cosmos'
+        && ($quickAppliedEquipped['title'] ?? '') === 'title_legend'
+        && ($quickAppliedEquipped['showcase'] ?? '') === 'showcase_pin'
+        && store_showcase_game_id($userId) === $gameA,
+        json_encode($quickApplied, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ' ' . json_encode($quickAppliedEquipped));
+
+    $clickQuickPrevious = $cdp->evaluate(
+        '(function () { var b = document.querySelector("#profile-looks [data-quick-look=\\"previous\\"]"); if (!b) return "fehlt"; b.click(); return "ok"; })()'
+    );
+    plb_check('Vorheriger-Look-Knopf ist bedienbar', $clickQuickPrevious === 'ok', (string)$clickQuickPrevious);
+    plb_check('Vorheriger Look nimmt den Schnellwechsel zurück', chrome_test_wait(
+        $cdp,
+        '(function () { var bar = document.getElementById("profile-looks"); var b = bar ? bar.querySelector("[data-quick-look=\\"alltag\\"]") : null; var p = bar ? bar.querySelector("[data-quick-look=\\"previous\\"]") : null; var a = document.querySelector("main .alert"); var v = document.querySelector("main.profile-view"); var av = document.querySelector(".profile-head .avatar"); var pin = document.querySelector(".profile-head .profile-pin-row"); return document.readyState === "complete" && !!b && b.getAttribute("aria-pressed") === "false" && !!p && !p.disabled && !!a && a.textContent.indexOf("Vorheriger Look wiederhergestellt.") !== -1 && !!v && v.className.indexOf("theme-midnight") !== -1 && !!av && av.className.indexOf("frame-neon") !== -1 && av.className.indexOf("c1") === -1 && !pin; })()',
+        15,
+        'Vorheriger Look'
+    ));
+    usleep(200000);
+    $quickUndone = plb_quick_state($cdp);
+    store_clear_cache();
+    $quickUndoneEquipped = store_equipped($userId);
+    $quickUndoneAvatar = (string)db_val('SELECT avatar FROM users WHERE id = ?', [$userId]);
+    plb_check('Vorheriger Look stellt den Look vor dem Schnellwechsel wieder her',
+        ($quickUndone['items']['alltag']['pressed'] ?? '') === 'false'
+        && empty($quickUndone['items']['previous']['disabled'])
+        && empty($quickUndone['overlayOpen'])
+        && str_contains((string)($quickUndone['notice'] ?? ''), 'Vorheriger Look wiederhergestellt.')
+        && str_contains((string)($quickUndone['themeClass'] ?? ''), 'theme-midnight')
+        && str_contains((string)($quickUndone['avatarClass'] ?? ''), 'frame-neon')
+        && $quickUndoneAvatar === $quickBeforeAvatar
+        && ($quickUndoneEquipped['profile_decor'] ?? '') === ($quickBeforeEquipped['profile_decor'] ?? '')
+        && ($quickUndoneEquipped['title'] ?? '') === ($quickBeforeEquipped['title'] ?? '')
+        && !isset($quickUndoneEquipped['showcase'])
+        && ($quickUndoneEquipped['trophy_style'] ?? '') === 'vitrine_gold'
+        && ($quickUndoneEquipped['g2048.tiles'] ?? '') === 'g2048_tiles_candy',
+        json_encode($quickUndone, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ' ' . json_encode($quickUndoneEquipped));
+
+    echo "\nSchnellwechsel bei 320 px\n";
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 320, 'height' => 720, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    $cdp->call('Page.reload', ['ignoreCache' => true]);
+    plb_check('Profil mit Schnellwechsel lädt bei 320 px neu', chrome_test_wait(
+        $cdp,
+        '(function () { return document.readyState === "complete" && window.innerWidth === 320 && !!document.getElementById("profile-looks"); })()',
+        15,
+        'Schnellwechsel 320 px'
+    ));
+    usleep(250000);
+    $quickMobile = plb_quick_state($cdp);
+    $quickItems = (array)($quickMobile['items'] ?? []);
+    $quickMobileOk = ($quickMobile['innerWidth'] ?? 0) === 320
+        && (int)($quickMobile['scrollWidth'] ?? 9999) <= 321
+        && !empty($quickMobile['visible'])
+        && !empty($quickMobile['fits'])
+        && !empty($quickMobile['decorLayer'])
+        && !empty($quickMobile['aboveDecor'])
+        && count($quickItems) === 4;
+    foreach ($quickItems as $quickItem) {
+        $quickMobileOk = $quickMobileOk
+            && (int)($quickItem['height'] ?? 0) >= 44
+            && (int)($quickItem['width'] ?? 0) > 0
+            && (int)($quickItem['left'] ?? -1) >= -1
+            && (int)($quickItem['right'] ?? 9999) <= 321;
+    }
+    plb_check('Schnellwechsel passt bei 320 px ohne Überlauf und mit großen Knöpfen',
+        $quickMobileOk,
+        json_encode($quickMobile, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 } catch (Throwable $e) {
     plb_check('Profil-Looks-Browser-Test ohne Ausnahme', false, $e->getMessage());
 } finally {
