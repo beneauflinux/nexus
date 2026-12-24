@@ -147,6 +147,100 @@
   --pt-overlay: url('../img/cosmetics/recordshop/overlay-1280.webp');
 }
 
+/* ---------------------------------------------------------------- Profil-Banner */
+
+/* Breiter Bildstreifen über der Profilkarte, getrennt vom Theme. Die Fläche
+   bringt ihre eigene Rahmenfarbe und einen dunklen Ersatzgrund mit; fällt das
+   Bild aus, bleibt der Streifen als ruhige Fläche stehen. */
+.profile-banner {
+  --pb-art: none;
+  position: relative;
+  height: clamp(104px, 15vw, 176px);
+  margin-bottom: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background-color: #10141c;
+  isolation: isolate;
+}
+.profile-banner .pb-art {
+  position: absolute;
+  inset: -1.5%;
+  background-image: var(--pb-art);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  animation: cosmetics-drift 20s ease-in-out infinite alternate;
+}
+.profile-banner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06);
+  background: linear-gradient(180deg, rgba(4, 8, 12, .06) 0%, rgba(4, 8, 12, 0) 36%, rgba(4, 8, 12, .32) 100%);
+}
+.profile-banner.banner-sudoku-boss {
+  --pb-line: #b98a2e;
+  --pb-art: url('../img/cosmetics/banner-sudoku-boss/banner-1280.webp');
+  border-color: var(--pb-line);
+  background-color: #141a3c;
+}
+.profile-banner.banner-flappy-boss {
+  --pb-line: #2f9e7a;
+  --pb-art: url('../img/cosmetics/banner-flappy-boss/banner-1280.webp');
+  border-color: var(--pb-line);
+  background-color: #052e2b;
+}
+.profile-banner.banner-stack-boss {
+  --pb-line: #c58b2c;
+  --pb-art: url('../img/cosmetics/banner-stack-boss/banner-1280.webp');
+  border-color: var(--pb-line);
+  background-color: #141a2e;
+}
+.profile-banner.banner-snake-boss {
+  --pb-line: #6aa52c;
+  --pb-art: url('../img/cosmetics/banner-snake-boss/banner-1280.webp');
+  border-color: var(--pb-line);
+  background-color: #061a10;
+}
+.profile-banner.banner-minesweeper-boss {
+  --pb-line: #c94a3d;
+  --pb-art: url('../img/cosmetics/banner-minesweeper-boss/banner-1280.webp');
+  border-color: var(--pb-line);
+  background-color: #171d26;
+}
+.profile-banner.banner-pong-boss {
+  --pb-line: #3aa8c9;
+  --pb-art: url('../img/cosmetics/banner-pong-boss/banner-1280.webp');
+  border-color: var(--pb-line);
+  background-color: #0c0b24;
+}
+.profile-banner.banner-boss {
+  --pb-line: #c9a13a;
+  --pb-art: url('../img/cosmetics/banner-boss/banner-1280.webp');
+  border-color: var(--pb-line);
+  background-color: #2a0a0d;
+}
+@media (max-width: 640px) {
+  .profile-banner {
+    height: clamp(84px, 27vw, 124px);
+    margin-bottom: 10px;
+    border-radius: var(--radius-sm);
+  }
+}
+
+/* Banner in der Editor-Vorschau: kompakter Streifen über dem Vorschaukopf. */
+.pe-preview-view .profile-banner {
+  height: 46px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-sm);
+}
+@media (max-width: 640px) {
+  .pe-preview-view .profile-banner { height: 32px; margin-bottom: 4px; }
+}
+
 /* Ghost-Knöpfe im Profilkopf bekommen über dem Bild eine dunkle Fläche,
    damit ihre Beschriftung auch über hellen Bildstellen lesbar bleibt. */
 .profile-view:is(.theme-deepsea, .theme-clockwork, .theme-fable, .theme-aurora, .theme-lagoon, .theme-autumn, .theme-vulcan, .theme-station, .theme-arcade, .theme-winter, .theme-canyon, .theme-library, .theme-observatory, .theme-greenhouse, .theme-recordshop) :is(.profile-head-actions, #friend-action-box) .btn-ghost {
@@ -578,6 +672,35 @@
   color: #fff1f2;
 }
 
+/* Gemalte Banner-Vorschau: breiter Streifen, überall als kleine Karte nutzbar. */
+.banner-preview {
+  display: grid;
+  place-items: center;
+  width: 150px;
+  max-width: 100%;
+  aspect-ratio: 32 / 9;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: #141923;
+}
+.banner-preview-art {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.banner-preview.banner-sudoku-boss .banner-preview-art { background-image: url('../img/cosmetics/banner-sudoku-boss/banner-preview-320.webp'); }
+.banner-preview.banner-flappy-boss .banner-preview-art { background-image: url('../img/cosmetics/banner-flappy-boss/banner-preview-320.webp'); }
+.banner-preview.banner-stack-boss .banner-preview-art { background-image: url('../img/cosmetics/banner-stack-boss/banner-preview-320.webp'); }
+.banner-preview.banner-snake-boss .banner-preview-art { background-image: url('../img/cosmetics/banner-snake-boss/banner-preview-320.webp'); }
+.banner-preview.banner-minesweeper-boss .banner-preview-art { background-image: url('../img/cosmetics/banner-minesweeper-boss/banner-preview-320.webp'); }
+.banner-preview.banner-pong-boss .banner-preview-art { background-image: url('../img/cosmetics/banner-pong-boss/banner-preview-320.webp'); }
+.banner-preview.banner-boss .banner-preview-art { background-image: url('../img/cosmetics/banner-boss/banner-preview-320.webp'); }
+.shop-reward-preview .banner-preview { width: 100%; max-width: 260px; }
+
 .decor-preview {
   display: grid;
   place-items: center;
@@ -668,6 +791,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .profile-decor .pd-layer,
+  .profile-banner .pb-art,
   .profile-view.theme-deepsea .profile-card::before,
   .profile-view.theme-clockwork .profile-card::before,
   .profile-view.theme-fable .profile-card::before,
@@ -693,6 +817,7 @@
   }
 }
 .reduce-motion .profile-decor .pd-layer,
+.reduce-motion .profile-banner .pb-art,
 .reduce-motion .profile-view.theme-deepsea .profile-card::before,
 .reduce-motion .profile-view.theme-clockwork .profile-card::before,
 .reduce-motion .profile-view.theme-fable .profile-card::before,
@@ -742,6 +867,7 @@ html.calm-mode .profile-view.theme-roses .profile-card::after {
   display: none !important;
 }
 html.calm-mode .profile-decor { display: none !important; }
+html.calm-mode .profile-banner { display: none !important; }
 
 /* Vorschauen in Shop, Inventar und Profil-Editor: keine Bildflächen. */
 html.calm-mode .theme-preview:is(.theme-deepsea, .theme-clockwork, .theme-fable, .theme-aurora, .theme-lagoon, .theme-autumn, .theme-vulcan, .theme-station, .theme-arcade, .theme-winter, .theme-canyon, .theme-library, .theme-observatory, .theme-greenhouse, .theme-recordshop) {
@@ -749,6 +875,21 @@ html.calm-mode .theme-preview:is(.theme-deepsea, .theme-clockwork, .theme-fable,
   background-color: var(--surface) !important;
   color: var(--text) !important;
   border-color: var(--border-strong);
+}
+html.calm-mode .banner-preview {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+html.calm-mode .banner-preview-art {
+  background-image: none !important;
+  background: transparent !important;
+}
+html.calm-mode .banner-preview::after {
+  content: "Ohne Bild";
+  grid-area: 1 / 1;
+  color: var(--muted);
+  font-size: 0.65rem;
+  font-weight: 600;
 }
 html.calm-mode .decor-preview-art {
   background-image: none !important;

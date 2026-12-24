@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS user_profile_looks (
   avatar           VARCHAR(4)   NOT NULL DEFAULT '',
   avatar_frame     VARCHAR(64)  NOT NULL DEFAULT '',
   profile_theme    VARCHAR(64)  NOT NULL DEFAULT '',
+  profile_banner   VARCHAR(64)  NOT NULL DEFAULT '',
   profile_decor    VARCHAR(64)  NOT NULL DEFAULT '',
   title            VARCHAR(64)  NOT NULL DEFAULT '',
   name_effect      VARCHAR(64)  NOT NULL DEFAULT '',

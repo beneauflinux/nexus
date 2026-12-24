@@ -73,6 +73,8 @@ function pb_profile_state(ChromeCdp $cdp): array
         . ' var view = document.querySelector(".profile-view");'
         . ' var card = document.querySelector(".profile-card");'
         . ' var head = card ? card.querySelector(".profile-head") : null;'
+        . ' var banner = document.querySelector(".profile-banner");'
+        . ' var bannerArt = banner ? banner.querySelector(".pb-art") : null;'
         . ' var decor = card ? card.querySelector(".profile-decor") : null;'
         . ' var mid = decor ? decor.querySelector(".pd-mid") : null;'
         . ' var front = decor ? decor.querySelector(".pd-front") : null;'
@@ -85,6 +87,8 @@ function pb_profile_state(ChromeCdp $cdp): array
         . ' var resources = performance.getEntriesByType("resource").map(function (r) { return r.name; });'
         . ' var rect = function (el) { if (!el) return null; var r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };'
         . ' var cardRect = card ? card.getBoundingClientRect() : null;'
+        . ' var bannerBeforeCard = false;'
+        . ' if (banner && cardRect) { var bb = banner.getBoundingClientRect(); bannerBeforeCard = bb.bottom <= cardRect.top + 1 && Math.abs(bb.left - cardRect.left) <= 1 && Math.abs(bb.width - cardRect.width) <= 1; }'
         . ' var hit = null;'
         . ' if (decor && cardRect && cardRect.width > 0) hit = document.elementFromPoint(cardRect.right - 24, cardRect.top + cardRect.height / 2);'
         . ' return {'
@@ -108,6 +112,15 @@ function pb_profile_state(ChromeCdp $cdp): array
         . '   cardPos: cs(card) ? cs(card).position : "",'
         . '   cardBeforeBg: cs(card, "::before") ? cs(card, "::before").backgroundImage : "",'
         . '   cardBeforeAnim: cs(card, "::before") ? cs(card, "::before").animationName : "",'
+        . '   bannerClass: banner ? banner.className : "",'
+        . '   bannerRole: banner ? banner.getAttribute("role") : null,'
+        . '   bannerAria: banner ? banner.getAttribute("aria-label") : null,'
+        . '   bannerArtBg: cs(bannerArt) ? cs(bannerArt).backgroundImage : "",'
+        . '   bannerArtAnim: cs(bannerArt) ? cs(bannerArt).animationName : "",'
+        . '   bannerScrimBg: cs(banner, "::after") ? cs(banner, "::after").backgroundImage : "",'
+        . '   bannerPos: cs(banner) ? cs(banner).position : "",'
+        . '   bannerRect: rect(banner),'
+        . '   bannerBeforeCard: bannerBeforeCard,'
         . '   avatarClass: avatar ? avatar.className : "",'
         . '   nameClip: name ? (cs(name).webkitBackgroundClip || cs(name).backgroundClip) : "",'
         . '   nameBg: name ? cs(name).backgroundImage : "",'
@@ -130,6 +143,7 @@ function pb_profile_state(ChromeCdp $cdp): array
 
 $userId = 0;
 $oneUserId = 0;
+$bannerUserId = 0;
 $profile = '';
 $log = '';
 $proc = null;
@@ -3497,13 +3511,213 @@ try {
         && $firstTrophyPoints > 0
         && user_points_balance($oneUserId) === 4400 + $firstTrophyPoints
         && trophy_showcase_slots($oneUserId) === [1 => (int)$trophyPickIds[0], 2 => 0, 3 => 0]);
+
+    // ------------------------------------------------------------ Profil-Banner
+    echo "\nProfil-Banner\n";
+    $bannerSuffix = bin2hex(random_bytes(4));
+    $bannerUsername = 'bnr_' . $bannerSuffix;
+    $bannerPassword = 'BannerBrowser123!';
+    dbq(
+        'INSERT INTO users (username, email, password_hash, avatar, birthdate, terms_accepted_at, is_active, role, created_at)
+         VALUES (?, ?, ?, "", "1990-01-01", NOW(), 1, "user", NOW())',
+        [$bannerUsername, $bannerUsername . '@example.invalid', password_hash($bannerPassword, PASSWORD_DEFAULT)]
+    );
+    $bannerUserId = (int)db()->lastInsertId();
+    dbq('INSERT INTO user_stats (user_id, total_points, total_xp, level) VALUES (?, ?, ?, ?)',
+        [$bannerUserId, 2000, xp_for_level(20), 20]);
+    foreach (['banner_snake_boss', 'banner_pong_boss'] as $bannerGrantKey) {
+        dbq(
+            'INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, ?, "cosmetic", 0, NOW())',
+            [$bannerUserId, $bannerGrantKey]
+        );
+    }
+    store_clear_cache();
+    $bannerEquip = store_equip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$bannerUserId]), 'banner_snake_boss');
+    pb_check('Boss-Banner lässt sich ausrüsten', !empty($bannerEquip['ok']), (string)($bannerEquip['error'] ?? ''));
+
+    $cdp->call('Emulation.setEmulatedMedia', ['features' => []]);
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 1100, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    $cdp->navigate($baseUrl . '/logout.php', '/index.php');
+    chrome_test_wait($cdp, 'document.readyState === "complete" && String(location.pathname) !== "/logout.php"', 15, 'Abmelden');
+    $cdp->navigate($baseUrl . '/login.php', '/login.php');
+    $bannerLogin = $cdp->evaluate(
+        '(function () {'
+        . ' var i = document.getElementById("identity");'
+        . ' var p = document.getElementById("password");'
+        . ' if (!i || !p || !i.form) return "Felder fehlen";'
+        . ' i.value = ' . json_encode($bannerUsername) . ';'
+        . ' p.value = ' . json_encode($bannerPassword) . ';'
+        . ' i.form.submit(); return "ok";'
+        . '})()'
+    );
+    pb_check('Banner-Testkonto kann sich anmelden', $bannerLogin === 'ok' && chrome_test_wait(
+        $cdp,
+        '(function () { return String(location.pathname) !== "/login.php" && !!(window.Platform && Platform.user); })()',
+        15,
+        'Login Banner-Konto'
+    ), (string)$bannerLogin);
+    $cdp->navigate($baseUrl . '/profile.php', '/profile.php');
+    chrome_test_wait(
+        $cdp,
+        '(function () { return document.readyState === "complete" && !!document.querySelector(".profile-banner .pb-art"); })()',
+        15,
+        'Banner-Profil geladen'
+    );
+    usleep(400000);
+    $bannerState = pb_profile_state($cdp);
+    $bannerStateDetail = json_encode($bannerState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    pb_check('Profil zeigt das Boss-Banner direkt über der Karte, getrennt vom Theme',
+        ($bannerState['viewClass'] ?? '') === 'profile-view has-banner'
+        && ($bannerState['bannerClass'] ?? '') === 'profile-banner banner-snake-boss'
+        && ($bannerState['bannerRole'] ?? '') === 'img'
+        && ($bannerState['bannerAria'] ?? '') === 'Profil-Banner: Schlangenthron'
+        && ($bannerState['bannerPos'] ?? '') === 'relative'
+        && !empty($bannerState['bannerBeforeCard'])
+        && str_contains((string)($bannerState['bannerArtBg'] ?? ''), 'banner-snake-boss/banner-1280.webp')
+        && str_contains((string)($bannerState['bannerScrimBg'] ?? ''), 'linear-gradient')
+        && (float)($bannerState['bannerRect']['height'] ?? 0) >= 100
+        && (float)($bannerState['bannerRect']['height'] ?? 0) <= 180,
+        $bannerStateDetail);
+    pb_check('Banner-Bild wird geladen, Profil bleibt ohne Theme und ohne Überlauf',
+        !str_contains((string)($bannerState['viewClass'] ?? ''), 'has-theme')
+        && count(array_filter((array)($bannerState['resources'] ?? []), static fn($u) => str_contains((string)$u, 'banner-snake-boss/banner-1280.webp'))) === 1
+        && (int)($bannerState['scrollWidth'] ?? 9999) <= (int)($bannerState['innerWidth'] ?? 0) + 1
+        && ($bannerState['bannerArtAnim'] ?? '') !== '' && ($bannerState['bannerArtAnim'] ?? '') !== 'none',
+        $bannerStateDetail);
+    $bannerCalmDisplay = $cdp->evaluate(
+        '(function () { document.documentElement.classList.add("calm-mode"); var b = document.querySelector(".profile-banner"); var d = b ? getComputedStyle(b).display : ""; document.documentElement.classList.remove("calm-mode"); return d; })()'
+    );
+    pb_check('Ruhiger Modus blendet den Profil-Banner aus', $bannerCalmDisplay === 'none', (string)$bannerCalmDisplay);
+
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 320, 'height' => 800, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    pb_check('Banner-Profil lädt bei 320 px neu', pb_reload($cdp));
+    usleep(300000);
+    $bannerMobile = pb_profile_state($cdp);
+    pb_check('Banner bleibt bei 320 px im Rahmen und über der Karte',
+        (int)($bannerMobile['innerWidth'] ?? 0) === 320
+        && (int)($bannerMobile['scrollWidth'] ?? 9999) <= 321
+        && !empty($bannerMobile['bannerBeforeCard'])
+        && (float)($bannerMobile['bannerRect']['left'] ?? -1) >= -1
+        && (float)($bannerMobile['bannerRect']['right'] ?? 9999) <= 321
+        && (float)($bannerMobile['bannerRect']['height'] ?? 0) >= 80
+        && (float)($bannerMobile['bannerRect']['height'] ?? 0) <= 130,
+        json_encode($bannerMobile, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    $cdp->call('Emulation.setDeviceMetricsOverride', [
+        'width' => 1100, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false,
+    ]);
+    $cdp->call('Emulation.setEmulatedMedia', [
+        'features' => [['name' => 'prefers-reduced-motion', 'value' => 'reduce']],
+    ]);
+    pb_check('Banner-Profil lädt mit prefers-reduced-motion neu', pb_reload($cdp));
+    usleep(300000);
+    $bannerReduced = pb_profile_state($cdp);
+    pb_check('prefers-reduced-motion stoppt die Banner-Bewegung',
+        ($bannerReduced['bannerArtAnim'] ?? '') === 'none',
+        (string)($bannerReduced['bannerArtAnim'] ?? ''));
+    $bannerReduceClass = $cdp->evaluate(
+        '(function () { document.documentElement.classList.add("reduce-motion"); var a = document.querySelector(".profile-banner .pb-art"); var r = a ? getComputedStyle(a).animationName : ""; document.documentElement.classList.remove("reduce-motion"); return r; })()'
+    );
+    pb_check('.reduce-motion stoppt die Banner-Bewegung', $bannerReduceClass === 'none', (string)$bannerReduceClass);
+    $cdp->call('Emulation.setEmulatedMedia', ['features' => []]);
+
+    // Editor-Vorschau: Bannerstreifen wechseln und leeren, ohne die Seite zu verlassen.
+    $cdp->navigate($baseUrl . '/profile.php?edit=1', '/profile.php');
+    chrome_test_wait(
+        $cdp,
+        '(function () { return document.readyState === "complete" && !!document.getElementById("profile-preview") && window.NexusProfileTabs && window.NexusProfileTabs.active() === "look"; })()',
+        15,
+        'Banner-Editor geladen'
+    );
+    usleep(300000);
+    $bannerPreview = $cdp->evaluate(
+        '(function () {'
+        . ' var root = document.getElementById("profile-preview");'
+        . ' var overlay = document.getElementById("profile-edit");'
+        . ' if (!root || !overlay) return null;'
+        . ' var view = root.querySelector("[data-preview-view]");'
+        . ' var banner = root.querySelector("[data-preview-banner]");'
+        . ' var card = root.querySelector(".pe-preview-card");'
+        . ' var art = banner ? banner.querySelector(".pb-art") : null;'
+        . ' var cs = function (el, pseudo) { return el ? getComputedStyle(el, pseudo || null) : null; };'
+        . ' var b = banner ? banner.getBoundingClientRect() : null;'
+        . ' var c = card ? card.getBoundingClientRect() : null;'
+        . ' var snap = function () {'
+        . '   return { viewClass: view ? view.className : "", bannerClass: banner ? banner.className : "", hidden: banner ? banner.hidden : null, artBg: art ? cs(art).backgroundImage : "" };'
+        . ' };'
+        . ' window.__pvBlock = function (e) { e.preventDefault(); };'
+        . ' document.addEventListener("submit", window.__pvBlock, true);'
+        . ' var tiles = overlay.querySelectorAll("[data-preview-equip=\\"profile_banner\\"]");'
+        . ' var out = { start: snap(), tileCount: tiles.length, clear: !!overlay.querySelector("[data-preview-clear=\\"profile_banner\\"]"),'
+        . '   beforeCard: !!(b && c && b.bottom <= c.top + 1), height: b ? Math.round(b.height) : 0, overlayOpen: overlay.classList.contains("open") };'
+        . ' var pong = overlay.querySelector("[data-preview-equip=\\"profile_banner\\"][data-preview-class=\\"banner-pong-boss\\"]");'
+        . ' if (pong) pong.click();'
+        . ' out.pong = snap();'
+        . ' var clearBtn = overlay.querySelector("[data-preview-clear=\\"profile_banner\\"]");'
+        . ' if (clearBtn) clearBtn.click();'
+        . ' out.cleared = snap();'
+        . ' document.removeEventListener("submit", window.__pvBlock, true); delete window.__pvBlock;'
+        . ' return out;'
+        . '})()'
+    );
+    pb_check('Editor-Vorschau zeigt den Bannerstreifen über dem Vorschaukopf und bietet Banner-Kacheln',
+        is_array($bannerPreview)
+        && !empty($bannerPreview['overlayOpen'])
+        && ($bannerPreview['start']['viewClass'] ?? '') === 'profile-view pe-preview-view has-banner'
+        && ($bannerPreview['start']['bannerClass'] ?? '') === 'profile-banner pe-pv-banner banner-snake-boss'
+        && ($bannerPreview['start']['hidden'] ?? true) === false
+        && str_contains((string)($bannerPreview['start']['artBg'] ?? ''), 'banner-snake-boss/banner-1280.webp')
+        && !empty($bannerPreview['beforeCard'])
+        && (int)($bannerPreview['height'] ?? 0) >= 36 && (int)($bannerPreview['height'] ?? 999) <= 56
+        && (int)($bannerPreview['tileCount'] ?? 0) === 1
+        && !empty($bannerPreview['clear']),
+        json_encode($bannerPreview, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    pb_check('Banner-Kachel wechselt das Motiv sofort in der Vorschau',
+        is_array($bannerPreview)
+        && ($bannerPreview['pong']['viewClass'] ?? '') === 'profile-view pe-preview-view has-banner'
+        && ($bannerPreview['pong']['bannerClass'] ?? '') === 'profile-banner pe-pv-banner banner-pong-boss'
+        && ($bannerPreview['pong']['hidden'] ?? true) === false
+        && str_contains((string)($bannerPreview['pong']['artBg'] ?? ''), 'banner-pong-boss/banner-1280.webp'),
+        json_encode($bannerPreview, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    pb_check('Banner leeren blendet den Streifen in der Vorschau aus',
+        is_array($bannerPreview)
+        && ($bannerPreview['cleared']['viewClass'] ?? '') === 'profile-view pe-preview-view'
+        && ($bannerPreview['cleared']['bannerClass'] ?? '') === 'profile-banner pe-pv-banner pe-pv-banner-empty'
+        && ($bannerPreview['cleared']['hidden'] ?? false) === true,
+        json_encode($bannerPreview, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // Shop: Banner stehen als eigene Belohnungsart mit Vorschaukarte.
+    $cdp->navigate($baseUrl . '/shop.php?tab=style&reward_type=banner', '/shop.php');
+    usleep(300000);
+    $bannerShop = $cdp->evaluate(
+        '(function () {'
+        . ' var card = document.getElementById("item-banner_boss");'
+        . ' var prev = card ? card.querySelector(".banner-preview") : null;'
+        . ' var art = prev ? prev.querySelector(".banner-preview-art") : null;'
+        . ' return { cards: document.querySelectorAll(".shop-reward-card").length,'
+        . '   prevClass: prev ? prev.className : "", bg: art ? getComputedStyle(art).backgroundImage : "",'
+        . '   text: card ? card.textContent.replace(/\\s+/g, " ").trim() : "" };'
+        . '})()'
+    );
+    pb_check('Shop zeigt die sieben Banner als eigene Belohnungsart mit Motivvorschau',
+        is_array($bannerShop)
+        && (int)($bannerShop['cards'] ?? 0) === 7
+        && ($bannerShop['prevClass'] ?? '') === 'banner-preview banner-boss'
+        && str_contains((string)($bannerShop['bg'] ?? ''), 'banner-boss/banner-preview-320.webp')
+        && str_contains((string)($bannerShop['text'] ?? ''), 'Thron des Bezwingers')
+        && str_contains((string)($bannerShop['text'] ?? ''), 'Gesperrt'),
+        json_encode($bannerShop, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 } catch (Throwable $e) {
     pb_check('Profil-Kosmetik-Browser-Test ohne Ausnahme', false, $e->getMessage());
 } finally {
     if ($cdp instanceof ChromeCdp) $cdp->close();
     if ($profile !== '') chrome_test_stop($proc, $profile, $log);
 
-    foreach (array_filter([$userId, $oneUserId]) as $cleanupUserId) {
+    foreach (array_filter([$userId, $oneUserId, $bannerUserId]) as $cleanupUserId) {
         try {
             dbq('DELETE FROM user_trophy_showcase WHERE user_id = ?', [$cleanupUserId]);
             dbq('DELETE FROM user_achievements WHERE user_id = ?', [$cleanupUserId]);

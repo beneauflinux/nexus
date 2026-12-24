@@ -558,10 +558,14 @@ if ($adminCanManage && $inventorySnapshot !== null) {
 $themeClass = store_cosmetic_class((string)($profile['cosmetics']['profile_theme'] ?? ''));
 $nameEffect = store_cosmetic_class((string)($profile['cosmetics']['name_effect'] ?? ''));
 $decorClass = store_cosmetic_class((string)($profile['cosmetics']['profile_decor'] ?? ''));
+$bannerItemKey = (string)($profile['cosmetics']['profile_banner'] ?? '');
+$bannerClass = store_cosmetic_class($bannerItemKey);
+$bannerItem = $bannerClass !== '' ? store_static_item($bannerItemKey) : null;
+$bannerName = (string)($bannerItem['name'] ?? 'Profil-Banner');
 $trophyStyleClass = store_cosmetic_class((string)($profile['cosmetics']['trophy_style'] ?? ''));
 $profileTitle = store_title_text((string)($profile['cosmetics']['title'] ?? ''));
 
-$profileClasses = trim('profile-view ' . ($themeClass !== '' ? 'has-theme ' . $themeClass : '') . ($decorClass !== '' ? ' has-decor' : ''));
+$profileClasses = trim('profile-view ' . ($themeClass !== '' ? 'has-theme ' . $themeClass . ' ' : '') . ($bannerClass !== '' ? 'has-banner ' : '') . ($decorClass !== '' ? 'has-decor' : ''));
 
 // Schnellwechsel im eigenen Profil: gespeicherte Looks und vorheriger Look.
 $profileQuickReady = $isOwn && store_profile_looks_ready();
@@ -605,6 +609,13 @@ page_header([
     <div class="container section">
 
         <?php if ($alerts !== '' && !$editOpen && $flashContext !== 'achievements' && !($flashContext === 'dashboard' && $dashboardOrderReady)): ?><?= $alerts ?><?php endif; ?>
+
+        <?php if ($bannerClass !== ''): ?>
+        <!-- Profil-Banner: eigener Bildstreifen über der Karte, getrennt vom Theme. -->
+        <div class="profile-banner <?= e($bannerClass) ?>" role="img" aria-label="Profil-Banner: <?= e($bannerName) ?>">
+            <span class="pb-art" aria-hidden="true"></span>
+        </div>
+        <?php endif; ?>
 
         <!-- Profil-Kopf -->
         <div class="card profile-card mb-3">
@@ -1615,7 +1626,10 @@ page_header([
               <?php if ($showcaseVisibility === 'friends'): ?>
               <p class="pe-preview-visibility-note" role="note" data-preview-visibility-note><?= icon('lock', 13) ?> <span><strong>Vitrine nur für Freunde:</strong> Gäste und Nicht-Freunde sehen deine Trophäen-Vitrine nicht.</span></p>
               <?php endif; ?>
-              <div class="profile-view pe-preview-view<?= $themeClass !== '' ? ' has-theme ' . e($themeClass) : '' ?><?= $decorClass !== '' ? ' has-decor' : '' ?>" data-preview-view aria-hidden="true">
+              <div class="profile-view pe-preview-view<?= $themeClass !== '' ? ' has-theme ' . e($themeClass) : '' ?><?= $bannerClass !== '' ? ' has-banner' : '' ?><?= $decorClass !== '' ? ' has-decor' : '' ?>" data-preview-view aria-hidden="true">
+                <div class="profile-banner pe-pv-banner<?= $bannerClass !== '' ? ' ' . e($bannerClass) : '' ?><?= $bannerClass === '' ? ' pe-pv-banner-empty' : '' ?>" data-preview-banner<?= $bannerClass === '' ? ' hidden' : '' ?>>
+                  <span class="pb-art"></span>
+                </div>
                 <div class="card profile-card pe-preview-card">
                   <div class="profile-decor <?= e($decorClass) ?>" aria-hidden="true" data-preview-decor<?= $decorClass === '' ? ' hidden' : '' ?>>
                     <span class="pd-layer pd-scrim"></span>
@@ -1791,7 +1805,7 @@ page_header([
                 </article>
                 <?php endforeach; ?>
               </div>
-              <p class="pe-looks-note">Gespeichert werden Avatarfarbe, Rahmen, Theme, Deko, Titel, Namenseffekt und Lieblingsspiel-Pin. Der Zufalls-Look nutzt nur freie und gekaufte Teile aus deinem Besitz.</p>
+              <p class="pe-looks-note">Gespeichert werden Avatarfarbe, Rahmen, Theme, Banner, Deko, Titel, Namenseffekt und Lieblingsspiel-Pin. Der Zufalls-Look nutzt nur freie und gekaufte Teile aus deinem Besitz.</p>
               <?php endif; ?>
             </section>
 

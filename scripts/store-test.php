@@ -331,6 +331,8 @@ try {
     $runMigrationFile($stackRewardsMigration);
     $runMigrationFile('migrate-store_106-vitrine-achievements.sql');
     $runMigrationFile('migrate-store_106-vitrine-achievements.sql');
+    $runMigrationFile('migrate-store_108-profile-banners.sql');
+    $runMigrationFile('migrate-store_108-profile-banners.sql');
     // Die Flattervogel-Migration setzt Spalten aus migrate-store.sql voraus.
     // Der Dateiname muss deshalb alphabetisch danach einsortieren.
     st_check('Flattervogel-Migration läuft nach der Shop-Migration',
@@ -384,14 +386,21 @@ try {
     $globalStatic = array_filter($static, fn($i) => !store_is_game_cosmetic($i));
     $keys = array_keys($static);
     st_check('Katalogschlüssel sind eindeutig', count($keys) === count(array_unique($keys)));
-    st_check('Globaler Katalog enthält alle 9 Style-Slots', array_values(array_unique(array_column(
+    st_check('Globaler Katalog enthält alle 10 Style-Slots', array_values(array_unique(array_column(
         array_filter($globalStatic, fn($i) => $i['kind'] === 'cosmetic'),
         'slot'
-    ))) === ['avatar_color', 'avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'showcase', 'trophy_showcase', 'trophy_style']);
-    $slots = ['avatar_color', 'avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'showcase', 'trophy_showcase', 'trophy_style'];
+    ))) === ['avatar_color', 'avatar_frame', 'profile_theme', 'profile_banner', 'profile_decor', 'title', 'name_effect', 'showcase', 'trophy_showcase', 'trophy_style']);
+    $slots = ['avatar_color', 'avatar_frame', 'profile_theme', 'profile_banner', 'profile_decor', 'title', 'name_effect', 'showcase', 'trophy_showcase', 'trophy_style'];
     $slotRegistry = store_profile_slots();
-    st_check('Slot-Registry führt neun Profil-Slots in fester Reihenfolge',
+    st_check('Slot-Registry führt zehn Profil-Slots in fester Reihenfolge',
         array_keys($slotRegistry) === $slots
+        && $slotRegistry['profile_banner']['label'] === 'Profil-Banner'
+        && $slotRegistry['profile_banner']['shop_label'] === 'Profil-Banner'
+        && $slotRegistry['profile_banner']['icon'] === 'flag'
+        && $slotRegistry['profile_banner']['empty'] === 'Kein Banner'
+        && $slotRegistry['profile_banner']['editor'] === true
+        && $slotRegistry['profile_banner']['reward_type'] === 'banner'
+        && $slotRegistry['profile_banner']['reward_label'] === 'Profil-Banner'
         && $slotRegistry['profile_decor']['label'] === 'Profil-Deko'
         && $slotRegistry['profile_decor']['shop_label'] === 'Profil-Deko'
         && $slotRegistry['trophy_showcase']['shop_label'] === 'Trophäen-Vitrine'
@@ -586,7 +595,8 @@ try {
         $rewardLabels[(string)$slotDef['reward_type']] = (string)$slotDef['reward_label'];
     }
     st_check('Profil-Editor und Shop-Belohnungsarten kommen aus der Registry',
-        $editorSlots === ['avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'trophy_style']
+        $editorSlots === ['avatar_frame', 'profile_theme', 'profile_banner', 'profile_decor', 'title', 'name_effect', 'trophy_style']
+        && ($rewardLabels['banner'] ?? '') === 'Profil-Banner'
         && ($rewardLabels['decor'] ?? '') === 'Profil-Deko'
         && ($rewardLabels['effect'] ?? '') === 'Namenseffekt'
         && ($rewardLabels['color'] ?? '') === 'Avatarfarbe'
@@ -1070,6 +1080,141 @@ try {
         && str_contains($shopStyleCheck, 'id="set-set_greenhouse"')
         && str_contains($shopStyleCheck, 'id="set-set_recordshop"'));
 
+    // -------------------------------------------------------------- 1b. Profil-Banner
+    // Sieben verdiente Boss-Banner: nicht kaufbar, nicht über Admin-Override
+    // aktivierbar, über den Boss-Erfolg freigeschaltet, im Profil über der
+    // Karte und im Shop als eigene Belohnungsart filterbar.
+    $bannerSpecs = [
+        'banner_sudoku_boss'      => ['Zahlenwächter', 1800, 'banner-sudoku-boss', 'boss_sudoku', '🧩'],
+        'banner_flappy_boss'      => ['Röhrenwächter', 1800, 'banner-flappy-boss', 'boss_flappy', '🟢'],
+        'banner_stack_boss'       => ['Turmkoloss', 1800, 'banner-stack-boss', 'boss_stack', '🧱'],
+        'banner_snake_boss'       => ['Schlangenthron', 1800, 'banner-snake-boss', 'boss_snake', '🐍'],
+        'banner_minesweeper_boss' => ['Minenwächter', 1800, 'banner-minesweeper-boss', 'boss_minesweeper', '💣'],
+        'banner_pong_boss'        => ['Arena-Herrscher', 1800, 'banner-pong-boss', 'boss_pong', '🏓'],
+        'banner_boss'             => ['Thron des Bezwingers', 2500, 'banner-boss', 'boss_all', '👹'],
+    ];
+    $bannersOk = true;
+    $bannerDetail = [];
+    foreach ($bannerSpecs as $bKey => $bSpec) {
+        $bItem = store_item($bKey);
+        if ($bItem === null
+            || ($bItem['name'] ?? '') !== $bSpec[0]
+            || (int)($bItem['price'] ?? 0) !== $bSpec[1]
+            || ($bItem['css_class'] ?? '') !== $bSpec[2]
+            || ($bItem['slot'] ?? '') !== 'profile_banner'
+            || ($bItem['kind'] ?? '') !== 'cosmetic'
+            || ($bItem['icon'] ?? '') !== $bSpec[4]
+            || empty($bItem['earned_only'])
+            || !empty($bItem['is_active'])
+            || !empty($bItem['set_only'])
+            || (int)($bItem['min_level'] ?? 0) !== 1
+            || ($bItem['unlock_achievement'] ?? '') !== $bSpec[3]
+            || trim((string)($bItem['reward_hint'] ?? '')) === ''
+            || !str_starts_with((string)($bItem['description'] ?? ''), 'Breites')) {
+            $bannersOk = false;
+            $bannerDetail[] = $bKey;
+        }
+    }
+    st_check('Sieben verdiente Boss-Banner mit eigenem Motiv, Erfolg und Hinweis', $bannersOk, implode(', ', $bannerDetail));
+    $bannerRewardsOk = true;
+    foreach ($bannerSpecs as $bKey => $bSpec) {
+        $achKey = $bSpec[3];
+        $keysForAch = achievement_reward_item_keys($achKey);
+        $legacyItem = (string)(achievement_reward_items()[$achKey] ?? '');
+        if (!in_array($bKey, $keysForAch, true)
+            || ($legacyItem !== '' && !in_array($legacyItem, $keysForAch, true))) {
+            $bannerRewardsOk = false;
+        }
+        if (!in_array($bKey, array_column(achievement_reward_catalog_items($achKey), 'key'), true)) {
+            $bannerRewardsOk = false;
+        }
+    }
+    st_check('Boss-Erfolge vergeben ihr bisheriges Item und das Banner, auch in der Erfolgsliste', $bannerRewardsOk);
+    $bannerPreviewOk = true;
+    foreach ($bannerSpecs as $bKey => $bSpec) {
+        $bPreview = store_cosmetic_preview(store_item($bKey));
+        if (!str_contains($bPreview, 'class="banner-preview ' . $bSpec[2] . '"')
+            || !str_contains($bPreview, 'banner-preview-art')) {
+            $bannerPreviewOk = false;
+        }
+    }
+    st_check('Banner liefern eine breite Vorschau mit eigenem Motiv', $bannerPreviewOk);
+
+    $bannerBuyer = st_user('banners', 10000, 30);
+    $createdIds[] = $bannerBuyer['id'];
+    $r = store_buy_entitlement(st_fetch($bannerBuyer['id']), 'banner_boss');
+    st_check('Boss-Banner lassen sich nicht kaufen',
+        empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'Boss-Sieg')
+        && st_spent($bannerBuyer['id']) === 0 && !user_owns($bannerBuyer['id'], 'banner_boss'));
+    $bannerOverrideOk = false;
+    try {
+        dbq(
+            'INSERT INTO store_catalog_overrides (item_key, price, min_level, is_active, updated_by, updated_at)
+             VALUES (?, 1, 1, 1, NULL, NOW())
+             ON DUPLICATE KEY UPDATE price = 1, min_level = 1, is_active = 1, updated_at = NOW()',
+            ['banner_boss']
+        );
+        store_clear_cache();
+        $bannerOverridden = store_item('banner_boss');
+        $rOverride = store_buy_entitlement(st_fetch($bannerBuyer['id']), 'banner_boss');
+        $bannerOverrideOk = is_array($bannerOverridden)
+            && empty($bannerOverridden['is_active'])
+            && (int)($bannerOverridden['price'] ?? 0) === 2500
+            && empty($rOverride['ok'])
+            && st_spent($bannerBuyer['id']) === 0
+            && !user_owns($bannerBuyer['id'], 'banner_boss');
+    } finally {
+        dbq('DELETE FROM store_catalog_overrides WHERE item_key = ?', ['banner_boss']);
+        store_clear_cache();
+    }
+    st_check('Admin-Override macht ein Boss-Banner weder aktiv noch kaufbar', $bannerOverrideOk);
+
+    // Freischaltung über den Boss-Erfolg: altes Item und Banner gemeinsam.
+    $bannerUnlock = st_user('bannerunlock', 0, 30);
+    $createdIds[] = $bannerUnlock['id'];
+    dbq('DELETE FROM user_entitlements WHERE user_id = ?', [$bannerUnlock['id']]);
+    dbq('DELETE FROM user_achievements WHERE user_id = ?', [$bannerUnlock['id']]);
+    unlock_achievement(db(), $bannerUnlock['id'], 'boss_snake', 'Profil-Banner-Test');
+    store_clear_cache();
+    st_check('Boss-Erfolg schaltet altes Item und Banner gemeinsam frei',
+        user_owns($bannerUnlock['id'], 'effect_snake_boss')
+        && user_owns($bannerUnlock['id'], 'banner_snake_boss'));
+    $r = store_equip_cosmetic(st_fetch($bannerUnlock['id']), 'banner_snake_boss');
+    st_check('Freigeschaltetes Banner lässt sich ausrüsten',
+        !empty($r['ok'])
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "profile_banner"', [$bannerUnlock['id']]) === 'banner_snake_boss');
+
+    // Profil zeigt den Streifen direkt über der Karte, getrennt vom Theme.
+    dbq(
+        'INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "theme_cosmos", "cosmetic", 0, NOW())',
+        [$bannerUnlock['id']]
+    );
+    store_clear_cache();
+    $r = store_equip_cosmetic(st_fetch($bannerUnlock['id']), 'theme_cosmos');
+    $bannerClient = new StoreClient($baseUrl);
+    $bannerLogin = $bannerClient->login($bannerUnlock['username'], $bannerUnlock['password']);
+    $bannerPage = $bannerLogin ? $bannerClient->request('GET', '/profile.php?u=' . urlencode($bannerUnlock['username']))['body'] : '';
+    $bannerPos = $bannerPage !== '' ? strpos($bannerPage, 'class="profile-banner banner-snake-boss"') : false;
+    $cardPos = $bannerPage !== '' ? strpos($bannerPage, 'class="card profile-card') : false;
+    st_check('Profil zeigt das Banner über der Karte, getrennt vom Theme',
+        $bannerLogin && !empty($r['ok'])
+        && $bannerPos !== false && $cardPos !== false && $bannerPos < $cardPos
+        && str_contains($bannerPage, 'role="img" aria-label="Profil-Banner: Schlangenthron"')
+        && str_contains($bannerPage, 'class="pb-art"')
+        && str_contains($bannerPage, 'has-banner')
+        && str_contains($bannerPage, 'has-theme theme-cosmos'),
+        $bannerPos === false ? 'Banner fehlt' : ($cardPos === false ? 'Karte fehlt' : 'Reihenfolge'));
+    $r = store_unequip_cosmetic(st_fetch($bannerUnlock['id']), 'profile_banner');
+    $bannerPageRemoved = $bannerLogin ? $bannerClient->request('GET', '/profile.php?u=' . urlencode($bannerUnlock['username']))['body'] : '';
+    st_check('Banner entfernen lässt das Theme unverändert',
+        !empty($r['ok'])
+        && $bannerPageRemoved !== ''
+        && !str_contains($bannerPageRemoved, 'class="profile-banner banner-')
+        && !str_contains($bannerPageRemoved, 'aria-label="Profil-Banner:')
+        && !str_contains($bannerPageRemoved, 'has-banner')
+        && str_contains($bannerPageRemoved, 'has-theme theme-cosmos'),
+        'Banner noch auf der Seite');
+
     // Rosen-Set (Blume): ab Level 30, nur komplett, mit Blüten-Dekor.
     $rosesSet = store_set_item('set_roses');
     st_check('Rosen-Set bündelt vier exklusive Blumen-Teile',
@@ -1319,6 +1464,32 @@ try {
         }
     }
     st_check('Migration trägt alle verdienten Looks nach', $missingBackfill === [], implode(', ', $missingBackfill));
+
+    // Banner-Nachzahlung: alte Boss-Erfolge bekommen ihre sieben Banner,
+    // wiederholbar und ohne automatisches Ausrüsten.
+    $oldBanner = st_user('oldbanners', 0, 30);
+    $createdIds[] = $oldBanner['id'];
+    dbq('DELETE FROM user_entitlements WHERE user_id = ?', [$oldBanner['id']]);
+    dbq('DELETE FROM user_achievements WHERE user_id = ?', [$oldBanner['id']]);
+    foreach ($bannerSpecs as $bSpec) {
+        dbq(
+            'INSERT INTO user_achievements (user_id, achievement_id)
+             SELECT ?, id FROM achievements WHERE ach_key = ?',
+            [$oldBanner['id'], $bSpec[3]]
+        );
+    }
+    $runMigrationFile('migrate-store_108-profile-banners.sql');
+    $runMigrationFile('migrate-store_108-profile-banners.sql');
+    $missingBackfillBanners = [];
+    foreach (array_keys($bannerSpecs) as $bKey) {
+        if ((string)db_val('SELECT item_key FROM user_entitlements WHERE user_id = ? AND item_key = ?', [$oldBanner['id'], $bKey]) !== $bKey) {
+            $missingBackfillBanners[] = $bKey;
+        }
+    }
+    st_check('Banner-Migration trägt alle sieben Banner für alte Boss-Erfolge nach',
+        $missingBackfillBanners === [], implode(', ', $missingBackfillBanners));
+    st_check('Nachgetragene Banner werden nicht automatisch ausgerüstet',
+        (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "profile_banner"', [$oldBanner['id']]) === '');
 
     $lookUser = st_user('looks', 10000, 30);
     $createdIds[] = $lookUser['id'];
@@ -1651,7 +1822,26 @@ try {
         && str_contains($rewardsVitrine, 'id="item-title_boss"')
         && str_contains($rewardsVitrine, 'Verdiente Belohnungen'),
         $rewardsVitrine);
+    $rewardsBanner = $lookClient->request('GET', '/shop.php?tab=style&reward_type=banner')['body'];
+    $bannerRewardCards = 0;
+    foreach (array_keys($bannerSpecs) as $bKey) {
+        if (st_shop_card($rewardsBanner, $bKey) !== '') $bannerRewardCards++;
+    }
+    $bannerRewardCard = st_shop_card($rewardsBanner, 'banner_boss');
+    st_check('Shop filtert Profil-Banner als eigene Belohnungsart',
+        $bannerRewardCards === 7
+        && str_contains($rewardsBanner, 'value="banner"')
+        && str_contains($rewardsBanner, 'Profil-Banner')
+        && str_contains($bannerRewardCard, 'banner-preview banner-boss')
+        && str_contains($bannerRewardCard, 'Thron des Bezwingers')
+        && str_contains($bannerRewardCard, 'Gesperrt')
+        && !str_contains($rewardsBanner, 'id="item-title_boss"')
+        && !str_contains($rewardsBanner, 'id="item-frame_flappy_boss"'),
+        'Karten=' . $bannerRewardCards);
     $lookStyleHtml = $lookClient->request('GET', '/shop.php?tab=style')['body'];
+    st_check('Style-Tab listet die Profil-Banner unter den verdienten Belohnungen',
+        str_contains(st_shop_card($lookStyleHtml, 'banner_pong_boss'), 'banner-preview banner-pong-boss')
+        && str_contains($lookStyleHtml, 'id="item-banner_sudoku_boss"'));
     $lookVitrineGold = st_shop_card($lookStyleHtml, 'vitrine_gold');
     st_check('Vitrinen-Stil-Karte ohne Vitrine nennt die Voraussetzung',
         !user_owns((int)$lookUser['id'], 'trophy_showcase')

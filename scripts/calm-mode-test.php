@@ -272,6 +272,10 @@ try {
         $calmPreviewThemesOk
         && preg_match('/html\.calm-mode\s+\.decor-preview-art\s*\{[^}]*background-image:\s*none\s*!important/s', $cosmeticsCss) === 1
         && preg_match('/html\.calm-mode\s+\.decor-preview::after\s*\{[^}]*content:\s*"Ohne Bild"/s', $cosmeticsCss) === 1);
+    clm_check('Profil-Banner und Banner-Vorschauen sind im ruhigen Modus ausgeblendet',
+        preg_match('/html\.calm-mode\s+\.profile-banner\s*\{\s*display:\s*none\s*!important/s', $cosmeticsCss) === 1
+        && preg_match('/html\.calm-mode\s+\.banner-preview-art\s*\{[^}]*background-image:\s*none\s*!important/s', $cosmeticsCss) === 1
+        && preg_match('/html\.calm-mode\s+\.banner-preview::after\s*\{[^}]*content:\s*"Ohne Bild"/s', $cosmeticsCss) === 1);
 
     echo "\nKein Shop-Artikel\n";
     $shopHits = [];

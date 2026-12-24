@@ -891,6 +891,27 @@ foreach (['deepsea', 'clockwork', 'fable', 'bonsai', 'telescope', 'gramophone', 
     $decorPreviewBody = $cosmeticRuleBody('.decor-preview.decor-' . $decorKey . ' .decor-preview-art');
     lc_assert("Profil-Deko {$decorKey}: eigene Vorschau lokal verlinkt", str_contains($decorPreviewBody, "decor-preview-320.webp"));
 }
+// Profil-Banner: sieben Motive mit lokalem breitem Bild, eigener Rahmenfarbe,
+// dunklem Ersatzgrund und eigener Vorschau.
+foreach (['sudoku-boss', 'flappy-boss', 'stack-boss', 'snake-boss', 'minesweeper-boss', 'pong-boss', 'boss'] as $bannerSlug) {
+    $bannerBody = $cosmeticRuleBody('.profile-banner.banner-' . $bannerSlug);
+    lc_assert("Profil-Banner {$bannerSlug}: eigenes Motiv ist lokal verlinkt",
+        str_contains($bannerBody, "cosmetics/banner-{$bannerSlug}/banner-1280.webp"));
+    $bannerLine = lc_css_var($bannerBody, '--pb-line');
+    $bannerBgMatch = [];
+    $bannerHasBg = preg_match('/background-color:\s*(#[0-9a-f]{6})/i', $bannerBody, $bannerBgMatch) === 1;
+    lc_assert("Profil-Banner {$bannerSlug}: Rahmenfarbe und dunkler Ersatzgrund vorhanden",
+        $bannerLine !== null && $bannerHasBg);
+    if ($bannerLine !== null && $bannerHasBg) {
+        lc_check("Profil-Banner {$bannerSlug}: Rahmen hebt sich vom Ersatzgrund ab", $bannerLine, $bannerBgMatch[1], 1.6);
+    }
+    $bannerPreviewBody = $cosmeticRuleBody('.banner-preview.banner-' . $bannerSlug . ' .banner-preview-art');
+    lc_assert("Profil-Banner {$bannerSlug}: eigene Vorschau ist lokal verlinkt",
+        str_contains($bannerPreviewBody, "cosmetics/banner-{$bannerSlug}/banner-preview-320.webp"));
+}
+$bannerScrim = $cosmeticRuleBody('.profile-banner::after');
+lc_assert('Profil-Banner: dunkler Verlauf sichert den Streifen ab', str_contains($bannerScrim, 'linear-gradient') && str_contains($bannerScrim, 'rgba(4, 8, 12,'));
+
 $decorScrim = $cosmeticRuleBody('.profile-decor .pd-scrim');
 lc_assert('Profil-Deko: Scrim sichert den Textkontrast', str_contains($decorScrim, 'rgba(6, 8, 12,'));
 lc_assert('Profil-Deko: Ebene ignoriert Klicks', str_contains($cosmeticRuleBody('.profile-decor'), 'pointer-events: none'));

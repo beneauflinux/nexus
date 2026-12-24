@@ -260,10 +260,22 @@ try {
     }
     pl_check('Migration ist wiederholbar und Tabelle vorhanden',
         $migrationOk && store_profile_looks_ready(), $migrationError);
+    $bannerMigrationOk = true;
+    $bannerMigrationError = '';
+    try {
+        // Läuft in der Reihenfolge des Runners vor den Look-Migrationen; auf
+        // bestehenden Tabellen trägt sie die Banner-Spalte nach.
+        migration_run_file('migrate-profile-banner.sql');
+        migration_run_file('migrate-profile-banner.sql');
+    } catch (Throwable $e) {
+        $bannerMigrationOk = false;
+        $bannerMigrationError = $e->getMessage();
+    }
+    pl_check('Banner-Migration ist wiederholbar', $bannerMigrationOk, $bannerMigrationError);
     $lookColumns = dbq('SHOW COLUMNS FROM user_profile_looks')->fetchAll(PDO::FETCH_COLUMN);
     pl_check('Look-Tabelle hat die erwarteten Spalten',
         $lookColumns === [
-            'user_id', 'look_key', 'avatar', 'avatar_frame', 'profile_theme', 'profile_decor',
+            'user_id', 'look_key', 'avatar', 'avatar_frame', 'profile_theme', 'profile_banner', 'profile_decor',
             'title', 'name_effect', 'showcase', 'showcase_game_id', 'saved_at',
         ], implode(', ', $lookColumns));
     $previousMigrationOk = true;
@@ -280,14 +292,14 @@ try {
     $previousColumns = dbq('SHOW COLUMNS FROM user_profile_look_previous')->fetchAll(PDO::FETCH_COLUMN);
     pl_check('Tabelle für den vorherigen Look hat die erwarteten Spalten',
         $previousColumns === [
-            'user_id', 'avatar', 'avatar_frame', 'profile_theme', 'profile_decor',
+            'user_id', 'avatar', 'avatar_frame', 'profile_theme', 'profile_banner', 'profile_decor',
             'title', 'name_effect', 'showcase', 'showcase_game_id', 'saved_at',
         ], implode(', ', $previousColumns));
     pl_check('Drei feste Look-Plätze heißen Alltag, Abend und Event',
         array_keys(store_profile_look_slots()) === ['alltag', 'abend', 'event']
         && array_column(store_profile_look_slots(), 'label') === ['Alltag', 'Abend', 'Event']);
-    pl_check('Look umfasst Avatar, fünf Kosmetik-Slots und Lieblingsspiel-Pin',
-        store_profile_look_cosmetic_slots() === ['avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect']);
+    pl_check('Look umfasst Avatar, sechs Kosmetik-Slots und Lieblingsspiel-Pin',
+        store_profile_look_cosmetic_slots() === ['avatar_frame', 'profile_theme', 'profile_banner', 'profile_decor', 'title', 'name_effect']);
 
     // -------------------------------------------------------------- 2. Speichern & Anwenden
     echo "\nSpeichern und Anwenden\n";
@@ -295,7 +307,8 @@ try {
     $createdIds[] = $a['id'];
     foreach ([
         'avatar_polar', 'avatar_ocean', 'frame_gold', 'frame_neon', 'frame_silver',
-        'theme_cosmos', 'theme_midnight', 'decor_bonsai', 'decor_telescope',
+        'theme_cosmos', 'theme_midnight', 'banner_sudoku_boss', 'banner_flappy_boss',
+        'decor_bonsai', 'decor_telescope',
         'title_legend', 'title_tinkerer', 'effect_prism', 'effect_glow', 'showcase_pin',
         'trophy_showcase', 'vitrine_gold', 'g2048_tiles_candy',
     ] as $key) {
@@ -306,6 +319,7 @@ try {
     pl_equip($a['id'], 'avatar_polar');
     pl_equip($a['id'], 'frame_gold');
     pl_equip($a['id'], 'theme_cosmos');
+    pl_equip($a['id'], 'banner_sudoku_boss');
     pl_equip($a['id'], 'decor_bonsai');
     pl_equip($a['id'], 'title_legend');
     pl_equip($a['id'], 'effect_prism');
@@ -320,7 +334,8 @@ try {
         && ($saveAlltag['message'] ?? '') === 'Look „Alltag“ gespeichert.'
         && ($saveAlltag['look'] ?? []) === [
             'avatar' => 'c1', 'avatar_frame' => 'frame_gold', 'profile_theme' => 'theme_cosmos',
-            'profile_decor' => 'decor_bonsai', 'title' => 'title_legend', 'name_effect' => 'effect_prism',
+            'profile_banner' => 'banner_sudoku_boss', 'profile_decor' => 'decor_bonsai',
+            'title' => 'title_legend', 'name_effect' => 'effect_prism',
             'showcase' => true, 'showcase_game_id' => $gameA,
         ], json_encode($saveAlltag));
     $rowAlltag = db_row('SELECT * FROM user_profile_looks WHERE user_id = ? AND look_key = "alltag"', [$a['id']]);
@@ -329,6 +344,7 @@ try {
         && (string)$rowAlltag['avatar'] === 'c1'
         && (string)$rowAlltag['avatar_frame'] === 'frame_gold'
         && (string)$rowAlltag['profile_theme'] === 'theme_cosmos'
+        && (string)$rowAlltag['profile_banner'] === 'banner_sudoku_boss'
         && (string)$rowAlltag['profile_decor'] === 'decor_bonsai'
         && (string)$rowAlltag['title'] === 'title_legend'
         && (string)$rowAlltag['name_effect'] === 'effect_prism'
@@ -341,6 +357,7 @@ try {
     pl_equip($a['id'], 'avatar_ocean');
     pl_equip($a['id'], 'frame_neon');
     pl_equip($a['id'], 'theme_midnight');
+    pl_equip($a['id'], 'banner_flappy_boss');
     pl_equip($a['id'], 'decor_telescope');
     pl_equip($a['id'], 'title_tinkerer');
     pl_equip($a['id'], 'effect_glow');
@@ -354,15 +371,16 @@ try {
 
     // Look 3: freie Avatarfarbe, keine Extras, Pin abgelegt.
     pl_free_avatar($a['id'], 'a2');
-    foreach (['avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect', 'showcase'] as $slot) {
+    foreach (['avatar_frame', 'profile_theme', 'profile_banner', 'profile_decor', 'title', 'name_effect', 'showcase'] as $slot) {
         pl_unequip($a['id'], $slot);
     }
     $saveEvent = store_profile_look_save($a['id'], 'event');
     pl_check('Event speichert freien Avatar ohne Extras und ohne Pin',
         !empty($saveEvent['ok'])
         && ($saveEvent['look'] ?? []) === [
-            'avatar' => 'a2', 'avatar_frame' => '', 'profile_theme' => '', 'profile_decor' => '',
-            'title' => '', 'name_effect' => '', 'showcase' => false, 'showcase_game_id' => 0,
+            'avatar' => 'a2', 'avatar_frame' => '', 'profile_theme' => '', 'profile_banner' => '',
+            'profile_decor' => '', 'title' => '', 'name_effect' => '',
+            'showcase' => false, 'showcase_game_id' => 0,
         ], json_encode($saveEvent));
     $eventRow = db_row('SELECT * FROM user_profile_looks WHERE user_id = ? AND look_key = "event"', [$a['id']]);
     pl_check('Leerer Pin speichert kein Spiel',
@@ -387,6 +405,7 @@ try {
         && ($equippedAlltag['avatar_color'] ?? '') === 'avatar_polar'
         && ($equippedAlltag['avatar_frame'] ?? '') === 'frame_gold'
         && ($equippedAlltag['profile_theme'] ?? '') === 'theme_cosmos'
+        && ($equippedAlltag['profile_banner'] ?? '') === 'banner_sudoku_boss'
         && ($equippedAlltag['profile_decor'] ?? '') === 'decor_bonsai'
         && ($equippedAlltag['title'] ?? '') === 'title_legend'
         && ($equippedAlltag['name_effect'] ?? '') === 'effect_prism'
@@ -405,6 +424,7 @@ try {
         && (string)db_val('SELECT avatar FROM users WHERE id = ?', [$a['id']]) === 'c3'
         && ($equippedAbend['avatar_frame'] ?? '') === 'frame_neon'
         && ($equippedAbend['profile_theme'] ?? '') === 'theme_midnight'
+        && ($equippedAbend['profile_banner'] ?? '') === 'banner_flappy_boss'
         && ($equippedAbend['profile_decor'] ?? '') === 'decor_telescope'
         && ($equippedAbend['title'] ?? '') === 'title_tinkerer'
         && ($equippedAbend['name_effect'] ?? '') === 'effect_glow'
@@ -420,6 +440,7 @@ try {
         && !isset($equippedEvent['avatar_color'])
         && !isset($equippedEvent['avatar_frame'])
         && !isset($equippedEvent['profile_theme'])
+        && !isset($equippedEvent['profile_banner'])
         && !isset($equippedEvent['profile_decor'])
         && !isset($equippedEvent['title'])
         && !isset($equippedEvent['name_effect'])
@@ -446,6 +467,7 @@ try {
         && ($overwrite['look']['avatar'] ?? '') === 'a3'
         && ($overwrite['look']['avatar_frame'] ?? '') === 'frame_silver'
         && ($overwrite['look']['profile_theme'] ?? '') === ''
+        && ($overwrite['look']['profile_banner'] ?? '') === ''
         && ($overwrite['look']['title'] ?? '') === ''
         && empty($overwrite['look']['showcase']));
     store_profile_look_apply($a['id'], 'alltag');
@@ -454,6 +476,7 @@ try {
         (string)db_val('SELECT avatar FROM users WHERE id = ?', [$a['id']]) === 'a3'
         && ($equippedOverwrite['avatar_frame'] ?? '') === 'frame_silver'
         && !isset($equippedOverwrite['profile_theme'])
+        && !isset($equippedOverwrite['profile_banner'])
         && !isset($equippedOverwrite['profile_decor'])
         && !isset($equippedOverwrite['title'])
         && !isset($equippedOverwrite['name_effect'])
@@ -516,8 +539,9 @@ try {
         && (string)($staleUser['avatar'] ?? '') === ''
         && $equippedStale === []
         && ($applyStale['look'] ?? []) === [
-            'avatar' => '', 'avatar_frame' => '', 'profile_theme' => '', 'profile_decor' => '',
-            'title' => '', 'name_effect' => '', 'showcase' => false, 'showcase_game_id' => 0,
+            'avatar' => '', 'avatar_frame' => '', 'profile_theme' => '', 'profile_banner' => '',
+            'profile_decor' => '', 'title' => '', 'name_effect' => '',
+            'showcase' => false, 'showcase_game_id' => 0,
         ], json_encode($applyStale) . ' ' . json_encode($equippedStale));
 
     // -------------------------------------------------------------- 4. Zufalls-Look
@@ -526,7 +550,7 @@ try {
     $createdIds[] = $r['id'];
     foreach ([
         'avatar_polar', 'frame_gold', 'frame_neon', 'theme_cosmos', 'theme_midnight',
-        'decor_bonsai', 'title_legend', 'effect_prism', 'showcase_pin',
+        'banner_snake_boss', 'decor_bonsai', 'title_legend', 'effect_prism', 'showcase_pin',
         'trophy_showcase', 'vitrine_gold', 'g2048_tiles_candy',
     ] as $key) {
         pl_grant($r['id'], $key);
@@ -534,6 +558,7 @@ try {
     pl_equip($r['id'], 'avatar_polar');
     pl_equip($r['id'], 'frame_gold');
     pl_equip($r['id'], 'theme_cosmos');
+    pl_equip($r['id'], 'banner_snake_boss');
     pl_equip($r['id'], 'decor_bonsai');
     pl_equip($r['id'], 'title_legend');
     pl_equip($r['id'], 'effect_prism');
@@ -559,6 +584,7 @@ try {
         && ($randomOneLook['avatar'] ?? '') !== 'c1'
         && ($randomOneLook['avatar_frame'] ?? '') === 'frame_neon'
         && ($randomOneLook['profile_theme'] ?? '') === 'theme_midnight'
+        && ($randomOneLook['profile_banner'] ?? '') === 'banner_snake_boss'
         && ($randomOneLook['profile_decor'] ?? '') === 'decor_bonsai'
         && ($randomOneLook['title'] ?? '') === 'title_legend'
         && ($randomOneLook['name_effect'] ?? '') === 'effect_prism'
@@ -570,10 +596,11 @@ try {
         && !in_array('c1', (array)($seenOptions[0] ?? []), true)
         && ($seenOptions[1] ?? []) === ['frame_neon']
         && ($seenOptions[2] ?? []) === ['theme_midnight']
-        && ($seenOptions[3] ?? []) === ['decor_bonsai']
-        && ($seenOptions[4] ?? []) === ['title_legend']
-        && ($seenOptions[5] ?? []) === ['effect_prism']
-        && ($seenOptions[6] ?? []) === ['0'],
+        && ($seenOptions[3] ?? []) === ['banner_snake_boss']
+        && ($seenOptions[4] ?? []) === ['decor_bonsai']
+        && ($seenOptions[5] ?? []) === ['title_legend']
+        && ($seenOptions[6] ?? []) === ['effect_prism']
+        && ($seenOptions[7] ?? []) === ['0'],
         json_encode($seenOptions));
     pl_check('Zufalls-Look lässt gespeicherte Looks, Spiel-Look und Vitrinen-Stil unverändert',
         store_profile_look_get($r['id'], 'alltag') === $randomSavedBefore
@@ -590,6 +617,7 @@ try {
         && in_array($randomTwoLook['avatar'] ?? '', store_available_avatars($r['id']), true)
         && ($randomTwoLook['avatar_frame'] ?? '') === 'frame_gold'
         && ($randomTwoLook['profile_theme'] ?? '') === 'theme_cosmos'
+        && ($randomTwoLook['profile_banner'] ?? '') === 'banner_snake_boss'
         && !empty($randomTwoLook['showcase'])
         && ($equippedRandomTwo['showcase'] ?? '') === 'showcase_pin'
         && ($randomTwoLook['showcase_game_id'] ?? 0) === $gameA
@@ -609,6 +637,7 @@ try {
         && ($randomNoneLook['avatar'] ?? '') !== $defaultAvatar
         && ($randomNoneLook['avatar_frame'] ?? '') === ''
         && ($randomNoneLook['profile_theme'] ?? '') === ''
+        && ($randomNoneLook['profile_banner'] ?? '') === ''
         && ($randomNoneLook['profile_decor'] ?? '') === ''
         && ($randomNoneLook['title'] ?? '') === ''
         && ($randomNoneLook['name_effect'] ?? '') === ''

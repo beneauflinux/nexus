@@ -561,6 +561,14 @@ function achievement_reward_item_keys(string $achKey): array
     foreach (game_cosmetic_reward_keys($achKey) as $key) {
         if (!in_array($key, $keys, true)) $keys[] = $key;
     }
+    // Verdiente Profil-Extras mit eigenem unlock_achievement, z. B. die
+    // Boss-Banner. Sie ergänzen die feste Altzuordnung oben, statt sie zu
+    // ersetzen, damit bestehende Belohnungen erhalten bleiben.
+    foreach (store_global_catalog() as $key => $item) {
+        if (($item['kind'] ?? '') !== 'cosmetic' || empty($item['earned_only'])) continue;
+        if ((string)($item['unlock_achievement'] ?? '') !== $achKey) continue;
+        if (!in_array((string)$key, $keys, true)) $keys[] = (string)$key;
+    }
     return $keys;
 }
 

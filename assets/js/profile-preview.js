@@ -1,10 +1,11 @@
 /* NEXUS Arcade – Vorschau des eigenen Profils im Editor
    ----------------------------------------------------------------------------
    Zeigt den Profilkopf so, wie andere ihn sehen: Avatar mit Rahmen und Farbe,
-   Theme, Deko, Name mit Namenseffekt, Titel, Lieblingsspiel-Pin und
-   Trophäen-Vitrine. Beim Auswählen im Editor aktualisiert dieses Skript die
-   Vorschau sofort, noch bevor der Server die Auswahl speichert. Die
-   Trophäen-Auswahl meldet Änderungen über das Ereignis nexus:trophy-change. */
+   Profil-Banner über der Karte, Theme, Deko, Name mit Namenseffekt, Titel,
+   Lieblingsspiel-Pin und Trophäen-Vitrine. Beim Auswählen im Editor
+   aktualisiert dieses Skript die Vorschau sofort, noch bevor der Server die
+   Auswahl speichert. Die Trophäen-Auswahl meldet Änderungen über das Ereignis
+   nexus:trophy-change. */
 (function (root) {
   'use strict';
 
@@ -19,11 +20,17 @@
     return out;
   }
 
-  /** Klassen der Vorschau-Hülle: Theme und Deko wie auf der Profilseite. */
-  function viewClasses(themeClass, decorClass) {
+  /** Klassen der Vorschau-Hülle: Theme, Banner und Deko wie auf der Profilseite. */
+  function viewClasses(themeClass, decorClass, bannerClass) {
     return 'profile-view pe-preview-view'
       + (themeClass ? ' has-theme ' + themeClass : '')
+      + (bannerClass ? ' has-banner' : '')
       + (decorClass ? ' has-decor' : '');
+  }
+
+  /** Klassen des Bannerstreifens: Grundklassen, Motiv und leere Vorschau. */
+  function bannerClasses(bannerClass) {
+    return 'profile-banner pe-pv-banner' + (bannerClass ? ' ' + bannerClass : ' pe-pv-banner-empty');
   }
 
   /** Klassen des Avatars: Farbe, Rahmen und Vorschau-Markierung. */
@@ -56,6 +63,7 @@
     if (!rootEl || rootEl.getAttribute('data-preview-ready') === '1') return;
     var overlay = document.getElementById('profile-edit');
     var viewEl = rootEl.querySelector('[data-preview-view]');
+    var bannerEl = rootEl.querySelector('[data-preview-banner]');
     var decorEl = rootEl.querySelector('[data-preview-decor]');
     var avatarEl = rootEl.querySelector('[data-preview-avatar-el]');
     var nameEl = rootEl.querySelector('[data-preview-name]');
@@ -64,7 +72,7 @@
     var pinText = rootEl.querySelector('[data-preview-pin-text]');
     var trophiesEl = rootEl.querySelector('[data-preview-trophies]');
     var trophyList = rootEl.querySelector('[data-preview-trophy-list]');
-    if (!viewEl || !decorEl || !avatarEl || !nameEl || !titleEl || !pinRow || !pinText || !trophiesEl || !trophyList) return;
+    if (!viewEl || !bannerEl || !decorEl || !avatarEl || !nameEl || !titleEl || !pinRow || !pinText || !trophiesEl || !trophyList) return;
     rootEl.setAttribute('data-preview-ready', '1');
     var pinSelect = overlay ? overlay.querySelector('[data-preview-pin-select]') : null;
     var autoName = rootEl.getAttribute('data-preview-auto-game') || 'Lieblingsspiel';
@@ -73,6 +81,7 @@
       avatar: rootEl.getAttribute('data-preview-avatar') || 'a1',
       frame: rootEl.getAttribute('data-preview-frame') || '',
       theme: classStartingWith(viewEl, 'theme-'),
+      banner: bannerEl.hidden ? '' : classStartingWith(bannerEl, 'banner-'),
       decor: decorEl.hidden ? '' : classStartingWith(decorEl, 'decor-'),
       nameEffect: classStartingWith(nameEl, 'name-effect-'),
       pinVisible: !pinRow.hidden,
@@ -80,7 +89,9 @@
     };
 
     function applyView() {
-      viewEl.className = viewClasses(state.theme, state.decor);
+      viewEl.className = viewClasses(state.theme, state.decor, state.banner);
+      bannerEl.hidden = state.banner === '';
+      bannerEl.className = bannerClasses(state.banner);
       decorEl.hidden = state.decor === '';
       decorEl.className = 'profile-decor' + (state.decor ? ' ' + state.decor : '');
     }
@@ -97,6 +108,11 @@
 
     function setTheme(themeClass) {
       state.theme = themeClass || '';
+      applyView();
+    }
+
+    function setBanner(bannerClass) {
+      state.banner = bannerClass || '';
       applyView();
     }
 
@@ -204,6 +220,7 @@
         var cls = target.getAttribute('data-preview-class') || '';
         if (slot === 'avatar_frame') setFrame(cls);
         else if (slot === 'profile_theme') setTheme(cls);
+        else if (slot === 'profile_banner') setBanner(cls);
         else if (slot === 'profile_decor') setDecor(cls);
         else if (slot === 'name_effect') setNameEffect(cls);
         else if (slot === 'title') setTitle(target.getAttribute('data-preview-title') || '');
@@ -214,6 +231,7 @@
         var clearSlot = target.getAttribute('data-preview-clear');
         if (clearSlot === 'avatar_frame') setFrame('');
         else if (clearSlot === 'profile_theme') setTheme('');
+        else if (clearSlot === 'profile_banner') setBanner('');
         else if (clearSlot === 'profile_decor') setDecor('');
         else if (clearSlot === 'name_effect') setNameEffect('');
         else if (clearSlot === 'title') setTitle('');
@@ -242,6 +260,7 @@
     window.NexusProfilePreview = {
       previewSlots: previewSlots,
       viewClasses: viewClasses,
+      bannerClasses: bannerClasses,
       avatarClasses: avatarClasses,
       trophyClasses: trophyClasses,
       pinLabel: pinLabel

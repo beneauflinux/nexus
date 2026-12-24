@@ -50,7 +50,7 @@ function store_profile_look_slots(): array
 /** Kosmetik-Slots, die ein gespeicherter Profil-Look enthält. */
 function store_profile_look_cosmetic_slots(): array
 {
-    return ['avatar_frame', 'profile_theme', 'profile_decor', 'title', 'name_effect'];
+    return ['avatar_frame', 'profile_theme', 'profile_banner', 'profile_decor', 'title', 'name_effect'];
 }
 
 function store_profile_slots(): array
@@ -59,6 +59,7 @@ function store_profile_slots(): array
         'avatar_color'  => ['label' => 'Avatarfarbe', 'shop_label' => 'Avatar-Farben', 'icon' => 'user', 'empty' => 'Standard', 'editor' => false, 'reward_type' => 'color', 'reward_label' => 'Avatarfarbe'],
         'avatar_frame'  => ['label' => 'Avatar-Rahmen', 'shop_label' => 'Avatar-Rahmen', 'icon' => 'user', 'empty' => 'Kein Rahmen', 'editor' => true, 'reward_type' => 'frame', 'reward_label' => 'Rahmen'],
         'profile_theme' => ['label' => 'Profil-Theme', 'shop_label' => 'Profil-Themes', 'icon' => 'grid', 'empty' => 'Standard', 'editor' => true, 'reward_type' => 'theme', 'reward_label' => 'Profil-Theme'],
+        'profile_banner' => ['label' => 'Profil-Banner', 'shop_label' => 'Profil-Banner', 'icon' => 'flag', 'empty' => 'Kein Banner', 'editor' => true, 'reward_type' => 'banner', 'reward_label' => 'Profil-Banner'],
         'profile_decor' => ['label' => 'Profil-Deko', 'shop_label' => 'Profil-Deko', 'icon' => 'spark', 'empty' => 'Keine Deko', 'editor' => true, 'reward_type' => 'decor', 'reward_label' => 'Profil-Deko'],
         'title'         => ['label' => 'Titel', 'shop_label' => 'Titel', 'icon' => 'spark', 'empty' => 'Kein Titel', 'editor' => true, 'reward_type' => 'title', 'reward_label' => 'Titel'],
         'name_effect'   => ['label' => 'Nameneffekt', 'shop_label' => 'Nameneffekte', 'icon' => 'bolt', 'empty' => 'Kein Effekt', 'editor' => true, 'reward_type' => 'effect', 'reward_label' => 'Namenseffekt'],
@@ -388,6 +389,61 @@ function store_global_cosmetic_catalog(): array
             'key' => 'theme_recordshop', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
             'name' => 'Plattenladen', 'description' => 'Gemalter Plattenladen mit Regalen voller Schallplatten und Neonlicht.',
             'price' => 4200, 'min_level' => 48, 'css_class' => 'theme-recordshop', 'icon' => '💿',
+        ],
+
+        // ---------------------------------------------------- Profil-Banner
+        // Breite Bildstreifen über der Profilkarte, getrennt vom Theme.
+        // Alle Banner sind verdiente Boss-Motive (earned_only) und werden
+        // über den jeweiligen Boss-Erfolg freigeschaltet; sie liegen nie im
+        // Verkauf, auch nicht über einen alten Admin-Override.
+        'banner_sudoku_boss' => [
+            'key' => 'banner_sudoku_boss', 'kind' => 'cosmetic', 'slot' => 'profile_banner',
+            'name' => 'Zahlenwächter', 'description' => 'Breites Boss-Banner mit steinernem Zahlenwächter, goldenem Raster und schwebenden Ziffern.',
+            'price' => 1800, 'min_level' => 1, 'css_class' => 'banner-sudoku-boss', 'icon' => '🧩',
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss_sudoku', 'reward_hint' => 'Boss: Sudoku besiegen',
+        ],
+        'banner_flappy_boss' => [
+            'key' => 'banner_flappy_boss', 'kind' => 'cosmetic', 'slot' => 'profile_banner',
+            'name' => 'Röhrenwächter', 'description' => 'Breites Boss-Banner mit kolossalen Röhren, glühenden Augen und einem kleinen Vogel im Spalt.',
+            'price' => 1800, 'min_level' => 1, 'css_class' => 'banner-flappy-boss', 'icon' => '🟢',
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss_flappy', 'reward_hint' => 'Boss: Flattervogel besiegen',
+        ],
+        'banner_stack_boss' => [
+            'key' => 'banner_stack_boss', 'kind' => 'cosmetic', 'slot' => 'profile_banner',
+            'name' => 'Turmkoloss', 'description' => 'Breites Boss-Banner mit einem Turm aus Blöcken, glühenden Augen und Sturmhimmel.',
+            'price' => 1800, 'min_level' => 1, 'css_class' => 'banner-stack-boss', 'icon' => '🧱',
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss_stack', 'reward_hint' => 'Boss: Stack Tower besiegen',
+        ],
+        'banner_snake_boss' => [
+            'key' => 'banner_snake_boss', 'kind' => 'cosmetic', 'slot' => 'profile_banner',
+            'name' => 'Schlangenthron', 'description' => 'Breites Boss-Banner mit einer geringelten Riesenschlange um einen goldenen Apfel.',
+            'price' => 1800, 'min_level' => 1, 'css_class' => 'banner-snake-boss', 'icon' => '🐍',
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss_snake', 'reward_hint' => 'Boss: Schlange besiegen',
+        ],
+        'banner_minesweeper_boss' => [
+            'key' => 'banner_minesweeper_boss', 'kind' => 'cosmetic', 'slot' => 'profile_banner',
+            'name' => 'Minenwächter', 'description' => 'Breites Boss-Banner mit stacheliger Riesemine, Warnflaggen und rotem Glühen.',
+            'price' => 1800, 'min_level' => 1, 'css_class' => 'banner-minesweeper-boss', 'icon' => '💣',
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss_minesweeper', 'reward_hint' => 'Boss: Minesweeper besiegen',
+        ],
+        'banner_pong_boss' => [
+            'key' => 'banner_pong_boss', 'kind' => 'cosmetic', 'slot' => 'profile_banner',
+            'name' => 'Arena-Herrscher', 'description' => 'Breites Boss-Banner mit Neon-Arena, riesigem Schläger und leuchtendem Ball.',
+            'price' => 1800, 'min_level' => 1, 'css_class' => 'banner-pong-boss', 'icon' => '🏓',
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss_pong', 'reward_hint' => 'Boss: Pong besiegen',
+        ],
+        'banner_boss' => [
+            'key' => 'banner_boss', 'kind' => 'cosmetic', 'slot' => 'profile_banner',
+            'name' => 'Thron des Bezwingers', 'description' => 'Breites Banner für alle vier klassischen Boss-Ziele: goldener Pokal im Thronsaal voller Trophäen.',
+            'price' => 2500, 'min_level' => 1, 'css_class' => 'banner-boss', 'icon' => '👹',
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'boss_all', 'reward_hint' => 'Alle vier Boss-Ziele schaffen',
         ],
 
         // ---------------------------------------------------- Profil-Deko (3D-Ebene)
@@ -1235,8 +1291,15 @@ function store_cosmetic_preview(array $item): string
     if ($slot === 'profile_theme') {
         return '<span class="theme-preview ' . e((string)($item['css_class'] ?? '')) . '"><span class="theme-preview-label">Aa</span></span>';
     }
+    if ($slot === 'profile_banner') {
+        return '<span class="banner-preview '
+            . e((string)($item['css_class'] ?? ''))
+            . '" aria-hidden="true"><span class="banner-preview-art"></span></span>';
+    }
     if ($slot === 'profile_decor') {
-        return '<span class="decor-preview ' . e((string)($item['css_class'] ?? '')) . '" aria-hidden="true"><span class="decor-preview-art"></span></span>';
+        return '<span class="decor-preview '
+            . e((string)($item['css_class'] ?? ''))
+            . '" aria-hidden="true"><span class="decor-preview-art"></span></span>';
     }
     if ($slot === 'name_effect') {
         return '<span class="shop-name-preview ' . e((string)($item['css_class'] ?? '')) . '">Nexus</span>';
@@ -2563,6 +2626,7 @@ function store_profile_look_empty(): array
         'avatar'           => '',
         'avatar_frame'     => '',
         'profile_theme'    => '',
+        'profile_banner'   => '',
         'profile_decor'    => '',
         'title'            => '',
         'name_effect'      => '',
@@ -2726,18 +2790,19 @@ function store_profile_look_previous_set(int $userId, array $look): bool
     try {
         dbq(
             'INSERT INTO user_profile_look_previous
-                (user_id, avatar, avatar_frame, profile_theme, profile_decor, `title`, name_effect, showcase, showcase_game_id, saved_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                (user_id, avatar, avatar_frame, profile_theme, profile_banner, profile_decor, `title`, name_effect, showcase, showcase_game_id, saved_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
              ON DUPLICATE KEY UPDATE
                 avatar = VALUES(avatar), avatar_frame = VALUES(avatar_frame),
-                profile_theme = VALUES(profile_theme), profile_decor = VALUES(profile_decor),
+                profile_theme = VALUES(profile_theme), profile_banner = VALUES(profile_banner),
+                profile_decor = VALUES(profile_decor),
                 `title` = VALUES(`title`), name_effect = VALUES(name_effect),
                 showcase = VALUES(showcase), showcase_game_id = VALUES(showcase_game_id),
                 saved_at = NOW()',
             [
                 $userId, $resolved['avatar'], $resolved['avatar_frame'], $resolved['profile_theme'],
-                $resolved['profile_decor'], $resolved['title'], $resolved['name_effect'],
-                $resolved['showcase'] ? 1 : 0, $gameId,
+                $resolved['profile_banner'], $resolved['profile_decor'], $resolved['title'],
+                $resolved['name_effect'], $resolved['showcase'] ? 1 : 0, $gameId,
             ]
         );
         return true;
@@ -2767,18 +2832,19 @@ function store_profile_look_save(int $userId, string $lookKey): array
     try {
         dbq(
             'INSERT INTO user_profile_looks
-                (user_id, look_key, avatar, avatar_frame, profile_theme, profile_decor, `title`, name_effect, showcase, showcase_game_id, saved_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                (user_id, look_key, avatar, avatar_frame, profile_theme, profile_banner, profile_decor, `title`, name_effect, showcase, showcase_game_id, saved_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
              ON DUPLICATE KEY UPDATE
                 avatar = VALUES(avatar), avatar_frame = VALUES(avatar_frame),
-                profile_theme = VALUES(profile_theme), profile_decor = VALUES(profile_decor),
+                profile_theme = VALUES(profile_theme), profile_banner = VALUES(profile_banner),
+                profile_decor = VALUES(profile_decor),
                 `title` = VALUES(`title`), name_effect = VALUES(name_effect),
                 showcase = VALUES(showcase), showcase_game_id = VALUES(showcase_game_id),
                 saved_at = NOW()',
             [
                 $userId, $lookKey, $look['avatar'], $look['avatar_frame'], $look['profile_theme'],
-                $look['profile_decor'], $look['title'], $look['name_effect'],
-                $look['showcase'] ? 1 : 0, $gameId,
+                $look['profile_banner'], $look['profile_decor'], $look['title'],
+                $look['name_effect'], $look['showcase'] ? 1 : 0, $gameId,
             ]
         );
         return [

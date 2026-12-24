@@ -4,7 +4,7 @@
  * Prüft ohne Browser und ohne Server die reinen Regeln des Skripts
  * assets/js/profile-preview.js:
  *   - sichtbare Erfolge stehen in Platz-Reihenfolge, Lücken und Doppel fallen weg,
- *   - die Vorschau-Hülle trägt Theme- und Deko-Klassen wie die Profilseite,
+ *   - die Vorschau-Hülle trägt Theme-, Banner- und Deko-Klassen wie die Profilseite,
  *   - der Avatar verbindet Farbe, Rahmen und Vorschau-Markierung,
  *   - die Vitrine trägt Rahmen- und Stil-Klassen wie im Profilkopf,
  *   - der Pin-Text folgt der Auswahl oder dem automatischen Lieblingsspiel.
@@ -38,9 +38,10 @@ globalThis.document = {
 await import(pathToFileURL(join(root, 'assets', 'js', 'profile-preview.js')).href);
 const preview = globalThis.NexusProfilePreview;
 check(!!preview && typeof preview.previewSlots === 'function' && typeof preview.viewClasses === 'function'
+  && typeof preview.bannerClasses === 'function'
   && typeof preview.avatarClasses === 'function' && typeof preview.trophyClasses === 'function'
   && typeof preview.pinLabel === 'function',
-  'Skript stellt previewSlots, viewClasses, avatarClasses, trophyClasses und pinLabel bereit');
+  'Skript stellt previewSlots, viewClasses, bannerClasses, avatarClasses, trophyClasses und pinLabel bereit');
 
 const eq = (value, expected) => JSON.stringify(value) === JSON.stringify(expected);
 
@@ -58,10 +59,14 @@ check(eq(preview.previewSlots([-3, 'abc', 0]), []), 'Ungültige Werte werden ign
 check(eq(preview.previewSlots(null), []), 'Fehlende Liste ergibt eine leere Vorschau');
 
 // ---------------------------------------------------------------- Hülle
-check(preview.viewClasses('', '') === 'profile-view pe-preview-view', 'Ohne Theme und Deko bleibt die Standard-Hülle');
-check(preview.viewClasses('theme-fable', '') === 'profile-view pe-preview-view has-theme theme-fable', 'Theme setzt has-theme und die Theme-Klasse');
-check(preview.viewClasses('', 'decor-bonsai') === 'profile-view pe-preview-view has-decor', 'Deko setzt has-decor');
-check(preview.viewClasses('theme-roses', 'decor-fable') === 'profile-view pe-preview-view has-theme theme-roses has-decor', 'Theme und Deko stehen zusammen an der Hülle');
+check(preview.viewClasses('', '', '') === 'profile-view pe-preview-view', 'Ohne Theme, Banner und Deko bleibt die Standard-Hülle');
+check(preview.viewClasses('theme-fable', '', '') === 'profile-view pe-preview-view has-theme theme-fable', 'Theme setzt has-theme und die Theme-Klasse');
+check(preview.viewClasses('', 'decor-bonsai', '') === 'profile-view pe-preview-view has-decor', 'Deko setzt has-decor');
+check(preview.viewClasses('', '', 'banner-boss') === 'profile-view pe-preview-view has-banner', 'Banner setzt has-banner');
+check(preview.viewClasses('theme-roses', 'decor-fable', 'banner-pong-boss') === 'profile-view pe-preview-view has-theme theme-roses has-banner has-decor', 'Theme, Banner und Deko stehen zusammen an der Hülle');
+check(preview.viewClasses('theme-roses', 'decor-fable') === 'profile-view pe-preview-view has-theme theme-roses has-decor', 'Ohne Banner bleibt die Hülle wie bisher');
+check(preview.bannerClasses('') === 'profile-banner pe-pv-banner pe-pv-banner-empty', 'Ohne Banner bleibt der Streifen als leere Vorschau');
+check(preview.bannerClasses('banner-sudoku-boss') === 'profile-banner pe-pv-banner banner-sudoku-boss', 'Banner-Motiv kommt zum Vorschau-Streifen dazu');
 
 // ---------------------------------------------------------------- Avatar
 check(preview.avatarClasses('c14', 'frame-fable') === 'avatar c14 frame-fable pe-pv-avatar', 'Avatar verbindet Farbe, Rahmen und Vorschau-Markierung');
