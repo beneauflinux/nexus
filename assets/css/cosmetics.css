@@ -509,62 +509,7 @@
   to { transform: translateY(-50%) translateZ(34px) rotateY(-8deg) rotate(360deg); }
 }
 
-/* ---------------------------------------------------------------- Namenseffekte */
-
-.name-effect-deepsea {
-  background: linear-gradient(90deg, #ccfbf1, #5eead4 30%, #22d3ee 60%, #a5f3fc);
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: name-prism 7s linear infinite;
-  filter: drop-shadow(0 0 7px rgba(34, 211, 238, .4));
-}
-.name-effect-clockwork {
-  background: linear-gradient(90deg, #fef3c7, #fbbf24 30%, #d97706 60%, #fde68a);
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: name-prism 8s linear infinite;
-  filter: drop-shadow(0 0 7px rgba(245, 158, 11, .4));
-}
-.name-effect-fable {
-  background: linear-gradient(90deg, #ecfccb, #86efac 30%, #fde047 60%, #bbf7d0);
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: name-prism 7s linear infinite;
-  filter: drop-shadow(0 0 8px rgba(134, 239, 172, .42));
-}
-.name-effect-golddust {
-  background: linear-gradient(90deg, #fff7d6, #fde68a 30%, #f59e0b 60%, #fffbe6);
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: name-prism 6s linear infinite;
-  filter: drop-shadow(0 0 7px rgba(245, 158, 11, .45));
-}
-.name-effect-oil {
-  background: linear-gradient(90deg, #a7f3d0, #93c5fd 30%, #c4b5fd 62%, #f9a8d4);
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: name-prism 9s linear infinite;
-  filter: drop-shadow(0 0 7px rgba(196, 181, 253, .4));
-}
-.name-effect-embers {
-  background: linear-gradient(90deg, #fff7ed, #fdba74 30%, #fb923c 60%, #f87171);
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: name-prism 6s linear infinite;
-  filter: drop-shadow(0 0 8px rgba(251, 146, 60, .42));
-}
+/* Namenseffekte stehen global in assets/css/style.css. */
 
 /* ---------------------------------------------------------------- Vorschauen */
 
@@ -806,13 +751,7 @@
   .profile-view.theme-library .profile-card::before,
   .profile-view.theme-observatory .profile-card::before,
   .profile-view.theme-greenhouse .profile-card::before,
-  .profile-view.theme-recordshop .profile-card::before,
-  .name-effect-deepsea,
-  .name-effect-clockwork,
-  .name-effect-fable,
-  .name-effect-golddust,
-  .name-effect-oil,
-  .name-effect-embers {
+  .profile-view.theme-recordshop .profile-card::before {
     animation: none !important;
   }
 }
@@ -832,13 +771,7 @@
 .reduce-motion .profile-view.theme-library .profile-card::before,
 .reduce-motion .profile-view.theme-observatory .profile-card::before,
 .reduce-motion .profile-view.theme-greenhouse .profile-card::before,
-.reduce-motion .profile-view.theme-recordshop .profile-card::before,
-.reduce-motion .name-effect-deepsea,
-.reduce-motion .name-effect-clockwork,
-.reduce-motion .name-effect-fable,
-.reduce-motion .name-effect-golddust,
-.reduce-motion .name-effect-oil,
-.reduce-motion .name-effect-embers {
+.reduce-motion .profile-view.theme-recordshop .profile-card::before {
   animation: none !important;
 }
 

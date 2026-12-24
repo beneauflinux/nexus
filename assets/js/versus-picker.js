@@ -36,11 +36,14 @@
     return P.escapeHtml(String(value == null ? '' : value));
   }
 
-  /** Gegnername samt Mini-Vitrine (Icons mit Hinweistext und Profil-Link). */
+  /** Gegnername samt Titel, Namenseffekt und Mini-Vitrine (Icons mit Hinweistext und Profil-Link). */
   function renderTarget(user) {
     const name = user && user.username ? String(user.username) : 'diesen Spieler';
     const mini = user && typeof P.miniShowcaseHtml === 'function' ? P.miniShowcaseHtml(user) : '';
-    opponentWrap.innerHTML = '<span data-vs-picker-name>' + esc(name) + '</span>' + mini;
+    const effect = user && typeof P.nameEffectClass === 'function' ? P.nameEffectClass(user) : '';
+    const title = user && typeof P.titleChipHtml === 'function' ? P.titleChipHtml(user) : '';
+    opponentWrap.innerHTML = '<span data-vs-picker-name' + (effect ? ' class="' + esc(effect) + '"' : '') + '>'
+      + esc(name) + '</span>' + title + mini;
     // Der zugängliche Dialogname bleibt reiner Text ohne die Icon-Links.
     if (titleLabel) titleLabel.textContent = '1v1 gegen ' + name;
   }
@@ -82,7 +85,7 @@
     const uid = Number(btn.dataset.versusPick);
     if (!uid) return;
     trigger = btn;
-    target = { id: uid, username: btn.dataset.versusName || '', mini_showcase: [] };
+    target = { id: uid, username: btn.dataset.versusName || '', title: '', name_effect: '', mini_showcase: [] };
     busy = false;
     games = [];
     renderTarget(target);
@@ -98,6 +101,8 @@
       return;
     }
     target.username = res.username || target.username;
+    target.title = typeof res.title === 'string' ? res.title : '';
+    target.name_effect = typeof res.name_effect === 'string' ? res.name_effect : '';
     target.mini_showcase = Array.isArray(res.mini_showcase) ? res.mini_showcase : [];
     renderTarget(target);
     games = res.games || [];

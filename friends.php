@@ -111,7 +111,7 @@ page_header([
                 <a class="friend-row-avatar" href="${profileHref}" aria-label="Profil von @${esc(u.username)}">${avatarHtml(u)}</a>
                 <span class="friend-row-body">
                     <span class="friend-row-name-line">
-                        <a class="friend-name-link" href="${profileHref}"><strong>${esc(u.username)}</strong></a>${Platform.miniShowcaseHtml(u)}
+                        <a class="friend-name-link" href="${profileHref}"><strong>${Platform.userNameHtml(u)}</strong></a>${Platform.titleChipHtml(u)}${Platform.miniShowcaseHtml(u)}
                     </span>
                     <span class="text-muted" style="font-size:.78rem;">Lv. ${u.level} · ${u.points.toLocaleString('de-DE')} Punkte</span>
                 </span>
@@ -158,7 +158,7 @@ page_header([
                 <a class="friend-row-avatar" href="${profileHref}" aria-label="Profil von @${esc(f.username)}">${avatarHtml(f)}</a>
                 <span class="friend-row-body">
                     <span class="friend-row-name-line">
-                        <a class="friend-name-link" href="${profileHref}"><strong>${esc(f.username)}</strong></a>${Platform.miniShowcaseHtml(f)}
+                        <a class="friend-name-link" href="${profileHref}"><strong>${Platform.userNameHtml(f)}</strong></a>${Platform.titleChipHtml(f)}${Platform.miniShowcaseHtml(f)}
                         <span class="friend-row-text">fordert dich heraus</span>
                     </span>
                     <span class="text-muted" style="font-size:.78rem;">${esc(inv.game_name)} · Lv. ${f.level}</span>
@@ -181,7 +181,7 @@ page_header([
                 <span class="friend-row-body">
                     <span class="friend-row-name-line">
                         <span class="friend-row-text">Deine Herausforderung an</span>
-                        <a class="friend-name-link" href="${profileHref}"><strong>${esc(t.username)}</strong></a>${Platform.miniShowcaseHtml(t)}
+                        <a class="friend-name-link" href="${profileHref}"><strong>${Platform.userNameHtml(t)}</strong></a>${Platform.titleChipHtml(t)}${Platform.miniShowcaseHtml(t)}
                     </span>
                     <span class="text-muted" style="font-size:.78rem;">${esc(c.game_name)} · wartet auf Annahme…</span>
                 </span>
@@ -212,7 +212,7 @@ page_header([
             outHtml += `
             <div class="friend-row flex items-center gap-1 mb-1" style="padding:10px 12px; background:rgba(52,211,153,.08); border:1px solid rgba(52,211,153,.35); border-radius:var(--radius-sm);">
                 <span class="friend-row-main friend-row-status">
-                    <a class="friend-name-link" href="<?= url('profile.php') ?>?u=${encodeURIComponent(c.to.username)}"><strong>${esc(c.to.username)}</strong></a>${Platform.miniShowcaseHtml(c.to)}
+                    <a class="friend-name-link" href="<?= url('profile.php') ?>?u=${encodeURIComponent(c.to.username)}"><strong>${Platform.userNameHtml(c.to)}</strong></a>${Platform.titleChipHtml(c.to)}${Platform.miniShowcaseHtml(c.to)}
                     <span class="friend-row-text">hat angenommen!</span>
                 </span>
                 <a class="btn btn-success btn-sm" href="${encodeURI(c.url)}">Zum Spiel</a>

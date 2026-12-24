@@ -1544,6 +1544,59 @@ function store_equipped(int $userId): array
     return $cache[$userId] = $out;
 }
 
+/**
+ * Ausgerüstete Titel und Namenseffekte mehrerer Spieler gebündelt.
+ *
+ * Liefert je Spieler mit gültiger Ausrüstung `title` (Anzeigetext) und
+ * `name_effect` (CSS-Klasse). Es zählen nur Artikel aus dem Katalog, die zum
+ * jeweiligen Slot gehören; unbekannte Schlüssel oder fremde Slots fehlen.
+ * Spieler ohne Titel und Effekt stehen nicht in der Liste.
+ *
+ * @return array<int,array{title:string,name_effect:string}>
+ */
+function store_name_cosmetics_for_users(array $userIds): array
+{
+    $ids = [];
+    foreach ($userIds as $id) {
+        $id = (int)$id;
+        if ($id > 0) $ids[$id] = $id;
+    }
+    if (!$ids || !db_table_exists('user_cosmetic_equipment')) return [];
+
+    $in = implode(',', array_fill(0, count($ids), '?'));
+    $rows = dbq(
+        "SELECT user_id, slot, item_key
+           FROM user_cosmetic_equipment
+          WHERE user_id IN ($in) AND slot IN ('title', 'name_effect')",
+        array_values($ids)
+    )->fetchAll();
+    $out = [];
+    foreach ($rows as $row) {
+        $uid = (int)$row['user_id'];
+        if (!isset($ids[$uid])) continue;
+        $slot = (string)$row['slot'];
+        $item = store_static_item((string)$row['item_key']);
+        if (!is_array($item) || ($item['kind'] ?? '') !== 'cosmetic' || (string)($item['slot'] ?? '') !== $slot) {
+            continue;
+        }
+        if ($slot === 'title') {
+            $text = trim((string)($item['title_text'] ?? ''));
+            if ($text !== '') $out[$uid]['title'] = $text;
+        } elseif ($slot === 'name_effect') {
+            $class = trim((string)($item['css_class'] ?? ''));
+            if (preg_match('/^name-effect-[a-z0-9-]+$/', $class) === 1) {
+                $out[$uid]['name_effect'] = $class;
+            }
+        }
+    }
+    foreach ($out as &$entry) {
+        $entry['title'] = (string)($entry['title'] ?? '');
+        $entry['name_effect'] = (string)($entry['name_effect'] ?? '');
+    }
+    unset($entry);
+    return $out;
+}
+
 // ---------------------------------------------------------------- Inventar
 
 /** Ist die Spalte für die Inventar-Sichtbarkeit migriert? */
@@ -3209,4 +3262,50 @@ function store_title_text(string $itemKey): string
 {
     $item = store_static_item($itemKey);
     return is_array($item) ? (string)($item['title_text'] ?? '') : '';
+}
+
+/** CSS-Klasse des Nameneffekts aus einer Spielerzeile (nur Katalogwerte). */
+function store_name_effect_class(?array $user): string
+{
+    $class = trim((string)($user['name_effect'] ?? ''));
+    return preg_match('/^name-effect-[a-z0-9-]+$/', $class) === 1 ? $class : '';
+}
+
+/** Spielername mit ausgerüstetem Namenseffekt, sicher escaped. */
+function store_user_name_html(?array $user): string
+{
+    $name = (string)($user['username'] ?? '?');
+    $class = store_name_effect_class($user);
+    return $class !== ''
+        ? '<span class="' . e($class) . '">' . e($name) . '</span>'
+        : e($name);
+}
+
+/** Titel-Chip eines Spielers; leer ohne Titel. */
+function store_user_title_html(?array $user): string
+{
+    $title = trim((string)($user['title'] ?? ''));
+    return $title !== '' ? '<span class="user-title">' . e($title) . '</span>' : '';
+}
+
+/**
+ * Ergänzt Spielerzeilen (z. B. Ranglisten) um `title` und `name_effect`.
+ * Die ID-Spalte ist standardmäßig `id`; die Tagesrangliste nutzt `user_id`.
+ *
+ * @param array<int,array<string,mixed>> $rows
+ */
+function store_attach_name_cosmetics(array &$rows, string $idKey = 'id'): void
+{
+    if (!$rows) return;
+    $ids = [];
+    foreach ($rows as $row) {
+        if (isset($row[$idKey])) $ids[] = (int)$row[$idKey];
+    }
+    $cosmetics = store_name_cosmetics_for_users($ids);
+    foreach ($rows as &$row) {
+        $hit = $cosmetics[(int)($row[$idKey] ?? 0)] ?? ['title' => '', 'name_effect' => ''];
+        $row['title'] = (string)($hit['title'] ?? '');
+        $row['name_effect'] = (string)($hit['name_effect'] ?? '');
+    }
+    unset($row);
 }

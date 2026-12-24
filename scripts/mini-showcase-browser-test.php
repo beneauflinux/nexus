@@ -17,6 +17,10 @@ declare(strict_types=1);
  *     (A drei, B eins) samt Hinweistext, Profil-Link und 320-px-Darstellung.
  *   - 1v1 Schach: eigene Lobby-Zeile, eigene Spielerleiste und eigener
  *     Ergebnisdialog mit Mini-Vitrine in der Gegner-Kennzahl.
+ *   - Titel und Namenseffekt: A trägt „Nexus-Legende“ und „Goldstaub“
+ *     (globaler Effekt aus style.css), B „Tüftler“ und „Prisma“, C nichts;
+ *     Rangliste, Navbar-Banner, Spielwahl, Freundesliste, Lobby, Spielerleiste
+ *     und Ergebnisdialog zeigen beides am Namen, C bleibt ohne.
  *   - Vitrine-Sichtbarkeit: B schaltet „Vitrine nur für Freunde“ in den
  *     Einstellungen ein und wieder aus (Meldung, Häkchen, Datenbank); die
  *     Editor-Vorschau zeigt dabei einen sichtbaren Hinweis für Gäste und
@@ -176,6 +180,16 @@ function mb_grant(int $userId, string $itemKey): void
     store_clear_cache();
 }
 
+function mb_equip(int $userId, string $slot, string $itemKey): void
+{
+    dbq(
+        'INSERT INTO user_cosmetic_equipment (user_id, slot, item_key) VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE item_key = VALUES(item_key)',
+        [$userId, $slot, $itemKey]
+    );
+    store_clear_cache();
+}
+
 /** Zustand einer Tabellenzeile mit Mini-Vitrine. */
 function mb_row_state(ChromeCdp $cdp, string $username): ?array
 {
@@ -188,8 +202,20 @@ function mb_row_state(ChromeCdp $cdp, string $username): ?array
         . ' var row = link.closest("tr");'
         . ' var wrapper = row.querySelector(".mini-vitrine");'
         . ' var items = Array.prototype.slice.call(row.querySelectorAll(".mini-vitrine-item"));'
+        . ' var effect = link.querySelector("span[class^=\\"name-effect-\\"]");'
+        . ' if (!effect) effect = row.querySelector(".lb-user-main span[class^=\\"name-effect-\\"]");'
+        . ' var effectStyle = effect ? getComputedStyle(effect) : null;'
+        . ' var titleChip = row.querySelector(".user-title");'
+        . ' var titleRect = titleChip ? titleChip.getBoundingClientRect() : null;'
         . ' return {'
         . '   count: items.length,'
+        . '   effectClass: effect ? effect.className : "",'
+        . '   effectText: effect ? effect.textContent.trim() : "",'
+        . '   effectColor: effectStyle ? effectStyle.color : "",'
+        . '   effectBg: effectStyle ? effectStyle.backgroundImage : "",'
+        . '   effectAnimation: effectStyle ? effectStyle.animationName : "",'
+        . '   title: titleChip ? titleChip.textContent.trim() : "",'
+        . '   titleVisible: !!titleRect && titleRect.width > 0 && titleRect.height > 0,'
         . '   titles: items.map(function (a) { return a.getAttribute("title") || ""; }),'
         . '   labels: items.map(function (a) { return a.getAttribute("aria-label") || ""; }),'
         . '   hrefs: items.map(function (a) { return a.getAttribute("href") || ""; }),'
@@ -226,8 +252,20 @@ function mb_named_row_state(ChromeCdp $cdp, string $containerSel, string $rowSel
         . ' if (!row) return null;'
         . ' var wrapper = row.querySelector(".mini-vitrine");'
         . ' var items = Array.prototype.slice.call(row.querySelectorAll(".mini-vitrine-item"));'
+        . ' var effect = target.querySelector("span[class^=\\"name-effect-\\"]");'
+        . ' if (!effect && /(^|\\s)name-effect-/.test(target.className || "")) effect = target;'
+        . ' var effectStyle = effect ? getComputedStyle(effect) : null;'
+        . ' var titleChip = row.querySelector(".user-title");'
+        . ' var titleRect = titleChip ? titleChip.getBoundingClientRect() : null;'
         . ' return {'
         . '   count: items.length,'
+        . '   effectClass: effect ? effect.className : "",'
+        . '   effectText: effect ? effect.textContent.trim() : "",'
+        . '   effectColor: effectStyle ? effectStyle.color : "",'
+        . '   effectBg: effectStyle ? effectStyle.backgroundImage : "",'
+        . '   effectAnimation: effectStyle ? effectStyle.animationName : "",'
+        . '   title: titleChip ? titleChip.textContent.trim() : "",'
+        . '   titleVisible: !!titleRect && titleRect.width > 0 && titleRect.height > 0,'
         . '   titles: items.map(function (a) { return a.getAttribute("title") || ""; }),'
         . '   hrefs: items.map(function (a) { return a.getAttribute("href") || ""; }),'
         . '   icons: items.map(function (a) { var s = a.querySelector(".mini-vitrine-icon svg.ach-symbol"); return s ? (s.getAttribute("data-ach-icon") || "") : ""; }),'
@@ -393,6 +431,16 @@ try {
     dbq('INSERT INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, NOW())', [$bId, $ach1]);
     dbq('INSERT INTO user_trophy_showcase (user_id, achievement_id, position) VALUES (?, ?, 1)', [$bId, $ach1]);
 
+    // Titel und Namenseffekt: A „Nexus-Legende“ + „Goldstaub“, B „Tüftler“ + „Prisma“.
+    mb_grant($aId, 'title_legend');
+    mb_grant($aId, 'effect_golddust');
+    mb_grant($bId, 'title_tinkerer');
+    mb_grant($bId, 'effect_prism');
+    mb_equip($aId, 'title', 'title_legend');
+    mb_equip($aId, 'name_effect', 'effect_golddust');
+    mb_equip($bId, 'title', 'title_tinkerer');
+    mb_equip($bId, 'name_effect', 'effect_prism');
+
     // A und B sind Freunde, C hat B eine Anfrage geschickt.
     dbq('INSERT INTO friendships (user_id_a, user_id_b, status, responded_at) VALUES (?, ?, "accepted", NOW())', [$aId, $bId]);
     dbq('INSERT INTO friendships (user_id_a, user_id_b, status) VALUES (?, ?, "pending")', [$cId, $bId]);
@@ -497,6 +545,24 @@ try {
         is_array($stateB) && ($stateB['count'] ?? 0) === 1
         && is_array($stateC) && ($stateC['count'] ?? 0) === 0,
         json_encode([$stateB, $stateC], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    mb_check('Rangliste zeigt Namenseffekt und Titel bei A und B, bei C nichts',
+        is_array($stateA)
+        && ($stateA['effectClass'] ?? '') === 'name-effect-golddust'
+        && ($stateA['effectText'] ?? '') === $userA['username']
+        && ($stateA['effectAnimation'] ?? '') === 'name-prism'
+        && str_contains((string)($stateA['effectBg'] ?? ''), 'gradient')
+        && ($stateA['effectColor'] ?? '') === 'rgba(0, 0, 0, 0)'
+        && ($stateA['title'] ?? '') === 'Nexus-Legende'
+        && !empty($stateA['titleVisible'])
+        && is_array($stateB)
+        && ($stateB['effectClass'] ?? '') === 'name-effect-prism'
+        && ($stateB['effectText'] ?? '') === $userB['username']
+        && ($stateB['title'] ?? '') === 'Tüftler'
+        && !empty($stateB['titleVisible'])
+        && is_array($stateC)
+        && ($stateC['effectClass'] ?? 'x') === ''
+        && ($stateC['title'] ?? 'x') === '',
+        json_encode([$stateA, $stateB, $stateC], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
     // Laufende Partie im Navbar-Banner (Opponent A mit drei Icons).
     mb_check('Navbar-Banner zeigt die Mini-Vitrine des Gegners', chrome_test_wait(
@@ -516,6 +582,9 @@ try {
         . '   count: items.length,'
         . '   title: items.length ? items[0].getAttribute("title") : "",'
         . '   href: items.length ? items[0].getAttribute("href") : "",'
+        . '   effectClass: (function () { var e = banner.querySelector("b span[class^=\\"name-effect-\\"]"); return e ? e.className : ""; })(),'
+        . '   effectBg: (function () { var e = banner.querySelector("b span[class^=\\"name-effect-\\"]"); return e ? getComputedStyle(e).backgroundImage : ""; })(),'
+        . '   userTitle: (function () { var t = banner.querySelector(".user-title"); return t ? t.textContent.trim() : ""; })(),'
         . '   nestedAnchors: banner.querySelectorAll("a a").length,'
         . '   wrapperDirect: (function () { var v = banner.querySelector(".mini-vitrine"); return !!v && v.children.length === items.length; })()'
         . ' };'
@@ -530,7 +599,10 @@ try {
         && str_contains((string)($banner['text'] ?? ''), 'gegen ' . $userA['username'])
         && str_contains((string)($banner['text'] ?? ''), 'läuft!')
         && ($banner['title'] ?? '') === $expectedTitleA1
-        && ($banner['href'] ?? '') === $expectedHrefA1,
+        && ($banner['href'] ?? '') === $expectedHrefA1
+        && ($banner['effectClass'] ?? '') === 'name-effect-golddust'
+        && str_contains((string)($banner['effectBg'] ?? ''), 'gradient')
+        && ($banner['userTitle'] ?? '') === 'Nexus-Legende',
         json_encode($banner, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
     // 320 px: Rangliste ohne horizontalen Überlauf, Icons sichtbar.
@@ -632,6 +704,10 @@ try {
         . '   labelledBy: overlay.getAttribute("aria-labelledby") || "",'
         . '   labelText: label ? label.textContent : "",'
         . '   labelAnchors: label ? label.querySelectorAll("a").length : -1,'
+        . '   effectClass: name ? name.className : "",'
+        . '   effectBg: name ? getComputedStyle(name).backgroundImage : "",'
+        . '   effectColor: name ? getComputedStyle(name).color : "",'
+        . '   userTitle: wrap && wrap.querySelector(".user-title") ? wrap.querySelector(".user-title").textContent.trim() : "",'
         . '   name: name ? name.textContent.trim() : "",'
         . '   titles: items.map(function (a) { return a.getAttribute("title") || ""; }),'
         . '   labels: items.map(function (a) { return a.getAttribute("aria-label") || ""; }),'
@@ -640,7 +716,9 @@ try {
         . '   wrapperDirect: !!mini && mini.children.length === items.length'
         . '     && Array.prototype.every.call(mini.children, function (ch) { return ch.classList.contains("mini-vitrine-item"); }),'
         . '   nextToName: !!wrap && !!name && !!mini && name.parentNode === wrap && mini.parentNode === wrap'
-        . '     && name.nextElementSibling === mini,'
+        . '     && (function () { var tc = wrap.querySelector(".user-title");'
+        . '       return !!tc && tc.parentNode === wrap && name.nextElementSibling === tc && tc.nextElementSibling === mini;'
+        . '     })(),'
         . '   visible: items.length > 0 && items.every(function (a) {'
         . '     var r = a.getBoundingClientRect();'
         . '     return r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= window.innerWidth + 1;'
@@ -656,6 +734,9 @@ try {
         && ($pickerState['labelText'] ?? '') === '1v1 gegen ' . $userA['username']
         && ($pickerState['labelAnchors'] ?? 1) === 0
         && ($pickerState['name'] ?? '') === $userA['username']
+        && ($pickerState['effectClass'] ?? '') === 'name-effect-golddust'
+        && str_contains((string)($pickerState['effectBg'] ?? ''), 'gradient')
+        && ($pickerState['userTitle'] ?? '') === 'Nexus-Legende'
         && str_contains((string)($pickerState['heading'] ?? ''), '1v1 gegen')
         && str_contains((string)($pickerState['heading'] ?? ''), $userA['username'])
         && ($pickerState['titles'][0] ?? '') === $expectedTitleA1
@@ -703,12 +784,18 @@ try {
         && ($friendA['nestedAnchors'] ?? 1) === 0
         && !empty($friendA['wrapperDirect'])
         && !empty($friendA['nextToName'])
+        && ($friendA['effectClass'] ?? '') === 'name-effect-golddust'
+        && ($friendA['effectText'] ?? '') === $userA['username']
+        && ($friendA['title'] ?? '') === 'Nexus-Legende'
+        && !empty($friendA['titleVisible'])
         && str_contains((string)($friendA['text'] ?? ''), 'Lv.')
         && str_contains((string)($friendA['text'] ?? ''), 'Punkte'),
         json_encode($friendA, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-    mb_check('Eingehende Anfrage von C zeigt keine Mini-Vitrine',
+    mb_check('Eingehende Anfrage von C zeigt keine Mini-Vitrine, keinen Titel und keinen Effekt',
         is_array($incomingC) && ($incomingC['count'] ?? 0) === 0
-        && ($incomingC['nestedAnchors'] ?? 1) === 0,
+        && ($incomingC['nestedAnchors'] ?? 1) === 0
+        && ($incomingC['effectClass'] ?? 'x') === ''
+        && ($incomingC['title'] ?? 'x') === '',
         json_encode($incomingC, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
     $cdp->call('Emulation.setDeviceMetricsOverride', [
@@ -746,6 +833,10 @@ try {
         && ($lobbyA['nestedAnchors'] ?? 1) === 0
         && !empty($lobbyA['wrapperDirect'])
         && !empty($lobbyA['nextToName'])
+        && ($lobbyA['effectClass'] ?? '') === 'name-effect-golddust'
+        && ($lobbyA['effectText'] ?? '') === $userA['username']
+        && ($lobbyA['title'] ?? '') === 'Nexus-Legende'
+        && !empty($lobbyA['titleVisible'])
         && str_contains((string)($lobbyA['text'] ?? ''), 'Lv.'),
         json_encode($lobbyA, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
@@ -766,6 +857,12 @@ try {
         && !empty($playerA['iconsRendered']) && !empty($playerB['iconsRendered'])
         && is_array($playerB) && ($playerB['count'] ?? 0) === 1
         && ($playerB['hrefs'][0] ?? '') === mb_expected_href($userB['username'], $ach1, $baseUrl)
+        && ($playerA['effectClass'] ?? '') === 'name-effect-golddust'
+        && ($playerA['title'] ?? '') === 'Nexus-Legende'
+        && !empty($playerA['titleVisible'])
+        && ($playerB['effectClass'] ?? '') === 'name-effect-prism'
+        && ($playerB['title'] ?? '') === 'Tüftler'
+        && !empty($playerB['titleVisible'])
         && ($playerA['nestedAnchors'] ?? 1) === 0 && !empty($playerA['wrapperDirect']) && !empty($playerA['nextToName'])
         && ($playerB['nestedAnchors'] ?? 1) === 0 && !empty($playerB['wrapperDirect']) && !empty($playerB['nextToName']),
         json_encode([$playerA, $playerB], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -817,11 +914,17 @@ try {
         . '   hrefs: items.map(function (a) { return a.getAttribute("href") || ""; }),'
         . '   subtitle: sub ? sub.textContent : "",'
         . '   name: name ? name.textContent.trim() : "",'
+        . '   effectClass: (function () { var e = name ? name.querySelector("span[class^=\\"name-effect-\\"]") : null; return e ? e.className : ""; })(),'
+        . '   effectBg: (function () { var e = name ? name.querySelector("span[class^=\\"name-effect-\\"]") : null; return e ? getComputedStyle(e).backgroundImage : ""; })(),'
+        . '   userTitle: wrap && wrap.querySelector(".user-title") ? wrap.querySelector(".user-title").textContent.trim() : "",'
         . '   nestedAnchors: hub.querySelectorAll("a a").length,'
         . '   wrapperDirect: !!mini && mini.children.length === items.length'
         . '     && Array.prototype.every.call(mini.children, function (ch) { return ch.classList.contains("mini-vitrine-item"); }),'
         . '   nextToName: !!wrap && !!name && !!mini && wrap.parentNode === sub'
-        . '     && name.parentNode === wrap && mini.parentNode === wrap && name.nextElementSibling === mini,'
+        . '     && name.parentNode === wrap && mini.parentNode === wrap'
+        . '     && (function () { var tc = wrap.querySelector(".user-title");'
+        . '       return !!tc && tc.parentNode === wrap && name.nextElementSibling === tc && tc.nextElementSibling === mini;'
+        . '     })(),'
         . '   sameLine: !!name && !!mini && (function () {'
         . '     var nr = name.getBoundingClientRect(); var mr = mini.getBoundingClientRect();'
         . '     return nr.width > 0 && mr.width > 0 && nr.top < mr.bottom && mr.top < nr.bottom;'
@@ -839,6 +942,9 @@ try {
         && ($tttResult['descText'] ?? '') === 'Freundschaftsspiel gegen ' . $userA['username'] . '.'
         && ($tttResult['descAnchors'] ?? 1) === 0
         && ($tttResult['name'] ?? '') === $userA['username']
+        && ($tttResult['effectClass'] ?? '') === 'name-effect-golddust'
+        && str_contains((string)($tttResult['effectBg'] ?? ''), 'gradient')
+        && ($tttResult['userTitle'] ?? '') === 'Nexus-Legende'
         && str_contains((string)($tttResult['subtitle'] ?? ''), 'Freundschaftsspiel gegen ' . $userA['username'])
         && ($tttResult['titles'][0] ?? '') === $expectedTitleA1
         && ($tttResult['labels'][0] ?? '') === $expectedTitleA1
@@ -895,6 +1001,10 @@ try {
         && ($chessLobbyA['nestedAnchors'] ?? 1) === 0
         && !empty($chessLobbyA['wrapperDirect'])
         && !empty($chessLobbyA['nextToName'])
+        && ($chessLobbyA['effectClass'] ?? '') === 'name-effect-golddust'
+        && ($chessLobbyA['effectText'] ?? '') === $userA['username']
+        && ($chessLobbyA['title'] ?? '') === 'Nexus-Legende'
+        && !empty($chessLobbyA['titleVisible'])
         && str_contains((string)($chessLobbyA['text'] ?? ''), 'Elo'),
         json_encode($chessLobbyA, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
@@ -936,6 +1046,12 @@ try {
         && ($chessPlayerA['hrefs'][0] ?? '') === $expectedHrefA1
         && is_array($chessPlayerB) && ($chessPlayerB['count'] ?? 0) === 1
         && ($chessPlayerB['hrefs'][0] ?? '') === mb_expected_href($userB['username'], $ach1, $baseUrl)
+        && ($chessPlayerA['effectClass'] ?? '') === 'name-effect-golddust'
+        && ($chessPlayerA['title'] ?? '') === 'Nexus-Legende'
+        && !empty($chessPlayerA['titleVisible'])
+        && ($chessPlayerB['effectClass'] ?? '') === 'name-effect-prism'
+        && ($chessPlayerB['title'] ?? '') === 'Tüftler'
+        && !empty($chessPlayerB['titleVisible'])
         && ($chessPlayerA['nestedAnchors'] ?? 1) === 0 && !empty($chessPlayerA['wrapperDirect']) && !empty($chessPlayerA['nextToName'])
         && ($chessPlayerB['nestedAnchors'] ?? 1) === 0 && !empty($chessPlayerB['wrapperDirect']) && !empty($chessPlayerB['nextToName']),
         json_encode([$chessPlayerA, $chessPlayerB], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -989,6 +1105,9 @@ try {
         . '   valueText: value ? value.textContent : "",'
         . '   label: label ? label.textContent.trim() : "",'
         . '   name: name ? name.textContent.trim() : "",'
+        . '   effectClass: (function () { var e = name ? name.querySelector("span[class^=\\"name-effect-\\"]") : null; return e ? e.className : ""; })(),'
+        . '   effectBg: (function () { var e = name ? name.querySelector("span[class^=\\"name-effect-\\"]") : null; return e ? getComputedStyle(e).backgroundImage : ""; })(),'
+        . '   userTitle: wrap && wrap.querySelector(".user-title") ? wrap.querySelector(".user-title").textContent.trim() : "",'
         . '   labelDisplay: label ? getComputedStyle(label).display : "",'
         . '   nameDisplay: name ? getComputedStyle(name).display : "",'
         . '   vitrineDisplay: mini ? getComputedStyle(mini).display : "",'
@@ -996,7 +1115,10 @@ try {
         . '   wrapperDirect: !!mini && mini.children.length === items.length'
         . '     && Array.prototype.every.call(mini.children, function (ch) { return ch.classList.contains("mini-vitrine-item"); }),'
         . '   nextToName: !!wrap && wrap.parentNode === value && !!name && name.parentNode === wrap'
-        . '     && !!mini && mini.parentNode === wrap && name.nextElementSibling === mini,'
+        . '     && !!mini && mini.parentNode === wrap'
+        . '     && (function () { var tc = wrap.querySelector(".user-title");'
+        . '       return !!tc && tc.parentNode === wrap && name.nextElementSibling === tc && tc.nextElementSibling === mini;'
+        . '     })(),'
         . '   sameLine: !!name && !!mini && (function () {'
         . '     var nr = name.getBoundingClientRect(); var mr = mini.getBoundingClientRect();'
         . '     return nr.width > 0 && mr.width > 0 && nr.top < mr.bottom && mr.top < nr.bottom;'
@@ -1012,6 +1134,9 @@ try {
         && ($chessResult['count'] ?? 0) === 3
         && ($chessResult['label'] ?? '') === 'Gegner'
         && ($chessResult['name'] ?? '') === $userA['username']
+        && ($chessResult['effectClass'] ?? '') === 'name-effect-golddust'
+        && str_contains((string)($chessResult['effectBg'] ?? ''), 'gradient')
+        && ($chessResult['userTitle'] ?? '') === 'Nexus-Legende'
         && str_contains((string)($chessResult['valueText'] ?? ''), $userA['username'])
         && ($chessResult['titles'][0] ?? '') === $expectedTitleA1
         && ($chessResult['labels'][0] ?? '') === $expectedTitleA1

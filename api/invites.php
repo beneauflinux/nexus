@@ -41,7 +41,7 @@ function expire_stale(): void
 }
 
 /** Öffentliche Nutzerdaten für Karten (identische Preset-Logik wie api/friends.php). */
-function inv_user(array $row, array $miniShowcase = []): array
+function inv_user(array $row, array $miniShowcase = [], array $nameCosmetics = []): array
 {
     $preset = $row['avatar'] ?? '';
     if (!in_array($preset, avatar_presets(), true)) {
@@ -56,6 +56,8 @@ function inv_user(array $row, array $miniShowcase = []): array
         'points' => (int)($row['total_points'] ?? 0),
         'online' => is_online($row['last_seen'] ?? null),
         'ratings' => chess_ratings_public((int)$row['id']),
+        'title' => (string)($nameCosmetics['title'] ?? ''),
+        'name_effect' => (string)($nameCosmetics['name_effect'] ?? ''),
         'mini_showcase' => mini_showcase_payload($miniShowcase, (string)$row['username']),
     ];
 }
@@ -91,7 +93,8 @@ function inv_user_by_id(int $uid, ?int $viewerId = null): ?array
     );
     if (!$row) return null;
     $showcases = mini_showcase_for_users([$uid], $viewerId);
-    return inv_user($row, $showcases[$uid] ?? []);
+    $nameCosmetics = store_name_cosmetics_for_users([$uid]);
+    return inv_user($row, $showcases[$uid] ?? [], $nameCosmetics[$uid] ?? []);
 }
 
 /** Pretty-URL zu einer laufenden/angefangenen Partie. */
@@ -117,9 +120,10 @@ function list_incoming(int $me): array
         [$me]
     )->fetchAll();
     $showcases = mini_showcase_for_users(array_column($rows, 'id'), $me);
+    $nameCosmetics = store_name_cosmetics_for_users(array_column($rows, 'id'));
     $out = [];
     foreach ($rows as $r) {
-        $u = inv_user($r, $showcases[(int)$r['id']] ?? []);
+        $u = inv_user($r, $showcases[(int)$r['id']] ?? [], $nameCosmetics[(int)$r['id']] ?? []);
         $settings = inv_settings($r);
         $out[] = [
             'invitation_id' => (int)$r['inv_id'],
@@ -151,10 +155,11 @@ function list_outgoing(int $me): array
         [$me]
     )->fetchAll();
     $showcases = mini_showcase_for_users(array_column($rows, 'id'), $me);
+    $nameCosmetics = store_name_cosmetics_for_users(array_column($rows, 'id'));
     $pending = [];
     $accepted = [];
     foreach ($rows as $r) {
-        $u = inv_user($r, $showcases[(int)$r['id']] ?? []);
+        $u = inv_user($r, $showcases[(int)$r['id']] ?? [], $nameCosmetics[(int)$r['id']] ?? []);
         $settings = inv_settings($r);
         $row = [
             'invitation_id' => (int)$r['inv_id'],
@@ -200,10 +205,12 @@ function list_active_matches(int $me): array
         $valid[] = $r;
     }
     $showcases = mini_showcase_for_users(array_column($valid, 'opponent_id'), $me);
+    $nameCosmetics = store_name_cosmetics_for_users(array_column($valid, 'opponent_id'));
     $out = [];
     foreach ($valid as $r) {
         $opponentId = (int)$r['opponent_id'];
         $opponentName = (string)$r['opponent_name'];
+        $opponentCosmetics = $nameCosmetics[$opponentId] ?? [];
         $out[] = [
             'match_id' => (int)$r['match_id'],
             'game_key' => $r['game_key'],
@@ -212,6 +219,8 @@ function list_active_matches(int $me): array
             'opponent' => [
                 'id' => $opponentId,
                 'username' => $opponentName,
+                'title' => (string)($opponentCosmetics['title'] ?? ''),
+                'name_effect' => (string)($opponentCosmetics['name_effect'] ?? ''),
                 'mini_showcase' => mini_showcase_payload($showcases[$opponentId] ?? [], $opponentName),
             ],
             'url' => match_url($r['game_key'], (int)$r['match_id']),
@@ -275,10 +284,14 @@ if ($action === 'pick' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     if (!$friendship) json_error('Ihr seid noch keine Freunde – schickt erst eine Freundschaftsanfrage.', 403);
 
     $showcases = mini_showcase_for_users([$targetId], $me);
+    $nameCosmetics = store_name_cosmetics_for_users([$targetId]);
+    $targetCosmetics = $nameCosmetics[$targetId] ?? [];
     json_out([
         'ok'           => true,
         'user_id'      => $targetId,
         'username'     => $target['username'],
+        'title'        => (string)($targetCosmetics['title'] ?? ''),
+        'name_effect'  => (string)($targetCosmetics['name_effect'] ?? ''),
         'mini_showcase' => mini_showcase_payload($showcases[$targetId] ?? [], (string)$target['username']),
         'games'        => versus_pick_games($me, $targetId, (string)$target['username']),
     ]);

@@ -23,7 +23,7 @@ function friend_relation(int $me, int $other): string
 }
 
 /** Öffentliche Nutzerdaten für Karten/Listen */
-function public_user(array $row, array $miniShowcase = []): array
+function public_user(array $row, array $miniShowcase = [], array $nameCosmetics = []): array
 {
     $preset = $row['avatar'] ?? '';
     if (!in_array($preset, avatar_presets(), true)) {
@@ -39,6 +39,8 @@ function public_user(array $row, array $miniShowcase = []): array
         'online'   => is_online($row['last_seen'] ?? null),
         'last_seen'=> $row['last_seen'] ?? null,
         'ratings'  => chess_ratings_public((int)$row['id']),
+        'title'    => (string)($nameCosmetics['title'] ?? ''),
+        'name_effect' => (string)($nameCosmetics['name_effect'] ?? ''),
         'mini_showcase' => mini_showcase_payload($miniShowcase, (string)$row['username']),
     ];
 }
@@ -86,8 +88,17 @@ if ($method === 'GET' && ($_GET['action'] ?? '') === 'list') {
         array_column($incoming, 'id'),
         array_column($outgoing, 'id')
     ), $me);
-    $public = static function (array $row) use ($showcases): array {
-        return public_user($row, $showcases[(int)$row['id']] ?? []);
+    $nameCosmetics = store_name_cosmetics_for_users(array_merge(
+        array_column($friends, 'id'),
+        array_column($incoming, 'id'),
+        array_column($outgoing, 'id')
+    ));
+    $public = static function (array $row) use ($showcases, $nameCosmetics): array {
+        return public_user(
+            $row,
+            $showcases[(int)$row['id']] ?? [],
+            $nameCosmetics[(int)$row['id']] ?? []
+        );
     };
     json_out([
         'ok'       => true,
@@ -117,8 +128,13 @@ switch ($action) {
         )->fetchAll();
 
         $showcases = mini_showcase_for_users(array_column($rows, 'id'), $me);
-        $results = array_map(function ($row) use ($me, $showcases) {
-            $u = public_user($row, $showcases[(int)$row['id']] ?? []);
+        $nameCosmetics = store_name_cosmetics_for_users(array_column($rows, 'id'));
+        $results = array_map(function ($row) use ($me, $showcases, $nameCosmetics) {
+            $u = public_user(
+                $row,
+                $showcases[(int)$row['id']] ?? [],
+                $nameCosmetics[(int)$row['id']] ?? []
+            );
             $u['relation'] = friend_relation($me, (int)$row['id']);
             return $u;
         }, $rows);

@@ -79,7 +79,7 @@ function match_state(array $m): array
 }
 
 /** Öffentliche Nutzerdaten (identische Preset-Logik wie api/friends.php). */
-function match_public_user(array $row, array $miniShowcase = []): array
+function match_public_user(array $row, array $miniShowcase = [], array $nameCosmetics = []): array
 {
     $preset = $row['avatar'] ?? '';
     if (!in_array($preset, avatar_presets(), true)) {
@@ -93,6 +93,8 @@ function match_public_user(array $row, array $miniShowcase = []): array
         'level' => (int)($row['level'] ?? 1),
         'points' => (int)($row['total_points'] ?? 0),
         'online' => is_online($row['last_seen'] ?? null),
+        'title' => (string)($nameCosmetics['title'] ?? ''),
+        'name_effect' => (string)($nameCosmetics['name_effect'] ?? ''),
         'mini_showcase' => mini_showcase_payload($miniShowcase, (string)$row['username']),
     ];
 }
@@ -110,12 +112,17 @@ function match_players(array $m, ?int $viewerId = null): array
     );
     $rows = $stmt->fetchAll();
     $showcases = mini_showcase_for_users(array_column($rows, 'id'), $viewerId);
+    $nameCosmetics = store_name_cosmetics_for_users(array_column($rows, 'id'));
     $players = [];
     $chess = ($m['game_key'] ?? '') === 'chess';
     foreach ($rows as $row) {
         $isHost = (int)$row['id'] === (int)$m['host_id'];
         $key = $chess ? ($isHost ? 'w' : 'b') : ($isHost ? 'X' : 'O');
-        $players[$key] = match_public_user($row, $showcases[(int)$row['id']] ?? []);
+        $players[$key] = match_public_user(
+            $row,
+            $showcases[(int)$row['id']] ?? [],
+            $nameCosmetics[(int)$row['id']] ?? []
+        );
         $players[$key]['ratings'] = chess_ratings_public((int)$row['id']);
     }
     return $players;

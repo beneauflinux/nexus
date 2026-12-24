@@ -31,9 +31,20 @@
     toast: function () {},
     confirm: async function () { return false; },
     miniShowcaseHtml: function () { return ''; },
+    userNameHtml: function (user) { return String(user && user.username ? user.username : '?'); },
+    titleChipHtml: function () { return ''; },
   };
 
   const esc = P.escapeHtml || function (s) { return String(s); };
+  const userNameHtml = function (u) {
+    return typeof P.userNameHtml === 'function' ? P.userNameHtml(u) : esc(u && u.username ? u.username : '?');
+  };
+  const titleChipHtml = function (u) {
+    return typeof P.titleChipHtml === 'function' ? P.titleChipHtml(u) : '';
+  };
+  const miniShowcaseHtml = function (u) {
+    return typeof P.miniShowcaseHtml === 'function' ? P.miniShowcaseHtml(u) : '';
+  };
   const Result = window.GameResult;
 
   window.Versus = { create: create };
@@ -152,7 +163,7 @@
           </a>
           <span class="${p}-vs-user-meta">
             <span class="${p}-vs-user-name-line">
-              <a class="${p}-vs-user-name-link" href="${profileHref}"><strong>${esc(u.username)}</strong></a>${P.miniShowcaseHtml(u)}
+              <a class="${p}-vs-user-name-link" href="${profileHref}"><strong>${userNameHtml(u)}</strong></a>${titleChipHtml(u)}${miniShowcaseHtml(u)}
             </span>
             <span class="text-muted" style="font-size:.76rem;">Lv. ${u.level || 1} · ${(u.points || 0).toLocaleString('de-DE')} Pkt.</span>
           </span>
@@ -337,7 +348,9 @@
             + (cfg.statusNote ? cfg.statusNote(m, mySym) : '');
         } else {
           els.status.className = p + '-status is-ai';
-          els.status.innerHTML = esc(opponent.username || 'Gegner')
+          els.status.innerHTML = (opponent.username
+              ? userNameHtml(opponent) + (titleChipHtml(opponent) ? ' ' + titleChipHtml(opponent) : '')
+              : esc('Gegner'))
             + ' ist am Zug<span class="' + p + '-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
         }
       } else {
@@ -365,7 +378,7 @@
           <span class="${p}-vs-sym ${sym === 'X' ? 'sx' : 'so'}">${sym}</span>
           <span class="${p}-vs-player-meta">
             <span class="${p}-vs-player-name">
-              <strong>${esc(player.username || '?')}${isMe ? ' <span class="text-muted">(Du)</span>' : ''}</strong>${P.miniShowcaseHtml(player)}
+              <strong>${userNameHtml(player)}${isMe ? ' <span class="text-muted">(Du)</span>' : ''}</strong>${titleChipHtml(player)}${miniShowcaseHtml(player)}
             </span>
             <span class="text-muted" style="font-size:.74rem;">Lv. ${player.level || 1}</span>
           </span>
@@ -393,8 +406,9 @@
       const opponent = m.my_symbol === 'X' ? (m.players.O || {}) : (m.players.X || {});
       const opponentName = opponent.username || 'deinen Gegner';
       const opponentHtml = '<span class="result-opponent"><strong class="result-opponent-name">'
-        + esc(opponentName) + '</strong>'
-        + (opponent.username && typeof P.miniShowcaseHtml === 'function' ? P.miniShowcaseHtml(opponent) : '')
+        + (opponent.username ? userNameHtml(opponent) : esc(opponentName)) + '</strong>'
+        + (opponent.username ? titleChipHtml(opponent) : '')
+        + (opponent.username ? miniShowcaseHtml(opponent) : '')
         + '</span>';
       if (myAward && (myAward.points || myAward.xp)) {
         P.toast('1v1: +' + myAward.points + ' Punkte', 'success');

@@ -58,6 +58,7 @@ $topPlayers = dbq(
 $miniShowcases = $topPlayers
     ? mini_showcase_for_users(array_column($topPlayers, 'id'), $user ? (int)$user['id'] : null)
     : [];
+if ($topPlayers) store_attach_name_cosmetics($topPlayers);
 
 // ---- Zuletzt gespielt (nur für angemeldete Nutzer) ----
 $recentlyPlayed = [];
@@ -272,7 +273,8 @@ page_header([
                                 <div class="lb-user">
                                     <?= avatar_html($p, 30) ?>
                                     <span class="lb-user-main">
-                                        <a class="name" href="<?= url('profile.php?u=' . urlencode((string)$p['username'])) ?>"><?= e($p['username']) ?></a>
+                                        <a class="name" href="<?= url('profile.php?u=' . urlencode((string)$p['username'])) ?>"><?= store_user_name_html($p) ?></a>
+                                        <?= store_user_title_html($p) ?>
                                         <?= mini_showcase_html($miniShowcases[(int)$p['id']] ?? [], (string)$p['username']) ?>
                                     </span>
                                 </div>

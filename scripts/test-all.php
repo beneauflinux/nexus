@@ -17,6 +17,8 @@
  *   - Spielzeit aus abgeschlossenen Runden und die Profilkarte,
  *   - die Mini-Vitrine außerhalb des Profils in Ranglisten, Freundesliste und
  *     1v1 (Helfer, APIs, Seiten und echter Browser),
+ *   - Titel und Namenseffekt außerhalb des Profils in Ranglisten,
+ *     Freundesliste und 1v1 (Helfer, globale Styles, APIs, Seiten und Browser),
  *   - Kronendoku, Gleiswerk und ihre Belohnungspfade,
  *   - Block Blast: Formen, Drehungen und Gleichstand mit dem Client,
  *   - Snake-Simulation und Snake-E2E,
@@ -248,6 +250,7 @@ $tests = [
     ['Erfolgsfortschritt',  'scripts/achievement-progress-test.php'],
     ['Trophäen-Vitrine',    'scripts/trophy-showcase-test.php'],
     ['Mini-Vitrine',        'scripts/mini-showcase-test.php'],
+    ['Titel & Nameneffekt', 'scripts/name-cosmetics-test.php'],
     ['Trophäen-Auswahl (JS)', 'scripts/trophy-picker-js-selftest.mjs'],
     ['Profil-Vorschau (JS)', 'scripts/profile-preview-js-selftest.mjs'],
     ['Profil-Editor-Reiter (JS)', 'scripts/profile-editor-tabs-js-selftest.mjs'],

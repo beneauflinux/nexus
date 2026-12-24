@@ -399,6 +399,9 @@ $dashboardOrder = $isOwn ? dashboard_layout((int)$profile['id']) : [];
 $dashboardOrderOpen = $isOwn && ((($_GET['anordnen'] ?? '') === '1') || $flashContext === 'dashboard');
 $dashboardFavorites = $isOwn ? dashboard_favorite_games((int)$profile['id'], 4, $profile['cosmetics']) : [];
 $dashboardFriends = $isOwn ? dashboard_friends_overview((int)$profile['id'], 6) : ['friends' => [], 'total' => 0, 'incoming' => 0];
+if ($isOwn && !empty($dashboardFriends['friends'])) {
+    store_attach_name_cosmetics($dashboardFriends['friends']);
+}
 
 // Trophäen-Vitrine: gekaufte Plätze (0 = nicht gekauft), feste Platznummern.
 $achOverview = achievement_overview((int)$profile['id']);
@@ -972,7 +975,10 @@ page_header([
                             <span class="online-dot<?= $friendOnline ? '' : ' offline' ?>" title="<?= $friendOnline ? 'Online' : 'Offline' ?>"></span>
                             <a class="dashboard-friend-avatar" href="<?= e($friendHref) ?>" aria-label="Profil von @<?= e((string)$friend['username']) ?>"><?= avatar_html($friend, 34) ?></a>
                             <span class="dashboard-friend-main">
-                                <a class="dashboard-friend-name" href="<?= e($friendHref) ?>"><?= e((string)$friend['username']) ?></a>
+                                <span class="dashboard-friend-name-line">
+                                    <a class="dashboard-friend-name" href="<?= e($friendHref) ?>"><?= store_user_name_html($friend) ?></a>
+                                    <?= store_user_title_html($friend) ?>
+                                </span>
                                 <span class="dashboard-friend-meta">Lv. <?= (int)$friend['level'] ?> · <?= nf((int)$friend['total_points']) ?> Punkte · <?= e($friendStatus) ?></span>
                             </span>
                         </li>

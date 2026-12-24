@@ -810,7 +810,8 @@ foreach (['frame-compass' => 'Kompass', 'frame-coral' => 'Koralle', 'frame-cryst
     if ($brightest !== null) lc_check("Rahmen {$frameLabel}: hellster Ring auf dem Seitengrund", $brightest, $pageBg, 3.0);
 }
 
-// Gemalte Themes, Profil-Deko und neue Namenseffekte stehen in cosmetics.css.
+// Gemalte Themes und Profil-Deko stehen in cosmetics.css; Namenseffekte stehen
+// global in style.css, damit sie auch in Ranglisten, Freundesliste und 1v1 wirken.
 $cosmeticCss = (string)file_get_contents(APP_ROOT . '/assets/css/cosmetics.css');
 $cosmeticRuleBody = static function (string $selector) use ($cosmeticCss): string {
     $pattern = '/' . preg_quote($selector, '/') . '\s*\{([^}]*)\}/';
@@ -870,7 +871,7 @@ foreach ($newThemes as $themeLabel => $themeClass) {
 }
 
 foreach (['deepsea' => 'Meeresleuchten', 'clockwork' => 'Messingglanz', 'fable' => 'Feenlicht', 'golddust' => 'Goldstaub', 'oil' => 'Ölglanz', 'embers' => 'Glutfunken'] as $effectKey => $effectLabel) {
-    $newEffectHexes = $ruleHexes($cosmeticRuleBody('.name-effect-' . $effectKey));
+    $newEffectHexes = $ruleHexes($ruleBody('.name-effect-' . $effectKey));
     lc_assert("Namenseffekt {$effectLabel}: Regel mit vier Verlaufsstufen", count($newEffectHexes) === 4);
     $newEffectDark = $darkest($newEffectHexes);
     lc_assert("Namenseffekt {$effectLabel}: dunkelster Stop gefunden", $newEffectDark !== null);

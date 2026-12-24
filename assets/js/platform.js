@@ -701,6 +701,29 @@
   }
   Platform.miniShowcaseHtml = miniShowcaseHtml;
 
+  /** CSS-Klasse des Nameneffekts aus der Server-API (nur Katalogwerte). */
+  function nameEffectClass(user) {
+    const cls = user && typeof user.name_effect === 'string' ? user.name_effect.trim() : '';
+    return /^name-effect-[a-z0-9-]+$/.test(cls) ? cls : '';
+  }
+
+  /** Spielername mit ausgerüstetem Namenseffekt; der Rest bleibt beim Aufrufer. */
+  function userNameHtml(user) {
+    const raw = user && user.username != null && user.username !== '' ? String(user.username) : '?';
+    const name = escapeHtml(raw);
+    const cls = nameEffectClass(user);
+    return cls ? '<span class="' + cls + '">' + name + '</span>' : name;
+  }
+
+  /** Titel-Chip neben einem Spielernamen; leer ohne Titel. */
+  function titleChipHtml(user) {
+    const title = user && typeof user.title === 'string' ? user.title.trim() : '';
+    return title ? '<span class="user-title">' + escapeHtml(title) + '</span>' : '';
+  }
+  Platform.nameEffectClass = nameEffectClass;
+  Platform.userNameHtml = userNameHtml;
+  Platform.titleChipHtml = titleChipHtml;
+
   // ---------------------------------------------------------------- Navigation (mobil)
 
   /**
@@ -842,8 +865,15 @@
       if (String(Platform.currentMatchId) === String(m.match_id)) return;
       seenMatchBanners.add(m.match_id);
       const b = ensureMatchBanner();
-      const opponent = m.opponent || { username: m.opponent_name };
-      b.innerHTML = '<span>Deine Partie gegen <b>' + escapeHtml(m.opponent_name) + '</b>' + miniShowcaseHtml(opponent) + ' läuft!</span>' +
+      const opponent = m.opponent || {};
+      const opponentName = opponent.username || m.opponent_name;
+      const opponentDisplay = {
+        username: opponentName,
+        title: opponent.title || '',
+        name_effect: opponent.name_effect || '',
+      };
+      b.innerHTML = '<span>Deine Partie gegen <b>' + userNameHtml(opponentDisplay) + '</b>'
+        + titleChipHtml(opponentDisplay) + miniShowcaseHtml(opponent) + ' läuft!</span>' +
         '<a class="btn btn-primary btn-sm" href="' + encodeURI(m.url) + '">Zum Spiel</a>';
       b.hidden = false;
     });

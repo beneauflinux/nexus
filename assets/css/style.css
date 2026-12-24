@@ -1662,6 +1662,7 @@ select.input { cursor: pointer; }
 .mini-vitrine-icon .icon { display: block; width: 14px; height: 14px; }
 .lb-user-main > .mini-vitrine { margin-left: 0; }
 .match-banner .mini-vitrine { margin: 0 3px 0 2px; }
+.match-banner .user-title { margin: 0 3px 0 4px; }
 
 .friend-row-main { display: flex; align-items: center; gap: 10px; color: var(--text); flex: 1; min-width: 0; }
 .friend-row-avatar { display: inline-flex; flex: none; color: inherit; text-decoration: none; }
@@ -2428,6 +2429,11 @@ a.ach-rarest-name:hover, a.ach-rarest-name:focus-visible { color: var(--green); 
   .result-hub-icon svg { width: 24px; height: 24px; }
   .result-hub h2 { margin-bottom: 4px; }
   .result-hub-sub { margin-bottom: 10px; font-size: .84rem; }
+  /* Titel-Chip und Icons bleiben bei 320 px neben dem Namen auf einer Linie. */
+  .result-hub-sub .result-opponent { gap: 1px 3px; }
+  .result-hub-sub .user-title { padding: 0 5px; font-size: .66rem; }
+  .result-hub-sub .mini-vitrine { margin: 0; gap: 2px; }
+  .result-hub-sub .mini-vitrine-item { width: 19px; height: 19px; }
   .result-hub-stats { grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 6px; margin-bottom: 10px; }
   .result-hub-stat { padding: 6px 5px; }
   .result-hub-stat strong { font-size: 1.05rem; }
@@ -2859,6 +2865,24 @@ a.ach-rarest-name:hover, a.ach-rarest-name:focus-visible { color: var(--green); 
   color: var(--green);
   font-size: 0.7rem;
   font-weight: 600;
+}
+/* Titel-Chip außerhalb des Profils (Ranglisten, Freundesliste, 1v1). */
+.user-title {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+  padding: 1px 7px;
+  border: 1px solid rgba(54, 211, 153, 0.3);
+  border-radius: 4px;
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
 }
 .profile-pin {
   display: inline-flex;
@@ -3587,8 +3611,68 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .name-effect-snake-boss { background: linear-gradient(90deg, #bbf7d0, #22c55e 30%, #facc15 55%, #22c55e 75%, #bbf7d0); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 6s linear infinite; filter: drop-shadow(0 0 8px rgba(34, 197, 94, .35)); }
 .name-effect-ice { background: linear-gradient(90deg, #e0f2fe, #7dd3fc 30%, #38bdf8 60%, #bae6fd); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 6s linear infinite; filter: drop-shadow(0 0 6px rgba(56, 189, 248, .3)); }
 .name-effect-ember { background: linear-gradient(90deg, #fef3c7, #fdba74 30%, #f97316 60%, #fca5a5); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: name-prism 6s linear infinite; filter: drop-shadow(0 0 6px rgba(249, 115, 22, .3)); }
+/* Hochstufige Namenseffekte: global in style.css, damit sie auch außerhalb des Profils wirken. */
+.name-effect-deepsea {
+  background: linear-gradient(90deg, #ccfbf1, #5eead4 30%, #22d3ee 60%, #a5f3fc);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: name-prism 7s linear infinite;
+  filter: drop-shadow(0 0 7px rgba(34, 211, 238, .4));
+}
+.name-effect-clockwork {
+  background: linear-gradient(90deg, #fef3c7, #fbbf24 30%, #d97706 60%, #fde68a);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: name-prism 8s linear infinite;
+  filter: drop-shadow(0 0 7px rgba(245, 158, 11, .4));
+}
+.name-effect-fable {
+  background: linear-gradient(90deg, #ecfccb, #86efac 30%, #fde047 60%, #bbf7d0);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: name-prism 7s linear infinite;
+  filter: drop-shadow(0 0 8px rgba(134, 239, 172, .42));
+}
+.name-effect-golddust {
+  background: linear-gradient(90deg, #fff7d6, #fde68a 30%, #f59e0b 60%, #fffbe6);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: name-prism 6s linear infinite;
+  filter: drop-shadow(0 0 7px rgba(245, 158, 11, .45));
+}
+.name-effect-oil {
+  background: linear-gradient(90deg, #a7f3d0, #93c5fd 30%, #c4b5fd 62%, #f9a8d4);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: name-prism 9s linear infinite;
+  filter: drop-shadow(0 0 7px rgba(196, 181, 253, .4));
+}
+.name-effect-embers {
+  background: linear-gradient(90deg, #fff7ed, #fdba74 30%, #fb923c 60%, #f87171);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: name-prism 6s linear infinite;
+  filter: drop-shadow(0 0 8px rgba(251, 146, 60, .42));
+}
 @keyframes name-pulse { 0%, 100% { text-shadow: 0 0 0 rgba(54, 211, 153, 0); } 50% { text-shadow: 0 0 14px rgba(54, 211, 153, 0.55); } }
 @keyframes name-prism { to { background-position: 200% center; } }
+/* Reduzierte Bewegung stoppt alle Namenseffekte – global, nicht nur im Profil. */
+@media (prefers-reduced-motion: reduce) {
+  [class*="name-effect-"] { animation: none !important; }
+}
+.reduce-motion [class*="name-effect-"] { animation: none !important; }
 
 /* ------------------------------------------------------------------ Settings */
 
@@ -5906,6 +5990,7 @@ html.calm-mode [class*="name-effect-"] {
 .dashboard-friend .online-dot { flex: none; }
 .dashboard-friend-avatar { display: inline-flex; flex: none; text-decoration: none; }
 .dashboard-friend-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dashboard-friend-name-line { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px 5px; min-width: 0; }
 .dashboard-friend-name { color: var(--text); font-size: 0.88rem; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .dashboard-friend-name:hover,
 .dashboard-friend-name:focus-visible { color: var(--green); }

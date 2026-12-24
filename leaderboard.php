@@ -414,6 +414,20 @@ if ($ownRow && $user) {
     );
 }
 
+// Titel und Namenseffekt für alle Zeilen und die eigene Zeile gebündelt.
+$nameRows = $rows;
+if ($ownRow && $user) $nameRows[] = $ownRow;
+store_attach_name_cosmetics($nameRows);
+foreach ($rows as $i => $r) {
+    $rows[$i]['title'] = (string)($nameRows[$i]['title'] ?? '');
+    $rows[$i]['name_effect'] = (string)($nameRows[$i]['name_effect'] ?? '');
+}
+if ($ownRow && $user) {
+    $ownCosmetics = $nameRows[count($nameRows) - 1] ?? [];
+    $ownRow['title'] = (string)($ownCosmetics['title'] ?? '');
+    $ownRow['name_effect'] = (string)($ownCosmetics['name_effect'] ?? '');
+}
+
 $fmtValue = function ($val) use ($board, $game, $hintAssistKeys) {
     if ($board === 'game' && $game && in_array($game['game_key'], $hintAssistKeys, true)) return format_time((int)$val);
     return nf($val);
@@ -540,7 +554,8 @@ page_header(['title' => 'Leaderboard – ' . APP_NAME, 'nav' => 'leaderboard']);
                                 <div class="lb-user">
                                     <?= avatar_html($r, 36) ?>
                                     <span class="lb-user-main">
-                                        <a class="name" href="<?= url('profile.php?u=' . urlencode($r['username'])) ?>"><?= e($r['username']) ?></a>
+                                        <a class="name" href="<?= url('profile.php?u=' . urlencode($r['username'])) ?>"><?= store_user_name_html($r) ?></a>
+                                        <?= store_user_title_html($r) ?>
                                         <?= $r['mini_showcase_html'] ?? '' ?>
                                         <?= $isMe ? ' <span class="badge badge-level">Du</span>' : '' ?>
                                     </span>

@@ -202,6 +202,9 @@ $showAlertOnTop = $alerts !== '' && !$showAlertInTarget;
 
 // ---- Freundesvergleich (nur auf der eigenen Seite) ----
 $friendComparison = $isOwn ? achievement_friend_comparison($profileId) : null;
+if (is_array($friendComparison) && !empty($friendComparison['rows'])) {
+    store_attach_name_cosmetics($friendComparison['rows']);
+}
 if ($friendComparison !== null) {
     $friendCount = (int)$friendComparison['friend_count'];
     $ahead = (int)$friendComparison['ahead'];
@@ -374,7 +377,8 @@ page_header([
                                 <?= avatar_html(['username' => (string)$compareRow['username'], 'avatar' => (string)$compareRow['avatar']], 28) ?>
                                 <span class="ach-compare-copy">
                                     <span class="ach-compare-name-line">
-                                        <a href="<?= url('profile.php?u=' . rawurlencode((string)$compareRow['username'])) ?>"><strong><?= e((string)$compareRow['username']) ?></strong></a>
+                                        <a href="<?= url('profile.php?u=' . rawurlencode((string)$compareRow['username'])) ?>"><strong><?= store_user_name_html($compareRow) ?></strong></a>
+                                        <?= store_user_title_html($compareRow) ?>
                                         <?php if ($rowOwn): ?><span class="badge badge-ach">Du</span><?php endif; ?>
                                     </span>
                                     <span class="ach-compare-progress">

@@ -20,6 +20,17 @@
     toast: function () {},
     confirm: async function () { return false; },
     miniShowcaseHtml: function () { return ''; },
+    userNameHtml: function (user) { return String(user && user.username ? user.username : '?'); },
+    titleChipHtml: function () { return ''; },
+  };
+  const userNameHtml = function (u) {
+    return typeof P.userNameHtml === 'function' ? P.userNameHtml(u) : escapeHtml(u && u.username ? u.username : '?');
+  };
+  const titleChipHtml = function (u) {
+    return typeof P.titleChipHtml === 'function' ? P.titleChipHtml(u) : '';
+  };
+  const miniShowcaseHtml = function (u) {
+    return typeof P.miniShowcaseHtml === 'function' ? P.miniShowcaseHtml(u) : '';
   };
   const C = window.ChessCore;
   const UI = window.ChessUI;
@@ -229,7 +240,7 @@
           '</a>' +
           '<span class="chess-vs-user-meta">' +
             '<span class="chess-vs-user-name-row">' +
-              '<a class="chess-vs-user-name-link" href="' + profileHref + '"><strong>' + escapeHtml(u.username) + '</strong></a>' + P.miniShowcaseHtml(u) +
+              '<a class="chess-vs-user-name-link" href="' + profileHref + '"><strong>' + userNameHtml(u) + '</strong></a>' + titleChipHtml(u) + miniShowcaseHtml(u) +
             '</span>' +
             '<span class="text-muted" style="font-size:.76rem;">' + escapeHtml(ratingLine(u, category)) + '</span>' +
             (extraHtml ? '<span class="chess-vs-extra">' + extraHtml + '</span>' : '') +
@@ -526,14 +537,14 @@
     if (m.status === 'active') {
       if (m.draw_offer && Number(m.draw_offer) !== Number(P.user && P.user.id)) {
         el.status.classList.add('is-ai');
-        el.status.textContent = (opp.username || 'Gegner') + ' bietet Remis an …';
+        el.status.innerHTML = (opp.username ? userNameHtml(opp) + (titleChipHtml(opp) ? ' ' + titleChipHtml(opp) : '') : escapeHtml('Gegner')) + ' bietet Remis an …';
         if (S.promptOfferFor !== m.draw_offer) {
           S.promptOfferFor = m.draw_offer;
           askDrawResponse(m);
         }
       } else if (m.draw_offer) {
         el.status.classList.add('is-ai');
-        el.status.textContent = 'Remis angeboten – warte auf ' + (opp.username || 'Gegner') + ' …';
+        el.status.innerHTML = 'Remis angeboten – warte auf ' + (opp.username ? userNameHtml(opp) + (titleChipHtml(opp) ? ' ' + titleChipHtml(opp) : '') : escapeHtml('Gegner')) + ' …';
       } else if (myTurn) {
         if (m.in_check) {
           el.status.classList.add('is-check');
@@ -543,7 +554,7 @@
         }
       } else {
         el.status.classList.add('is-ai');
-        el.status.textContent = (opp.username || 'Gegner') + ' ist am Zug …';
+        el.status.innerHTML = (opp.username ? userNameHtml(opp) + (titleChipHtml(opp) ? ' ' + titleChipHtml(opp) : '') : escapeHtml('Gegner')) + ' ist am Zug …';
       }
     } else {
       el.status.classList.add('is-done');
@@ -581,8 +592,8 @@
         '<span class="chess-vs-color ' + color + '" aria-hidden="true">' + (color === 'w' ? '♔' : '♚') + '</span>' +
         '<span class="chess-player-meta">' +
           '<span class="chess-vs-user-name">' +
-            '<span class="chess-vs-user-name-text">' + escapeHtml(p.username || '?') + (isMe ? ' <span class="text-muted">(Du)</span>' : '') + '</span>' +
-            P.miniShowcaseHtml(p) +
+            '<span class="chess-vs-user-name-text">' + userNameHtml(p) + (isMe ? ' <span class="text-muted">(Du)</span>' : '') + '</span>' +
+            titleChipHtml(p) + miniShowcaseHtml(p) +
           '</span>' +
           '<span class="text-muted" style="font-size:.72rem;">' +
             (color === 'w' ? 'Weiß' : 'Schwarz') +
@@ -657,8 +668,9 @@
     const opponent = (m.players && (m.my_color === 'w' ? m.players.b : m.players.w)) || {};
     const opponentName = opponent.username || 'Gegner';
     const opponentHtml = '<span class="result-opponent"><span class="result-opponent-name">'
-      + escapeHtml(opponentName) + '</span>'
-      + (opponent.username && typeof P.miniShowcaseHtml === 'function' ? P.miniShowcaseHtml(opponent) : '')
+      + (opponent.username ? userNameHtml(opponent) : escapeHtml(opponentName)) + '</span>'
+      + (opponent.username ? titleChipHtml(opponent) : '')
+      + (opponent.username ? miniShowcaseHtml(opponent) : '')
       + '</span>';
     const tc = m.time_control || S.tc;
     Result.show({
