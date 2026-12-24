@@ -865,6 +865,141 @@ try {
         }
     }
     st_check('Zwölf neue Einzelteile haben Preis, Level, Slot und CSS-Klasse', $singlesOk);
+
+    // Weitere gemalte Themes und Profil-Dekos: sechs neue Motive, je einzeln
+    // kaufbar, dazu drei Begleit-Themes für Teleskop, Bonsai und Grammophon.
+    $paintedThemeSingles = [
+        'theme_vulcan' => ['Vulkan', 4200, 48, 'theme-vulcan'],
+        'theme_station' => ['Raumstation', 4600, 50, 'theme-station'],
+        'theme_arcade' => ['Retro-Arcade', 5000, 52, 'theme-arcade'],
+        'theme_winter' => ['Winterhütte', 5400, 54, 'theme-winter'],
+        'theme_canyon' => ['Wüstenschlucht', 5800, 56, 'theme-canyon'],
+        'theme_library' => ['Bibliothek', 6200, 58, 'theme-library'],
+    ];
+    $paintedDecorSingles = [
+        'decor_vulcan' => ['Vulkan', 4400, 49, 'decor-vulcan'],
+        'decor_station' => ['Raumstation', 4800, 51, 'decor-station'],
+        'decor_arcade' => ['Retro-Arcade', 5200, 53, 'decor-arcade'],
+        'decor_winter' => ['Winterhütte', 5600, 55, 'decor-winter'],
+        'decor_canyon' => ['Wüstenschlucht', 6000, 57, 'decor-canyon'],
+        'decor_library' => ['Bibliothek', 6400, 59, 'decor-library'],
+    ];
+    $paintedSinglesOk = true;
+    foreach (['profile_theme' => $paintedThemeSingles, 'profile_decor' => $paintedDecorSingles] as $paintedSlot => $paintedItems) {
+        foreach ($paintedItems as $paintedKey => $paintedExpected) {
+            $painted = store_static_item($paintedKey);
+            if ($painted === null
+                || (string)$painted['name'] !== $paintedExpected[0]
+                || (int)$painted['price'] !== $paintedExpected[1]
+                || (int)$painted['min_level'] !== $paintedExpected[2]
+                || (string)($painted['slot'] ?? '') !== $paintedSlot
+                || (string)($painted['css_class'] ?? '') !== $paintedExpected[3]
+                || !empty($painted['set_only']) || !empty($painted['earned_only'])
+                || (array_key_exists('is_active', $painted) && empty($painted['is_active']))) {
+                $paintedSinglesOk = false;
+            }
+        }
+    }
+    st_check('Sechs neue gemalte Themes und sechs neue Profil-Dekos sind einzeln kaufbar', $paintedSinglesOk);
+
+    $companionThemes = [
+        'theme_observatory' => ['Sternwarte', 3400, 42, 'theme-observatory'],
+        'theme_greenhouse' => ['Gewächshaus', 2800, 36, 'theme-greenhouse'],
+        'theme_recordshop' => ['Plattenladen', 4200, 48, 'theme-recordshop'],
+    ];
+    $companionThemesOk = true;
+    foreach ($companionThemes as $companionKey => $companionExpected) {
+        $companion = store_static_item($companionKey);
+        if ($companion === null
+            || (string)$companion['name'] !== $companionExpected[0]
+            || (int)$companion['price'] !== $companionExpected[1]
+            || (int)$companion['min_level'] !== $companionExpected[2]
+            || (string)($companion['slot'] ?? '') !== 'profile_theme'
+            || (string)($companion['css_class'] ?? '') !== $companionExpected[3]
+            || !empty($companion['set_only']) || !empty($companion['earned_only'])) {
+            $companionThemesOk = false;
+        }
+    }
+    st_check('Sternwarte-, Gewächshaus- und Plattenladen-Theme sind einzeln kaufbar', $companionThemesOk);
+
+    $companionSets = [
+        'set_observatory' => ['Sternwarte-Set', 5900, 6600, 700, 42, ['theme_observatory', 'decor_telescope']],
+        'set_greenhouse' => ['Gewächshaus-Set', 4800, 5400, 600, 36, ['theme_greenhouse', 'decor_bonsai']],
+        'set_recordshop' => ['Plattenladen-Set', 7300, 8200, 900, 48, ['theme_recordshop', 'decor_gramophone']],
+    ];
+    $companionSetsOk = true;
+    foreach ($companionSets as $companionSetKey => $companionExpected) {
+        $companionSet = store_set_item($companionSetKey);
+        if ($companionSet === null
+            || (string)$companionSet['name'] !== $companionExpected[0]
+            || (int)$companionSet['price'] !== $companionExpected[1]
+            || (int)$companionSet['value'] !== $companionExpected[2]
+            || (int)$companionSet['savings'] !== $companionExpected[3]
+            || (int)$companionSet['min_level'] !== $companionExpected[4]
+            || array_column($companionSet['items'], 'key') !== $companionExpected[5]
+            || !empty($companionSet['exclusive']) || empty($companionSet['is_active'])) {
+            $companionSetsOk = false;
+        }
+    }
+    st_check('Drei Begleit-Sets bündeln Theme und vorhandenes Einzelstück mit Rabatt', $companionSetsOk);
+
+    $cosmeticsCss = (string)file_get_contents(APP_ROOT . '/assets/css/cosmetics.css');
+    $paintedCssOk = true;
+    foreach (array_keys($paintedThemeSingles + $companionThemes) as $paintedCssKey) {
+        $paintedSlug = substr((string)$paintedCssKey, strlen('theme_'));
+        $paintedSlug = str_replace('_', '', $paintedSlug);
+        if (!str_contains($cosmeticsCss, '.theme-preview.theme-' . $paintedSlug . ' {')
+            || !str_contains($cosmeticsCss, "url('../img/cosmetics/{$paintedSlug}/bg-1280.webp')")
+            || !str_contains($cosmeticsCss, "url('../img/cosmetics/{$paintedSlug}/overlay-1280.webp')")
+            || !str_contains($cosmeticsCss, "url('../img/cosmetics/{$paintedSlug}/thumb-320.webp')")) {
+            $paintedCssOk = false;
+        }
+    }
+    foreach (array_keys($paintedDecorSingles) as $paintedCssKey) {
+        $paintedSlug = substr((string)$paintedCssKey, strlen('decor_'));
+        if (!str_contains($cosmeticsCss, '.profile-decor.decor-' . $paintedSlug . ' {')
+            || !str_contains($cosmeticsCss, '.decor-preview.decor-' . $paintedSlug . ' .decor-preview-art')) {
+            $paintedCssOk = false;
+        }
+    }
+    foreach (['observatory', 'greenhouse', 'recordshop'] as $paintedSetSlug) {
+        if (!str_contains($cosmeticsCss, '.shop-set-' . $paintedSetSlug . ' .shop-set-visual')) $paintedCssOk = false;
+    }
+    st_check('Neue gemalte Themes, Dekos und Begleit-Sets sind in cosmetics.css verlinkt', $paintedCssOk);
+
+    $paintSingleBuyer = st_user('paintsingle', 30000, 60);
+    $createdIds[] = $paintSingleBuyer['id'];
+    $r = store_buy_entitlement(st_fetch($paintSingleBuyer['id']), 'theme_library');
+    st_check('Neues gemaltes Theme ist einzeln kaufbar und wird ausgerüstet',
+        !empty($r['ok']) && st_spent($paintSingleBuyer['id']) === 6200
+        && user_owns($paintSingleBuyer['id'], 'theme_library')
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "profile_theme"', [$paintSingleBuyer['id']]) === 'theme_library');
+    $r = store_buy_entitlement(st_fetch($paintSingleBuyer['id']), 'decor_library');
+    st_check('Neue Profil-Deko ist einzeln kaufbar und wird ausgerüstet',
+        !empty($r['ok']) && st_spent($paintSingleBuyer['id']) === 12600
+        && user_owns($paintSingleBuyer['id'], 'decor_library')
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "profile_decor"', [$paintSingleBuyer['id']]) === 'decor_library');
+    $r = store_buy_set(st_fetch($paintSingleBuyer['id']), 'set_greenhouse');
+    st_check('Gewächshaus-Set kostet 4.800 Punkte und schaltet Theme und Bonsai frei',
+        !empty($r['ok']) && (int)($r['price'] ?? 0) === 4800
+        && st_spent($paintSingleBuyer['id']) === 17400 && st_balance($paintSingleBuyer['id']) === 12600
+        && user_owns($paintSingleBuyer['id'], 'theme_greenhouse') && user_owns($paintSingleBuyer['id'], 'decor_bonsai')
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "profile_theme"', [$paintSingleBuyer['id']]) === 'theme_greenhouse'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "profile_decor"', [$paintSingleBuyer['id']]) === 'decor_bonsai');
+
+    $companionBuyer = st_user('companion', 12000, 48);
+    $createdIds[] = $companionBuyer['id'];
+    $r = store_buy_entitlement(st_fetch($companionBuyer['id']), 'decor_telescope');
+    st_check('Teleskop lässt sich weiterhin einzeln kaufen',
+        !empty($r['ok']) && st_spent($companionBuyer['id']) === 3200
+        && user_owns($companionBuyer['id'], 'decor_telescope'));
+    $r = store_buy_set(st_fetch($companionBuyer['id']), 'set_observatory');
+    st_check('Sternwarte-Set kostet mit vorhandenem Teleskop nur den Rest und rüstet Theme und Deko aus',
+        !empty($r['ok']) && (int)($r['price'] ?? 0) === 2700
+        && st_spent($companionBuyer['id']) === 5900 && st_balance($companionBuyer['id']) === 6100
+        && user_owns($companionBuyer['id'], 'theme_observatory') && user_owns($companionBuyer['id'], 'decor_telescope')
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "profile_theme"', [$companionBuyer['id']]) === 'theme_observatory'
+        && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "profile_decor"', [$companionBuyer['id']]) === 'decor_telescope');
     $decorPreview = store_cosmetic_preview(store_static_item('decor_deepsea'));
     st_check('Profil-Deko liefert eine dekorative Vorschau',
         str_contains($decorPreview, 'decor-preview decor-deepsea')
@@ -922,6 +1057,18 @@ try {
         && str_contains($shopStyleCheck, 'id="item-vitrine_aurora"')
         && str_contains($shopStyleCheck, 'id="item-vitrine_triumph"')
         && !str_contains($shopStyleCheck, 'id="item-vitrine_deepsea"'));
+
+    st_check('Shop zeigt die neuen gemalten Themes, Profil-Dekos und Begleit-Sets',
+        str_contains($shopStyleCheck, 'id="item-theme_vulcan"')
+        && str_contains($shopStyleCheck, 'id="item-theme_library"')
+        && str_contains($shopStyleCheck, 'id="item-decor_arcade"')
+        && str_contains($shopStyleCheck, 'id="item-decor_library"')
+        && str_contains($shopStyleCheck, 'id="item-theme_observatory"')
+        && str_contains($shopStyleCheck, 'theme-preview theme-library')
+        && str_contains($shopStyleCheck, 'decor-preview decor-library')
+        && str_contains($shopStyleCheck, 'id="set-set_observatory"')
+        && str_contains($shopStyleCheck, 'id="set-set_greenhouse"')
+        && str_contains($shopStyleCheck, 'id="set-set_recordshop"'));
 
     // Rosen-Set (Blume): ab Level 30, nur komplett, mit Blüten-Dekor.
     $rosesSet = store_set_item('set_roses');

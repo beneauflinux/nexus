@@ -13,8 +13,9 @@ declare(strict_types=1);
  *   - der Bildausfall-Fallback (Verlauf + Flächenfarbe) bleibt erhalten,
  *   - bei 320 px Breite läuft nichts horizontal über,
  *   - prefers-reduced-motion und .reduce-motion stoppen die Animationen,
- *   - Profil-Editor und Shop zeigen Profil-Deko, neue Themes und die drei
- *     Hochlevel-Sets und laden cosmetics.css.
+ *   - Profil-Editor und Shop zeigen Profil-Deko, neue Themes, die drei
+ *     Hochlevel-Sets und die Begleit-Sets und laden cosmetics.css,
+ *   - neue gemalte Themes und Profil-Dekos werden im Profilkopf geladen.
  *
  * Aufruf:
  *   NEXUS_TEST_DB=1 php -d extension=pdo_mysql scripts/profile-cosmetics-browser-test.php http://127.0.0.1:8080
@@ -3081,7 +3082,7 @@ try {
         '(function () {'
         . ' var html = document.documentElement.outerHTML;'
         . ' var probe = document.createElement("span");'
-        . ' probe.className = "theme-preview theme-autumn";'
+        . ' probe.className = "theme-preview theme-library";'
         . ' probe.style.cssText = "position:absolute;left:-9999px;top:0;";'
         . ' probe.innerHTML = "<span class=\\"theme-preview-label\\">Aa</span>";'
         . ' document.body.appendChild(probe);'
@@ -3092,9 +3093,14 @@ try {
         . '   hasDeepsea: html.indexOf("set-set_deepsea") !== -1,'
         . '   hasClockwork: html.indexOf("set-set_clockwork") !== -1,'
         . '   hasFable: html.indexOf("set-set_fable") !== -1,'
+        . '   hasObservatory: html.indexOf("set-set_observatory") !== -1,'
+        . '   hasGreenhouse: html.indexOf("set-set_greenhouse") !== -1,'
+        . '   hasRecordshop: html.indexOf("set-set_recordshop") !== -1,'
         . '   hasDecorLabel: html.indexOf("Profil-Deko") !== -1,'
         . '   hasDecorPreview: html.indexOf("decor-preview decor-bonsai") !== -1,'
+        . '   hasNewDecorPreview: html.indexOf("decor-preview decor-library") !== -1,'
         . '   hasThemePreview: html.indexOf("theme-preview theme-autumn") !== -1,'
+        . '   hasNewThemePreview: html.indexOf("theme-preview theme-library") !== -1,'
         . '   previewBg: probeBg,'
         . '   previewLabelBg: probeLabelBg,'
         . '   css: Array.prototype.some.call(document.querySelectorAll("link[rel=stylesheet]"), function (l) { return (l.getAttribute("href") || "").indexOf("cosmetics.css") !== -1; }),'
@@ -3102,19 +3108,58 @@ try {
         . ' };'
         . '})()'
     );
-    pb_check('Shop zeigt die drei Hochlevel-Sets, Profil-Deko und Kosmetik-CSS',
+    pb_check('Shop zeigt Hochlevel- und Begleit-Sets, Profil-Deko, neue Motive und Kosmetik-CSS',
         is_array($shop)
         && !empty($shop['hasDeepsea']) && !empty($shop['hasClockwork']) && !empty($shop['hasFable'])
-        && !empty($shop['hasDecorLabel']) && !empty($shop['hasDecorPreview'])
-        && !empty($shop['hasThemePreview']) && !empty($shop['css'])
+        && !empty($shop['hasObservatory']) && !empty($shop['hasGreenhouse']) && !empty($shop['hasRecordshop'])
+        && !empty($shop['hasDecorLabel']) && !empty($shop['hasDecorPreview']) && !empty($shop['hasNewDecorPreview'])
+        && !empty($shop['hasThemePreview']) && !empty($shop['hasNewThemePreview']) && !empty($shop['css'])
         && !empty($shop['overflow']),
         json_encode($shop, JSON_UNESCAPED_UNICODE));
     pb_check('Theme-Vorschau im Shop zeigt das gemalte Thumbnail mit dunklem Badge',
         is_array($shop)
-        && str_contains((string)($shop['previewBg'] ?? ''), 'thumb-320.webp')
+        && str_contains((string)($shop['previewBg'] ?? ''), 'library/thumb-320.webp')
         && str_contains((string)($shop['previewBg'] ?? ''), 'rgba(')
         && ($shop['previewLabelBg'] ?? '') !== '' && ($shop['previewLabelBg'] ?? '') !== 'rgba(0, 0, 0, 0)',
         json_encode($shop, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    // Neues gemaltes Theme und neue Profil-Deko im echten Profilkopf.
+    dbq('INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "theme_vulcan", "cosmetic", 0, NOW())', [$userId]);
+    dbq('INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, "decor_vulcan", "cosmetic", 0, NOW())', [$userId]);
+    store_clear_cache();
+    $vulcanTheme = store_equip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$userId]), 'theme_vulcan');
+    $vulcanDecor = store_equip_cosmetic(db_row('SELECT * FROM users WHERE id = ?', [$userId]), 'decor_vulcan');
+    store_clear_cache();
+    pb_check('Vulkan-Theme und Vulkan-Deko lassen sich ausrüsten',
+        !empty($vulcanTheme['ok']) && !empty($vulcanDecor['ok']),
+        json_encode([$vulcanTheme, $vulcanDecor], JSON_UNESCAPED_UNICODE));
+    $cdp->navigate($baseUrl . '/profile.php?u=' . urlencode($username), '/profile.php');
+    usleep(300000);
+    $vulcanState = pb_profile_state($cdp);
+    pb_check('Vulkan-Theme und Vulkan-Deko werden im Profilkopf geladen',
+        str_contains((string)($vulcanState['viewClass'] ?? ''), 'theme-vulcan')
+        && ($vulcanState['decorClass'] ?? '') === 'profile-decor decor-vulcan'
+        && str_contains((string)($vulcanState['cardBg'] ?? ''), 'vulcan/bg-1280.webp')
+        && str_contains((string)($vulcanState['cardBeforeBg'] ?? ''), 'vulcan/overlay-1280.webp')
+        && str_contains((string)($vulcanState['midBg'] ?? ''), 'vulcan/decor-mid-640.webp')
+        && str_contains((string)($vulcanState['frontBg'] ?? ''), 'vulcan/decor-front-640.webp'),
+        json_encode($vulcanState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $cdp->call('Emulation.setEmulatedMedia', [
+        'features' => [['name' => 'prefers-reduced-motion', 'value' => 'reduce']],
+    ]);
+    pb_check('Vulkan-Profil lädt mit prefers-reduced-motion neu', pb_reload($cdp));
+    usleep(300000);
+    $vulcanReduced = pb_profile_state($cdp);
+    pb_check('prefers-reduced-motion stoppt auch beim neuen Vulkan-Theme Overlay und Deko',
+        ($vulcanReduced['midAnim'] ?? '') === 'none'
+        && ($vulcanReduced['frontAnim'] ?? '') === 'none'
+        && ($vulcanReduced['cardBeforeAnim'] ?? '') === 'none',
+        json_encode([
+            'midAnim' => $vulcanReduced['midAnim'] ?? null,
+            'frontAnim' => $vulcanReduced['frontAnim'] ?? null,
+            'cardBeforeAnim' => $vulcanReduced['cardBeforeAnim'] ?? null,
+        ]));
+    $cdp->call('Emulation.setEmulatedMedia', ['features' => []]);
 
     // Editor mit nur einem gekauften Platz: frisch gekaufte Vitrine auf Level 7.
     $oneSuffix = bin2hex(random_bytes(4));

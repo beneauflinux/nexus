@@ -13,7 +13,16 @@
 .profile-view.theme-fable,
 .profile-view.theme-aurora,
 .profile-view.theme-lagoon,
-.profile-view.theme-autumn {
+.profile-view.theme-autumn,
+.profile-view.theme-vulcan,
+.profile-view.theme-station,
+.profile-view.theme-arcade,
+.profile-view.theme-winter,
+.profile-view.theme-canyon,
+.profile-view.theme-library,
+.profile-view.theme-observatory,
+.profile-view.theme-greenhouse,
+.profile-view.theme-recordshop {
   --pt-art: none;
   --pt-overlay: none;
 }
@@ -65,10 +74,82 @@
   --pt-art: url('../img/cosmetics/autumn/bg-1280.webp');
   --pt-overlay: url('../img/cosmetics/autumn/overlay-1280.webp');
 }
+.profile-view.theme-vulcan {
+  --pt-line: #6b2a17;
+  --pt-head-a: #130604;
+  --pt-head-b: #33110a;
+  --muted: #b99a86;
+  --pt-art: url('../img/cosmetics/vulcan/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/vulcan/overlay-1280.webp');
+}
+.profile-view.theme-station {
+  --pt-line: #1d3f6b;
+  --pt-head-a: #030816;
+  --pt-head-b: #0a2142;
+  --muted: #88a1c2;
+  --pt-art: url('../img/cosmetics/station/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/station/overlay-1280.webp');
+}
+.profile-view.theme-arcade {
+  --pt-line: #4c2b7a;
+  --pt-head-a: #08051a;
+  --pt-head-b: #1d1240;
+  --muted: #a99ccc;
+  --pt-art: url('../img/cosmetics/arcade/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/arcade/overlay-1280.webp');
+}
+.profile-view.theme-winter {
+  --pt-line: #2c5478;
+  --pt-head-a: #071426;
+  --pt-head-b: #153352;
+  --muted: #8ca4bd;
+  --pt-art: url('../img/cosmetics/winter/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/winter/overlay-1280.webp');
+}
+.profile-view.theme-canyon {
+  --pt-line: #7a3d1b;
+  --pt-head-a: #190b0d;
+  --pt-head-b: #43200f;
+  --muted: #b89a7d;
+  --pt-art: url('../img/cosmetics/canyon/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/canyon/overlay-1280.webp');
+}
+.profile-view.theme-library {
+  --pt-line: #5a3d22;
+  --pt-head-a: #0e0a07;
+  --pt-head-b: #2a1b10;
+  --muted: #b3a184;
+  --pt-art: url('../img/cosmetics/library/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/library/overlay-1280.webp');
+}
+.profile-view.theme-observatory {
+  --pt-line: #25466e;
+  --pt-head-a: #040918;
+  --pt-head-b: #0d2242;
+  --muted: #91a6c6;
+  --pt-art: url('../img/cosmetics/observatory/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/observatory/overlay-1280.webp');
+}
+.profile-view.theme-greenhouse {
+  --pt-line: #255540;
+  --pt-head-a: #06150f;
+  --pt-head-b: #123526;
+  --muted: #86a796;
+  --pt-art: url('../img/cosmetics/greenhouse/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/greenhouse/overlay-1280.webp');
+}
+.profile-view.theme-recordshop {
+  --pt-line: #5e2a4e;
+  --pt-head-a: #120813;
+  --pt-head-b: #33142c;
+  --muted: #b79bb5;
+  --pt-art: url('../img/cosmetics/recordshop/bg-1280.webp');
+  --pt-overlay: url('../img/cosmetics/recordshop/overlay-1280.webp');
+}
 
 /* Ghost-Knöpfe im Profilkopf bekommen über dem Bild eine dunkle Fläche,
    damit ihre Beschriftung auch über hellen Bildstellen lesbar bleibt. */
-.profile-view:is(.theme-deepsea, .theme-clockwork, .theme-fable, .theme-aurora, .theme-lagoon, .theme-autumn) :is(.profile-head-actions, #friend-action-box) .btn-ghost {
+.profile-view:is(.theme-deepsea, .theme-clockwork, .theme-fable, .theme-aurora, .theme-lagoon, .theme-autumn, .theme-vulcan, .theme-station, .theme-arcade, .theme-winter, .theme-canyon, .theme-library, .theme-observatory, .theme-greenhouse, .theme-recordshop) :is(.profile-head-actions, #friend-action-box) .btn-ghost {
   background: rgba(6, 10, 14, .74);
   border-color: rgba(255, 255, 255, .22);
   color: #f8fafc;
@@ -82,7 +163,16 @@
 .profile-view.theme-fable .profile-card,
 .profile-view.theme-aurora .profile-card,
 .profile-view.theme-lagoon .profile-card,
-.profile-view.theme-autumn .profile-card {
+.profile-view.theme-autumn .profile-card,
+.profile-view.theme-vulcan .profile-card,
+.profile-view.theme-station .profile-card,
+.profile-view.theme-arcade .profile-card,
+.profile-view.theme-winter .profile-card,
+.profile-view.theme-canyon .profile-card,
+.profile-view.theme-library .profile-card,
+.profile-view.theme-observatory .profile-card,
+.profile-view.theme-greenhouse .profile-card,
+.profile-view.theme-recordshop .profile-card {
   position: relative;
   overflow: hidden;
   isolation: isolate;
@@ -100,7 +190,16 @@
 .profile-view.theme-fable .profile-head,
 .profile-view.theme-aurora .profile-head,
 .profile-view.theme-lagoon .profile-head,
-.profile-view.theme-autumn .profile-head {
+.profile-view.theme-autumn .profile-head,
+.profile-view.theme-vulcan .profile-head,
+.profile-view.theme-station .profile-head,
+.profile-view.theme-arcade .profile-head,
+.profile-view.theme-winter .profile-head,
+.profile-view.theme-canyon .profile-head,
+.profile-view.theme-library .profile-head,
+.profile-view.theme-observatory .profile-head,
+.profile-view.theme-greenhouse .profile-head,
+.profile-view.theme-recordshop .profile-head {
   position: relative;
   z-index: 3;
 }
@@ -109,7 +208,16 @@
 .profile-view.theme-fable .profile-card::before,
 .profile-view.theme-aurora .profile-card::before,
 .profile-view.theme-lagoon .profile-card::before,
-.profile-view.theme-autumn .profile-card::before {
+.profile-view.theme-autumn .profile-card::before,
+.profile-view.theme-vulcan .profile-card::before,
+.profile-view.theme-station .profile-card::before,
+.profile-view.theme-arcade .profile-card::before,
+.profile-view.theme-winter .profile-card::before,
+.profile-view.theme-canyon .profile-card::before,
+.profile-view.theme-library .profile-card::before,
+.profile-view.theme-observatory .profile-card::before,
+.profile-view.theme-greenhouse .profile-card::before,
+.profile-view.theme-recordshop .profile-card::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -129,7 +237,16 @@
   .profile-view.theme-fable .profile-card,
   .profile-view.theme-aurora .profile-card,
   .profile-view.theme-lagoon .profile-card,
-  .profile-view.theme-autumn .profile-card {
+  .profile-view.theme-autumn .profile-card,
+  .profile-view.theme-vulcan .profile-card,
+  .profile-view.theme-station .profile-card,
+  .profile-view.theme-arcade .profile-card,
+  .profile-view.theme-winter .profile-card,
+  .profile-view.theme-canyon .profile-card,
+  .profile-view.theme-library .profile-card,
+  .profile-view.theme-observatory .profile-card,
+  .profile-view.theme-greenhouse .profile-card,
+  .profile-view.theme-recordshop .profile-card {
     background-image:
       linear-gradient(180deg, rgba(4, 8, 12, .8) 0%, rgba(4, 8, 12, .9) 100%),
       var(--pt-art);
@@ -140,7 +257,16 @@
   .profile-view.theme-fable .profile-card::before,
   .profile-view.theme-aurora .profile-card::before,
   .profile-view.theme-lagoon .profile-card::before,
-  .profile-view.theme-autumn .profile-card::before {
+  .profile-view.theme-autumn .profile-card::before,
+  .profile-view.theme-vulcan .profile-card::before,
+  .profile-view.theme-station .profile-card::before,
+  .profile-view.theme-arcade .profile-card::before,
+  .profile-view.theme-winter .profile-card::before,
+  .profile-view.theme-canyon .profile-card::before,
+  .profile-view.theme-library .profile-card::before,
+  .profile-view.theme-observatory .profile-card::before,
+  .profile-view.theme-greenhouse .profile-card::before,
+  .profile-view.theme-recordshop .profile-card::before {
     opacity: .38;
   }
 }
@@ -234,6 +360,30 @@
 .profile-decor.decor-gramophone {
   --decor-mid: url('../img/cosmetics/gramophone/decor-mid-640.webp');
   --decor-front: url('../img/cosmetics/gramophone/decor-front-640.webp');
+}
+.profile-decor.decor-vulcan {
+  --decor-mid: url('../img/cosmetics/vulcan/decor-mid-640.webp');
+  --decor-front: url('../img/cosmetics/vulcan/decor-front-640.webp');
+}
+.profile-decor.decor-station {
+  --decor-mid: url('../img/cosmetics/station/decor-mid-640.webp');
+  --decor-front: url('../img/cosmetics/station/decor-front-640.webp');
+}
+.profile-decor.decor-arcade {
+  --decor-mid: url('../img/cosmetics/arcade/decor-mid-640.webp');
+  --decor-front: url('../img/cosmetics/arcade/decor-front-640.webp');
+}
+.profile-decor.decor-winter {
+  --decor-mid: url('../img/cosmetics/winter/decor-mid-640.webp');
+  --decor-front: url('../img/cosmetics/winter/decor-front-640.webp');
+}
+.profile-decor.decor-canyon {
+  --decor-mid: url('../img/cosmetics/canyon/decor-mid-640.webp');
+  --decor-front: url('../img/cosmetics/canyon/decor-front-640.webp');
+}
+.profile-decor.decor-library {
+  --decor-mid: url('../img/cosmetics/library/decor-mid-640.webp');
+  --decor-front: url('../img/cosmetics/library/decor-front-640.webp');
 }
 
 @media (max-width: 640px) {
@@ -373,6 +523,60 @@
   background-position: center;
   color: #fffbeb;
 }
+.theme-preview.theme-vulcan {
+  background-image: linear-gradient(180deg, rgba(19, 6, 4, .18), rgba(8, 3, 2, .42)), url('../img/cosmetics/vulcan/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #fff7ed;
+}
+.theme-preview.theme-station {
+  background-image: linear-gradient(180deg, rgba(10, 33, 66, .18), rgba(4, 12, 26, .42)), url('../img/cosmetics/station/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #eff6ff;
+}
+.theme-preview.theme-arcade {
+  background-image: linear-gradient(180deg, rgba(29, 18, 64, .18), rgba(8, 5, 26, .42)), url('../img/cosmetics/arcade/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #faf5ff;
+}
+.theme-preview.theme-winter {
+  background-image: linear-gradient(180deg, rgba(21, 51, 82, .18), rgba(7, 20, 38, .42)), url('../img/cosmetics/winter/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #f0f9ff;
+}
+.theme-preview.theme-canyon {
+  background-image: linear-gradient(180deg, rgba(67, 32, 15, .18), rgba(28, 11, 13, .42)), url('../img/cosmetics/canyon/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #fff7ed;
+}
+.theme-preview.theme-library {
+  background-image: linear-gradient(180deg, rgba(42, 27, 16, .18), rgba(14, 10, 7, .42)), url('../img/cosmetics/library/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #fffbeb;
+}
+.theme-preview.theme-observatory {
+  background-image: linear-gradient(180deg, rgba(13, 34, 66, .18), rgba(4, 9, 24, .42)), url('../img/cosmetics/observatory/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #f0f9ff;
+}
+.theme-preview.theme-greenhouse {
+  background-image: linear-gradient(180deg, rgba(18, 53, 38, .18), rgba(6, 21, 15, .42)), url('../img/cosmetics/greenhouse/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #f0fdf4;
+}
+.theme-preview.theme-recordshop {
+  background-image: linear-gradient(180deg, rgba(51, 20, 44, .18), rgba(18, 8, 19, .42)), url('../img/cosmetics/recordshop/thumb-320.webp');
+  background-size: cover;
+  background-position: center;
+  color: #fff1f2;
+}
 
 .decor-preview {
   display: grid;
@@ -397,6 +601,12 @@
 .decor-preview.decor-bonsai .decor-preview-art { background-image: url('../img/cosmetics/bonsai/decor-preview-320.webp'); }
 .decor-preview.decor-telescope .decor-preview-art { background-image: url('../img/cosmetics/telescope/decor-preview-320.webp'); }
 .decor-preview.decor-gramophone .decor-preview-art { background-image: url('../img/cosmetics/gramophone/decor-preview-320.webp'); }
+.decor-preview.decor-vulcan .decor-preview-art { background-image: url('../img/cosmetics/vulcan/decor-preview-320.webp'); }
+.decor-preview.decor-station .decor-preview-art { background-image: url('../img/cosmetics/station/decor-preview-320.webp'); }
+.decor-preview.decor-arcade .decor-preview-art { background-image: url('../img/cosmetics/arcade/decor-preview-320.webp'); }
+.decor-preview.decor-winter .decor-preview-art { background-image: url('../img/cosmetics/winter/decor-preview-320.webp'); }
+.decor-preview.decor-canyon .decor-preview-art { background-image: url('../img/cosmetics/canyon/decor-preview-320.webp'); }
+.decor-preview.decor-library .decor-preview-art { background-image: url('../img/cosmetics/library/decor-preview-320.webp'); }
 
 /* Set-Karten im Shop: jeweils passende Farbfläche zum Motiv. */
 .shop-set-deepsea .shop-set-visual {
@@ -417,10 +627,41 @@
     radial-gradient(circle at 72% 28%, rgba(253, 224, 71, .18), transparent 46%),
     linear-gradient(145deg, rgba(12, 42, 36, .92), rgba(6, 20, 18, .92));
 }
+.shop-set-observatory .shop-set-visual {
+  border-color: rgba(129, 140, 248, .34);
+  background:
+    radial-gradient(circle at 72% 28%, rgba(165, 180, 252, .2), transparent 46%),
+    linear-gradient(145deg, rgba(23, 27, 63, .92), rgba(8, 10, 26, .92));
+}
+.shop-set-greenhouse .shop-set-visual {
+  border-color: rgba(74, 222, 128, .32);
+  background:
+    radial-gradient(circle at 72% 28%, rgba(187, 247, 208, .18), transparent 46%),
+    linear-gradient(145deg, rgba(15, 46, 35, .92), rgba(5, 20, 15, .92));
+}
+.shop-set-recordshop .shop-set-visual {
+  border-color: rgba(244, 114, 182, .34);
+  background:
+    radial-gradient(circle at 72% 28%, rgba(249, 168, 212, .2), transparent 46%),
+    linear-gradient(145deg, rgba(54, 21, 46, .92), rgba(18, 8, 19, .92));
+}
 .shop-set-deepsea .shop-set-pieces,
 .shop-set-clockwork .shop-set-pieces,
 .shop-set-fable .shop-set-pieces {
   grid-template-columns: repeat(3, 28px);
+}
+.shop-set-observatory .shop-set-pieces,
+.shop-set-greenhouse .shop-set-pieces,
+.shop-set-recordshop .shop-set-pieces {
+  grid-template-columns: repeat(2, 34px);
+}
+.shop-set-observatory .shop-set-piece,
+.shop-set-greenhouse .shop-set-piece,
+.shop-set-recordshop .shop-set-piece {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 1.05rem;
 }
 
 /* ---------------------------------------------------------------- Bewegung */
@@ -433,6 +674,15 @@
   .profile-view.theme-aurora .profile-card::before,
   .profile-view.theme-lagoon .profile-card::before,
   .profile-view.theme-autumn .profile-card::before,
+  .profile-view.theme-vulcan .profile-card::before,
+  .profile-view.theme-station .profile-card::before,
+  .profile-view.theme-arcade .profile-card::before,
+  .profile-view.theme-winter .profile-card::before,
+  .profile-view.theme-canyon .profile-card::before,
+  .profile-view.theme-library .profile-card::before,
+  .profile-view.theme-observatory .profile-card::before,
+  .profile-view.theme-greenhouse .profile-card::before,
+  .profile-view.theme-recordshop .profile-card::before,
   .name-effect-deepsea,
   .name-effect-clockwork,
   .name-effect-fable,
@@ -449,6 +699,15 @@
 .reduce-motion .profile-view.theme-aurora .profile-card::before,
 .reduce-motion .profile-view.theme-lagoon .profile-card::before,
 .reduce-motion .profile-view.theme-autumn .profile-card::before,
+.reduce-motion .profile-view.theme-vulcan .profile-card::before,
+.reduce-motion .profile-view.theme-station .profile-card::before,
+.reduce-motion .profile-view.theme-arcade .profile-card::before,
+.reduce-motion .profile-view.theme-winter .profile-card::before,
+.reduce-motion .profile-view.theme-canyon .profile-card::before,
+.reduce-motion .profile-view.theme-library .profile-card::before,
+.reduce-motion .profile-view.theme-observatory .profile-card::before,
+.reduce-motion .profile-view.theme-greenhouse .profile-card::before,
+.reduce-motion .profile-view.theme-recordshop .profile-card::before,
 .reduce-motion .name-effect-deepsea,
 .reduce-motion .name-effect-clockwork,
 .reduce-motion .name-effect-fable,
@@ -476,7 +735,7 @@ html.calm-mode .profile-view.has-decor .profile-card {
   background-image: none !important;
   background-color: var(--surface) !important;
 }
-html.calm-mode .profile-view:is(.theme-deepsea, .theme-clockwork, .theme-fable, .theme-aurora, .theme-lagoon, .theme-autumn) .profile-card::before,
+html.calm-mode .profile-view:is(.theme-deepsea, .theme-clockwork, .theme-fable, .theme-aurora, .theme-lagoon, .theme-autumn, .theme-vulcan, .theme-station, .theme-arcade, .theme-winter, .theme-canyon, .theme-library, .theme-observatory, .theme-greenhouse, .theme-recordshop) .profile-card::before,
 html.calm-mode .profile-view.theme-roses .profile-card::before,
 html.calm-mode .profile-view.theme-roses .profile-card::after {
   content: none !important;
@@ -485,7 +744,7 @@ html.calm-mode .profile-view.theme-roses .profile-card::after {
 html.calm-mode .profile-decor { display: none !important; }
 
 /* Vorschauen in Shop, Inventar und Profil-Editor: keine Bildflächen. */
-html.calm-mode .theme-preview:is(.theme-deepsea, .theme-clockwork, .theme-fable, .theme-aurora, .theme-lagoon, .theme-autumn) {
+html.calm-mode .theme-preview:is(.theme-deepsea, .theme-clockwork, .theme-fable, .theme-aurora, .theme-lagoon, .theme-autumn, .theme-vulcan, .theme-station, .theme-arcade, .theme-winter, .theme-canyon, .theme-library, .theme-observatory, .theme-greenhouse, .theme-recordshop) {
   background-image: none !important;
   background-color: var(--surface) !important;
   color: var(--text) !important;

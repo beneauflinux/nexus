@@ -828,6 +828,15 @@ $newThemes = [
     'Nordlicht' => 'theme-aurora',
     'Lagune' => 'theme-lagoon',
     'Herbstwald' => 'theme-autumn',
+    'Vulkan' => 'theme-vulcan',
+    'Raumstation' => 'theme-station',
+    'Retro-Arcade' => 'theme-arcade',
+    'Winterhütte' => 'theme-winter',
+    'Wüstenschlucht' => 'theme-canyon',
+    'Bibliothek' => 'theme-library',
+    'Sternwarte' => 'theme-observatory',
+    'Gewächshaus' => 'theme-greenhouse',
+    'Plattenladen' => 'theme-recordshop',
 ];
 $newThemeHeads = [];
 foreach ($newThemes as $themeLabel => $themeClass) {
@@ -874,8 +883,8 @@ foreach (['deepsea' => 'Meeresleuchten', 'clockwork' => 'Messingglanz', 'fable' 
     }
 }
 
-// Profil-Deko: alle sechs Motive haben lokale Ebenen und einen dunklen Scrim.
-foreach (['deepsea', 'clockwork', 'fable', 'bonsai', 'telescope', 'gramophone'] as $decorKey) {
+// Profil-Deko: alle zwölf Motive haben lokale Ebenen und einen dunklen Scrim.
+foreach (['deepsea', 'clockwork', 'fable', 'bonsai', 'telescope', 'gramophone', 'vulcan', 'station', 'arcade', 'winter', 'canyon', 'library'] as $decorKey) {
     $decorBody = $cosmeticRuleBody('.profile-decor.decor-' . $decorKey);
     lc_assert("Profil-Deko {$decorKey}: mittlere und vordere Ebene lokal verlinkt",
         str_contains($decorBody, "decor-mid-640.webp") && str_contains($decorBody, "decor-front-640.webp"));

@@ -256,13 +256,20 @@ try {
         preg_match('/html\.calm-mode\s+:where\([^)]*\):focus-visible\s*\{[^}]*outline:\s*3px solid #ffffff\s*!important[^}]*outline-offset:\s*2px[^}]*box-shadow:\s*0 0 0 7px #000000\s*!important/s', $styleCss) === 1);
     clm_check('Namenseffekte werden zu klarem Text ohne Animation',
         preg_match('/html\.calm-mode\s+\[class\*="name-effect-"\]\s*\{[^}]*background:\s*none\s*!important[^}]*color:\s*var\(--text\)\s*!important[^}]*animation:\s*none\s*!important/s', $styleCss) === 1);
+    $calmThemeClasses = ['theme-deepsea', 'theme-clockwork', 'theme-fable', 'theme-aurora', 'theme-lagoon', 'theme-autumn', 'theme-vulcan', 'theme-station', 'theme-arcade', 'theme-winter', 'theme-canyon', 'theme-library', 'theme-observatory', 'theme-greenhouse', 'theme-recordshop'];
+    $calmProfileThemesOk = preg_match('/html\.calm-mode\s+\.profile-view:is\(([^)]*)\)\s+\.profile-card::before/', $cosmeticsCss, $calmProfileMatch) === 1;
+    $calmPreviewThemesOk = preg_match('/html\.calm-mode\s+\.theme-preview:is\(([^)]*)\)/', $cosmeticsCss, $calmPreviewMatch) === 1;
+    foreach ($calmThemeClasses as $calmThemeClass) {
+        if (!$calmProfileThemesOk || !str_contains($calmProfileMatch[1], '.' . $calmThemeClass)) $calmProfileThemesOk = false;
+        if (!$calmPreviewThemesOk || !str_contains($calmPreviewMatch[1], '.' . $calmThemeClass)) $calmPreviewThemesOk = false;
+    }
     clm_check('Gemalte Themes und Deko werden im ruhigen Modus ausgeblendet',
         str_contains($cosmeticsCss, 'html.calm-mode .profile-view.has-theme .profile-card')
         && preg_match('/html\.calm-mode\s+\.profile-view\.has-theme\s+\.profile-card\s*\{[^}]*background-image:\s*none\s*!important/s', $cosmeticsCss) === 1
         && preg_match('/html\.calm-mode\s+\.profile-decor\s*\{\s*display:\s*none\s*!important/s', $cosmeticsCss) === 1
-        && str_contains($cosmeticsCss, 'html.calm-mode .profile-view:is(.theme-deepsea, .theme-clockwork, .theme-fable, .theme-aurora, .theme-lagoon, .theme-autumn) .profile-card::before'));
+        && $calmProfileThemesOk);
     clm_check('Vorschauen (Theme, Deko) zeigen keine Hintergrundbilder',
-        str_contains($cosmeticsCss, 'html.calm-mode .theme-preview:is(.theme-deepsea, .theme-clockwork, .theme-fable, .theme-aurora, .theme-lagoon, .theme-autumn)')
+        $calmPreviewThemesOk
         && preg_match('/html\.calm-mode\s+\.decor-preview-art\s*\{[^}]*background-image:\s*none\s*!important/s', $cosmeticsCss) === 1
         && preg_match('/html\.calm-mode\s+\.decor-preview::after\s*\{[^}]*content:\s*"Ohne Bild"/s', $cosmeticsCss) === 1);
 

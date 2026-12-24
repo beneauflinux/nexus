@@ -60,8 +60,8 @@ function ca_webp_files(string $dir): array
     return $out;
 }
 
-$themes = ['deepsea', 'clockwork', 'fable', 'aurora', 'lagoon', 'autumn'];
-$decors = ['deepsea', 'clockwork', 'fable', 'bonsai', 'telescope', 'gramophone'];
+$themes = ['deepsea', 'clockwork', 'fable', 'aurora', 'lagoon', 'autumn', 'vulcan', 'station', 'arcade', 'winter', 'canyon', 'library', 'observatory', 'greenhouse', 'recordshop'];
+$decors = ['deepsea', 'clockwork', 'fable', 'bonsai', 'telescope', 'gramophone', 'vulcan', 'station', 'arcade', 'winter', 'canyon', 'library'];
 $base = APP_ROOT . '/assets/img/cosmetics';
 
 $themeSpecs = [
@@ -122,13 +122,13 @@ foreach ($decors as $slug) {
 }
 
 $allWebp = [];
-foreach (array_merge($themes, $decors) as $slug) {
+foreach (array_unique(array_merge($themes, $decors)) as $slug) {
     $allWebp = array_merge($allWebp, ca_webp_files("{$base}/{$slug}"));
 }
 $totalBytes = array_sum(array_map(static fn(string $path): int => (int)filesize($path), $allWebp));
 ca_check(
     'Gesamtgröße aller Kosmetik-WebPs bleibt leichtgewichtig',
-    count($allWebp) >= 36 && $totalBytes < 900 * 1024,
+    count($allWebp) >= 81 && $totalBytes < 1800 * 1024,
     count($allWebp) . ' Dateien, ' . round($totalBytes / 1024) . ' KB'
 );
 
@@ -178,10 +178,19 @@ ca_check(
     str_contains($profilePhp, '<div class="profile-decor <?= e($decorClass) ?>" aria-hidden="true">')
         && str_contains($profilePhp, 'pd-mid') && str_contains($profilePhp, 'pd-front')
 );
+$reducedMotionOk = preg_match('/@media \(prefers-reduced-motion: reduce\) \{(.*?)\n\}/s', $css, $prefersBlock) === 1
+    && preg_match('/\.reduce-motion \.profile-decor \.pd-layer,(.*?)\{\s*animation: none !important;/s', $css, $classBlock) === 1;
+if ($reducedMotionOk) {
+    foreach ($themes as $slug) {
+        if (!str_contains($prefersBlock[1], '.profile-view.theme-' . $slug . ' .profile-card::before')
+            || !str_contains($classBlock[1], '.reduce-motion .profile-view.theme-' . $slug . ' .profile-card::before')) {
+            $reducedMotionOk = false;
+        }
+    }
+}
 ca_check(
-    'Profil-Deko bleibt bei prefers-reduced-motion und .reduce-motion ruhig',
-    str_contains($css, '@media (prefers-reduced-motion: reduce)')
-        && str_contains($css, '.reduce-motion .profile-decor .pd-layer')
+    'Profil-Deko und alle gemalten Themes bleiben bei prefers-reduced-motion und .reduce-motion ruhig',
+    $reducedMotionOk
 );
 
 echo "\nKosmetik-Assets: {$checks} Prüfungen, {$failures} Fehler.\n";

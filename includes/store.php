@@ -342,6 +342,53 @@ function store_global_cosmetic_catalog(): array
             'name' => 'Herbstwald', 'description' => 'Gemalter Wald in Gold, Orange und Rot mit weichen Lichtstrahlen.',
             'price' => 3800, 'min_level' => 46, 'css_class' => 'theme-autumn', 'icon' => '🍂',
         ],
+        'theme_vulcan' => [
+            'key' => 'theme_vulcan', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Vulkan', 'description' => 'Gemalter Vulkan mit glühender Lava, Aschewolken und Funkenflug.',
+            'price' => 4200, 'min_level' => 48, 'css_class' => 'theme-vulcan', 'icon' => '🌋',
+        ],
+        'theme_station' => [
+            'key' => 'theme_station', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Raumstation', 'description' => 'Gemalte Orbitalstation mit Solarsegeln, Sternenfeld und blauem Planeten.',
+            'price' => 4600, 'min_level' => 50, 'css_class' => 'theme-station', 'icon' => '🛰️',
+        ],
+        'theme_arcade' => [
+            'key' => 'theme_arcade', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Retro-Arcade', 'description' => 'Gemalte Spielhalle mit Neonlicht, Automaten und Pixel-Grid.',
+            'price' => 5000, 'min_level' => 52, 'css_class' => 'theme-arcade', 'icon' => '🕹️',
+        ],
+        'theme_winter' => [
+            'key' => 'theme_winter', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Winterhütte', 'description' => 'Gemalte Schneelandschaft mit warmer Hütte, Tannen und Mondlicht.',
+            'price' => 5400, 'min_level' => 54, 'css_class' => 'theme-winter', 'icon' => '🏔️',
+        ],
+        'theme_canyon' => [
+            'key' => 'theme_canyon', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Wüstenschlucht', 'description' => 'Gemalte Schlucht aus rotem Sandstein mit Bogen und Abendsonne.',
+            'price' => 5800, 'min_level' => 56, 'css_class' => 'theme-canyon', 'icon' => '🏜️',
+        ],
+        'theme_library' => [
+            'key' => 'theme_library', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Bibliothek', 'description' => 'Gemalte Bibliothek mit hohen Regalen, Messinglampe und warmem Licht.',
+            'price' => 6200, 'min_level' => 58, 'css_class' => 'theme-library', 'icon' => '📚',
+        ],
+        // Begleit-Themes zu den einzeln kaufbaren Profil-Dekos Teleskop,
+        // Bonsai und Grammophon; die passenden Sets bündeln beide Teile.
+        'theme_observatory' => [
+            'key' => 'theme_observatory', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Sternwarte', 'description' => 'Gemalte Sternwarte auf dem Berg unter funkelndem Nachthimmel.',
+            'price' => 3400, 'min_level' => 42, 'css_class' => 'theme-observatory', 'icon' => '🔭',
+        ],
+        'theme_greenhouse' => [
+            'key' => 'theme_greenhouse', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Gewächshaus', 'description' => 'Gemaltes Glasgewächshaus mit Farnen, Lichtern und warmem Abendlicht.',
+            'price' => 2800, 'min_level' => 36, 'css_class' => 'theme-greenhouse', 'icon' => '🌿',
+        ],
+        'theme_recordshop' => [
+            'key' => 'theme_recordshop', 'kind' => 'cosmetic', 'slot' => 'profile_theme',
+            'name' => 'Plattenladen', 'description' => 'Gemalter Plattenladen mit Regalen voller Schallplatten und Neonlicht.',
+            'price' => 4200, 'min_level' => 48, 'css_class' => 'theme-recordshop', 'icon' => '💿',
+        ],
 
         // ---------------------------------------------------- Profil-Deko (3D-Ebene)
         'decor_deepsea' => [
@@ -373,6 +420,36 @@ function store_global_cosmetic_catalog(): array
             'key' => 'decor_gramophone', 'kind' => 'cosmetic', 'slot' => 'profile_decor',
             'name' => 'Schallplattenspieler', 'description' => 'Antikes Grammophon mit Messingtrichter und schwebenden Noten.',
             'price' => 4000, 'min_level' => 48, 'css_class' => 'decor-gramophone', 'icon' => '🎶',
+        ],
+        'decor_vulcan' => [
+            'key' => 'decor_vulcan', 'kind' => 'cosmetic', 'slot' => 'profile_decor',
+            'name' => 'Vulkan', 'description' => 'Glühender Mini-Vulkan mit Lavastrom, Rauch und Funken.',
+            'price' => 4400, 'min_level' => 49, 'css_class' => 'decor-vulcan', 'icon' => '🌋',
+        ],
+        'decor_station' => [
+            'key' => 'decor_station', 'kind' => 'cosmetic', 'slot' => 'profile_decor',
+            'name' => 'Raumstation', 'description' => 'Schwebende Orbitalstation mit Solarsegeln und Leuchtfenstern.',
+            'price' => 4800, 'min_level' => 51, 'css_class' => 'decor-station', 'icon' => '🛰️',
+        ],
+        'decor_arcade' => [
+            'key' => 'decor_arcade', 'kind' => 'cosmetic', 'slot' => 'profile_decor',
+            'name' => 'Retro-Arcade', 'description' => 'Leuchtender Spielautomat mit Pixelbildschirm, Joystick und Neonrahmen.',
+            'price' => 5200, 'min_level' => 53, 'css_class' => 'decor-arcade', 'icon' => '🕹️',
+        ],
+        'decor_winter' => [
+            'key' => 'decor_winter', 'kind' => 'cosmetic', 'slot' => 'profile_decor',
+            'name' => 'Winterhütte', 'description' => 'Verschneite Holzhütte mit warm leuchtenden Fenstern und Rauch.',
+            'price' => 5600, 'min_level' => 55, 'css_class' => 'decor-winter', 'icon' => '🏡',
+        ],
+        'decor_canyon' => [
+            'key' => 'decor_canyon', 'kind' => 'cosmetic', 'slot' => 'profile_decor',
+            'name' => 'Wüstenschlucht', 'description' => 'Sandsteinbogen mit geschichteten Felsen und warmem Sonnenlicht.',
+            'price' => 6000, 'min_level' => 57, 'css_class' => 'decor-canyon', 'icon' => '🏜️',
+        ],
+        'decor_library' => [
+            'key' => 'decor_library', 'kind' => 'cosmetic', 'slot' => 'profile_decor',
+            'name' => 'Bibliothek', 'description' => 'Hohes Bücherregal mit Rollleiter, Leselampe und schwebenden Seiten.',
+            'price' => 6400, 'min_level' => 59, 'css_class' => 'decor-library', 'icon' => '📚',
         ],
 
         // ---------------------------------------------------- Titel
@@ -734,6 +811,32 @@ function store_global_set_catalog(): array
             'discount' => 1200,
             'items' => ['avatar_fable', 'frame_fable', 'theme_fable', 'decor_fable', 'effect_fable', 'vitrine_fable'],
             'icon' => '🍄',
+        ],
+        // Begleit-Sets zu den einzeln kaufbaren Profil-Dekos: neues gemaltes
+        // Theme plus vorhandene Deko, beide weiterhin auch einzeln kaufbar.
+        'set_observatory' => [
+            'key' => 'set_observatory', 'kind' => 'set',
+            'name' => 'Sternwarte-Set',
+            'description' => 'Zwei Teile für Sternengucker: gemaltes Sternwarte-Theme und das Teleskop. Das Teleskop gibt es auch einzeln.',
+            'discount' => 700,
+            'items' => ['theme_observatory', 'decor_telescope'],
+            'icon' => '🔭',
+        ],
+        'set_greenhouse' => [
+            'key' => 'set_greenhouse', 'kind' => 'set',
+            'name' => 'Gewächshaus-Set',
+            'description' => 'Zwei Teile für Pflanzenfreunde: gemaltes Gewächshaus-Theme und der Bonsai. Den Bonsai gibt es auch einzeln.',
+            'discount' => 600,
+            'items' => ['theme_greenhouse', 'decor_bonsai'],
+            'icon' => '🌿',
+        ],
+        'set_recordshop' => [
+            'key' => 'set_recordshop', 'kind' => 'set',
+            'name' => 'Plattenladen-Set',
+            'description' => 'Zwei Teile für Musikfans: gemaltes Plattenladen-Theme und das Grammophon. Das Grammophon gibt es auch einzeln.',
+            'discount' => 900,
+            'items' => ['theme_recordshop', 'decor_gramophone'],
+            'icon' => '💿',
         ],
     ];
 }
