@@ -55,6 +55,19 @@ function chrome_test_start(string $chrome, int $port, string $profile, string $l
         '--remote-allow-origins=*',
         '--user-data-dir=' . $profile,
         '--window-size=440,900',
+        // Weniger Hintergrundarbeit und kein Timer-Drosseln: hält Chrome in
+        // langen Testläufen reaktionsfähig und spart Speicher.
+        '--disable-background-networking',
+        '--disable-background-timer-throttling',
+        '--disable-backgrounding-occluded-windows',
+        '--disable-renderer-backgrounding',
+        '--disable-default-apps',
+        '--disable-extensions',
+        '--disable-sync',
+        '--disable-ipc-flooding-protection',
+        '--disable-breakpad',
+        '--metrics-recording-only',
+        '--mute-audio',
         'about:blank',
     ];
     $descriptors = [

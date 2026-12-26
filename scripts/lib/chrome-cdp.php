@@ -12,16 +12,26 @@ final class ChromeCdp
 {
     /** @var resource|null */
     private $socket = null;
-    /** Bytes, die im selben TCP-Chunk nach dem HTTP-Handshake ankamen. */
+    /** Gelesene, noch nicht verbrauchte Bytes (Handshake-Rest oder Teilframe). */
     private string $pending = '';
+    /** Text einer begonnenen, noch nicht abgeschlossenen Nachricht. */
+    private string $fragments = '';
     private int $nextId = 0;
+    /** Zeitlimit einer CDP-Anfrage in Sekunden. */
+    private float $timeoutSeconds = 30.0;
+    /** Absolute Deadline der laufenden Anfrage (0 = noch keine gesetzt). */
+    private float $deadline = 0.0;
+    /** Methode der laufenden Anfrage (für Timeout-Meldungen). */
+    private string $method = '';
 
-    public function __construct(string $webSocketUrl, float $timeoutSeconds = 10.0)
+    public function __construct(string $webSocketUrl, float $timeoutSeconds = 30.0)
     {
         $parts = parse_url($webSocketUrl);
         if (!is_array($parts) || ($parts['scheme'] ?? '') !== 'ws') {
             throw new RuntimeException('Ungültige CDP-WebSocket-URL.');
         }
+
+        $this->timeoutSeconds = max(0.05, $timeoutSeconds);
 
         $host = (string)($parts['host'] ?? '127.0.0.1');
         $port = (int)($parts['port'] ?? 80);
@@ -34,7 +44,7 @@ final class ChromeCdp
         if (!is_resource($socket)) {
             throw new RuntimeException('CDP-Verbindung fehlgeschlagen: ' . $errstr);
         }
-        self::applyTimeout($socket, $timeoutSeconds);
+        self::applyTimeout($socket, $this->timeoutSeconds);
         $this->socket = $socket;
 
         $key = base64_encode(random_bytes(16));
@@ -44,24 +54,33 @@ final class ChromeCdp
             . "Connection: Upgrade\r\n"
             . "Sec-WebSocket-Key: {$key}\r\n"
             . "Sec-WebSocket-Version: 13\r\n\r\n";
-        fwrite($socket, $request);
-
-        $response = '';
-        $headerEnd = false;
-        while ($headerEnd === false) {
-            $chunk = fread($socket, 1024);
-            if ($chunk === false || $chunk === '') break;
-            $response .= $chunk;
-            $headerEnd = strpos($response, "\r\n\r\n");
-            if ($headerEnd === false && strlen($response) > 16384) break;
+        $offset = 0;
+        $requestLength = strlen($request);
+        while ($offset < $requestLength) {
+            $written = @fwrite($socket, substr($request, $offset));
+            if ($written === false || $written === 0) break;
+            $offset += $written;
         }
-        if ($headerEnd === false || !preg_match('~^HTTP/1\.1 101~', $response)) {
-            fclose($socket);
+
+        $this->deadline = microtime(true) + $this->timeoutSeconds;
+        $headerEnd = false;
+        try {
+            while (($headerEnd = strpos($this->pending, "\r\n\r\n")) === false) {
+                if (strlen($this->pending) > 16384) break;
+                $this->fillPending();
+            }
+        } catch (Throwable $e) {
+            $headerEnd = false;
+        }
+        $head = $headerEnd !== false ? substr($this->pending, 0, $headerEnd + 4) : '';
+        if ($headerEnd === false || !preg_match('~^HTTP/1\.1 101~', $head)) {
+            @fclose($socket);
             $this->socket = null;
             throw new RuntimeException('CDP-WebSocket-Handshake fehlgeschlagen.');
         }
         // Chrome kann bereits gesendete Frames an die HTTP-Header anhängen.
-        $this->pending = substr($response, $headerEnd + 4);
+        $this->pending = substr($this->pending, $headerEnd + 4);
+        $this->deadline = 0.0;
     }
 
     public function __destruct()
@@ -72,17 +91,21 @@ final class ChromeCdp
     public function close(): void
     {
         if (is_resource($this->socket)) {
+            self::applyTimeout($this->socket, 1.0);
             try { $this->sendFrame('', 0x8); } catch (Throwable $e) { /* best effort */ }
             @fclose($this->socket);
         }
         $this->socket = null;
+        $this->pending = '';
+        $this->fragments = '';
+        $this->deadline = 0.0;
+        $this->method = '';
     }
 
     /** Setzt das Zeitlimit für die nächsten CDP-Antworten (Sekunden, auch Bruchteile). */
     public function setTimeout(float $seconds): void
     {
-        if (!is_resource($this->socket)) return;
-        self::applyTimeout($this->socket, $seconds);
+        $this->timeoutSeconds = max(0.05, $seconds);
     }
 
     /** @param resource $socket */
@@ -115,9 +138,12 @@ final class ChromeCdp
         if ($payload === false) {
             throw new RuntimeException('CDP-Nachricht konnte nicht kodiert werden.');
         }
+        // Eine Anfrage bekommt ein gemeinsames Zeitlimit. Ein Timeout lässt
+        // angefangene Frames im Puffer, damit die nächste Anfrage synchron bleibt.
+        $this->method = $method;
+        $this->deadline = microtime(true) + $this->timeoutSeconds;
         $this->sendFrame($payload, 0x1);
 
-        $fragments = '';
         while (true) {
             [$fin, $opcode, $data] = $this->readFrame();
             if ($opcode === 0x9) {
@@ -128,17 +154,17 @@ final class ChromeCdp
                 throw new RuntimeException('CDP-WebSocket wurde geschlossen.');
             }
             if ($opcode === 0x1 || $opcode === 0x2) {
-                $fragments = $data;
+                $this->fragments = $data;
                 if (!$fin) continue;
             } elseif ($opcode === 0x0) {
-                $fragments .= $data;
+                $this->fragments .= $data;
                 if (!$fin) continue;
             } else {
                 continue;
             }
 
-            $message = json_decode($fragments, true);
-            $fragments = '';
+            $message = json_decode($this->fragments, true);
+            $this->fragments = '';
             if (!is_array($message)) continue;
             if (isset($message['id']) && (int)$message['id'] === $id) {
                 if (isset($message['error'])) {
@@ -216,68 +242,116 @@ final class ChromeCdp
         }
 
         $mask = random_bytes(4);
-        $masked = '';
-        for ($i = 0; $i < $length; $i++) {
-            $masked .= $payload[$i] ^ $mask[$i % 4];
+        $frame = $header . $mask . self::applyMask($payload, $mask);
+        $total = strlen($frame);
+        $offset = 0;
+        while ($offset < $total) {
+            $written = @fwrite($this->socket, substr($frame, $offset));
+            if ($written === false || $written === 0) {
+                throw new RuntimeException('CDP-Senden fehlgeschlagen.');
+            }
+            $offset += $written;
         }
-        @fwrite($this->socket, $header . $mask . $masked);
     }
 
     /** @return array{0:bool,1:int,2:string} */
     private function readFrame(): array
     {
-        $header = $this->readBytes(2);
-        $b1 = ord($header[0]);
-        $b2 = ord($header[1]);
+        $this->ensureBytes(2);
+        $b1 = ord($this->pending[0]);
+        $b2 = ord($this->pending[1]);
         $fin = ($b1 & 0x80) !== 0;
         $opcode = $b1 & 0x0f;
         $masked = ($b2 & 0x80) !== 0;
         $length = $b2 & 0x7f;
+        $offset = 2;
 
         if ($length === 126) {
-            $length = unpack('n', $this->readBytes(2))[1];
+            $this->ensureBytes($offset + 2);
+            $length = unpack('n', substr($this->pending, $offset, 2))[1];
+            $offset += 2;
         } elseif ($length === 127) {
-            $length = unpack('J', $this->readBytes(8))[1];
+            $this->ensureBytes($offset + 8);
+            $length = unpack('J', substr($this->pending, $offset, 8))[1];
+            $offset += 8;
+        }
+        if ($length < 0 || $length > 268435456) {
+            throw new RuntimeException('CDP-Frame ungültig.');
         }
 
-        $mask = $masked ? $this->readBytes(4) : '';
-        $payload = $length > 0 ? $this->readBytes($length) : '';
+        $mask = '';
         if ($masked) {
-            for ($i = 0; $i < $length; $i++) {
-                $payload[$i] = $payload[$i] ^ $mask[$i % 4];
-            }
+            $this->ensureBytes($offset + 4);
+            $mask = substr($this->pending, $offset, 4);
+            $offset += 4;
+        }
+
+        $this->ensureBytes($offset + $length);
+        $payload = $length > 0 ? substr($this->pending, $offset, $length) : '';
+        $this->pending = substr($this->pending, $offset + $length);
+        if ($masked && $length > 0) {
+            $payload = self::applyMask($payload, $mask);
         }
         return [$fin, $opcode, $payload];
     }
 
-    private function readBytes(int $length): string
+    /** WebSocket-Maske (Client→Server und Server→Client) auf Nutzdaten anwenden. */
+    private static function applyMask(string $payload, string $mask): string
     {
-        $data = '';
-        if ($this->pending !== '') {
-            $data = substr($this->pending, 0, $length);
-            $this->pending = substr($this->pending, $length);
+        $length = strlen($payload);
+        if ($length === 0) return '';
+        $key = substr(str_repeat($mask, intdiv($length + 3, 4)), 0, $length);
+        return $payload ^ $key;
+    }
+
+    /** Wartet, bis mindestens $length Bytes im Puffer liegen. */
+    private function ensureBytes(int $length): void
+    {
+        while (strlen($this->pending) < $length) {
+            $this->fillPending();
         }
-        while (strlen($data) < $length) {
-            if (!is_resource($this->socket)) {
-                throw new RuntimeException('CDP-Verbindung geschlossen.');
+    }
+
+    /**
+     * Liest den nächsten verfügbaren Block in den Puffer.
+     *
+     * Unter Windows liefert fread() bei Zeitüberschreitung false statt ''.
+     * Maßgeblich ist deshalb stream_get_meta_data(): Ein Timeout ist nur dann
+     * ein Fehler, wenn die Deadline der Anfrage abgelaufen ist. Bis dahin
+     * bleiben bereits gelesene Bytes im Puffer und der Frame wird später
+     * vollständig zusammengesetzt.
+     */
+    private function fillPending(): void
+    {
+        if (!is_resource($this->socket)) {
+            throw new RuntimeException('CDP-Verbindung geschlossen.');
+        }
+        while (true) {
+            $remaining = $this->deadline - microtime(true);
+            if ($remaining <= 0.0) {
+                $seconds = rtrim(rtrim(number_format($this->timeoutSeconds, 1, '.', ''), '0'), '.');
+                $context = $this->method !== '' ? $this->method : 'Handshake';
+                throw new RuntimeException('CDP-Timeout (' . $context . ', ' . $seconds . ' s).');
             }
-            $chunk = fread($this->socket, $length - strlen($data));
-            if ($chunk === false) {
-                throw new RuntimeException('CDP-Lesen fehlgeschlagen.');
+            // Kurze Lesescheiben, damit Teilframes und Deadline sicher bleiben.
+            self::applyTimeout($this->socket, min($remaining, 1.0));
+            $chunk = @fread($this->socket, 65536);
+            if (is_string($chunk) && $chunk !== '') {
+                $this->pending .= $chunk;
+                return;
             }
-            if ($chunk === '') {
-                $meta = stream_get_meta_data($this->socket);
-                if (!empty($meta['timed_out'])) {
-                    throw new RuntimeException('CDP-Timeout.');
-                }
-                if (feof($this->socket)) {
-                    throw new RuntimeException('CDP-Verbindung beendet.');
-                }
+            $meta = stream_get_meta_data($this->socket);
+            if (!empty($meta['timed_out'])) {
                 usleep(1000);
                 continue;
             }
-            $data .= $chunk;
+            if (!empty($meta['eof']) || feof($this->socket)) {
+                throw new RuntimeException('CDP-Verbindung beendet.');
+            }
+            if ($chunk === false) {
+                throw new RuntimeException('CDP-Lesen fehlgeschlagen.');
+            }
+            usleep(1000);
         }
-        return $data;
     }
 }
