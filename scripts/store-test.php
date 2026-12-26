@@ -327,12 +327,15 @@ $runMigrationFile = static function (string $filename): void {
 try {
     // -------------------------------------------------------------- 1. Katalog & Migration
     $stackRewardsMigration = 'migrate-store_104-stack-rewards.sql';
+    $lookGapsMigration = 'migrate-store_109-look-gaps.sql';
     $runMigrationFile($stackRewardsMigration);
     $runMigrationFile($stackRewardsMigration);
     $runMigrationFile('migrate-store_106-vitrine-achievements.sql');
     $runMigrationFile('migrate-store_106-vitrine-achievements.sql');
     $runMigrationFile('migrate-store_108-profile-banners.sql');
     $runMigrationFile('migrate-store_108-profile-banners.sql');
+    $runMigrationFile($lookGapsMigration);
+    $runMigrationFile($lookGapsMigration);
     // Die Flattervogel-Migration setzt Spalten aus migrate-store.sql voraus.
     // Der Dateiname muss deshalb alphabetisch danach einsortieren.
     st_check('Flattervogel-Migration läuft nach der Shop-Migration',
@@ -1340,6 +1343,85 @@ try {
         $lookSlotsOk && $lookPricesOk);
     st_check('Jedes Spiel hat 1–4 Sets mit 15–20 % Rabatt und ohne verdiente Teile',
         $lookSetOk);
+    $slotCoverageOk = true;
+    $slotEarnedOk = true;
+    $setCountOk = true;
+    foreach (game_cosmetic_games() as $gameKey => $gameInfo) {
+        $gameItems = game_cosmetic_items_for_game($gameKey);
+        foreach (array_keys($gameInfo['slots']) as $slotKey) {
+            $slotItems = array_filter($gameItems, static fn(array $item): bool => (string)($item['slot'] ?? '') === $slotKey);
+            $slotBuyable = array_filter($slotItems, static fn(array $item): bool => empty($item['earned_only']));
+            $slotEarned = array_filter($slotItems, static fn(array $item): bool => !empty($item['earned_only']));
+            if (count($slotBuyable) < 2) $slotCoverageOk = false;
+            if (count($slotEarned) < 1) $slotEarnedOk = false;
+        }
+        if (count(game_cosmetic_sets_for_game($gameKey)) < 2) $setCountOk = false;
+    }
+    st_check('Jeder Slot hat mindestens zwei kaufbare Looks', $slotCoverageOk);
+    st_check('Jeder Slot hat mindestens einen verdienten Look', $slotEarnedOk);
+    st_check('Jedes Spiel hat mindestens zwei Sets', $setCountOk);
+    $gapSetPrices = [
+        'set_g2048_ocean' => 460,
+        'set_blockblast_ember' => 460,
+        'set_blockfill_ocean' => 460,
+        'set_maze_forest' => 460,
+        'set_meowdoku_sakura' => 540,
+        'set_connect_tracks_forest' => 460,
+        'set_chess_midnight' => 590,
+        'set_connect_four_ember' => 460,
+        'set_reversi_wine' => 540,
+        'set_memory_garden' => 460,
+        'set_tic_tac_toe_dusk' => 460,
+        'set_wordle_forest' => 460,
+    ];
+    $gapSetsOk = true;
+    foreach ($gapSetPrices as $setKey => $price) {
+        $gapSet = store_set_item($setKey);
+        if ($gapSet === null || (int)($gapSet['price'] ?? 0) !== $price) $gapSetsOk = false;
+    }
+    st_check('Zwölf neue Sets ergänzen die Spiele mit nur einem Set', $gapSetsOk);
+    $gapRewards = [
+        't2048_1024' => 'g2048_board_1024',
+        'blast_win' => 'blockblast_board_veteran',
+        'blockfill_5' => 'blockfill_board_tinkerer',
+        'maze_5' => 'maze_walls_gold',
+        'meowdoku_25' => 'meowdoku_crowns_royal',
+        'connect_tracks_25' => 'connect_tracks_board_switchyard',
+        'connect_four_win' => 'connect_four_board_victory',
+        'reversi_10' => 'reversi_board_master',
+        'memory_10' => 'memory_table_velvet',
+        'ttt_wins_10' => 'tic_tac_toe_board_ten',
+        'wordle_10' => 'wordle_keyboard_smith',
+        'minesweeper_flags' => 'minesweeper_flags_gold',
+    ];
+    $gapRewardsOk = true;
+    foreach ($gapRewards as $achKey => $itemKey) {
+        $rewardItem = store_item($itemKey);
+        if (!in_array($itemKey, game_cosmetic_reward_keys($achKey), true)
+            || $rewardItem === null
+            || empty($rewardItem['earned_only'])
+            || (string)($rewardItem['unlock_achievement'] ?? '') !== $achKey
+            || db_row('SELECT id FROM achievements WHERE ach_key = ?', [$achKey]) === null) {
+            $gapRewardsOk = false;
+        }
+    }
+    st_check('Neue verdiente Slot-Looks hängen an bestehenden Erfolgen', $gapRewardsOk);
+    $styleSignatures = [];
+    $duplicateStyles = [];
+    foreach ($gameCosmetics as $itemKey => $catalogItem) {
+        $signature = json_encode([
+            (string)($catalogItem['game_key'] ?? ''),
+            (string)($catalogItem['slot'] ?? ''),
+            $catalogItem['css'] ?? null,
+            $catalogItem['palette'] ?? null,
+        ]);
+        if (isset($styleSignatures[$signature])) {
+            $duplicateStyles[] = $styleSignatures[$signature] . '/' . $itemKey;
+        }
+        $styleSignatures[$signature] = (string)$itemKey;
+    }
+    st_check('Keine zwei Looks desselben Slots haben dieselben Farben',
+        $duplicateStyles === [], implode(', ', $duplicateStyles));
 
     // Feste Zuordnung aller Meister-Erfolge. Der Test nennt die Erwartung
     // ausdrücklich, damit ein falscher Katalogschlüssel auffällt.
@@ -1406,6 +1488,10 @@ try {
         $gameMigrationPos !== false && $bossMigrationPos !== false && $bossMigrationPos < $gameMigrationPos);
     st_check('Meister-Kosmetik-Migration läuft zuletzt',
         $meisterMigrationPos !== false && $gameMigrationPos !== false && $gameMigrationPos < $meisterMigrationPos);
+    $bannerMigrationPos = array_search('migrate-store_108-profile-banners.sql', $migrationFiles, true);
+    $lookGapsMigrationPos = array_search($lookGapsMigration, $migrationFiles, true);
+    st_check('Look-Lücken-Migration läuft nach der Banner-Migration',
+        $bannerMigrationPos !== false && $lookGapsMigrationPos !== false && $bannerMigrationPos < $lookGapsMigrationPos);
     $slotLength = (int)db_val(
         "SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS
           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_cosmetic_equipment' AND COLUMN_NAME = 'slot'"
@@ -1455,6 +1541,8 @@ try {
     $runMigrationFile('migrate-store_100-minesweeper.sql');
     $runMigrationFile('migrate-store_101-pong.sql');
     $runMigrationFile($stackRewardsMigration);
+    $runMigrationFile($lookGapsMigration);
+    $runMigrationFile($lookGapsMigration);
     $missingBackfill = [];
     foreach ($allEarnedByAchievement as $achKey => $earnedKeys) {
         foreach ($earnedKeys as $earnedKey) {
@@ -1464,6 +1552,9 @@ try {
         }
     }
     st_check('Migration trägt alle verdienten Looks nach', $missingBackfill === [], implode(', ', $missingBackfill));
+    st_check('Look-Lücken-Migration trägt die neuen Slot-Looks nach',
+        (string)db_val('SELECT item_key FROM user_entitlements WHERE user_id = ? AND item_key = "g2048_board_1024"', [$oldAll['id']]) === 'g2048_board_1024'
+        && (string)db_val('SELECT item_key FROM user_entitlements WHERE user_id = ? AND item_key = "minesweeper_flags_gold"', [$oldAll['id']]) === 'minesweeper_flags_gold');
 
     // Banner-Nachzahlung: alte Boss-Erfolge bekommen ihre sieben Banner,
     // wiederholbar und ohne automatisches Ausrüsten.

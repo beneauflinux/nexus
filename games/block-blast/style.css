@@ -71,7 +71,7 @@
 .gp-blast .blast-cell {
   position: relative;
   border-radius: 7px;
-  background: var(--surface-3);
+  background: var(--look-board-surface, var(--surface-3));
   transition: background .12s ease, box-shadow .12s ease, transform .12s ease;
 }
 

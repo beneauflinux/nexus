@@ -149,10 +149,30 @@ $pairs = [
     ['Wörtle Creme: Taste', ['wordle_keyboard_cream', 'key-text'], ['wordle_keyboard_cream', 'key-bg'], 4.5],
     ['Wörtle Direkt: grüne Kachel', '#06230f', ['wordle_tiles_direct', 'wd-g'], 4.5],
     ['Wörtle Direkt: gelbe Kachel', '#241a00', ['wordle_tiles_direct', 'wd-y'], 4.5],
+    ['Wörtle Wald: grüne Kachel', ['wordle_tiles_forest', 'wd-g-text'], ['wordle_tiles_forest', 'wd-g'], 4.5],
+    ['Wörtle Wald: gelbe Kachel', ['wordle_tiles_forest', 'wd-y-text'], ['wordle_tiles_forest', 'wd-y'], 4.5],
+    ['Wörtle Wald: graue Kachel', '#e7e9f3', ['wordle_tiles_forest', 'wd-x'], 4.5],
+    ['Wörtle Wald: graue Taste', '#b9bfd0', ['wordle_tiles_forest', 'wd-x'], 4.5],
+    ['Wörtle Wald: Tastatur', ['wordle_keyboard_forest', 'key-text'], ['wordle_keyboard_forest', 'key-bg'], 4.5],
+    ['Wörtle Schmiede: Tastatur', ['wordle_keyboard_smith', 'key-text'], ['wordle_keyboard_smith', 'key-bg'], 4.5],
     ['Tic-Tac-Toe Kreide: X', ['tic_tac_toe_marks_chalk', 'mark-x'], ['tic_tac_toe_board_mint', 'board-surface'], 3.0],
     ['Tic-Tac-Toe Kreide: O', ['tic_tac_toe_marks_chalk', 'mark-o'], ['tic_tac_toe_board_mint', 'board-surface'], 3.0],
     ['Tic-Tac-Toe KI: X', ['tic_tac_toe_marks_ai', 'mark-x'], ['tic_tac_toe_board_mint', 'board-surface'], 3.0],
     ['Tic-Tac-Toe KI: O', ['tic_tac_toe_marks_ai', 'mark-o'], ['tic_tac_toe_board_mint', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Minz: Glut-X', ['tic_tac_toe_marks_ember', 'mark-x'], ['tic_tac_toe_board_mint', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Minz: Glut-O', ['tic_tac_toe_marks_ember', 'mark-o'], ['tic_tac_toe_board_mint', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Dämmer: Kreide-X', ['tic_tac_toe_marks_chalk', 'mark-x'], ['tic_tac_toe_board_dusk', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Dämmer: Kreide-O', ['tic_tac_toe_marks_chalk', 'mark-o'], ['tic_tac_toe_board_dusk', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Dämmer: KI-X', ['tic_tac_toe_marks_ai', 'mark-x'], ['tic_tac_toe_board_dusk', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Dämmer: KI-O', ['tic_tac_toe_marks_ai', 'mark-o'], ['tic_tac_toe_board_dusk', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Dämmer: Glut-X', ['tic_tac_toe_marks_ember', 'mark-x'], ['tic_tac_toe_board_dusk', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Dämmer: Glut-O', ['tic_tac_toe_marks_ember', 'mark-o'], ['tic_tac_toe_board_dusk', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Serienbrett: Kreide-X', ['tic_tac_toe_marks_chalk', 'mark-x'], ['tic_tac_toe_board_ten', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Serienbrett: Kreide-O', ['tic_tac_toe_marks_chalk', 'mark-o'], ['tic_tac_toe_board_ten', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Serienbrett: KI-X', ['tic_tac_toe_marks_ai', 'mark-x'], ['tic_tac_toe_board_ten', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Serienbrett: KI-O', ['tic_tac_toe_marks_ai', 'mark-o'], ['tic_tac_toe_board_ten', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Serienbrett: Glut-X', ['tic_tac_toe_marks_ember', 'mark-x'], ['tic_tac_toe_board_ten', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Serienbrett: Glut-O', ['tic_tac_toe_marks_ember', 'mark-o'], ['tic_tac_toe_board_ten', 'board-surface'], 3.0],
     ['Gleiswerk Nacht: Gleis', ['connect_tracks_tracks_night', 'track'], ['connect_tracks_board_dusk', 'cell-bg'], 3.0],
     ['Gleiswerk Nacht: Vorgabe', ['connect_tracks_tracks_night', 'track-given'], ['connect_tracks_board_dusk', 'cell-bg'], 3.0],
     ['Gleiswerk Nacht: Ende', ['connect_tracks_tracks_night', 'track-alt'], ['connect_tracks_board_dusk', 'cell-bg'], 3.0],
@@ -165,13 +185,27 @@ $pairs = [
     ['Vier gewinnt KI: O', ['connect_four_tokens_ai', 'cf-o'], ['connect_four_board_deep', 'cf-board-2'], 3.0],
     ['Vier gewinnt Meister: X', ['connect_four_tokens_master', 'cf-x'], ['connect_four_board_deep', 'cf-board-2'], 3.0],
     ['Vier gewinnt Meister: O', ['connect_four_tokens_master', 'cf-o'], ['connect_four_board_deep', 'cf-board-2'], 3.0],
+    ['Vier gewinnt Standard auf Vulkan: X', '#facc15', ['connect_four_board_ember', 'cf-board-2'], 3.0],
+    ['Vier gewinnt Standard auf Vulkan: O', '#ef4444', ['connect_four_board_ember', 'cf-board-2'], 3.0],
+    ['Vier gewinnt Standard auf Sieger-Brett: X', '#facc15', ['connect_four_board_victory', 'cf-board-2'], 3.0],
+    ['Vier gewinnt Standard auf Sieger-Brett: O', '#ef4444', ['connect_four_board_victory', 'cf-board-2'], 3.0],
     ['Schach Rochade: helle Fläche', ['chess_board_castle', 'square-light'], ['chess_board_castle', 'square-dark'], 3.0],
+    ['Schach Mitternacht: helle Fläche', ['chess_board_midnight', 'square-light'], ['chess_board_midnight', 'square-dark'], 3.0],
+    ['Schach Mitternacht: helle Koordinate', '#8a5a2b', ['chess_board_midnight', 'square-light'], 4.5],
+    ['Schach Mitternacht: dunkle Koordinate', '#fdf3e3', ['chess_board_midnight', 'square-dark'], 4.5],
     ['Reversi Eisbrett: heller Stein', ['reversi_discs_ember', 'rv-white'], ['reversi_board_ice', 'rv-board'], 3.0],
     ['Reversi Eisbrett: KI-Stein', ['reversi_discs_ai', 'rv-white'], ['reversi_board_ice', 'rv-board'], 3.0],
     ['Reversi Eisbrett: Stein-Rand', ['reversi_board_ice', 'rv-ring'], ['reversi_board_ice', 'rv-board'], 3.0],
     ['Reversi Glut: Rand auf Standardbrett', ['reversi_discs_ember', 'rv-ring'], '#2f7355', 3.0],
+    ['Reversi Weinbrett: Bernstein-Stein', ['reversi_discs_amber', 'rv-white'], ['reversi_board_wine', 'rv-board'], 3.0],
+    ['Reversi Weinbrett: KI-Stein', ['reversi_discs_ai', 'rv-white'], ['reversi_board_wine', 'rv-board'], 3.0],
+    ['Reversi Weinbrett: Rand', ['reversi_discs_amber', 'rv-ring'], ['reversi_board_wine', 'rv-board'], 3.0],
+    ['Reversi Beherrscher-Brett: Bernstein-Stein', ['reversi_discs_amber', 'rv-white'], ['reversi_board_master', 'rv-board'], 3.0],
+    ['Reversi Beherrscher-Brett: KI-Stein', ['reversi_discs_ai', 'rv-white'], ['reversi_board_master', 'rv-board'], 3.0],
+    ['Reversi Beherrscher-Brett: Glut-Stein', ['reversi_discs_ember', 'rv-white'], ['reversi_board_master', 'rv-board'], 3.0],
     ['Memory Weltraum: Kartenrand', ['memory_cards_space', 'card-edge'], ['memory_cards_space', 'card-back'], 3.0],
     ['Memory Elefant: Kartenrand', ['memory_cards_elephant', 'card-edge'], ['memory_cards_elephant', 'card-back'], 3.0],
+    ['Memory Garten: Kartenrand', ['memory_cards_garden', 'card-edge'], ['memory_cards_garden', 'card-back'], 3.0],
     ['Minesweeper Sand: Zahl', ['minesweeper_tiles_sand', 'number'], ['minesweeper_tiles_sand', 'tile-open'], 4.5],
     ['Minesweeper Neon: Zahl', ['minesweeper_tiles_neon', 'number'], ['minesweeper_tiles_neon', 'tile-open'], 4.5],
     ['Minesweeper Gold: Zahl', ['minesweeper_tiles_gold', 'number'], ['minesweeper_tiles_gold', 'tile-open'], 4.5],
@@ -180,6 +214,8 @@ $pairs = [
     ['Minesweeper Eis-Fahne', ['minesweeper_flags_ice', 'flag'], ['minesweeper_tiles_neon', 'tile-bg'], 3.0],
     ['Minesweeper Papier-Linie', ['minesweeper_board_paper', 'tile-line'], ['minesweeper_board_paper', 'board-surface'], 3.0],
     ['Minesweeper Nacht-Linie', ['minesweeper_board_night', 'tile-line'], ['minesweeper_board_night', 'board-surface'], 3.0],
+    ['Minesweeper Gold-Fahne auf Neon', ['minesweeper_flags_gold', 'flag'], ['minesweeper_tiles_neon', 'tile-bg'], 3.0],
+    ['Minesweeper Gold-Fahne auf Boss', ['minesweeper_flags_gold', 'flag'], ['minesweeper_tiles_boss', 'tile-bg'], 3.0],
 ];
 
 echo "Farbkontrast\n";
@@ -187,6 +223,46 @@ foreach ($pairs as [$label, $foregroundSpec, $backgroundSpec, $minimum]) {
     $foreground = is_array($foregroundSpec) ? lc_color($items, ...$foregroundSpec) : $foregroundSpec;
     $background = is_array($backgroundSpec) ? lc_color($items, ...$backgroundSpec) : $backgroundSpec;
     lc_check($label, $foreground, $background, $minimum);
+}
+
+echo "\nGleiswerk-Kombinationen\n";
+$trackLooks = [
+    'connect_tracks_tracks_night' => 'Nachtgleise',
+    'connect_tracks_tracks_perfect' => 'Perfekte Gleise',
+    'connect_tracks_tracks_forest' => 'Waldgleise',
+];
+$trackBoards = [
+    'connect_tracks_board_dusk' => 'Dämmerbrett',
+    'connect_tracks_board_forest' => 'Waldbrett',
+    'connect_tracks_board_switchyard' => 'Stellwerk-Brett',
+];
+foreach ($trackBoards as $boardKey => $boardLabel) {
+    $cellBg = lc_color($items, $boardKey, 'cell-bg');
+    foreach ($trackLooks as $trackKey => $trackLabel) {
+        lc_check("Gleiswerk {$trackLabel} auf {$boardLabel}: Gleis", lc_color($items, $trackKey, 'track'), $cellBg, 3.0);
+        lc_check("Gleiswerk {$trackLabel} auf {$boardLabel}: Vorgabe", lc_color($items, $trackKey, 'track-given'), $cellBg, 3.0);
+        lc_check("Gleiswerk {$trackLabel} auf {$boardLabel}: Ende", lc_color($items, $trackKey, 'track-alt'), $cellBg, 3.0);
+    }
+}
+
+echo "\nVier gewinnt: Kombinationen\n";
+$tokenLooks = [
+    'connect_four_tokens_glow' => 'Glow-Steine',
+    'connect_four_tokens_ai' => 'KI-Steine',
+    'connect_four_tokens_master' => 'Meister-Steine',
+    'connect_four_tokens_ember' => 'Glut-Steine',
+];
+$tokenBoards = [
+    'connect_four_board_deep' => 'Tiefes Blau',
+    'connect_four_board_ember' => 'Vulkanbrett',
+    'connect_four_board_victory' => 'Sieger-Brett',
+];
+foreach ($tokenBoards as $boardKey => $boardLabel) {
+    $cellBg = lc_color($items, $boardKey, 'cf-board-2');
+    foreach ($tokenLooks as $tokenKey => $tokenLabel) {
+        lc_check("Vier gewinnt {$tokenLabel} auf {$boardLabel}: X", lc_color($items, $tokenKey, 'cf-x'), $cellBg, 3.0);
+        lc_check("Vier gewinnt {$tokenLabel} auf {$boardLabel}: O", lc_color($items, $tokenKey, 'cf-o'), $cellBg, 3.0);
+    }
 }
 
 // Pong: Schläger und Ball müssen vor jedem Spielfeld lesbar sein, die
