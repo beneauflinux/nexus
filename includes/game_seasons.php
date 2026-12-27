@@ -217,6 +217,76 @@ function game_season_next(?string $date = null): ?array
 }
 
 /**
+ * Saison-Ansichtsmodell für Shop und Tages-Challenge.
+ *
+ * Ohne $onlyNext entstehen die Karten für den Looks-Überblick im Shop: alle
+ * Saisons mit ihrem nächsten Zeitfenster (die laufende mit Fortschritt,
+ * kommende mit Startdatum, verdiente als Besitz). Mit $onlyNext entsteht der
+ * Eintrag für den Streifen der Tages-Challenge: die laufende Saison oder,
+ * außerhalb der Saison, die nächste.
+ *
+ * @param array<string,mixed>|null $owned Besitz (item_key => Datensatz); null liest store_owned()
+ * @param bool $onlyNext true: höchstens ein Eintrag (laufende oder nächste Saison)
+ * @param PDO|null $pdo Verbindung für Fortschrittsabfragen (Standard: db())
+ * @return array<string,array{key:string,season:array,window:array,current:bool,owned:bool,owned_count:int,owned_items:string[],item_count:int,progress:?array,status:string}>
+ */
+function game_season_view_models(int $userId, ?string $date = null, ?array $owned = null, bool $onlyNext = false, ?PDO $pdo = null): array
+{
+    $date = game_season_date($date);
+    $owned = $owned ?? ($userId > 0 ? store_owned($userId) : []);
+    $current = game_season_current($date);
+
+    $entries = [];
+    if ($onlyNext) {
+        if ($current !== null) {
+            $entries[] = [(string)$current['season']['key'], $current['season'], $current['window'], true];
+        } else {
+            $next = game_season_next($date);
+            if ($next !== null) {
+                $entries[] = [(string)$next['key'], $next['season'], $next['window'], false];
+            }
+        }
+    } else {
+        foreach (game_season_definitions() as $seasonKey => $seasonDef) {
+            $window = game_season_next_window((string)$seasonKey, $date);
+            if ($window === null) continue;
+            $isCurrent = $current !== null
+                && (string)$current['season']['key'] === (string)$seasonKey
+                && (string)$current['window']['start'] === (string)$window['start'];
+            $entries[] = [(string)$seasonKey, $seasonDef, $window, $isCurrent];
+        }
+    }
+
+    $models = [];
+    foreach ($entries as [$key, $seasonDef, $window, $isCurrent]) {
+        $itemKeys = (array)$seasonDef['items'];
+        $ownedItems = [];
+        foreach ($itemKeys as $itemKey) {
+            if (isset($owned[(string)$itemKey])) $ownedItems[] = (string)$itemKey;
+        }
+        $allOwned = count($ownedItems) >= count($itemKeys);
+        // Fortschritt nur für die laufende Saison, die noch offen ist; der
+        // Tages-Streifen ($onlyNext) zeigt ihn auch für Besitzer.
+        $progress = $isCurrent && (!$allOwned || $onlyNext)
+            ? game_season_progress_for_window($userId, $window, $date, $pdo)
+            : null;
+        $models[(string)$key] = [
+            'key'         => (string)$key,
+            'season'      => $seasonDef,
+            'window'      => $window,
+            'current'     => $isCurrent,
+            'owned'       => $allOwned,
+            'owned_count' => count($ownedItems),
+            'owned_items' => $ownedItems,
+            'item_count'  => count($itemKeys),
+            'progress'    => $progress,
+            'status'      => $allOwned ? 'owned' : ($isCurrent ? 'active' : 'upcoming'),
+        ];
+    }
+    return $models;
+}
+
+/**
  * Aktive Tages-Serie relativ zum Bezugsdatum.
  * Wie daily_streak(): Der letzte Abschluss darf heute oder gestern liegen.
  */
@@ -405,4 +475,161 @@ function game_season_unlock_message(array $unlocks): string
             . ' (' . implode(', ', (array)($unlock['items'] ?? [])) . ')';
     }
     return 'Saison-Look freigeschaltet: ' . implode(' · ', $parts) . '.';
+}
+
+/**
+ * HTML der Saison-Karten im Looks-Überblick des Shops.
+ *
+ * @param array<string,array> $seasonCards Einträge aus game_season_view_models()
+ */
+function game_season_render_cards(array $seasonCards): string
+{
+    if ($seasonCards === []) return '';
+    $gameNames = game_cosmetic_games();
+    ob_start();
+    ?>
+      <div class="season-grid">
+        <?php foreach ($seasonCards as $seasonKey => $seasonCard):
+            $seasonDef = $seasonCard['season'];
+            $seasonStatus = (string)$seasonCard['status'];
+            $seasonWindow = $seasonCard['window'];
+            $seasonProgress = $seasonCard['progress'];
+            $seasonOwnedItems = (array)($seasonCard['owned_items'] ?? []);
+        ?>
+        <article class="season-card is-<?= e($seasonStatus) ?>" id="season-<?= e((string)$seasonKey) ?>">
+          <div class="season-card-head">
+            <span class="season-card-icon" aria-hidden="true"><?= e((string)$seasonDef['icon']) ?></span>
+            <div class="season-card-title">
+              <h3><?= e((string)$seasonDef['name']) ?></h3>
+              <span class="season-card-period"><?= icon('calendar', 12) ?> <?= e((string)$seasonDef['period']) ?></span>
+            </div>
+            <?php if ($seasonStatus === 'owned'): ?>
+            <span class="badge badge-ach"><?= icon('check', 10) ?> Freigeschaltet</span>
+            <?php elseif ($seasonStatus === 'active'): ?>
+            <span class="badge badge-level"><?= icon('bolt', 10) ?> Läuft gerade</span>
+            <?php else: ?>
+            <span class="badge badge-cat"><?= icon('clock', 10) ?> Startet am <?= e(game_season_date_label((string)$seasonWindow['start'])) ?></span>
+            <?php endif; ?>
+          </div>
+          <p class="season-card-desc"><?= e((string)$seasonDef['description']) ?></p>
+          <ul class="season-card-items">
+            <?php foreach ((array)$seasonDef['items'] as $seasonLookKey):
+                $seasonItem = game_cosmetic_item((string)$seasonLookKey);
+                if ($seasonItem === null) continue;
+                $seasonItemOwned = in_array((string)$seasonLookKey, $seasonOwnedItems, true);
+                $seasonItemGame = (string)($gameNames[(string)($seasonItem['game_key'] ?? '')]['name'] ?? '');
+            ?>
+            <li class="season-item<?= $seasonItemOwned ? ' is-owned' : '' ?>">
+              <span class="season-item-preview"><?= game_cosmetic_preview($seasonItem) ?></span>
+              <span class="season-item-text">
+                <strong><?= e((string)$seasonItem['name']) ?></strong>
+                <small><?= e($seasonItemGame) ?> · <?= $seasonItemOwned ? 'Freigeschaltet' : ($seasonStatus === 'active' ? 'Noch offen' : 'Wird in der Saison verdient') ?></small>
+              </span>
+              <span class="season-item-state" aria-hidden="true"><?= $seasonItemOwned ? icon('check', 13) : icon('lock', 12) ?></span>
+            </li>
+            <?php endforeach; ?>
+          </ul>
+          <?php if ($seasonStatus === 'active' && $seasonProgress !== null): $sp = $seasonProgress; ?>
+          <div class="season-card-progress">
+            <div class="season-progress-row">
+              <span class="season-progress-label">Tages-Serie</span>
+              <span class="season-progress-value<?= $sp['streak']['done'] ? ' is-done' : '' ?>"><?= nf((int)$sp['streak']['value']) ?> / <?= nf((int)$sp['streak']['target']) ?> Tage</span>
+            </div>
+            <div class="season-bar" role="img" aria-label="Tages-Serie: <?= (int)$sp['streak']['value'] ?> von <?= (int)$sp['streak']['target'] ?> Tagen">
+              <span style="width: <?= (int)round(100 * (int)$sp['streak']['value'] / max(1, (int)$sp['streak']['target'])) ?>%;"></span>
+            </div>
+            <ul class="season-actions">
+              <?php foreach ($sp['actions'] as $seasonAction): ?>
+              <li class="<?= $seasonAction['done'] ? 'is-done' : '' ?>">
+                <span class="season-action-label"><?= e((string)$seasonAction['label']) ?></span>
+                <span class="season-action-value"><?= nf((int)$seasonAction['value']) ?> / <?= nf((int)$seasonAction['target']) ?><?= $seasonAction['done'] ? ' ' . icon('check', 11) : '' ?></span>
+              </li>
+              <?php endforeach; ?>
+            </ul>
+            <p class="season-card-foot">Eine Bedingung reicht: <?= (int)$sp['streak']['target'] ?> Tage Tages-Serie oder alle drei Aktionen in der Saison.</p>
+          </div>
+          <?php elseif ($seasonStatus === 'upcoming'): ?>
+          <div class="season-card-progress season-card-goals">
+            <div class="season-progress-row">
+              <span class="season-progress-label">Tages-Serie</span>
+              <span class="season-progress-value"><?= (int)$seasonDef['streak_days'] ?> Tage</span>
+            </div>
+            <ul class="season-actions">
+              <?php foreach ((array)$seasonDef['actions'] as $seasonGoal): ?>
+              <li>
+                <span class="season-action-label"><?= e((string)$seasonGoal['label']) ?></span>
+                <span class="season-action-value"><?= nf((int)$seasonGoal['target']) ?></span>
+              </li>
+              <?php endforeach; ?>
+            </ul>
+            <p class="season-card-foot">Eine Bedingung reicht: <?= (int)$seasonDef['streak_days'] ?> Tage Tages-Serie oder alle drei Aktionen in der Saison.</p>
+          </div>
+          <?php endif; ?>
+        </article>
+        <?php endforeach; ?>
+      </div>
+    <?php
+    return trim((string)ob_get_clean());
+}
+
+/**
+ * HTML des Saison-Streifens auf der Tages-Challenge.
+ *
+ * @param array|null $seasonView Eintrag aus game_season_view_models(..., true)
+ */
+function game_season_render_strip(?array $seasonView): string
+{
+    if ($seasonView === null) return '';
+    $sv = $seasonView;
+    $svSeason = $sv['season'];
+    ob_start();
+    ?>
+    <section class="season-strip<?= $sv['current'] ? ' is-current' : ' is-next' ?>" id="daily-season" aria-labelledby="daily-season-title">
+      <span class="season-strip-icon" aria-hidden="true"><?= e((string)$svSeason['icon']) ?></span>
+      <div class="season-strip-main">
+        <div class="season-strip-head">
+          <h2 id="daily-season-title"><?= e((string)$svSeason['name']) ?>
+            <span class="season-strip-period"><?= ($sv['current'] || $sv['owned']) ? e((string)$svSeason['period']) : 'Startet am ' . e(game_season_date_label((string)$sv['window']['start'])) ?></span>
+          </h2>
+          <?php if ($sv['owned']): ?>
+          <span class="badge badge-ach"><?= icon('check', 10) ?> Set freigeschaltet</span>
+          <?php elseif ($sv['current']): ?>
+          <span class="badge badge-level"><?= icon('bolt', 10) ?> Saison läuft</span>
+          <?php else: ?>
+          <span class="badge badge-cat"><?= icon('clock', 10) ?> <?= e((string)$svSeason['period']) ?></span>
+          <?php endif; ?>
+        </div>
+        <?php if ($sv['current'] && $sv['progress'] !== null): $sp = $sv['progress']; ?>
+        <div class="season-strip-progress">
+          <div class="season-progress-row">
+            <span class="season-progress-label">Tages-Serie</span>
+            <span class="season-progress-value<?= $sp['streak']['done'] ? ' is-done' : '' ?>"><?= nf((int)$sp['streak']['value']) ?> / <?= nf((int)$sp['streak']['target']) ?> Tage</span>
+          </div>
+          <div class="season-bar" role="img" aria-label="Tages-Serie: <?= (int)$sp['streak']['value'] ?> von <?= (int)$sp['streak']['target'] ?> Tagen">
+            <span style="width: <?= (int)round(100 * (int)$sp['streak']['value'] / max(1, (int)$sp['streak']['target'])) ?>%;"></span>
+          </div>
+          <ul class="season-actions season-strip-actions">
+            <?php foreach ($sp['actions'] as $seasonAction): ?>
+            <li class="<?= $seasonAction['done'] ? 'is-done' : '' ?>">
+              <span class="season-action-label"><?= e((string)$seasonAction['label']) ?></span>
+              <span class="season-action-value"><?= nf((int)$seasonAction['value']) ?>/<?= nf((int)$seasonAction['target']) ?><?= $seasonAction['done'] ? ' ' . icon('check', 11) : '' ?></span>
+            </li>
+            <?php endforeach; ?>
+          </ul>
+          <p class="season-strip-note">
+            <?= $sv['owned']
+                ? 'Das Set ist dauerhaft freigeschaltet und liegt im Shop unter Spiel-Looks.'
+                : 'Verdiene alle ' . nf((int)$sv['item_count']) . ' Saison-Looks über ' . (int)$svSeason['streak_days'] . ' Tage Tages-Serie in Folge oder alle drei Aktionen.' ?>
+          </p>
+        </div>
+        <?php elseif ($sv['owned']): ?>
+        <p class="season-strip-note">Das Set ist dauerhaft freigeschaltet und liegt im Shop unter Spiel-Looks.</p>
+        <?php else: ?>
+        <p class="season-strip-note">Ab dem <strong><?= e(game_season_date_label((string)$sv['window']['start'])) ?></strong>: <?= (int)$svSeason['streak_days'] ?> Tage Tages-Serie in Folge oder alle drei Saison-Aktionen (<?= e(game_season_actions_text($svSeason)) ?>) erfüllen und <?= nf((int)$sv['item_count']) ?> Looks dauerhaft sichern.</p>
+        <?php endif; ?>
+      </div>
+      <a class="btn btn-secondary btn-sm season-strip-link" href="<?= e(url('shop.php?tab=looks') . '#shop-seasons') ?>">Saison-Sets <?= icon('arrow-right', 12) ?></a>
+    </section>
+    <?php
+    return trim((string)ob_get_clean());
 }

@@ -3,8 +3,10 @@
  * Saison-Looks: Zeitfenster, Verdienst über Tages-Serie oder Saison-Aktionen,
  * dauerhafte Freischaltung, kein Kauf und die Anzeige in Shop und Tages-Challenge.
  * ============================================================================
- * Die Zeitfenster und Verdienstwege werden mit festen Daten geprüft, damit
- * der Test unabhängig vom Kalendertag dieselben Ergebnisse liefert. Die
+ * Die Zeitfenster, Verdienstwege sowie Ansichtsmodell und Markup von
+ * Shop-Karten und Tages-Streifen werden mit festen Daten geprüft, damit der
+ * Test unabhängig vom Kalendertag dieselben Ergebnisse liefert – auch
+ * außerhalb der Saison (Startdatum, Ziele, kein Fortschritt). Die
  * HTTP-Prüfungen kontrollieren die Saison-Sektion im Shop, den Streifen auf
  * der Tages-Challenge und – wenn heute eine Saison läuft – das Nachtragen
  * beim Öffnen der Seiten.
@@ -448,7 +450,244 @@ try {
         && !user_owns($summerUser['id'], 'maze_path_snow')
         && sl_entitlement_count($summerUser['id']) === 3);
 
-    // ------------------------------------------------------------ 5. Kulanz und Silvester
+    // ------------------------------------------------------------ 5. Saison-Ansicht mit festen Daten
+    echo "\nSaison-Ansicht mit festen Daten\n";
+    $viewUser = sl_user('view');
+    $viewOwned = store_owned($viewUser['id']);
+
+    $offDate = '2026-09-15';
+    $offShop = game_season_view_models($viewUser['id'], $offDate, $viewOwned);
+    $offModelsOk = array_keys($offShop) === ['winter', 'halloween', 'summer']
+        && game_season_current($offDate) === null
+        && ($offShop['winter']['current'] ?? null) === false
+        && ($offShop['winter']['status'] ?? '') === 'upcoming'
+        && ($offShop['winter']['window']['start'] ?? '') === '2026-12-01'
+        && ($offShop['winter']['window']['end'] ?? '') === '2027-02-28'
+        && ($offShop['halloween']['current'] ?? null) === false
+        && ($offShop['halloween']['status'] ?? '') === 'upcoming'
+        && ($offShop['halloween']['window']['start'] ?? '') === '2026-10-01'
+        && ($offShop['halloween']['window']['end'] ?? '') === '2026-10-31'
+        && ($offShop['summer']['current'] ?? null) === false
+        && ($offShop['summer']['status'] ?? '') === 'upcoming'
+        && ($offShop['summer']['window']['start'] ?? '') === '2027-06-01'
+        && ($offShop['summer']['window']['end'] ?? '') === '2027-08-31'
+        && array_key_exists('progress', $offShop['winter']) && $offShop['winter']['progress'] === null
+        && array_key_exists('progress', $offShop['halloween']) && $offShop['halloween']['progress'] === null
+        && array_key_exists('progress', $offShop['summer']) && $offShop['summer']['progress'] === null
+        && ($offShop['halloween']['item_count'] ?? 0) === 3
+        && ($offShop['halloween']['owned_count'] ?? -1) === 0
+        && ($offShop['halloween']['owned_items'] ?? null) === []
+        && ($offShop['halloween']['owned'] ?? null) === false;
+    sl_check('Außerhalb der Saison: Shop-Ansichtsmodell liefert alle drei Saisons als kommend, ohne Fortschritt', $offModelsOk);
+
+    $nextViewCases = [
+        ['2026-09-15', 'halloween', 'Halloween-Set', '2026-10-01', '1. Oktober'],
+        ['2026-04-01', 'summer', 'Sommer-Set', '2026-06-01', '1. Juni'],
+        ['2026-11-15', 'winter', 'Winter-Set', '2026-12-01', '1. Dezember'],
+    ];
+    $offDailyFailures = [];
+    foreach ($nextViewCases as [$day, $key, $name, $start, $startLabel]) {
+        $dailyModels = game_season_view_models($viewUser['id'], $day, $viewOwned, true);
+        $model = reset($dailyModels) ?: null;
+        if (count($dailyModels) !== 1 || $model === null
+            || ($model['key'] ?? '') !== $key || ($model['season']['name'] ?? '') !== $name
+            || ($model['current'] ?? null) !== false || ($model['status'] ?? '') !== 'upcoming'
+            || ($model['window']['start'] ?? '') !== $start
+            || !array_key_exists('progress', $model) || $model['progress'] !== null
+            || ($model['owned'] ?? null) !== false || ($model['item_count'] ?? 0) !== 3) {
+            $offDailyFailures[] = $day . ' Modell';
+            continue;
+        }
+        $strip = game_season_render_strip($model);
+        if (!str_contains($strip, 'class="season-strip is-next" id="daily-season"')
+            || !str_contains($strip, 'Startet am ' . $startLabel)
+            || !str_contains($strip, 'Ab dem <strong>' . $startLabel . '</strong>')
+            || !str_contains($strip, '7 Tage Tages-Serie in Folge oder alle drei Saison-Aktionen (10 Runden spielen, 3 Tages-Challenges abschließen, 5 Partien gewinnen) erfüllen und 3 Looks dauerhaft sichern.')
+            || !str_contains($strip, 'Saison-Sets')
+            || !str_contains($strip, 'shop.php?tab=looks#shop-seasons')
+            || str_contains($strip, 'season-strip-progress') || str_contains($strip, 'season-bar')
+            || str_contains($strip, 'is-current')
+            || str_contains($strip, 'Saison läuft') || str_contains($strip, 'Set freigeschaltet')) {
+            $offDailyFailures[] = $day . ' HTML';
+        }
+    }
+    sl_check('Außerhalb der Saison: Tages-Streifen zeigt die nächste Saison mit Startdatum, Zielen und ohne Fortschritt', $offDailyFailures === [], implode(' | ', $offDailyFailures));
+
+    $offCards = game_season_render_cards($offShop);
+    $offCardsOk = substr_count($offCards, 'class="season-card is-upcoming"') === 3
+        && str_contains($offCards, 'class="season-card is-upcoming" id="season-winter"')
+        && str_contains($offCards, 'class="season-card is-upcoming" id="season-halloween"')
+        && str_contains($offCards, 'class="season-card is-upcoming" id="season-summer"')
+        && substr_count($offCards, 'Startet am ') === 3
+        && str_contains($offCards, 'Startet am 1. Oktober')
+        && str_contains($offCards, 'Startet am 1. Dezember')
+        && str_contains($offCards, 'Startet am 1. Juni')
+        && str_contains($offCards, '1. Dezember – 28./29. Februar')
+        && str_contains($offCards, '1. – 31. Oktober')
+        && str_contains($offCards, '1. Juni – 31. August')
+        && preg_match_all('/class="season-item(?: is-owned)?"/', $offCards) === 9
+        && substr_count($offCards, 'Wird in der Saison verdient') === 9
+        && substr_count($offCards, 'season-card-goals') === 3
+        && substr_count($offCards, 'Eine Bedingung reicht: 7 Tage Tages-Serie oder alle drei Aktionen in der Saison.') === 3
+        && substr_count($offCards, 'Runden spielen') === 3
+        && substr_count($offCards, 'Tages-Challenges abschließen') === 3
+        && substr_count($offCards, 'Partien gewinnen') === 3
+        && substr_count($offCards, '>10<') === 3
+        && substr_count($offCards, '>7 Tage<') === 3
+        && !str_contains($offCards, 'Läuft gerade')
+        && !str_contains($offCards, 'Freigeschaltet')
+        && !str_contains($offCards, 'Noch offen')
+        && !str_contains($offCards, 'season-bar')
+        && !str_contains($offCards, 'Tages-Serie:');
+    sl_check('Außerhalb der Saison: Shop-Karten zeigen Startdatum, Ziele und kein Fortschrittselement', $offCardsOk);
+
+    $sixOwned = store_owned($sixUser['id']);
+    $sixModels = game_season_view_models($sixUser['id'], '2026-01-15', $sixOwned);
+    $sixDailyList = game_season_view_models($sixUser['id'], '2026-01-15', null, true);
+    $sixDaily = reset($sixDailyList) ?: null;
+    $winterModel = $sixModels['winter'] ?? null;
+    sl_check('In der Saison: Ansichtsmodell markiert die laufende Saison mit Fortschritt, kommende als kommend',
+        $winterModel !== null
+        && ($winterModel['current'] ?? null) === true
+        && ($winterModel['status'] ?? '') === 'active'
+        && ($winterModel['owned'] ?? null) === false
+        && ($winterModel['owned_items'] ?? null) === []
+        && ($winterModel['item_count'] ?? 0) === 3
+        && is_array($winterModel['progress'] ?? null)
+        && (int)($winterModel['progress']['streak']['current'] ?? -1) === 6
+        && (int)($winterModel['progress']['streak']['target'] ?? -1) === 7
+        && ($sixModels['halloween']['current'] ?? null) === false
+        && ($sixModels['halloween']['status'] ?? '') === 'upcoming'
+        && ($sixModels['halloween']['window']['start'] ?? '') === '2026-10-01'
+        && ($sixModels['summer']['status'] ?? '') === 'upcoming'
+        && ($sixModels['summer']['window']['start'] ?? '') === '2026-06-01'
+        && array_key_exists('progress', $sixModels['halloween']) && $sixModels['halloween']['progress'] === null
+        && count($sixDailyList) === 1 && $sixDaily !== null
+        && ($sixDaily['key'] ?? '') === 'winter'
+        && ($sixDaily['current'] ?? null) === true
+        && ($sixDaily['status'] ?? '') === 'active'
+        && is_array($sixDaily['progress'] ?? null)
+        && (int)($sixDaily['progress']['streak']['current'] ?? -1) === 6,
+        json_encode(array_map(static fn(array $m): string => (string)$m['status'], $sixModels)));
+
+    $streakModels = game_season_view_models($streakUser['id'], '2026-01-15');
+    $streakDailyList = game_season_view_models($streakUser['id'], '2026-01-15', null, true);
+    $streakDaily = reset($streakDailyList) ?: null;
+    $streakWinter = $streakModels['winter'] ?? null;
+    sl_check('Besitz: verdientes Winter-Set bleibt freigeschaltet (Shop ohne Fortschritt, Tages-Streifen mit Fortschritt)',
+        $streakWinter !== null
+        && ($streakWinter['current'] ?? null) === true
+        && ($streakWinter['owned'] ?? null) === true
+        && ($streakWinter['owned_count'] ?? 0) === 3
+        && ($streakWinter['owned_items'] ?? []) === $winterKeys
+        && ($streakWinter['status'] ?? '') === 'owned'
+        && array_key_exists('progress', $streakWinter) && $streakWinter['progress'] === null
+        && $streakDaily !== null
+        && ($streakDaily['owned'] ?? null) === true
+        && ($streakDaily['status'] ?? '') === 'owned'
+        && ($streakDaily['owned_items'] ?? []) === $winterKeys
+        && is_array($streakDaily['progress'] ?? null)
+        && !empty($streakDaily['progress']['earned']));
+
+    $summerOwned = store_owned($summerUser['id']);
+    $ownedOffModels = game_season_view_models($summerUser['id'], $offDate, $summerOwned);
+    $ownedOffCards = game_season_render_cards($ownedOffModels);
+    $summerCard = '';
+    $summerPos = strpos($ownedOffCards, 'id="season-summer"');
+    if ($summerPos !== false) {
+        $summerEnd = strpos($ownedOffCards, '</article>', $summerPos);
+        $summerCard = substr($ownedOffCards, $summerPos, $summerEnd !== false ? $summerEnd - $summerPos : null);
+    }
+    sl_check('Außerhalb der Saison bleibt ein verdientes Set als „Freigeschaltet“ markiert, die anderen starten später',
+        substr_count($ownedOffCards, 'class="season-card is-upcoming"') === 2
+        && substr_count($ownedOffCards, 'class="season-card is-owned"') === 1
+        && str_contains($ownedOffCards, 'class="season-card is-owned" id="season-summer"')
+        && substr_count($ownedOffCards, 'Startet am ') === 2
+        && substr_count($summerCard, 'class="season-item is-owned"') === 3
+        && str_contains($summerCard, 'Freigeschaltet')
+        && !str_contains($summerCard, 'season-card-progress')
+        && !str_contains($summerCard, 'Startet am '),
+        'owned=' . substr_count($ownedOffCards, 'class="season-card is-owned"')
+            . ', upcoming=' . substr_count($ownedOffCards, 'class="season-card is-upcoming"'));
+
+    $ownedNextList = game_season_view_models($summerUser['id'], '2027-04-01', $summerOwned, true);
+    $ownedNext = reset($ownedNextList) ?: null;
+    $ownedNextStrip = game_season_render_strip($ownedNext);
+    sl_check('Außerhalb der Saison: Besitz der kommenden Saison zeigt „Set freigeschaltet“ statt Startdatum und Zielhinweis',
+        $ownedNext !== null
+        && ($ownedNext['key'] ?? '') === 'summer'
+        && ($ownedNext['current'] ?? null) === false
+        && ($ownedNext['owned'] ?? null) === true
+        && ($ownedNext['status'] ?? '') === 'owned'
+        && ($ownedNext['owned_items'] ?? []) === $defs['summer']['items']
+        && array_key_exists('progress', $ownedNext) && $ownedNext['progress'] === null
+        && str_contains($ownedNextStrip, 'class="season-strip is-next" id="daily-season"')
+        && str_contains($ownedNextStrip, 'Sommer-Set')
+        && str_contains($ownedNextStrip, '1. Juni – 31. August')
+        && str_contains($ownedNextStrip, 'Set freigeschaltet')
+        && str_contains($ownedNextStrip, 'Das Set ist dauerhaft freigeschaltet und liegt im Shop unter Spiel-Looks.')
+        && !str_contains($ownedNextStrip, 'Startet am')
+        && !str_contains($ownedNextStrip, 'Ab dem')
+        && !str_contains($ownedNextStrip, 'Looks dauerhaft sichern')
+        && !str_contains($ownedNextStrip, 'Saison läuft')
+        && !str_contains($ownedNextStrip, 'season-strip-progress'),
+        $ownedNextStrip === '' ? 'leer' : substr($ownedNextStrip, 0, 200));
+
+    $activeCards = game_season_render_cards($sixModels);
+    $sixCard = '';
+    $winterPos = strpos($activeCards, 'id="season-winter"');
+    if ($winterPos !== false) {
+        $winterEnd = strpos($activeCards, '</article>', $winterPos);
+        $sixCard = substr($activeCards, $winterPos, $winterEnd !== false ? $winterEnd - $winterPos : null);
+    }
+    sl_check('In der Saison: Shop-Karte zeigt „Läuft gerade“ mit Serienbalken und drei Aktionszeilen',
+        substr_count($activeCards, 'class="season-card is-active"') === 1
+        && str_contains($activeCards, 'class="season-card is-active" id="season-winter"')
+        && substr_count($activeCards, 'Startet am ') === 2
+        && str_contains($sixCard, 'Läuft gerade')
+        && !str_contains($sixCard, 'season-card-goals')
+        && str_contains($sixCard, 'class="season-card-progress"')
+        && str_contains($sixCard, '6 / 7 Tage')
+        && str_contains($sixCard, 'class="season-bar"')
+        && str_contains($sixCard, 'width: 86%;')
+        && str_contains($sixCard, '0 / 10') && str_contains($sixCard, '0 / 3') && str_contains($sixCard, '0 / 5')
+        && str_contains($sixCard, 'Runden spielen')
+        && str_contains($sixCard, 'Tages-Challenges abschließen')
+        && str_contains($sixCard, 'Partien gewinnen'));
+
+    $activeStrip = game_season_render_strip($sixDaily);
+    sl_check('In der Saison: Tages-Streifen zeigt „Saison läuft“, Serie, Aktionen und Zielhinweis',
+        str_contains($activeStrip, 'class="season-strip is-current" id="daily-season"')
+        && str_contains($activeStrip, 'Winter-Set')
+        && str_contains($activeStrip, '1. Dezember – 28./29. Februar')
+        && str_contains($activeStrip, 'Saison läuft')
+        && str_contains($activeStrip, 'class="season-strip-progress"')
+        && str_contains($activeStrip, '6 / 7 Tage')
+        && str_contains($activeStrip, '0/10') && str_contains($activeStrip, '0/3') && str_contains($activeStrip, '0/5')
+        && str_contains($activeStrip, 'Verdiene alle 3 Saison-Looks über 7 Tage Tages-Serie in Folge oder alle drei Aktionen.'));
+
+    $ownedStrip = game_season_render_strip($streakDaily);
+    $ownedCurrentCards = game_season_render_cards($streakModels);
+    $ownedWinterCard = '';
+    $ownedWinterPos = strpos($ownedCurrentCards, 'id="season-winter"');
+    if ($ownedWinterPos !== false) {
+        $ownedWinterEnd = strpos($ownedCurrentCards, '</article>', $ownedWinterPos);
+        $ownedWinterCard = substr($ownedCurrentCards, $ownedWinterPos, $ownedWinterEnd !== false ? $ownedWinterEnd - $ownedWinterPos : null);
+    }
+    sl_check('Freigeschaltetes Set: Karte zeigt „Freigeschaltet“ ohne Fortschritt, Tages-Streifen meldet „Set freigeschaltet“',
+        str_contains($ownedCurrentCards, 'class="season-card is-owned" id="season-winter"')
+        && str_contains($ownedWinterCard, 'Freigeschaltet')
+        && !str_contains($ownedWinterCard, 'season-card-progress')
+        && substr_count($ownedWinterCard, 'class="season-item is-owned"') === 3
+        && str_contains($ownedStrip, 'Set freigeschaltet')
+        && str_contains($ownedStrip, '7 / 7 Tage')
+        && str_contains($ownedStrip, 'Das Set ist dauerhaft freigeschaltet und liegt im Shop unter Spiel-Looks.')
+        && !str_contains($ownedStrip, 'Saison läuft'));
+
+    sl_check('Leere Saison-Ansicht liefert leeres Markup (Schutz für Aufrufer)',
+        game_season_render_cards([]) === '' && game_season_render_strip(null) === '');
+
+    // ------------------------------------------------------------ 6. Kulanz und Silvester
     echo "\nKulanz und Jahreswechsel\n";
     $graceUser = sl_user('grace');
     sl_streak($graceUser['id'], 8, '2026-10-31');
@@ -499,7 +738,7 @@ try {
         game_season_sync(0) === [] && game_season_sync(999999999) === []
         && game_season_progress_for_window(0, $winterWindow, '2026-01-15')['earned'] === false);
 
-    // ------------------------------------------------------------ 6. Verdrahtung
+    // ------------------------------------------------------------ 7. Verdrahtung
     echo "\nVerdrahtung\n";
     $scoringSrc = (string)file_get_contents(APP_ROOT . '/includes/scoring.php');
     $resultJs = (string)file_get_contents(APP_ROOT . '/assets/js/game-result.js');
@@ -588,7 +827,7 @@ try {
             && sl_entitlement_count($duelLose['id']) === 0);
     }
 
-    // ------------------------------------------------------------ 7. Shop und Tages-Challenge (HTTP)
+    // ------------------------------------------------------------ 8. Shop und Tages-Challenge (HTTP)
     echo "\nShop und Tages-Challenge (HTTP)\n";
 
     $httpUser = sl_user('http');
@@ -709,7 +948,7 @@ try {
             && str_contains($syncDaily, 'Set freigeschaltet'));
     }
 
-    // ------------------------------------------------------------ 8. Reihenfolge der Looks in der Antwort
+    // ------------------------------------------------------------ 9. Reihenfolge der Looks in der Antwort
     echo "\nReihenfolge der Looks\n";
     $expectedGames = [
         'winter' => ['memory', 'maze', 'minesweeper'],
