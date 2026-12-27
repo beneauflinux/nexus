@@ -439,7 +439,7 @@ JS;
         . ' reward:(r&&!r.hidden)?r.innerText.replace(/\\s+/g," ").trim():null};})()'
     );
     // Die Belohnung erscheint nur, wenn der Server die Runde angenommen hat
-    // (rewardHtml() ist ohne awarded.points leer).
+    // (rewardHtml() ist ohne Punkte leer, sofern kein Saison-Look freigeschaltet wurde).
     sbb_check('Der Ergebnis-Hub zeigt die gewertete Runde ohne Fehlerhinweis',
         is_array($submitHub)
         && is_string($submitHub['hub'] ?? null)

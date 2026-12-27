@@ -87,7 +87,20 @@
 
   /** Einheitlicher Belohnungstext aus der submit-score-Antwort. */
   function rewardHtml(awarded) {
-    if (!awarded || !(awarded.points > 0)) return '';
+    if (!awarded) return '';
+    // Saison-Looks erscheinen auch dann, wenn die Runde 0 Restpunkte bringt
+    // (z. B. Kronendoku oder Gleiswerk nach Sofortgutschrift).
+    const seasonUnlocks = awarded.season_unlocks || [];
+    const seasonHtml = seasonUnlocks.length
+      ? '<div class="result-hub-achievements result-hub-seasons">' + seasonUnlocks.map(function (unlock) {
+        const items = Array.isArray(unlock.items) ? unlock.items : [];
+        return '<span class="result-hub-achievement">'
+          + (unlock.icon ? '<span aria-hidden="true">' + escapeHtml(unlock.icon) + '</span> ' : '')
+          + 'Saison-Look: <strong>' + escapeHtml(unlock.name || '') + '</strong>'
+          + (items.length ? ' – ' + escapeHtml(items.join(', ')) : '') + '</span>';
+      }).join('') + '</div>'
+      : '';
+    if (!(awarded.points > 0)) return seasonHtml;
     let html = '<strong>+' + Number(awarded.points) + ' Punkte</strong> · +' + Number(awarded.xp || 0) + ' XP';
     const record = awarded.record && typeof awarded.record === 'object' ? awarded.record : null;
     const structuredPersonal = !!record && Number(record.personal_bonus) > 0;
@@ -145,6 +158,7 @@
       });
       html += '</div>';
     }
+    html += seasonHtml;
     return html;
   }
 

@@ -435,9 +435,9 @@ try {
 
     echo "\nKosmetik\n";
     $looks = game_cosmetic_items_for_game('minesweeper');
-    ms_check('Minesweeper hat zehn Looks', count($looks) === 10, (string)count($looks));
+    ms_check('Minesweeper hat elf Looks', count($looks) === 11, (string)count($looks));
     ms_check('Sechs Looks sind kaufbar', count(array_filter($looks, static fn(array $item): bool => empty($item['earned_only']))) === 6);
-    ms_check('Vier Looks sind verdient', count(array_filter($looks, static fn(array $item): bool => !empty($item['earned_only']))) === 4);
+    ms_check('Fünf Looks sind verdient', count(array_filter($looks, static fn(array $item): bool => !empty($item['earned_only']))) === 5);
     ms_check('Auch der Fahnen-Slot hat einen verdienten Look',
         ($looks['minesweeper_flags_gold']['unlock_achievement'] ?? '') === 'minesweeper_flags'
         && ($looks['minesweeper_flags_gold']['slot'] ?? '') === 'flags');

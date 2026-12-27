@@ -2252,6 +2252,11 @@ function store_buy_entitlement(array $user, string $itemKey): array
         return ['ok' => false, 'error' => 'Dieser Artikel ist nicht verfügbar.'];
     }
     if (!empty($item['earned_only'])) {
+        // Saison-Looks haben ein eigenes Zeitfenster und werden weder gekauft
+        // noch über einen Boss-Sieg vergeben.
+        if ((string)($item['season'] ?? '') !== '') {
+            return ['ok' => false, 'error' => 'Diesen Saison-Look erhältst du nur über die Tages-Serie oder die Saison-Aktionen.'];
+        }
         return ['ok' => false, 'error' => 'Diese Belohnung erhältst du nur über einen Boss-Sieg oder Erfolg.'];
     }
     if (!empty($item['set_only'])) {

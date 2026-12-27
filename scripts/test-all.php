@@ -5,7 +5,7 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 63 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
+ * Der Lauf umfasst 67 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
  * die Quest-Rotation, der Serien-Hinweis (HTTP und Browser), die
  * Spiele-Bibliothek (HTTP und Browser), das eigene Dashboard (HTTP und Browser),
  * Minesweeper, die Spiele-Einstellungen
@@ -19,6 +19,8 @@
  *     1v1 (Helfer, APIs, Seiten und echter Browser),
  *   - Titel und Namenseffekt außerhalb des Profils in Ranglisten,
  *     Freundesliste und 1v1 (Helfer, globale Styles, APIs, Seiten und Browser),
+ *   - Saison-Looks (Winter, Halloween, Sommer): Zeitfenster, Verdienst über
+ *     Tages-Serie oder Aktionen, Shop-Karten und Tages-Streifen,
  *   - Kronendoku, Gleiswerk und ihre Belohnungspfade,
  *   - Block Blast: Formen, Drehungen und Gleichstand mit dem Client,
  *   - Snake-Simulation und Snake-E2E,
@@ -264,6 +266,7 @@ $tests = [
     ['Profil-Looks (Browser)', 'scripts/profile-looks-browser-test.php'],
     ['Mini-Vitrine (Browser)', 'scripts/mini-showcase-browser-test.php'],
     ['Look-Kontrast',       'scripts/look-contrast-test.php'],
+    ['Saison-Looks',        'scripts/season-looks-test.php'],
     ['Kosmetik-Assets',     'scripts/cosmetics-assets-test.php'],
     ['Newsletter',          'scripts/newsletter-test.php'],
     ['Kronendoku',          'scripts/meowdoku-selftest.php'],

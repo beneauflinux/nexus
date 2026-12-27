@@ -2411,8 +2411,17 @@ try {
     $achResponse = $clientA->request('GET', '/achievements.php');
     $achPage = $achResponse['body'];
     $missingAchievementLinks = [];
+    $achievementRewardCount = 0;
+    $seasonRewardCount = 0;
     foreach ($earnedAll as $earnedKey => $earnedItem) {
         $earnedKey = (string)$earnedKey;
+        // Saison-Looks hängen an keiner Erfolgskarte; sie werden über
+        // Tages-Serie oder Saison-Aktionen verdient.
+        if ((string)($earnedItem['unlock_achievement'] ?? '') === '') {
+            if ((string)($earnedItem['season'] ?? '') !== '') $seasonRewardCount++;
+            continue;
+        }
+        $achievementRewardCount++;
         $earnedGame = (string)($earnedItem['game_key'] ?? '');
         $expectedHref = $earnedGame !== ''
             ? 'shop.php?tab=looks&amp;game=' . $earnedGame . '#item-' . $earnedKey
@@ -2422,10 +2431,12 @@ try {
     st_check('Erfolgskarten verlinken jede Kosmetik-Belohnung',
         $achResponse['code'] === 200
         && str_contains($achPage, 'id="achievements"')
-        && count($earnedAll) >= 30
+        && $achievementRewardCount >= 30
         && $missingAchievementLinks === []
         && str_contains($achPage, '<a class="ach-reward"')
         && str_contains($achPage, 'Meister-Blöcke'));
+    st_check('Saison-Looks erscheinen nicht als Erfolgsbelohnung',
+        $seasonRewardCount === 9 && !str_contains($achPage, 'Frost-Karten') && !str_contains($achPage, 'Strandbrett'));
     st_check('Lebenszeitpunkte bleiben nach Ausgaben unverändert', (int)db_val('SELECT total_points FROM user_stats WHERE user_id = ?', [$a['id']]) === 10000);
     $unownedAvatar = $clientA->postForm('/profile.php', ['action' => 'avatar', 'preset' => 'c2']);
     st_check('Profilformular weist ungekaufte Avatarfarbe ab',

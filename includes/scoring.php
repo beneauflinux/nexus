@@ -411,6 +411,16 @@ function evaluate_and_award(string $token, array $result): array
         // Achievements prüfen & freischalten (innerhalb derselben Transaktion)
         $newAchievements = check_achievements($pdo, (int)$user['id']);
 
+        // Saison-Looks prüfen (gleiche Transaktion). Läuft nach daily_finish,
+        // damit ein heute gesicherter Serientag sofort zählt. Ein Fehler in
+        // dieser Kosmetik-Nebenwirkung darf die Wertung nicht zurückrollen.
+        try {
+            $newSeasonUnlocks = game_season_award($pdo, (int)$user['id']);
+        } catch (Throwable $e) {
+            error_log('[GamingPlatform] season award: ' . $e->getMessage());
+            $newSeasonUnlocks = [];
+        }
+
         // Finale Werte (inkl. Achievement-Boni) für die Antwort laden
         $final = db_row('SELECT total_points, total_xp, level FROM user_stats WHERE user_id = ?', [$user['id']]);
 
@@ -433,6 +443,7 @@ function evaluate_and_award(string $token, array $result): array
                     'level_up'      => (int)$final['level'] > (int)$oldLevel,
                     'personal_best' => (bool)$recordBroken,
                     'achievements'  => array_values($newAchievements),
+                    'season_unlocks' => array_values($newSeasonUnlocks),
                     'daily_result'  => $dailyResult,
                     'daily_cap'     => $eval['daily_cap'] ?? null,
                     'reason'        => (string)$eval['reason'],
@@ -453,6 +464,7 @@ function evaluate_and_award(string $token, array $result): array
                     'level_up'     => (int)$final['level'] > (int)$oldLevel,
                     'personal_best'=> (bool)$recordBroken,
                     'achievements' => array_values($newAchievements),
+                    'season_unlocks' => array_values($newSeasonUnlocks),
                     'elapsed'      => $serverDuration,
                     'daily_result' => $dailyResult,
                     'daily_cap'    => $eval['daily_cap'] ?? null,
@@ -479,6 +491,7 @@ function evaluate_and_award(string $token, array $result): array
             'level_up'     => (int)$final['level'] > $oldLevel,
             'personal_best'=> $recordBroken,
             'achievements' => $newAchievements,
+            'season_unlocks' => array_values($newSeasonUnlocks),
             'daily_result' => $dailyResult,
             'elo'          => $eval['elo'] ?? null,
             'ratings'      => $eval['ratings'] ?? null,
@@ -2028,6 +2041,9 @@ function connect_tracks_replay_award(array $session, array $user): ?array
         $achievements = is_array($settled['achievements'] ?? null)
             ? array_values(array_filter($settled['achievements'], 'is_array'))
             : [];
+        $seasonUnlocks = is_array($settled['season_unlocks'] ?? null)
+            ? array_values(array_filter($settled['season_unlocks'], 'is_array'))
+            : [];
         return [
             'ok'             => true,
             'duplicate'      => true,
@@ -2043,6 +2059,7 @@ function connect_tracks_replay_award(array $session, array $user): ?array
             'level_up'       => (bool)($settled['level_up'] ?? false),
             'personal_best'  => (bool)($settled['personal_best'] ?? false),
             'achievements'   => $achievements,
+            'season_unlocks' => $seasonUnlocks,
             'daily_result'   => $settled['daily_result'] ?? null,
             'daily_cap'      => is_array($settled['daily_cap'] ?? null) ? $settled['daily_cap'] : null,
             'reason'         => (string)($settled['reason'] ?? ''),
@@ -2113,6 +2130,7 @@ function connect_tracks_replay_award(array $session, array $user): ?array
         'level_up'       => false,
         'personal_best'  => false,
         'achievements'   => [],
+        'season_unlocks' => [],
         'daily_result'   => $daily,
         'reason'         => 'Gleiswerk: gespeicherter Legacy-Spieleintrag',
     ];
@@ -2845,6 +2863,9 @@ function wordle_replay_award(array $session): ?array
     $achievements = is_array($settled['achievements'] ?? null)
         ? array_values(array_filter($settled['achievements'], 'is_array'))
         : [];
+    $seasonUnlocks = is_array($settled['season_unlocks'] ?? null)
+        ? array_values(array_filter($settled['season_unlocks'], 'is_array'))
+        : [];
     return [
         'ok'             => true,
         'duplicate'      => true,
@@ -2860,6 +2881,7 @@ function wordle_replay_award(array $session): ?array
         'level_up'       => (bool)($settled['level_up'] ?? false),
         'personal_best'  => (bool)($settled['personal_best'] ?? false),
         'achievements'   => $achievements,
+        'season_unlocks' => $seasonUnlocks,
         'daily_result'   => $settled['daily_result'] ?? null,
         'daily_cap'      => is_array($settled['daily_cap'] ?? null) ? $settled['daily_cap'] : null,
         'reason'         => (string)($settled['reason'] ?? ''),
@@ -3076,12 +3098,22 @@ function award_multiplayer_result(PDO $pdo, int $gameId, string $gameKey, string
         // Achievements für beide Spieler prüfen (in derselben Transaktion)
         check_achievements($pdo, $uid);
 
+        // Saison-Looks auch nach 1v1-Partien prüfen; ein Fehler darf die
+        // Wertung der Partie nicht zurückrollen.
+        try {
+            $seasonUnlocks = game_season_award($pdo, $uid);
+        } catch (Throwable $e) {
+            error_log('[GamingPlatform] season award (1v1): ' . $e->getMessage());
+            $seasonUnlocks = [];
+        }
+
         // Volle und gutgeschriebene Punkte sowie die Grenze erklären eine
         // Kürzung auch im 1v1-Ergebnis. Die Awards stehen im Match-State; die
         // Punkte des Gegners sind dort ohnehin schon sichtbar.
         $awards[$uid] = [
             'points'    => (int)$credit['points'],
             'xp'        => (int)$credit['xp'],
+            'season_unlocks' => array_values($seasonUnlocks),
             'daily_cap' => [
                 'reached'         => (bool)($eval['daily_cap']['reached'] ?? false),
                 'capped'          => (bool)($eval['daily_cap']['capped'] ?? false),

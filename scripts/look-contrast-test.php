@@ -216,6 +216,25 @@ $pairs = [
     ['Minesweeper Nacht-Linie', ['minesweeper_board_night', 'tile-line'], ['minesweeper_board_night', 'board-surface'], 3.0],
     ['Minesweeper Gold-Fahne auf Neon', ['minesweeper_flags_gold', 'flag'], ['minesweeper_tiles_neon', 'tile-bg'], 3.0],
     ['Minesweeper Gold-Fahne auf Boss', ['minesweeper_flags_gold', 'flag'], ['minesweeper_tiles_boss', 'tile-bg'], 3.0],
+    ['Wörtle Kürbis: grüne Kachel', ['wordle_tiles_pumpkin', 'wd-g-text'], ['wordle_tiles_pumpkin', 'wd-g'], 4.5],
+    ['Wörtle Kürbis: gelbe Kachel', ['wordle_tiles_pumpkin', 'wd-y-text'], ['wordle_tiles_pumpkin', 'wd-y'], 4.5],
+    ['Wörtle Kürbis: graue Kachel', '#e7e9f3', ['wordle_tiles_pumpkin', 'wd-x'], 4.5],
+    ['Wörtle Kürbis: graue Taste', '#b9bfd0', ['wordle_tiles_pumpkin', 'wd-x'], 4.5],
+    ['Wörtle Sonne: Tastatur', ['wordle_keyboard_sun', 'key-text'], ['wordle_keyboard_sun', 'key-bg'], 4.5],
+    ['Wörtle Sonne: Tastenrand', ['wordle_keyboard_sun', 'key-border'], ['wordle_keyboard_sun', 'key-bg'], 1.5],
+    ['Tic-Tac-Toe Kürbis auf Minz: X', ['tic_tac_toe_marks_pumpkin', 'mark-x'], ['tic_tac_toe_board_mint', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Kürbis auf Minz: O', ['tic_tac_toe_marks_pumpkin', 'mark-o'], ['tic_tac_toe_board_mint', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Kürbis auf Dämmer: X', ['tic_tac_toe_marks_pumpkin', 'mark-x'], ['tic_tac_toe_board_dusk', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Kürbis auf Dämmer: O', ['tic_tac_toe_marks_pumpkin', 'mark-o'], ['tic_tac_toe_board_dusk', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Kürbis auf Serienbrett: X', ['tic_tac_toe_marks_pumpkin', 'mark-x'], ['tic_tac_toe_board_ten', 'board-surface'], 3.0],
+    ['Tic-Tac-Toe Kürbis auf Serienbrett: O', ['tic_tac_toe_marks_pumpkin', 'mark-o'], ['tic_tac_toe_board_ten', 'board-surface'], 3.0],
+    ['Vier gewinnt Standard auf Sonnenuntergang: X', '#facc15', ['connect_four_board_sunset', 'cf-board-2'], 3.0],
+    ['Vier gewinnt Standard auf Sonnenuntergang: O', '#ef4444', ['connect_four_board_sunset', 'cf-board-2'], 3.0],
+    ['Memory Frost: Kartenrand', ['memory_cards_frost', 'card-edge'], ['memory_cards_frost', 'card-back'], 3.0],
+    ['Minesweeper Frost: Zahl', ['minesweeper_tiles_frost', 'number'], ['minesweeper_tiles_frost', 'tile-open'], 4.5],
+    ['Minesweeper Frost: Standard-Fahne', '#f87171', ['minesweeper_tiles_frost', 'tile-bg'], 3.0],
+    ['Minesweeper Frost: Eis-Fahne', ['minesweeper_flags_ice', 'flag'], ['minesweeper_tiles_frost', 'tile-bg'], 3.0],
+    ['Minesweeper Frost: Gold-Fahne', ['minesweeper_flags_gold', 'flag'], ['minesweeper_tiles_frost', 'tile-bg'], 3.0],
 ];
 
 echo "Farbkontrast\n";
@@ -235,6 +254,7 @@ $trackBoards = [
     'connect_tracks_board_dusk' => 'Dämmerbrett',
     'connect_tracks_board_forest' => 'Waldbrett',
     'connect_tracks_board_switchyard' => 'Stellwerk-Brett',
+    'connect_tracks_board_pumpkin' => 'Geisterbrett',
 ];
 foreach ($trackBoards as $boardKey => $boardLabel) {
     $cellBg = lc_color($items, $boardKey, 'cell-bg');
@@ -256,6 +276,7 @@ $tokenBoards = [
     'connect_four_board_deep' => 'Tiefes Blau',
     'connect_four_board_ember' => 'Vulkanbrett',
     'connect_four_board_victory' => 'Sieger-Brett',
+    'connect_four_board_sunset' => 'Sonnenuntergangs-Brett',
 ];
 foreach ($tokenBoards as $boardKey => $boardLabel) {
     $cellBg = lc_color($items, $boardKey, 'cf-board-2');
@@ -1091,6 +1112,100 @@ lc_check('Stack-Anprobe: Einleitungstext auf der Karte', $tryTitleColor, $surfac
 lc_check('Stack-Anprobe: Hinweis unter der Auswahl', $tryHintColor, $surface, 4.5);
 lc_check('Stack-Anprobe: Beschriftung der Auswahlfelder', $tryFieldColor, $surface, 4.5);
 lc_check('Stack-Anprobe: Statustext auf der Statusfläche', $tryStatusColor, $surface2, 4.5);
+
+// Saison-Looks: Katalog, Saison-Sets, Vorschauen und Flächen.
+echo "\nSaison-Looks\n";
+$seasonDefs = game_season_definitions();
+lc_assert('Saison-Looks: drei Saisons in fester Reihenfolge',
+    array_keys($seasonDefs) === ['winter', 'halloween', 'summer']);
+$seasonFailures = [];
+$seasonCatalogKeys = [];
+foreach ($seasonDefs as $seasonKey => $seasonDef) {
+    if ((int)($seasonDef['streak_days'] ?? 0) !== 7) $seasonFailures[] = $seasonKey . ' Serie';
+    if (count((array)$seasonDef['items']) !== 3) $seasonFailures[] = $seasonKey . ' Anzahl';
+    foreach (['rounds' => 10, 'dailies' => 3, 'wins' => 5] as $actionKey => $target) {
+        if ((int)($seasonDef['actions'][$actionKey]['target'] ?? 0) !== $target) {
+            $seasonFailures[] = $seasonKey . ' ' . $actionKey;
+        }
+    }
+    foreach ((array)$seasonDef['items'] as $seasonItemKey) {
+        $seasonCatalogKeys[(string)$seasonItemKey] = true;
+        $seasonItem = $items[(string)$seasonItemKey] ?? null;
+        if ($seasonItem === null) { $seasonFailures[] = $seasonItemKey . ' fehlt'; continue; }
+        if (($seasonItem['season'] ?? '') !== $seasonKey) $seasonFailures[] = $seasonItemKey . ' season';
+        if (empty($seasonItem['earned_only']) || !empty($seasonItem['is_active'])) $seasonFailures[] = $seasonItemKey . ' earned';
+        if (!empty($seasonItem['unlock_achievement'])) $seasonFailures[] = $seasonItemKey . ' achievement';
+        if (($seasonItem['reward_hint'] ?? '') !== game_season_reward_hint((string)$seasonKey)
+            || !str_contains((string)($seasonItem['reward_hint'] ?? ''), (string)$seasonDef['period'])) {
+            $seasonFailures[] = $seasonItemKey . ' hint';
+        }
+        if (($seasonItem['game_key'] ?? '') === '' || ($seasonItem['slot'] ?? '') === '') {
+            $seasonFailures[] = $seasonItemKey . ' slot';
+        }
+    }
+}
+foreach ($items as $itemKey => $item) {
+    if ((string)($item['season'] ?? '') === '') continue;
+    if (!isset($seasonCatalogKeys[(string)$itemKey])) $seasonFailures[] = $itemKey . ' nicht im Saison-Set';
+}
+lc_assert('Saison-Looks: Katalog und Saison-Sets decken sich, verdient ohne Erfolg',
+    $seasonFailures === [], implode(', ', $seasonFailures));
+
+// Labyrinth: Schnee-Weg bleibt vor Standard- und Gold-Wänden lesbar.
+$snowPath = $gradientStops((string)($items['maze_path_snow']['css']['board-surface'] ?? ''));
+$snowDefaultWall = $gradientStops($mazeWall[1] ?? '');
+lc_assert('Labyrinth: Schnee-Weg setzt einen hellen Weg auf dunklem Grund',
+    !isset($items['maze_path_snow']['css']['path-filter'])
+    && $snowPath === ['#f8fafc', '#dbeafe']
+    && ($items['maze_path_snow']['css']['board-bg'] ?? '') === '#0f172a');
+lc_assert('Labyrinth: Vorschau zeigt die echten Schnee-Farben',
+    ($items['maze_path_snow']['preview'] ?? []) === array_merge($snowPath, ['#0f172a']));
+lc_assert('Labyrinth: Standardwand besteht aus zwei dunklen Stops',
+    $snowDefaultWall === ['#202638', '#111522'], implode(', ', $snowDefaultWall));
+$snowMin = 99.0;
+foreach ($snowPath as $snowStop) {
+    foreach ($snowDefaultWall as $wallStop) $snowMin = min($snowMin, lc_ratio($snowStop, $wallStop));
+    foreach ($goldWallStops as $wallStop) {
+        lc_check("Labyrinth: Schnee-Weg {$snowStop} auf Gold-Wand", $snowStop, $wallStop, 1.3);
+    }
+}
+lc_assert('Labyrinth: Schnee-Weg bleibt vor der Standardwand klar heller', $snowMin >= 3.0, sprintf('%.2f:1', $snowMin));
+
+// 2048 Strandbrett und Wörtle Sonnen-Tastatur.
+lc_assert('2048: Strandbrett zeigt Wasser und Sand',
+    ($items['g2048_board_beach']['css'] ?? []) === ['board-bg' => '#0e7490', 'board-surface' => '#155e75']
+    && ($items['g2048_board_beach']['preview'] ?? []) === ['#0e7490', '#155e75', '#fde68a']);
+lc_check('2048: Strandbrett hebt die Fläche vom Grund ab',
+    lc_color($items, 'g2048_board_beach', 'board-surface'), lc_color($items, 'g2048_board_beach', 'board-bg'), 1.3);
+lc_assert('Wörtle: Sonnen-Tastatur zeigt die echten Tastenfarben',
+    ($items['wordle_keyboard_sun']['preview'] ?? []) === ['#fef3c7', '#fde68a', '#f59e0b']);
+lc_assert('Wörtle Kürbis: eigene Kachel- und Textfarben',
+    lc_color($items, 'wordle_tiles_pumpkin', 'wd-g') === '#365314'
+    && lc_color($items, 'wordle_tiles_pumpkin', 'wd-y') === '#9a3412'
+    && lc_color($items, 'wordle_tiles_pumpkin', 'wd-x') === '#2e1065'
+    && lc_color($items, 'wordle_tiles_pumpkin', 'wd-g-text') === '#f7fee7'
+    && lc_color($items, 'wordle_tiles_pumpkin', 'wd-y-text') === '#fff7ed');
+
+// Saison-Sets und Saison-Streifen: Texte auf Karten- und Streifenflächen.
+$seasonHintColor = lc_resolve_var(lc_css_property($ruleBody('.season-sets-hint'), 'color'), $rootVars);
+$seasonDescColor = lc_resolve_var(lc_css_property($ruleBody('.season-card-desc'), 'color'), $rootVars);
+$seasonLabelColor = lc_resolve_var(lc_css_property($ruleBody('.season-progress-label'), 'color'), $rootVars);
+$seasonActionColor = lc_resolve_var(lc_css_property($ruleBody('.season-actions li'), 'color'), $rootVars);
+$seasonFootColor = lc_resolve_var(lc_css_property($ruleBody('.season-card-foot'), 'color'), $rootVars);
+$seasonItemTitleColor = lc_resolve_var(lc_css_property($ruleBody('.season-item-text strong'), 'color'), $rootVars);
+$seasonSmallColor = lc_resolve_var(lc_css_property($ruleBody('.season-item-text small'), 'color'), $rootVars);
+$seasonStripNoteColor = lc_resolve_var(lc_css_property($ruleBody('.season-strip-note'), 'color'), $rootVars);
+lc_check('Saison-Sets: Hinweistext auf dem Seitengrund', $seasonHintColor, $pageBg, 4.5);
+lc_check('Saison-Karte: Beschreibung auf der Karte', $seasonDescColor, $surface, 4.5);
+lc_check('Saison-Karte: Serien-Beschriftung auf der Karte', $seasonLabelColor, $surface, 4.5);
+lc_check('Saison-Karte: Aktionszeile auf der Karte', $seasonActionColor, $surface, 4.5);
+lc_check('Saison-Karte: Fußnote auf der Karte', $seasonFootColor, $surface, 4.5);
+lc_check('Saison-Karte: Look-Name auf der Look-Fläche', $seasonItemTitleColor, $surface2, 4.5);
+lc_check('Saison-Karte: Look-Zusatz auf der Look-Fläche', $seasonSmallColor, $surface2, 4.5);
+lc_check('Saison-Streifen: Hinweis auf der Streifenfläche', $seasonStripNoteColor, $surface, 4.5);
+lc_assert('Saison-Looks: Karten, Streifen und Balken haben eigene Regeln',
+    str_contains($profileCss, '.season-strip.is-current') && str_contains($profileCss, '.season-card.is-active')
+    && str_contains($profileCss, '.season-bar > span'));
 
 echo "\nLook-Farben: {$checks} Prüfungen, {$failures} Fehler.\n";
 exit($failures === 0 ? 0 : 1);

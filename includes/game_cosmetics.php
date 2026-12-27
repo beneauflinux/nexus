@@ -15,7 +15,13 @@
  *
  * Looks ändern ausschließlich Farben. Geometrie, Physik und Wertung bleiben
  * unverändert.
+ *
+ * Saison-Looks (season) sind verdiente Looks mit festem Zeitfenster: Sie
+ * werden über eine Tages-Serie oder Saison-Aktionen freigeschaltet
+ * (includes/game_seasons.php) und haben kein unlock_achievement.
  */
+
+require_once __DIR__ . '/game_seasons.php';
 
 /** Spiele mit Looks, ihre Slots und die Anzeigenamen. */
 function game_cosmetic_games(): array
@@ -565,6 +571,16 @@ function game_cosmetic_items(): array
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 't2048_1024', 'reward_hint' => 'Erfolg „1024-Kachel“: 1024 erreichen',
         ],
+        // Saison-Look Sommer: über Tages-Serie oder Sommer-Aktionen verdient.
+        'g2048_board_beach' => [
+            'key' => 'g2048_board_beach', 'kind' => 'cosmetic', 'game_key' => 'g2048', 'slot' => 'board',
+            'name' => 'Strandbrett', 'description' => 'Türkises Wasser und Sandtöne für das Spielfeld.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🏖️',
+            'css' => ['board-bg' => '#0e7490', 'board-surface' => '#155e75'],
+            'preview' => ['#0e7490', '#155e75', '#fde68a'],
+            'is_active' => false, 'earned_only' => true, 'season' => 'summer',
+            'reward_hint' => game_season_reward_hint('summer'),
+        ],
 
         // --------------------------------------------------------------- Block Blast
         'blockblast_blocks_night' => [
@@ -702,6 +718,16 @@ function game_cosmetic_items(): array
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'maze_5', 'reward_hint' => 'Erfolg „Labyrinth-Maler“: 5 Labyrinthe in einer Runde meistern',
         ],
+        // Saison-Look Winter: über Tages-Serie oder Winter-Aktionen verdient.
+        'maze_path_snow' => [
+            'key' => 'maze_path_snow', 'kind' => 'cosmetic', 'game_key' => 'maze', 'slot' => 'path',
+            'name' => 'Schnee-Weg', 'description' => 'Heller Schnee-Weg auf dunklem Grund.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🌨️',
+            'css' => ['board-bg' => '#0f172a', 'board-surface' => 'linear-gradient(145deg, #f8fafc, #dbeafe)'],
+            'preview' => ['#f8fafc', '#dbeafe', '#0f172a'],
+            'is_active' => false, 'earned_only' => true, 'season' => 'winter',
+            'reward_hint' => game_season_reward_hint('winter'),
+        ],
 
         // ---------------------------------------------------------------- Kronendoku
         'meowdoku_board_royal' => [
@@ -789,6 +815,15 @@ function game_cosmetic_items(): array
             'css' => ['board-bg' => '#160f2e', 'cell-bg' => '#251a45'],
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'connect_tracks_25', 'reward_hint' => 'Erfolg „Weichensteller“: 25 Gleiswerk-Rätsel in einer Runde lösen',
+        ],
+        // Saison-Look Halloween: über Tages-Serie oder Halloween-Aktionen verdient.
+        'connect_tracks_board_pumpkin' => [
+            'key' => 'connect_tracks_board_pumpkin', 'kind' => 'cosmetic', 'game_key' => 'connect-tracks', 'slot' => 'board',
+            'name' => 'Geisterbrett', 'description' => 'Dunkles Veilchen für nächtliche Gleise.',
+            'price' => 900, 'min_level' => 1, 'icon' => '👻',
+            'css' => ['board-bg' => '#1a0b24', 'cell-bg' => '#321a45'],
+            'is_active' => false, 'earned_only' => true, 'season' => 'halloween',
+            'reward_hint' => game_season_reward_hint('halloween'),
         ],
 
         // -------------------------------------------------------------------- Schach
@@ -887,6 +922,15 @@ function game_cosmetic_items(): array
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'connect_four_win', 'reward_hint' => 'Erfolg „Vier in einer Reihe“: die erste Partie Vier gewinnt gewinnen',
         ],
+        // Saison-Look Sommer: über Tages-Serie oder Sommer-Aktionen verdient.
+        'connect_four_board_sunset' => [
+            'key' => 'connect_four_board_sunset', 'kind' => 'cosmetic', 'game_key' => 'connect-four', 'slot' => 'board',
+            'name' => 'Sonnenuntergangs-Brett', 'description' => 'Dunkles Abendrot für die Viererreihe.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🌇',
+            'css' => ['cf-board' => '#2e0f1c', 'cf-board-2' => '#4a1a2b'],
+            'is_active' => false, 'earned_only' => true, 'season' => 'summer',
+            'reward_hint' => game_season_reward_hint('summer'),
+        ],
 
         // ------------------------------------------------------------------- Reversi
         'reversi_board_ice' => [
@@ -971,6 +1015,15 @@ function game_cosmetic_items(): array
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'memory_10', 'reward_hint' => 'Erfolg „Memory-Fan“: zehn Memory-Spiele lösen',
         ],
+        // Saison-Look Winter: über Tages-Serie oder Winter-Aktionen verdient.
+        'memory_cards_frost' => [
+            'key' => 'memory_cards_frost', 'kind' => 'cosmetic', 'game_key' => 'memory', 'slot' => 'cards',
+            'name' => 'Frost-Karten', 'description' => 'Eisblaue Karten mit hellem Frostrand.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🧊',
+            'css' => ['card-back' => '#0c4a6e', 'card-edge' => '#a5f3fc'],
+            'is_active' => false, 'earned_only' => true, 'season' => 'winter',
+            'reward_hint' => game_season_reward_hint('winter'),
+        ],
 
         // --------------------------------------------------------------- Tic-Tac-Toe
         'tic_tac_toe_marks_chalk' => [
@@ -1012,6 +1065,15 @@ function game_cosmetic_items(): array
             'css' => ['board-bg' => '#1c1917', 'board-surface' => '#292524', 'line' => '#f59e0b'],
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'ttt_wins_10', 'reward_hint' => 'Erfolg „Dreier-Serie“: zehn Partien Tic-Tac-Toe gewinnen',
+        ],
+        // Saison-Look Halloween: über Tages-Serie oder Halloween-Aktionen verdient.
+        'tic_tac_toe_marks_pumpkin' => [
+            'key' => 'tic_tac_toe_marks_pumpkin', 'kind' => 'cosmetic', 'game_key' => 'tic-tac-toe', 'slot' => 'marks',
+            'name' => 'Kürbis-Zeichen', 'description' => 'Orange und Violett für die Geisternacht.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🎃',
+            'css' => ['mark-x' => '#fdba74', 'mark-o' => '#c4b5fd'],
+            'is_active' => false, 'earned_only' => true, 'season' => 'halloween',
+            'reward_hint' => game_season_reward_hint('halloween'),
         ],
 
         // --------------------------------------------------------------- Minesweeper
@@ -1083,6 +1145,15 @@ function game_cosmetic_items(): array
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'minesweeper_flags', 'reward_hint' => 'Erfolg „Alle Minen markiert“: alle Minen eines Feldes markieren und räumen',
         ],
+        // Saison-Look Winter: über Tages-Serie oder Winter-Aktionen verdient.
+        'minesweeper_tiles_frost' => [
+            'key' => 'minesweeper_tiles_frost', 'kind' => 'cosmetic', 'game_key' => 'minesweeper', 'slot' => 'tiles',
+            'name' => 'Frost-Kacheln', 'description' => 'Dunkelblaue Kacheln mit eisblauer Öffnung.',
+            'price' => 900, 'min_level' => 1, 'icon' => '❄️',
+            'css' => ['tile-bg' => '#172554', 'tile-open' => '#e0f2fe', 'tile-line' => '#7dd3fc', 'number' => '#0f172a'],
+            'is_active' => false, 'earned_only' => true, 'season' => 'winter',
+            'reward_hint' => game_season_reward_hint('winter'),
+        ],
 
         // -------------------------------------------------------------------- Wörtle
         'wordle_tiles_night' => [
@@ -1124,6 +1195,18 @@ function game_cosmetic_items(): array
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'wordle_one', 'reward_hint' => 'Erfolg „Direkttreffer“: Wörtle im ersten Versuch lösen',
         ],
+        // Saison-Look Halloween: über Tages-Serie oder Halloween-Aktionen verdient.
+        'wordle_tiles_pumpkin' => [
+            'key' => 'wordle_tiles_pumpkin', 'kind' => 'cosmetic', 'game_key' => 'wordle', 'slot' => 'tiles',
+            'name' => 'Kürbis-Kacheln', 'description' => 'Olivgrün, Glutorange und dunkles Veilchen mit heller Schrift.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🎃',
+            'css' => [
+                'wd-g' => '#365314', 'wd-y' => '#9a3412', 'wd-x' => '#2e1065',
+                'wd-g-text' => '#f7fee7', 'wd-y-text' => '#fff7ed',
+            ],
+            'is_active' => false, 'earned_only' => true, 'season' => 'halloween',
+            'reward_hint' => game_season_reward_hint('halloween'),
+        ],
         'wordle_keyboard_smith' => [
             'key' => 'wordle_keyboard_smith', 'kind' => 'cosmetic', 'game_key' => 'wordle', 'slot' => 'keyboard',
             'name' => 'Schmiede-Tastatur', 'description' => 'Dunkle Tasten mit glühendem Rand für zehn gelöste Wörter.',
@@ -1131,6 +1214,16 @@ function game_cosmetic_items(): array
             'css' => ['key-bg' => '#3b1d0e', 'key-text' => '#fde68a', 'key-border' => '#f59e0b'],
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'wordle_10', 'reward_hint' => 'Erfolg „Wortschmied“: zehn Wörtle lösen',
+        ],
+        // Saison-Look Sommer: über Tages-Serie oder Sommer-Aktionen verdient.
+        'wordle_keyboard_sun' => [
+            'key' => 'wordle_keyboard_sun', 'kind' => 'cosmetic', 'game_key' => 'wordle', 'slot' => 'keyboard',
+            'name' => 'Sonnen-Tastatur', 'description' => 'Warme Sandtasten mit dunkler Schrift.',
+            'price' => 900, 'min_level' => 1, 'icon' => '☀️',
+            'css' => ['key-bg' => '#fef3c7', 'key-text' => '#78350f', 'key-border' => '#f59e0b'],
+            'preview' => ['#fef3c7', '#fde68a', '#f59e0b'],
+            'is_active' => false, 'earned_only' => true, 'season' => 'summer',
+            'reward_hint' => game_season_reward_hint('summer'),
         ],
 
         // -------------------------------------------------------------------- Pong
