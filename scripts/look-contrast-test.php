@@ -725,16 +725,59 @@ preg_match('/\.gp-maze \.maze-tile\.is-floor:not\(\.is-player\)\s*\{([^}]*)\}/',
 lc_assert('Labyrinth: Wandfilter ist getrennt', str_contains($mazeWall[1] ?? '', '--look-wall-filter'));
 lc_assert('Labyrinth: Wegfilter ist getrennt', str_contains($mazeFloor[1] ?? '', '--look-path-filter'));
 lc_assert('Labyrinth: Katalog nutzt Wandfilter', isset($items['maze_walls_neon']['css']['wall-filter']));
-lc_assert('Labyrinth: Katalog nutzt Wegfilter', isset($items['maze_path_stars']['css']['path-filter']));
+$gradientStops = static function (string $gradient): array {
+    preg_match_all('/#[0-9a-f]{6}/i', $gradient, $stopMatch);
+    return array_map('strtolower', $stopMatch[0] ?? []);
+};
+$starsPath = (string)($items['maze_path_stars']['css']['board-surface'] ?? '');
+$starsStops = $gradientStops($starsPath);
+lc_assert('Labyrinth: Sternen-Weg setzt einen hellen goldenen Weg statt eines Farbfilters',
+    !isset($items['maze_path_stars']['css']['path-filter'])
+    && $starsStops === ['#fef9c3', '#fde68a']
+    && ($items['maze_path_stars']['css']['board-bg'] ?? '') === '#0f172a');
 $goldWalls = (string)($items['maze_walls_gold']['css']['wall-bg'] ?? '');
+$goldWallStops = $gradientStops($goldWalls);
 lc_assert('Labyrinth: Gold-Wände setzen eine eigene goldene Wandfläche',
-    str_contains($goldWalls, '#fbbf24') && str_contains($goldWalls, '#b45309')
+    $goldWallStops === ['#fbbf24', '#92400e']
     && str_contains($mazeWall[1] ?? '', 'background: var(--look-wall-bg'));
+$weakestWallPath = 21.0;
+$floorAlwaysLighter = true;
+foreach ($goldWallStops as $wallStop) {
+    foreach ($starsStops as $floorStop) {
+        $weakestWallPath = min($weakestWallPath, lc_ratio($floorStop, $wallStop));
+        if (lc_luminance($floorStop) <= lc_luminance($wallStop)) $floorAlwaysLighter = false;
+    }
+}
+lc_assert('Labyrinth: jede Gold-Wand bleibt dunkler als jeder Sternen-Weg-Stop',
+    $floorAlwaysLighter && $weakestWallPath >= 1.3,
+    sprintf('schwächstes Paar %.2f:1', $weakestWallPath));
+lc_assert('Labyrinth: Vorschauen zeigen die echten Farben von Gold-Wänden und Sternen-Weg',
+    ($items['maze_walls_gold']['preview'] ?? []) === array_merge($goldWallStops, ['#78350f'])
+    && ($items['maze_path_stars']['preview'] ?? []) === array_merge($starsStops, ['#0f172a']));
 preg_match('/\.gp-blockfill \.bf-cell\.is-playable:not\([^{]*\{([^}]*)\}/', $css, $blockfillCell);
 $oceanStones = (string)($items['blockfill_blocks_ocean']['css']['block-bg'] ?? '');
 lc_assert('Blockfill: Meer-Steine setzen eine eigene türkis-blaue Steinfläche',
     str_contains($oceanStones, '#38bdf8') && str_contains($oceanStones, '#22d3ee') && str_contains($oceanStones, '#0e7490')
     && str_contains($blockfillCell[1] ?? '', '--look-block-bg'));
+foreach ([
+    'blockfill_blocks_paper' => ['Papier-Steine', ['#e7e5e4', '#d6d3d1', '#a8a29e']],
+    'blockfill_blocks_perfect' => ['Perfekt-Steine', ['#34d399', '#22d3ee', '#a7f3d0']],
+] as $stoneKey => [$stoneLabel, $stoneStops]) {
+    $stoneBg = (string)($items[$stoneKey]['css']['block-bg'] ?? '');
+    $allStops = true;
+    foreach ($stoneStops as $stop) $allStops = $allStops && str_contains($stoneBg, $stop);
+    lc_assert("Blockfill: {$stoneLabel} setzen ihre eigene helle Fläche statt eines Brettfilters",
+        $allStops && !isset($items[$stoneKey]['css']['block-filter'])
+        && ($items[$stoneKey]['preview'] ?? []) === $stoneStops);
+}
+preg_match('/\.gp-minesweeper \.ms-cell\.flag::after\s*\{([^}]*)\}/', $css, $msFlagRule);
+$goldFlagShadow = (string)($items['minesweeper_flags_gold']['css']['flag-shadow'] ?? '');
+lc_assert('Minesweeper: Gold-Fahnen erhalten eine dunkle Kontur für helle Kacheln',
+    str_contains($goldFlagShadow, 'drop-shadow') && str_contains($goldFlagShadow, '#78350f')
+    && str_contains($msFlagRule[1] ?? '', 'filter: var(--look-flag-shadow'));
+lc_check('Minesweeper: Kontur auf der Gold-Fahne', '#78350f', lc_color($items, 'minesweeper_flags_gold', 'flag'), 3.0);
+lc_check('Minesweeper: Kontur auf Sandstein-Kacheln', '#78350f', lc_color($items, 'minesweeper_tiles_sand', 'tile-bg'), 3.0);
+lc_check('Minesweeper: Kontur auf Gold-Kacheln', '#78350f', lc_color($items, 'minesweeper_tiles_gold', 'tile-bg'), 3.0);
 $meowCss = (string)file_get_contents(APP_ROOT . '/games/meowdoku/style.css');
 $meowJs = (string)file_get_contents(APP_ROOT . '/games/meowdoku/game.js');
 preg_match('/\.gp-meowdoku \.mk-cell \{([^}]*)\}/', $css, $meowCellLook);

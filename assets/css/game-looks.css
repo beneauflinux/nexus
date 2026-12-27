@@ -128,6 +128,8 @@
   background: var(--look-wall-bg, linear-gradient(145deg, #202638, #111522));
   filter: var(--look-wall-filter, none);
 }
+/* --look-path-filter bleibt für künftige Filter-Wege nutzbar; der
+   Sternen-Weg setzt stattdessen eine eigene goldene Wegfläche. */
 .gp-maze .maze-tile.is-floor:not(.is-player) { filter: var(--look-path-filter, none); }
 
 /* ------------------------------------------------------------ Kronendoku */
@@ -233,6 +235,7 @@
 .gp-minesweeper .ms-cell.flag::after {
   background: var(--look-flag, #f87171);
   border-color: var(--look-flag-pole, #7f1d1d);
+  filter: var(--look-flag-shadow, none);
 }
 .gp-minesweeper .ms-cell.mine::after {
   background: var(--look-mine, #f87171);
