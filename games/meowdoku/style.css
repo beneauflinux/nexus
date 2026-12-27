@@ -165,6 +165,19 @@
   isolation: isolate;
 }
 
+/* Eigene Hintergrund-Ebene: Der Brettfilter liegt nur hierauf, damit
+   Kronen, Goldrand und Glyphen ihre Farben behalten. */
+.gp-meowdoku .mk-cell .mk-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: inherit;
+  box-shadow: inherit;
+  pointer-events: none;
+  transition: filter .12s ease;
+}
+
 .gp-meowdoku .mk-cell:hover { filter: brightness(1.12); }
 
 .gp-meowdoku .mk-cell:focus-visible {
@@ -465,12 +478,14 @@
 
 @media (prefers-reduced-motion: reduce) {
   .gp-meowdoku .mk-cell,
+  .gp-meowdoku .mk-cell .mk-bg,
   .gp-meowdoku .mk-board,
   .gp-meowdoku .mk-cell.is-crown .mk-glyph,
   .gp-meowdoku .mk-cell.is-crown::after { animation: none !important; transition: none !important; }
 }
 
 html.reduce-motion .gp-meowdoku .mk-cell,
+html.reduce-motion .gp-meowdoku .mk-cell .mk-bg,
 html.reduce-motion .gp-meowdoku .mk-board,
 html.reduce-motion .gp-meowdoku .mk-cell.is-crown .mk-glyph,
 html.reduce-motion .gp-meowdoku .mk-cell.is-crown::after { animation: none !important; transition: none !important; }

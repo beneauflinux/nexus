@@ -110,9 +110,12 @@
 }
 
 /* ------------------------------------------------------------- Blockfill */
+/* Filter-Looks (--look-block-filter, --look-wall-filter) wirken relativ zur
+   Fläche des Brettes (--look-board-surface). Looks mit eigener Fläche
+   (--look-block-bg, --look-wall-bg) setzen ihre Farbe unabhängig vom Brett. */
 .gp-blockfill .bf-board { background: var(--look-board-bg, var(--surface-2)); }
 .gp-blockfill .bf-cell.is-playable:not(.is-path):not(.is-start):not(.is-finish):not(.is-bad):not(.is-dead):not(.is-current):not(.is-hint) {
-  background: var(--look-board-surface, linear-gradient(145deg, #5a6488, #3b4464));
+  background: var(--look-block-bg, var(--look-board-surface, linear-gradient(145deg, #5a6488, #3b4464)));
 }
 .gp-blockfill .bf-cell.is-playable { filter: var(--look-block-filter, none); }
 
@@ -121,12 +124,15 @@
 .gp-maze .maze-tile.is-floor:not(.is-painted):not(.is-player) {
   background: var(--look-board-surface, linear-gradient(145deg, #596384, #3b4563));
 }
-.gp-maze .maze-tile.is-wall { filter: var(--look-wall-filter, none); }
+.gp-maze .maze-tile.is-wall {
+  background: var(--look-wall-bg, linear-gradient(145deg, #202638, #111522));
+  filter: var(--look-wall-filter, none);
+}
 .gp-maze .maze-tile.is-floor:not(.is-player) { filter: var(--look-path-filter, none); }
 
 /* ------------------------------------------------------------ Kronendoku */
 .gp-meowdoku .mk-board { background: var(--look-board-bg, #0b0d14); }
-.gp-meowdoku .mk-cell { filter: var(--look-board-filter, none); }
+.gp-meowdoku .mk-cell .mk-bg { filter: var(--look-board-filter, none); }
 .gp-meowdoku .mk-cell.is-crown .mk-glyph {
   filter: var(--look-crown-filter, none)
     drop-shadow(0 2px 3px rgba(0, 0, 0, .55))

@@ -726,6 +726,39 @@ lc_assert('Labyrinth: Wandfilter ist getrennt', str_contains($mazeWall[1] ?? '',
 lc_assert('Labyrinth: Wegfilter ist getrennt', str_contains($mazeFloor[1] ?? '', '--look-path-filter'));
 lc_assert('Labyrinth: Katalog nutzt Wandfilter', isset($items['maze_walls_neon']['css']['wall-filter']));
 lc_assert('Labyrinth: Katalog nutzt Wegfilter', isset($items['maze_path_stars']['css']['path-filter']));
+$goldWalls = (string)($items['maze_walls_gold']['css']['wall-bg'] ?? '');
+lc_assert('Labyrinth: Gold-Wände setzen eine eigene goldene Wandfläche',
+    str_contains($goldWalls, '#fbbf24') && str_contains($goldWalls, '#b45309')
+    && str_contains($mazeWall[1] ?? '', 'background: var(--look-wall-bg'));
+preg_match('/\.gp-blockfill \.bf-cell\.is-playable:not\([^{]*\{([^}]*)\}/', $css, $blockfillCell);
+$oceanStones = (string)($items['blockfill_blocks_ocean']['css']['block-bg'] ?? '');
+lc_assert('Blockfill: Meer-Steine setzen eine eigene türkis-blaue Steinfläche',
+    str_contains($oceanStones, '#38bdf8') && str_contains($oceanStones, '#22d3ee') && str_contains($oceanStones, '#0e7490')
+    && str_contains($blockfillCell[1] ?? '', '--look-block-bg'));
+$meowCss = (string)file_get_contents(APP_ROOT . '/games/meowdoku/style.css');
+$meowJs = (string)file_get_contents(APP_ROOT . '/games/meowdoku/game.js');
+preg_match('/\.gp-meowdoku \.mk-cell \{([^}]*)\}/', $css, $meowCellLook);
+preg_match('/\.gp-meowdoku \.mk-cell \.mk-bg\s*\{([^}]*)\}/', $css, $meowBgLook);
+preg_match('/\.gp-meowdoku \.mk-cell \.mk-bg\s*\{([^}]*)\}/', $meowCss, $meowBgBase);
+lc_assert('Meowdoku: Brettfilter liegt nur auf der Hintergrund-Ebene',
+    str_contains($meowBgLook[1] ?? '', '--look-board-filter')
+    && !str_contains($meowCellLook[1] ?? '', '--look-board-filter')
+    && str_contains($meowBgBase[1] ?? '', 'background: inherit')
+    && str_contains($meowBgBase[1] ?? '', 'box-shadow: inherit')
+    && str_contains($meowJs, "bg.className = 'mk-bg';"));
+preg_match('/@media \(prefers-reduced-motion: reduce\)\s*\{([^}]*)\}/', $meowCss, $meowReduced);
+lc_assert('Meowdoku: Hintergrund-Ebene folgt dem Reduced-Motion-Schalter',
+    str_contains($meowReduced[1] ?? '', '.gp-meowdoku .mk-cell .mk-bg')
+    && preg_match('/html\.reduce-motion \.gp-meowdoku \.mk-cell \.mk-bg\s*,/', $meowCss) === 1);
+lc_assert('Meowdoku: Kirschblüten-Brett zeigt rosige Vorschaufarben',
+    ($items['meowdoku_board_sakura']['preview'] ?? []) === ['#1a0b14', '#b85670', '#f3a6b8']);
+lc_assert('Wörtle: Wald-Tastatur zeigt dunkle grüne Vorschaufarben',
+    ($items['wordle_keyboard_forest']['preview'] ?? []) === ['#1b3a2a', '#166534', '#4ade80']);
+lc_assert('Tiefsee-Bretter: Vorschau nutzt blaue Gitterlinien',
+    ($items['g2048_board_ocean']['preview'] ?? []) === ['#082f49', '#0c4a6e', '#38bdf8']
+    && ($items['blockfill_board_ocean']['preview'] ?? []) === ['#082f49', '#0c4a6e', '#38bdf8']);
+lc_assert('Schach: Eis-Figuren hellen auch schwarze Figuren auf',
+    str_contains((string)($items['chess_pieces_ice']['css']['piece-filter'] ?? ''), 'invert('));
 preg_match('/\.gp-sudoku\[data-look-tone="dark"\]\s*\{([^}]*)\}/', $css, $sudokuDark);
 lc_assert('Sudoku: heller Ton nutzt die helle Zahlenvariante', str_contains($sudokuLightCss, '--look-accent-2-on-light'));
 lc_assert('Sudoku: dunkler Ton nutzt die dunkle Zahlenvariante', str_contains($sudokuDark[1] ?? '', '--look-accent-2-on-dark'));

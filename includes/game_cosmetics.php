@@ -546,6 +546,7 @@ function game_cosmetic_items(): array
             'name' => 'Tiefsee-Brett', 'description' => 'Dunkles Blau für das Spielfeld.',
             'price' => 250, 'min_level' => 6, 'icon' => '🌊',
             'css' => ['board-bg' => '#082f49', 'board-surface' => '#0c4a6e'],
+            'preview' => ['#082f49', '#0c4a6e', '#38bdf8'],
         ],
         'g2048_tiles_gold' => [
             'key' => 'g2048_tiles_gold', 'kind' => 'cosmetic', 'game_key' => 'g2048', 'slot' => 'tiles',
@@ -605,7 +606,7 @@ function game_cosmetic_items(): array
             'key' => 'blockblast_board_veteran', 'kind' => 'cosmetic', 'game_key' => 'blockblast', 'slot' => 'board',
             'name' => 'Veteran-Feld', 'description' => 'Dunkles Petrol für zehn Runden mit 20+ Reihen.',
             'price' => 1000, 'min_level' => 1, 'icon' => '🏅',
-            'css' => ['board-bg' => '#0f1f1c', 'board-surface' => '#17302a'],
+            'css' => ['board-bg' => '#0b1b22', 'board-surface' => '#12303b'],
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'blast_win', 'reward_hint' => 'Erfolg „Blast-Veteran“: 10 Runden Block Blast mit 20+ Reihen gewinnen',
         ],
@@ -628,7 +629,7 @@ function game_cosmetic_items(): array
             'key' => 'blockfill_blocks_ocean', 'kind' => 'cosmetic', 'game_key' => 'blockfill', 'slot' => 'blocks',
             'name' => 'Meer-Steine', 'description' => 'Türkise und blaue Steine für klare Linien.',
             'price' => 300, 'min_level' => 7, 'icon' => '🐚',
-            'css' => ['block-filter' => 'hue-rotate(-35deg) saturate(1.5)'],
+            'css' => ['block-bg' => 'linear-gradient(145deg, #38bdf8, #22d3ee 48%, #0e7490)'],
             'preview' => ['#38bdf8', '#22d3ee', '#0e7490'],
         ],
         'blockfill_board_ocean' => [
@@ -636,6 +637,7 @@ function game_cosmetic_items(): array
             'name' => 'Tiefsee-Brett', 'description' => 'Dunkles Blau für das Spielfeld.',
             'price' => 250, 'min_level' => 6, 'icon' => '🌊',
             'css' => ['board-bg' => '#082f49', 'board-surface' => '#0c4a6e'],
+            'preview' => ['#082f49', '#0c4a6e', '#38bdf8'],
         ],
         'blockfill_blocks_perfect' => [
             'key' => 'blockfill_blocks_perfect', 'kind' => 'cosmetic', 'game_key' => 'blockfill', 'slot' => 'blocks',
@@ -695,7 +697,7 @@ function game_cosmetic_items(): array
             'key' => 'maze_walls_gold', 'kind' => 'cosmetic', 'game_key' => 'maze', 'slot' => 'walls',
             'name' => 'Gold-Wände', 'description' => 'Goldene Wände für fünf Labyrinthe in einer Runde.',
             'price' => 900, 'min_level' => 1, 'icon' => '🖌️',
-            'css' => ['wall-filter' => 'sepia(.6) saturate(1.8) hue-rotate(-15deg)'],
+            'css' => ['wall-bg' => 'linear-gradient(145deg, #fbbf24, #b45309)'],
             'preview' => ['#f59e0b', '#fde68a', '#78350f'],
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'maze_5', 'reward_hint' => 'Erfolg „Labyrinth-Maler“: 5 Labyrinthe in einer Runde meistern',
@@ -719,7 +721,8 @@ function game_cosmetic_items(): array
             'key' => 'meowdoku_board_sakura', 'kind' => 'cosmetic', 'game_key' => 'meowdoku', 'slot' => 'board',
             'name' => 'Kirschblüten-Brett', 'description' => 'Rosiger Schleier über allen Regionen.',
             'price' => 350, 'min_level' => 9, 'icon' => '🌸',
-            'css' => ['board-bg' => '#1a0b14', 'board-filter' => 'sepia(.45) saturate(1.6) hue-rotate(-35deg)'],
+            'css' => ['board-bg' => '#1a0b14', 'board-filter' => 'sepia(.95) saturate(2.5) hue-rotate(296deg) brightness(1.28) contrast(1.2)'],
+            'preview' => ['#1a0b14', '#b85670', '#f3a6b8'],
         ],
         'meowdoku_crowns_rose' => [
             'key' => 'meowdoku_crowns_rose', 'kind' => 'cosmetic', 'game_key' => 'meowdoku', 'slot' => 'crowns',
@@ -812,7 +815,7 @@ function game_cosmetic_items(): array
             'key' => 'chess_pieces_ice', 'kind' => 'cosmetic', 'game_key' => 'chess', 'slot' => 'pieces',
             'name' => 'Eis-Figuren', 'description' => 'Kühle Figuren mit eisigem Schimmer.',
             'price' => 350, 'min_level' => 9, 'icon' => '🧊',
-            'css' => ['piece-filter' => 'grayscale(.4) sepia(.4) saturate(2) hue-rotate(160deg) brightness(1.1)'],
+            'css' => ['piece-filter' => 'invert(.18) sepia(1) saturate(2.5) hue-rotate(160deg) brightness(1.15)'],
             'preview' => ['#67e8f9', '#a5f3fc', '#0e7490'],
         ],
         'chess_pieces_stockfish' => [
@@ -857,7 +860,7 @@ function game_cosmetic_items(): array
             'key' => 'connect_four_board_ember', 'kind' => 'cosmetic', 'game_key' => 'connect-four', 'slot' => 'board',
             'name' => 'Vulkanbrett', 'description' => 'Warmes Dunkelbraun mit klaren Fächern.',
             'price' => 250, 'min_level' => 6, 'icon' => '🌋',
-            'css' => ['cf-board' => '#2a0f14', 'cf-board-2' => '#3d1820'],
+            'css' => ['cf-board' => '#26140c', 'cf-board-2' => '#3b2114'],
         ],
         'connect_four_tokens_ai' => [
             'key' => 'connect_four_tokens_ai', 'kind' => 'cosmetic', 'game_key' => 'connect-four', 'slot' => 'tokens',
@@ -1111,6 +1114,7 @@ function game_cosmetic_items(): array
             'name' => 'Wald-Tastatur', 'description' => 'Dunkle grüne Tasten mit hellem Rand.',
             'price' => 250, 'min_level' => 6, 'icon' => '🌿',
             'css' => ['key-bg' => '#1b3a2a', 'key-text' => '#ecfdf5', 'key-border' => '#4ade80'],
+            'preview' => ['#1b3a2a', '#166534', '#4ade80'],
         ],
         'wordle_tiles_direct' => [
             'key' => 'wordle_tiles_direct', 'kind' => 'cosmetic', 'game_key' => 'wordle', 'slot' => 'tiles',

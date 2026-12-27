@@ -798,6 +798,10 @@
       btn.setAttribute('aria-colindex', String((i % S.n) + 1));
       btn.className = 'mk-cell rg-' + S.regionColors[S.regions[i]]
         + edgeClassesFor(i, S.n, S.regions);
+      const bg = document.createElement('span');
+      bg.className = 'mk-bg';
+      bg.setAttribute('aria-hidden', 'true');
+      btn.appendChild(bg);
       const glyph = document.createElement('span');
       glyph.className = 'mk-glyph';
       btn.appendChild(glyph);
