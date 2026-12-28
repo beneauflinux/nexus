@@ -1453,6 +1453,15 @@ function game_cosmetic_default_palette(string $gameKey): array
             'bird_body' => '#fde047', 'bird_belly' => '#f59e0b',
             'bird_eye' => '#0b1026', 'bird_beak' => '#fb923c',
         ],
+        'snake' => [
+            'snake_light' => '#a7f3d0', 'snake_mid' => '#4ade80', 'snake_dark' => '#22c55e',
+            'snake_head' => '#86efac', 'snake_outline' => '#14532d',
+            'food_light' => '#fca5a5', 'food_body' => '#ef4444', 'food_dark' => '#991b1b',
+            'food_stem' => '#78350f', 'food_leaf' => '#4ade80',
+            'board_sky_top' => '#071b14', 'board_sky_mid' => '#0a241a', 'board_sky_bottom' => '#04120d',
+            'board_bg' => 'rgba(4, 26, 18, .92)', 'board_check' => 'rgba(134, 239, 172, .035)',
+            'board_line' => 'rgba(134, 239, 172, .055)', 'board_wall' => 'rgba(74, 222, 128, .32)',
+        ],
         'pong' => [
             'board_bg' => '#0b1220', 'board_line' => '#2a3b55', 'board_edge' => '#334155',
             'paddle_left' => '#34d399', 'paddle_right' => '#fbbf24', 'paddle_edge' => '#0b1220',

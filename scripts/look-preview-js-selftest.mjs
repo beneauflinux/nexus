@@ -48,6 +48,11 @@ function makeContext() {
     linearArgs: [],
     rects: [],
     cleared: 0,
+    strokes: 0,
+    strokeRects: [],
+    dashes: [],
+    strokeTexts: [],
+    ellipses: 0,
   };
   const gradient = (kind) => ({
     kind,
@@ -74,18 +79,26 @@ function makeContext() {
     beginPath() {},
     moveTo() {},
     lineTo() {},
+    quadraticCurveTo() {},
     closePath() {},
     fill() { log.fills.push(typeof ctx.fillStyle === 'string' ? ctx.fillStyle : ctx.fillStyle.kind); },
+    stroke() { log.strokes++; },
+    strokeRect(x, y, w, h) { log.strokeRects.push([x, y, w, h]); },
+    setLineDash(pattern) { log.dashes.push(pattern); },
     save() {},
     restore() {},
     translate() {},
     rotate() {},
     arc() {},
+    ellipse() { log.ellipses++; },
     rect() {},
     createRadialGradient(...args) { log.radialArgs.push(args); return gradient('radial'); },
     createLinearGradient(...args) { log.linearArgs.push(args); return gradient('linear'); },
     fillText(text, x, y) {
       log.texts.push({ text, x, y, font: ctx.font, fill: ctx.fillStyle });
+    },
+    strokeText(text, x, y) {
+      log.strokeTexts.push({ text, x, y, stroke: ctx.strokeStyle });
     },
   };
   return ctx;
@@ -384,6 +397,270 @@ check(
 check(
   Array.isArray(LP.initAll(null)) && LP.initAll(null).length === 0,
   'initAll bleibt ohne Dokument still'
+);
+
+// ------------------------------------------------------------- Weitere Renderer
+const flappyCtx = makeContext();
+const flappyP = LP.renderFlappy(flappyCtx, { width: 360, height: 640 }, { bird_body: '#ff0000', sky_top: '#000000' });
+check(
+  flappyP.bird_body === '#ff0000' && flappyP.pipe_body === '#2f9e58' && flappyP.sky_top === '#000000',
+  'Flappy-Palette führt Standard und gültige Looks zusammen',
+  JSON.stringify(flappyP)
+);
+check(
+  flappyCtx.log.texts.length === 1 && flappyCtx.log.texts[0].text === '12'
+    && flappyCtx.log.rects.some((rect) => rect.join(',') === '0,560,360,80,#14301f')
+    && flappyCtx.log.rects.some((rect) => rect.join(',') === '248,0,60,236,#2f9e58')
+    && flappyCtx.log.fills.includes('#ff0000') && flappyCtx.log.ellipses === 1
+    && flappyCtx.log.strokeTexts.length === 0,
+  'Flappy zeichnet Himmel, Röhren, Boden, Vogel und Punktestand',
+  JSON.stringify({ rects: flappyCtx.log.rects.length, texts: flappyCtx.log.texts.length })
+);
+const flappyLightCtx = makeContext();
+LP.renderFlappy(flappyLightCtx, { width: 360, height: 640 }, { sky_top: '#ffffff' });
+check(
+  flappyLightCtx.log.strokeTexts.length === 1 && flappyLightCtx.log.strokeTexts[0].text === '12'
+    && flappyLightCtx.log.texts[0].fill === LP.FLAPPY_DEFAULT.ground,
+  'Heller Flappy-Himmel bekommt dunkle Schrift mit heller Kontur',
+  JSON.stringify(flappyLightCtx.log.strokeTexts)
+);
+const badFlappy = LP.resolvePalette('flappy', { bird_body: 'rot', pipe_body: '#112233' });
+check(
+  badFlappy.bird_body === LP.FLAPPY_DEFAULT.bird_body && badFlappy.pipe_body === '#112233',
+  'Ungültige Palettenwerte fallen auf den Renderer-Standard zurück'
+);
+
+const snakeCtx = makeContext();
+const snakeP = LP.renderSnake(snakeCtx, { width: 360, height: 640 }, { snake_light: '#123456' });
+check(
+  snakeP.snake_light === '#123456' && snakeP.snake_mid === LP.SNAKE_DEFAULT.snake_mid
+    && snakeCtx.log.gradientStops.some((stop) => stop.color === '#123456')
+    && snakeCtx.log.fills.includes(LP.SNAKE_DEFAULT.food_body)
+    && snakeCtx.log.strokeRects.length === 1 && snakeCtx.log.strokes >= 20
+    && snakeCtx.log.texts.length === 1 && snakeCtx.log.texts[0].text === '12',
+  'Snake zeichnet Feld, Körperverlauf, Kopf, Futter und Punktestand',
+  JSON.stringify({ strokes: snakeCtx.log.strokes, fills: snakeCtx.log.fills.length })
+);
+
+const pongCtx = makeContext();
+const pongP = LP.renderPong(pongCtx, { width: 480, height: 360 }, { paddle_left: '#ff00ff' });
+check(
+  pongP.paddle_left === '#ff00ff' && pongP.paddle_right === LP.PONG_DEFAULT.paddle_right
+    && pongCtx.log.fills.includes('#ff00ff') && pongCtx.log.fills.includes(LP.PONG_DEFAULT.ball)
+    && pongCtx.log.dashes.length === 1 && pongCtx.log.dashes[0].join(',') === '10,10'
+    && pongCtx.log.texts.length === 0,
+  'Pong zeichnet Spielfeld, Mittellinie, Ring, Schläger und Ball',
+  JSON.stringify({ fills: pongCtx.log.fills, dashes: pongCtx.log.dashes })
+);
+check(
+  LP.formatValue(null, 'ratio') === '–' && LP.formatValue(3.2, 'ratio') === '3,2:1'
+    && LP.formatValue(19, 'delta') === 'ΔE 19,0' && LP.formatValue(4.567, 'ratio') === '4,6:1',
+  'Prüfwerte werden deutsch formatiert'
+);
+
+// ------------------------------------------------------------- DOM-Anprobe
+function makeDomPage() {
+  const cfg = {
+    game: 'sudoku', kind: 'dom', slots: ['grid', 'numbers'],
+    order: [['grid', ''], ['numbers', ''], ['grid', 'sudoku_grid_paper'], ['numbers', 'sudoku_numbers_ink']],
+    grid: {
+      '': { name: 'Standard-Gitter', css: {}, tone: '' },
+      sudoku_grid_paper: {
+        name: 'Papier-Gitter', tone: 'light',
+        css: { 'board-bg': '#f7f3e8', 'board-surface': '#fffdf5', 'board-line': '#c9bfa8' },
+      },
+    },
+    numbers: {
+      '': { name: 'Standard-Zahlen', css: {}, tone: '' },
+      sudoku_numbers_ink: {
+        name: 'Tusche-Zahlen', tone: '',
+        css: { 'accent-2': '#1d4ed8', 'accent-2-on-light': '#1e3a8a' },
+      },
+    },
+    checks: [
+      { label: 'Zahl auf Zellfläche', unit: 'ratio', min: 4.5 },
+      { label: 'Vorgabe auf Gitterfläche', unit: 'ratio', min: 4.5 },
+    ],
+    results: {
+      '|': [8.14, 7.52],
+      'sudoku_grid_paper|': [2.41, 5.1],
+      'sudoku_grid_paper|sudoku_numbers_ink': [9.23, 11.4],
+    },
+    texts: {
+      ok_badge: 'Gut lesbar', ok_text: 'Zahlen und Vorgaben sind auf dem Gitter gut lesbar.',
+      warn_badge: 'Kontrast gering', warn_text: 'Zu wenig Kontrast bei: {parts}. Wähle einen anderen Look.',
+    },
+  };
+  const attrs = { 'data-look-preview': JSON.stringify(cfg) };
+  const styleMap = {};
+  const sceneAttrs = {};
+  const scene = {
+    attrs: sceneAttrs,
+    style: {
+      setProperty(name, value) { styleMap[name] = value; },
+      removeProperty(name) { delete styleMap[name]; },
+    },
+    setAttribute(key, value) { sceneAttrs[key] = String(value); },
+    removeAttribute(key) { delete sceneAttrs[key]; },
+  };
+  const makeSelect = (value) => ({
+    value, listeners: {},
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+  });
+  const gridSelect = makeSelect('');
+  const numbersSelect = makeSelect('');
+  const statusClasses = new Set();
+  const badge = { textContent: '' };
+  const text = { textContent: '' };
+  const status = {
+    attrs: {},
+    classList: {
+      toggle(name, on) { if (on) statusClasses.add(name); else statusClasses.delete(name); },
+      contains(name) { return statusClasses.has(name); },
+    },
+    setAttribute(key, value) { this.attrs[key] = String(value); },
+    querySelector(selector) {
+      if (selector === '[data-try-badge]') return badge;
+      if (selector === '[data-try-text]') return text;
+      return null;
+    },
+  };
+  const checkItems = [0, 1].map(() => {
+    const valueEl = { textContent: '' };
+    const item = {
+      attrs: {},
+      valueEl,
+      setAttribute(key, value) { this.attrs[key] = String(value); },
+      querySelector(selector) { return selector === '[data-try-check-value]' ? valueEl : null; },
+    };
+    return item;
+  });
+  const checksRoot = {
+    querySelectorAll(selector) { return selector === '[data-try-check-list] li' ? checkItems : []; },
+  };
+  const summary = { textContent: '' };
+  const heading = { focused: 0, focus() { this.focused++; } };
+  const rootEl = {
+    attrs,
+    scrolled: 0,
+    scrollIntoView() { this.scrolled++; },
+    getAttribute(key) { return key in attrs ? attrs[key] : null; },
+    setAttribute(key, value) { attrs[key] = String(value); },
+    querySelector(selector) {
+      if (selector === '[data-try-slot-select="grid"]' || selector === '[data-try-grid]') return gridSelect;
+      if (selector === '[data-try-slot-select="numbers"]' || selector === '[data-try-numbers]') return numbersSelect;
+      if (selector === '[data-try-status]') return status;
+      if (selector === '[data-try-scene]') return scene;
+      if (selector === '[data-try-checks]') return checksRoot;
+      if (selector === '[data-try-checks-summary]') return summary;
+      if (selector === 'h2, h3') return heading;
+      return null;
+    },
+  };
+  const doc = {
+    querySelectorAll(selector) { return selector === '[data-look-preview]' ? [rootEl] : []; },
+  };
+  return { cfg, doc, rootEl, scene, styleMap, sceneAttrs, gridSelect, numbersSelect, status, badge, text, checkItems, summary, heading };
+}
+
+const domPage = makeDomPage();
+const domInstances = LP.initAll(domPage.doc);
+check(
+  domInstances.length === 1 && domPage.rootEl.getAttribute('data-look-preview-ready') === '1'
+    && domPage.status.classList.contains('is-ok') && domPage.badge.textContent === 'Gut lesbar'
+    && domPage.text.textContent === 'Zahlen und Vorgaben sind auf dem Gitter gut lesbar.'
+    && domPage.checkItems[0].attrs['data-ok'] === '1'
+    && domPage.checkItems[0].valueEl.textContent === '8,1:1'
+    && domPage.checkItems[1].valueEl.textContent === '7,5:1'
+    && domPage.summary.textContent === '2 von 2 Regeln erfüllt',
+  'DOM-Anprobe startet mit Prüfwerten und Status',
+  JSON.stringify({ summary: domPage.summary.textContent, badge: domPage.badge.textContent })
+);
+domPage.gridSelect.value = 'sudoku_grid_paper';
+domPage.gridSelect.listeners.change();
+check(
+  domPage.styleMap['--look-board-bg'] === '#f7f3e8'
+    && domPage.styleMap['--look-board-surface'] === '#fffdf5'
+    && domPage.styleMap['--look-board-line'] === '#c9bfa8'
+    && domPage.sceneAttrs['data-look-tone'] === 'light',
+  'DOM-Anprobe setzt CSS-Variablen und Helligkeitsstufe',
+  JSON.stringify({ style: domPage.styleMap, tone: domPage.sceneAttrs['data-look-tone'] })
+);
+domPage.gridSelect.value = 'sudoku_grid_paper';
+domPage.numbersSelect.value = 'sudoku_numbers_ink';
+domPage.numbersSelect.listeners.change();
+check(
+  domPage.styleMap['--look-accent-2'] === '#1d4ed8'
+    && domPage.styleMap['--look-accent-2-on-light'] === '#1e3a8a'
+    && domPage.styleMap['--look-board-bg'] === '#f7f3e8'
+    && domPage.status.classList.contains('is-ok')
+    && domPage.checkItems[0].valueEl.textContent === '9,2:1'
+    && domPage.summary.textContent === '2 von 2 Regeln erfüllt',
+  'Zweiter Slot ergänzt die Variablen, Prüfwerte aktualisieren sich'
+);
+const domPageWarn = makeDomPage();
+const warnInstances = LP.initAll(domPageWarn.doc);
+domPageWarn.gridSelect.value = 'sudoku_grid_paper';
+domPageWarn.gridSelect.listeners.change();
+check(
+  warnInstances.length === 1 && domPageWarn.status.classList.contains('is-warn')
+    && domPageWarn.badge.textContent === 'Kontrast gering'
+    && domPageWarn.text.textContent === 'Zu wenig Kontrast bei: Zahl auf Zellfläche. Wähle einen anderen Look.'
+    && domPageWarn.checkItems[0].attrs['data-ok'] === '0'
+    && domPageWarn.checkItems[1].attrs['data-ok'] === '1'
+    && domPageWarn.summary.textContent === '1 von 2 Regeln erfüllt',
+  'DOM-Anprobe zeigt Warnung, Teiltext und fehlgeschlagene Regel',
+  JSON.stringify({ text: domPageWarn.text.textContent, summary: domPageWarn.summary.textContent })
+);
+
+// ------------------------------------------------------------- Karten-Links
+let clickHandler = null;
+globalThis.document = {
+  addEventListener(type, fn) { if (type === 'click') clickHandler = fn; },
+};
+window.matchMedia = undefined;
+const linkPage = makeDomPage();
+LP.initAll(linkPage.doc);
+const setLink = {
+  attrs: { 'data-try-slot': 'set', 'data-try-set': JSON.stringify({ grid: 'sudoku_grid_paper', numbers: 'sudoku_numbers_ink' }) },
+  getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; },
+};
+let prevented = false;
+if (typeof clickHandler === 'function') {
+  clickHandler({
+    defaultPrevented: false, button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false,
+    target: { closest(selector) { return selector === 'a[data-try-slot]' ? setLink : null; } },
+    preventDefault() { prevented = true; },
+  });
+}
+check(
+  prevented && linkPage.gridSelect.value === 'sudoku_grid_paper'
+    && linkPage.numbersSelect.value === 'sudoku_numbers_ink'
+    && linkPage.styleMap['--look-board-bg'] === '#f7f3e8'
+    && linkPage.status.classList.contains('is-ok')
+    && linkPage.heading.focused === 1 && linkPage.rootEl.scrolled === 1,
+  'Set-Link setzt beide Slots, scrollt zur Anprobe und setzt den Fokus',
+  JSON.stringify({ prevented, grid: linkPage.gridSelect.value, numbers: linkPage.numbersSelect.value })
+);
+const singleLink = {
+  attrs: { 'data-try-slot': 'numbers', 'data-try-item': '' },
+  getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; },
+};
+prevented = false;
+if (typeof clickHandler === 'function') {
+  clickHandler({
+    defaultPrevented: false, button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false,
+    target: { closest(selector) { return selector === 'a[data-try-slot]' ? singleLink : null; } },
+    preventDefault() { prevented = true; },
+  });
+}
+check(
+  prevented && linkPage.gridSelect.value === 'sudoku_grid_paper' && linkPage.numbersSelect.value === ''
+    && linkPage.styleMap['--look-board-bg'] === '#f7f3e8'
+    && !('--look-accent-2' in linkPage.styleMap)
+    && linkPage.styleMap['--look-board-line'] === '#c9bfa8',
+  'Karten-Link ändert nur seinen Slot und entfernt alte Variablen',
+  JSON.stringify(linkPage.styleMap)
 );
 
 // ------------------------------------------------------------- Ergebnis

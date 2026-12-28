@@ -1652,7 +1652,7 @@ try {
         'Startzustand der Anprobe falsch');
 
     $stackConfig = [];
-    if (preg_match('/id="anprobe" data-look-preview="([^"]*)"/', $stackShop, $configMatch) === 1) {
+    if (preg_match('/data-look-preview="([^"]*)"/', $stackShop, $configMatch) === 1) {
         $decodedConfig = json_decode(html_entity_decode($configMatch[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'), true);
         if (is_array($decodedConfig)) $stackConfig = $decodedConfig;
     }
@@ -1753,12 +1753,18 @@ try {
         !user_owns((int)$stackLookUser['id'], 'stack_blocks_boss')
         && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "stack.blocks"', [$stackLookUser['id']]) === 'stack_blocks_forest'
         && st_spent($stackLookUser['id']) === 590);
-    $flappyForStack = $stackClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
-    st_check('Andere Spiele haben keine Stack-Anprobe',
-        !str_contains($flappyForStack, 'id="anprobe"')
-        && !str_contains($flappyForStack, 'data-try-slot=')
-        && !str_contains($flappyForStack, 'look-preview.js'),
-        'Anprobe erscheint bei fremdem Spiel');
+    $flappyShop = $stackClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
+    st_check('Flappy hat eine eigene Anprobe ohne Stack-Slots',
+        str_contains($flappyShop, 'id="anprobe"')
+        && str_contains($flappyShop, 'look-try--flappy')
+        && str_contains($flappyShop, 'data-try-bird')
+        && str_contains($flappyShop, 'data-try-pipes')
+        && str_contains($flappyShop, 'data-try-sky')
+        && str_contains($flappyShop, 'id="look-try-canvas"')
+        && str_contains($flappyShop, 'assets/js/look-preview.js')
+        && !str_contains($flappyShop, 'data-try-blocks')
+        && !str_contains($flappyShop, 'Anprobe: Wald-Blöcke'),
+        'Flappy-Anprobe fehlt');
 
     $noGameLookUser = st_user('looknogame', 0, 30);
     $createdIds[] = $noGameLookUser['id'];

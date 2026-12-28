@@ -1112,6 +1112,16 @@ lc_check('Stack-Anprobe: Einleitungstext auf der Karte', $tryTitleColor, $surfac
 lc_check('Stack-Anprobe: Hinweis unter der Auswahl', $tryHintColor, $surface, 4.5);
 lc_check('Stack-Anprobe: Beschriftung der Auswahlfelder', $tryFieldColor, $surface, 4.5);
 lc_check('Stack-Anprobe: Statustext auf der Statusfläche', $tryStatusColor, $surface2, 4.5);
+$tryChecksSummaryColor = lc_resolve_var(lc_css_property($ruleBody('.look-try-checks summary'), 'color'), $rootVars);
+$tryChecksSummarySpan = lc_resolve_var(lc_css_property($ruleBody('.look-try-checks summary span'), 'color'), $rootVars);
+$tryChecksStrong = lc_resolve_var(lc_css_property($ruleBody('.look-try-checks strong'), 'color'), $rootVars);
+$tryChecksSmall = lc_resolve_var(lc_css_property($ruleBody('.look-try-checks small'), 'color'), $rootVars);
+$tryChecksWarn = lc_resolve_var(lc_css_property($ruleBody('.look-try-checks li[data-ok="0"] strong'), 'color'), $rootVars);
+lc_check('Anprobe: Prüfwerte-Überschrift auf der Fläche', $tryChecksSummaryColor, $surface2, 4.5);
+lc_check('Anprobe: Prüfwerte-Zusammenfassung auf der Fläche', $tryChecksSummarySpan, $surface2, 4.5);
+lc_check('Anprobe: Prüfwert auf der Fläche', $tryChecksStrong, $surface2, 4.5);
+lc_check('Anprobe: Mindestwert auf der Fläche', $tryChecksSmall, $surface2, 4.5);
+lc_check('Anprobe: fehlgeschlagener Prüfwert auf der Fläche', $tryChecksWarn, $surface2, 4.5);
 
 // Saison-Looks: Katalog, Saison-Sets, Vorschauen und Flächen.
 echo "\nSaison-Looks\n";

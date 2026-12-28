@@ -215,7 +215,8 @@ $shopPhp = (string)file_get_contents(APP_ROOT . '/shop.php');
 ca_check(
     'Profil und Shop laden cosmetics.css über page_header',
     str_contains($profilePhp, "'css'   => ['assets/css/cosmetics.css']")
-        && str_contains($shopPhp, "'css'   => ['assets/css/cosmetics.css']")
+        && preg_match("/'css'\\s*=>[^\\n]*'assets\\/css\\/cosmetics\\.css'/", $shopPhp) === 1
+        && preg_match("/'css'\\s*=>[^\\n]*'assets\\/css\\/look-try\\.css'/", $shopPhp) === 1
 );
 $otherPages = ['index.php', 'games.php', 'leaderboard.php', 'settings.php', 'admin/index.php'];
 $leak = [];
