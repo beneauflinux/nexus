@@ -106,6 +106,29 @@
   const hueShift = Number(LOOKS.block_hue_shift) || 0;
   const blockSat = Math.max(0, Number(LOOKS.block_saturation) || 1);
 
+  // Effekt-Slot: Staub beim Aufsetzen, verstärkt bei perfekten Treffern.
+  // Puffer, Teilchen und offene Landungen liegen außerhalb von S und damit
+  // außerhalb des gespeicherten Zustands und von window.__stackE2E.state().
+  const FX_IDS = ['dust', 'ember', 'gold'];
+  const FX = {
+    dust: window.GameEffects ? window.GameEffects.createDust(16) : null,
+    pending: [],
+    lastDraw: 0,
+    applied: '',
+  };
+
+  function effectActive() {
+    return window.GameEffects ? window.GameEffects.effectId(root, FX_IDS, 'stack') : '';
+  }
+
+  function clearEffectDust() {
+    if (FX.dust) FX.dust.clear();
+    FX.pending.length = 0;
+    FX.lastDraw = 0;
+    FX.applied = '';
+    if (window.GameEffects) window.GameEffects.markApplied(root, '');
+  }
+
   // Virtuelle Zeichenfläche (die Bühne ist 9:16).
   const VW = 360;
   const VH = 640;
@@ -281,6 +304,7 @@
   }
 
   function resetRun() {
+    clearEffectDust();
     resetFootprint();
     S.level = 1;
     S.blocks = [{ x0: S.fp.x0, x1: S.fp.x1, z0: S.fp.z0, z1: S.fp.z1, hue: hueFor(0) }];
@@ -358,8 +382,10 @@
         return;
       }
 
+      let landingPerfect = false;
       if (ov >= w - S.tol) {
         // Perfekt: Breite bleibt vollständig erhalten und die Serie wächst.
+        landingPerfect = true;
         S.perfect++;
         S.flash = 20;
         S.streak++;
@@ -383,6 +409,13 @@
       // Der Block ist platziert: erst zählen, dann prüfen, ob die Runde
       // endet – sonst zeigt die Anzeige einen Block zu wenig.
       S.blocks.push({ x0: S.fp.x0, x1: S.fp.x1, z0: S.fp.z0, z1: S.fp.z1, hue: S.hue });
+      // Landung für den Staub-Effekt vormerken (nur Anzeige, gedeckelt).
+      if (FX.dust && effectActive() && FX.pending.length < 8) {
+        FX.pending.push({
+          x0: S.fp.x0, x1: S.fp.x1, z0: S.fp.z0, z1: S.fp.z1,
+          y: S.blocks.length * S.cfg.block_h, perfect: landingPerfect,
+        });
+      }
       S.level++;
       updateHud();
 
@@ -939,6 +972,58 @@
     }
 
     drawBlock(moving, S.level, cam, cx, cz);
+
+    // Staub beim Aufsetzen: offene Landungen an die Auflagekante projizieren,
+    // Teilchen altern lassen und über den Blöcken (unter der Vorschau) zeichnen.
+    const effect = effectActive();
+    if (effect && FX.dust) {
+      const now = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+        ? performance.now() : Date.now();
+      const dt = FX.lastDraw ? Math.max(0, Math.min(80, now - FX.lastDraw)) : 0;
+      FX.lastDraw = now;
+      const glow = LOOKS.effect_glow || '#fde68a';
+      const core = LOOKS.effect_core || '#ffffff';
+      for (let e = 0; e < FX.pending.length; e++) {
+        const land = FX.pending[e];
+        const spanX = land.x1 - land.x0;
+        const spanZ = land.z1 - land.z0;
+        const samples = land.perfect ? 8 : 5;
+        const pts = [];
+        for (let k = 0; k < samples; k++) {
+          const t = samples === 1 ? 0.5 : k / (samples - 1);
+          const front = k % 2 === 0;
+          const sx = front ? land.x0 + spanX * t : land.x1;
+          const sz = front ? land.z1 : land.z0 + spanZ * t;
+          pts.push(project(sx, land.y, sz, cam, cx, cz));
+        }
+        const count = land.perfect ? (effect === 'gold' ? 12 : 10) : (effect === 'ember' ? 6 : 5);
+        const speed = effect === 'ember' ? 58 : (effect === 'gold' ? 46 : 32);
+        const ttl = effect === 'ember' ? 360 : (effect === 'gold' ? 450 : 430);
+        const size = effect === 'ember' ? 2.0 : (effect === 'gold' ? 2.8 : 2.6);
+        for (let c = 0; c < count; c++) {
+          const pt = pts[c % pts.length];
+          FX.dust.spawn(pt[0], pt[1], {
+            ttl: ttl, speed: speed, spread: land.perfect ? 16 : 10,
+            lift: 8, size: size, gravity: 62,
+          });
+        }
+      }
+      FX.pending.length = 0;
+      FX.dust.step(dt);
+      FX.dust.draw(ctx, { glow: glow, core: core, alpha: effect === 'ember' ? 0.5 : 0.45 });
+      if (FX.dust.size() > 0 && FX.applied !== effect) {
+        window.GameEffects.markApplied(root, effect);
+        FX.applied = effect;
+      }
+    } else {
+      if (FX.dust) FX.dust.clear();
+      FX.pending.length = 0;
+      FX.lastDraw = 0;
+      if (FX.applied !== '') {
+        if (window.GameEffects) window.GameEffects.markApplied(root, '');
+        FX.applied = '';
+      }
+    }
 
     // Landevorschau: derselbe Fußabdruck auf der Deckfläche des Turms.
     // Sie zeigt, wo der Block landen würde, und wird weiß, sobald der

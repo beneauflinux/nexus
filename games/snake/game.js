@@ -75,6 +75,22 @@
     } catch (e) { return {}; }
   })());
 
+  // Effekt-Slot: Schweif hinter der Schlange. Nur Anzeige, außerhalb von S.
+  // Weltkoordinaten (Spalte + 0.5, Zeile + 0.5) werden erst beim Zeichnen in
+  // Bildschirmpunkte umgerechnet, damit ein Skalieren den Schweif nicht versetzt.
+  const FX_IDS = ['trail', 'sparkle', 'stars'];
+  const FX = {
+    trail: window.GameEffects ? window.GameEffects.createTrail(12) : null,
+  };
+
+  function effectActive() {
+    return window.GameEffects ? window.GameEffects.effectId(root, FX_IDS, 'snake') : '';
+  }
+
+  function clearEffectTrail() {
+    if (FX.trail) FX.trail.clear();
+  }
+
   const FALLBACK = {
     cols: 22, rows: 22,
     start_x: 11, start_y: 11, start_len: 3, start_dir: 'right',
@@ -208,6 +224,7 @@
   }
 
   function resetRun() {
+    clearEffectTrail();
     S.obstacles = obstacleMap();
     S.body = [];
     const startLen = Math.max(1, parseInt(S.cfg.start_len, 10) || 3);
@@ -379,6 +396,7 @@
 
   function die() {
     if (S.phase !== 'running') return;
+    clearEffectTrail();
     S.phase = 'over';
     syncDiffButtons();
     updatePauseButton();
@@ -570,6 +588,7 @@
     }
 
     S.body.unshift([nx, ny]);
+    if (FX.trail && effectActive()) FX.trail.push(nx + 0.5, ny + 0.5, 0);
     if (eat) {
       const type = S.food[2] || 'apple';
       S.score++;
@@ -853,6 +872,61 @@
     }
   }
 
+  /** Zeichnet den Schweif verblassend hinter der Schlange. */
+  function drawEffectTrail(effect, cell, ox, oy) {
+    const trail = FX.trail;
+    if (!trail || trail.size() < 2) return false;
+    const glow = LOOKS.effect_glow || LOOKS.snake_mid || '#4ade80';
+    const core = LOOKS.effect_core || LOOKS.snake_light || '#a7f3d0';
+    const maxAlpha = 0.45;
+    let drawn = false;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    let prevX = 0;
+    let prevY = 0;
+    let hasPrev = false;
+    trail.forEach(function (gx, gy, i, n) {
+      const x = ox + gx * cell;
+      const y = oy + gy * cell;
+      const k = (i + 1) / n;
+      if (hasPrev) {
+        ctx.globalAlpha = maxAlpha * k * 0.85;
+        ctx.strokeStyle = glow;
+        ctx.lineWidth = cell * (effect === 'trail' ? 0.4 : 0.32) * (0.35 + 0.65 * k);
+        ctx.beginPath();
+        ctx.moveTo(prevX, prevY);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        drawn = true;
+      }
+      if (effect === 'sparkle' && i % 2 === 0) {
+        ctx.globalAlpha = maxAlpha * 0.9 * k;
+        ctx.fillStyle = core;
+        ctx.beginPath();
+        ctx.arc(x + Math.sin(i * 2.3) * cell * 0.26, y + Math.cos(i * 1.9) * cell * 0.26,
+          Math.max(1, cell * 0.09), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (effect === 'stars' && i % 2 === 1) {
+        ctx.globalAlpha = maxAlpha * 0.85 * k;
+        ctx.strokeStyle = core;
+        ctx.lineWidth = Math.max(1, cell * 0.06);
+        const r = cell * 0.2 * (0.55 + 0.45 * k);
+        ctx.beginPath();
+        ctx.moveTo(x - r, y);
+        ctx.lineTo(x + r, y);
+        ctx.moveTo(x, y - r);
+        ctx.lineTo(x, y + r);
+        ctx.stroke();
+      }
+      prevX = x;
+      prevY = y;
+      hasPrev = true;
+    });
+    ctx.restore();
+    return drawn;
+  }
+
   function draw() {
     const dpr = S.dpr || 1;
     const W = canvas.width / dpr;
@@ -945,6 +1019,17 @@
         S.food[2] || 'apple',
         pulse
       );
+    }
+
+    // Schweif: läuft mit, friert bei Pause ein, startet ohne alte Spur.
+    const effect = effectActive();
+    if (effect && (S.phase === 'running' || S.phase === 'paused') && FX.trail) {
+      const shown = drawEffectTrail(effect, cell, ox, oy);
+      if (shown) window.GameEffects.markApplied(root, effect);
+      else window.GameEffects.markApplied(root, '');
+    } else {
+      if (S.phase !== 'paused') clearEffectTrail();
+      if (window.GameEffects) window.GameEffects.markApplied(root, '');
     }
 
     drawSnake(cell, ox, oy);

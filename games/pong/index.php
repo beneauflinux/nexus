@@ -37,7 +37,7 @@ $pongSettingsHtml = '<p class="game-settings-title">Steuerung</p>'
 page_header([
     'title' => $game['name'] . ' – Nexus Arcade',
     'css'   => ['games/pong/style.css'],
-    'js'    => ['assets/js/daily.js', 'games/pong/engine.js', 'games/pong/game.js'],
+    'js'    => ['assets/js/daily.js', 'assets/js/game-effects.js', 'games/pong/engine.js', 'games/pong/game.js'],
     'nav'   => 'games',
 ]);
 ?>

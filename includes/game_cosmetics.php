@@ -8,13 +8,15 @@
  *
  * Jedes Spiel hat eigene Slots: Flattervogel die drei sichtbaren Teile Vogel,
  * Röhren und Himmel, Pong Spielfeld, Schläger und Ball, die übrigen Spiele
- * zwei bis drei. Jeder Slot hat mindestens zwei kaufbare Looks und einen
- * verdienten Look; jedes Spiel bündelt zwei bis vier Sets. Sets bündeln nur
- * kaufbare Teile desselben Spiels. Verdiente Looks tragen earned_only und nennen den
- * Erfolg in unlock_achievement; sie sind nie käuflich.
+ * zwei bis drei. Sechs Spiele (Pong, Schlange, 2048, Stack Tower, Block Blast,
+ * Blockfill) haben zusätzlich den Slot „Effekt“ für rein sichtbare Effekte.
+ * Jeder Slot hat mindestens zwei kaufbare Looks und einen verdienten Look;
+ * jedes Spiel bündelt zwei bis vier Sets. Sets bündeln nur kaufbare Farb-Teile
+ * desselben Spiels. Verdiente Looks tragen earned_only und nennen den Erfolg
+ * in unlock_achievement; sie sind nie käuflich.
  *
- * Looks ändern ausschließlich Farben. Geometrie, Physik und Wertung bleiben
- * unverändert.
+ * Looks ändern ausschließlich das Aussehen: Farben und rein sichtbare Effekte.
+ * Geometrie, Physik und Wertung bleiben unverändert.
  *
  * Saison-Looks (season) sind verdiente Looks mit festem Zeitfenster: Sie
  * werden über eine Tages-Serie oder Saison-Aktionen freigeschaltet
@@ -35,12 +37,12 @@ function game_cosmetic_games(): array
         'snake' => [
             'name' => 'Schlange', 'cover_key' => 'snake', 'icon' => '🐍',
             'description' => 'Schuppen, Futter und Spielfeld für die Schlange.',
-            'slots' => ['skin' => 'Schlange', 'food' => 'Futter', 'board' => 'Feld'],
+            'slots' => ['skin' => 'Schlange', 'food' => 'Futter', 'board' => 'Feld', 'effect' => 'Effekt'],
         ],
         'stack' => [
             'name' => 'Stack Tower', 'cover_key' => 'stack', 'icon' => '🧱',
             'description' => 'Blockfarben und Himmel für den Turm.',
-            'slots' => ['blocks' => 'Blöcke', 'sky' => 'Himmel'],
+            'slots' => ['blocks' => 'Blöcke', 'sky' => 'Himmel', 'effect' => 'Effekt'],
         ],
         'sudoku' => [
             'name' => 'Sudoku', 'cover_key' => 'sudoku', 'icon' => '🧩',
@@ -55,17 +57,17 @@ function game_cosmetic_games(): array
         'g2048' => [
             'name' => '2048', 'cover_key' => 'g2048', 'icon' => '🔢',
             'description' => 'Kacheln und Spielfeld für die Zahlenjagd.',
-            'slots' => ['tiles' => 'Kacheln', 'board' => 'Feld'],
+            'slots' => ['tiles' => 'Kacheln', 'board' => 'Feld', 'effect' => 'Effekt'],
         ],
         'blockblast' => [
             'name' => 'Block Blast', 'cover_key' => 'blockblast', 'icon' => '💥',
             'description' => 'Blockfarben und Hintergrund für das Räumen.',
-            'slots' => ['blocks' => 'Blöcke', 'board' => 'Hintergrund'],
+            'slots' => ['blocks' => 'Blöcke', 'board' => 'Hintergrund', 'effect' => 'Effekt'],
         ],
         'blockfill' => [
             'name' => 'Blockfill', 'cover_key' => 'blockfill', 'icon' => '🧱',
             'description' => 'Steine und Brett für die Linie.',
-            'slots' => ['blocks' => 'Steine', 'board' => 'Feld'],
+            'slots' => ['blocks' => 'Steine', 'board' => 'Feld', 'effect' => 'Effekt'],
         ],
         'maze' => [
             'name' => 'Labyrinth malen', 'cover_key' => 'maze', 'icon' => '🌀',
@@ -115,7 +117,7 @@ function game_cosmetic_games(): array
         'pong' => [
             'name' => 'Pong', 'cover_key' => 'pong', 'icon' => '🏓',
             'description' => 'Spielfeld, Schläger und Ball für deine Partie.',
-            'slots' => ['board' => 'Spielfeld', 'paddles' => 'Schläger', 'ball' => 'Ball'],
+            'slots' => ['board' => 'Spielfeld', 'paddles' => 'Schläger', 'ball' => 'Ball', 'effect' => 'Effekt'],
         ],
     ];
 }
@@ -336,6 +338,28 @@ function game_cosmetic_items(): array
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'snake_rainbow', 'reward_hint' => 'Erfolg „Regenbogen“: Regenbogen-Frucht sammeln',
         ],
+        // Effekt-Slot: Schweif hinter der Schlange.
+        'snake_effect_neon' => [
+            'key' => 'snake_effect_neon', 'kind' => 'cosmetic', 'game_key' => 'snake', 'slot' => 'effect',
+            'name' => 'Neon-Schweif', 'description' => 'Kurzer türkiser Schweif folgt dem Schlangenkopf.',
+            'price' => 250, 'min_level' => 6, 'icon' => '💫', 'effect' => 'trail',
+            'palette' => ['effect_glow' => '#22d3ee', 'effect_core' => '#a5f3fc'],
+        ],
+        'snake_effect_glitter' => [
+            'key' => 'snake_effect_glitter', 'kind' => 'cosmetic', 'game_key' => 'snake', 'slot' => 'effect',
+            'name' => 'Glitzer-Schweif', 'description' => 'Goldener Schweif mit kleinen Glitzerpunkten.',
+            'price' => 350, 'min_level' => 12, 'icon' => '✨', 'effect' => 'sparkle',
+            'palette' => ['effect_glow' => '#fbbf24', 'effect_core' => '#fef3c7'],
+        ],
+        'snake_effect_stars' => [
+            'key' => 'snake_effect_stars', 'kind' => 'cosmetic', 'game_key' => 'snake', 'slot' => 'effect',
+            'name' => 'Sternen-Schweif', 'description' => 'Violetter Schweif mit kleinen Sternen für 25 Futter in einer Runde.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🌟', 'effect' => 'stars',
+            'palette' => ['effect_glow' => '#c4b5fd', 'effect_core' => '#f5f3ff'],
+            'preview' => ['#c4b5fd', '#f5f3ff', '#7c3aed'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'snake_25', 'reward_hint' => 'Erfolg „Lange Schlange“: 25 Futter in einer Runde',
+        ],
 
         'snake_board_master' => [
             'key' => 'snake_board_master', 'kind' => 'cosmetic', 'game_key' => 'snake', 'slot' => 'board',
@@ -444,6 +468,28 @@ function game_cosmetic_items(): array
             'preview' => ['#fde68a', '#f97316', '#b91c1c'],
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'stack_streak15', 'reward_hint' => 'Erfolg „Perfekte Breite“: 15 perfekte Treffer in Folge',
+        ],
+        // Effekt-Slot: Staub beim Aufsetzen, verstärkt bei perfekten Treffern.
+        'stack_effect_dust' => [
+            'key' => 'stack_effect_dust', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'effect',
+            'name' => 'Staub', 'description' => 'Kleine Staubwolke an der Auflagekante beim Aufsetzen.',
+            'price' => 250, 'min_level' => 6, 'icon' => '💨', 'effect' => 'dust',
+            'palette' => ['effect_glow' => '#fde68a', 'effect_core' => '#ffffff'],
+        ],
+        'stack_effect_ember' => [
+            'key' => 'stack_effect_ember', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'effect',
+            'name' => 'Glutstaub', 'description' => 'Warme Funken stieben beim Aufsetzen des Blocks.',
+            'price' => 350, 'min_level' => 12, 'icon' => '🔥', 'effect' => 'ember',
+            'palette' => ['effect_glow' => '#fb923c', 'effect_core' => '#fde047'],
+        ],
+        'stack_effect_perfect' => [
+            'key' => 'stack_effect_perfect', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'effect',
+            'name' => 'Perfekt-Staub', 'description' => 'Goldener Staub, besonders kräftig bei perfekten Treffern.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🌟', 'effect' => 'gold',
+            'palette' => ['effect_glow' => '#fde68a', 'effect_core' => '#f59e0b'],
+            'preview' => ['#fde68a', '#f59e0b', '#ffffff'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'stack_perfect', 'reward_hint' => 'Erfolg „Perfekt gestapelt“: drei perfekte Treffer in einer Runde',
         ],
         'stack_sky_expert' => [
             'key' => 'stack_sky_expert', 'kind' => 'cosmetic', 'game_key' => 'stack', 'slot' => 'sky',
@@ -581,6 +627,30 @@ function game_cosmetic_items(): array
             'is_active' => false, 'earned_only' => true, 'season' => 'summer',
             'reward_hint' => game_season_reward_hint('summer'),
         ],
+        // Effekt-Slot: Funken beim Verschmelzen zweier Kacheln.
+        'g2048_effect_sparks' => [
+            'key' => 'g2048_effect_sparks', 'kind' => 'cosmetic', 'game_key' => 'g2048', 'slot' => 'effect',
+            'name' => 'Funken', 'description' => 'Kleine goldene Funken sprühen beim Verschmelzen.',
+            'price' => 250, 'min_level' => 6, 'icon' => '✨', 'effect' => 'sparks',
+            'css' => ['effect-color' => '#fbbf24', 'effect-color-2' => '#fef3c7'],
+            'preview' => ['#fbbf24', '#fef3c7', '#d97706'],
+        ],
+        'g2048_effect_stars' => [
+            'key' => 'g2048_effect_stars', 'kind' => 'cosmetic', 'game_key' => 'g2048', 'slot' => 'effect',
+            'name' => 'Sternenfunken', 'description' => 'Helle Sternenfunken in Eisblau beim Verschmelzen.',
+            'price' => 350, 'min_level' => 12, 'icon' => '🌟', 'effect' => 'stars',
+            'css' => ['effect-color' => '#7dd3fc', 'effect-color-2' => '#f0f9ff'],
+            'preview' => ['#7dd3fc', '#f0f9ff', '#0369a1'],
+        ],
+        'g2048_effect_gold' => [
+            'key' => 'g2048_effect_gold', 'kind' => 'cosmetic', 'game_key' => 'g2048', 'slot' => 'effect',
+            'name' => 'Gold-Funken', 'description' => 'Goldene Funken für die 512-Kachel.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🏅', 'effect' => 'gold',
+            'css' => ['effect-color' => '#fde68a', 'effect-color-2' => '#f59e0b'],
+            'preview' => ['#fde68a', '#f59e0b', '#ffffff'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 't2048_512', 'reward_hint' => 'Erfolg „512“: die Kachel 512 in 2048 erreichen',
+        ],
 
         // --------------------------------------------------------------- Block Blast
         'blockblast_blocks_night' => [
@@ -625,6 +695,30 @@ function game_cosmetic_items(): array
             'css' => ['board-bg' => '#0b1b22', 'board-surface' => '#12303b'],
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'blast_win', 'reward_hint' => 'Erfolg „Blast-Veteran“: 10 Runden Block Blast mit 20+ Reihen gewinnen',
+        ],
+        // Effekt-Slot: Staub beim Linienräumen. Nur Anzeige, nie Spielregel.
+        'blockblast_effect_dust' => [
+            'key' => 'blockblast_effect_dust', 'kind' => 'cosmetic', 'game_key' => 'blockblast', 'slot' => 'effect',
+            'name' => 'Staub', 'description' => 'Sanfte Staubwolke, wenn Reihen und Spalten verschwinden.',
+            'price' => 250, 'min_level' => 6, 'icon' => '💨', 'effect' => 'dust',
+            'css' => ['effect-color' => '#fde68a', 'effect-color-2' => '#ffffff'],
+            'preview' => ['#fde68a', '#ffffff', '#f59e0b'],
+        ],
+        'blockblast_effect_ember' => [
+            'key' => 'blockblast_effect_ember', 'kind' => 'cosmetic', 'game_key' => 'blockblast', 'slot' => 'effect',
+            'name' => 'Glutstaub', 'description' => 'Warme Funken wirbeln beim Räumen über das Feld.',
+            'price' => 350, 'min_level' => 12, 'icon' => '🔥', 'effect' => 'ember',
+            'css' => ['effect-color' => '#fb923c', 'effect-color-2' => '#fde047'],
+            'preview' => ['#fb923c', '#fde047', '#c2410c'],
+        ],
+        'blockblast_effect_gold' => [
+            'key' => 'blockblast_effect_gold', 'kind' => 'cosmetic', 'game_key' => 'blockblast', 'slot' => 'effect',
+            'name' => 'Goldstaub', 'description' => 'Goldener Staub für drei gleichzeitig geräumte Reihen.',
+            'price' => 900, 'min_level' => 1, 'icon' => '✨', 'effect' => 'gold',
+            'css' => ['effect-color' => '#fde68a', 'effect-color-2' => '#f59e0b'],
+            'preview' => ['#fde68a', '#f59e0b', '#ffffff'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'blast_triple', 'reward_hint' => 'Erfolg „Triple-Threat“: 3 Reihen gleichzeitig räumen',
         ],
 
         // ----------------------------------------------------------------- Blockfill
@@ -671,6 +765,30 @@ function game_cosmetic_items(): array
             'css' => ['board-bg' => '#1c1208', 'board-surface' => '#2f1f0f'],
             'is_active' => false, 'earned_only' => true,
             'unlock_achievement' => 'blockfill_5', 'reward_hint' => 'Erfolg „Blockfill-Tüftler“: 5 Level in einer Runde füllen',
+        ],
+        // Effekt-Slot: Staub, wenn die Linie vollständig ist.
+        'blockfill_effect_dust' => [
+            'key' => 'blockfill_effect_dust', 'kind' => 'cosmetic', 'game_key' => 'blockfill', 'slot' => 'effect',
+            'name' => 'Kreidestaub', 'description' => 'Heller Kreidestaub, wenn die Linie vollständig ist.',
+            'price' => 250, 'min_level' => 6, 'icon' => '💨', 'effect' => 'dust',
+            'css' => ['effect-color' => '#e7e5e4', 'effect-color-2' => '#ffffff'],
+            'preview' => ['#e7e5e4', '#ffffff', '#a8a29e'],
+        ],
+        'blockfill_effect_ember' => [
+            'key' => 'blockfill_effect_ember', 'kind' => 'cosmetic', 'game_key' => 'blockfill', 'slot' => 'effect',
+            'name' => 'Glutstaub', 'description' => 'Warme Funken wirbeln über die fertige Linie.',
+            'price' => 350, 'min_level' => 12, 'icon' => '🔥', 'effect' => 'ember',
+            'css' => ['effect-color' => '#fb923c', 'effect-color-2' => '#fde047'],
+            'preview' => ['#fb923c', '#fde047', '#c2410c'],
+        ],
+        'blockfill_effect_gold' => [
+            'key' => 'blockfill_effect_gold', 'kind' => 'cosmetic', 'game_key' => 'blockfill', 'slot' => 'effect',
+            'name' => 'Goldstaub', 'description' => 'Goldener Staub für zehn gemeisterte Level in einer Runde.',
+            'price' => 900, 'min_level' => 1, 'icon' => '✨', 'effect' => 'gold',
+            'css' => ['effect-color' => '#fde68a', 'effect-color-2' => '#f59e0b'],
+            'preview' => ['#fde68a', '#f59e0b', '#ffffff'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'blockfill_all', 'reward_hint' => 'Erfolg „Alles voll“: 10 Blockfill-Level in einer Runde meistern',
         ],
 
         // ----------------------------------------------------------------- Labyrinth
@@ -1227,6 +1345,28 @@ function game_cosmetic_items(): array
         ],
 
         // -------------------------------------------------------------------- Pong
+        // Effekt-Slot: Leuchtspur am Ball (rein lokal, auch im 1v1).
+        'pong_effect_trail' => [
+            'key' => 'pong_effect_trail', 'kind' => 'cosmetic', 'game_key' => 'pong', 'slot' => 'effect',
+            'name' => 'Neon-Spur', 'description' => 'Kurze türkise Leuchtspur folgt dem Ball.',
+            'price' => 250, 'min_level' => 6, 'icon' => '💫', 'effect' => 'trail',
+            'palette' => ['effect_glow' => '#38bdf8', 'effect_core' => '#e0f2fe'],
+        ],
+        'pong_effect_comet' => [
+            'key' => 'pong_effect_comet', 'kind' => 'cosmetic', 'game_key' => 'pong', 'slot' => 'effect',
+            'name' => 'Glut-Komet', 'description' => 'Langer oranger Kometenschweif mit kleinen Funken.',
+            'price' => 350, 'min_level' => 12, 'icon' => '☄️', 'effect' => 'comet',
+            'palette' => ['effect_glow' => '#fb923c', 'effect_core' => '#fde047'],
+        ],
+        'pong_effect_aurora' => [
+            'key' => 'pong_effect_aurora', 'kind' => 'cosmetic', 'game_key' => 'pong', 'slot' => 'effect',
+            'name' => 'Aurora-Spur', 'description' => 'Grün-türkise Spur für zehn gewonnene Pong-Partien.',
+            'price' => 900, 'min_level' => 1, 'icon' => '🌌', 'effect' => 'aurora',
+            'palette' => ['effect_glow' => '#34d399', 'effect_core' => '#22d3ee'],
+            'preview' => ['#34d399', '#22d3ee', '#a78bfa'],
+            'is_active' => false, 'earned_only' => true,
+            'unlock_achievement' => 'pong_10', 'reward_hint' => 'Erfolg „Ballkünstler“: 10 Partien in Pong gewinnen',
+        ],
         'pong_board_court' => [
             'key' => 'pong_board_court', 'kind' => 'cosmetic', 'game_key' => 'pong', 'slot' => 'board',
             'name' => 'Court-Feld', 'description' => 'Dunkelgrünes Spielfeld mit klaren Linien.',
@@ -1939,6 +2079,13 @@ function game_cosmetic_sets(): array
     ];
 }
 
+/** Gültige Effekt-Kennung eines Artikels (nur a–z, Ziffern, Unterstrich). */
+function game_cosmetic_effect_id(array $item): string
+{
+    $effect = (string)($item['effect'] ?? '');
+    return preg_match('/^[a-z][a-z0-9_]*$/', $effect) === 1 ? $effect : '';
+}
+
 /** Ausrüstungs-Slot eines Artikels: global heißt er wie der Slot, im Spiel game.slot. */
 function game_cosmetic_slot_key(array $item): string
 {
@@ -2052,7 +2199,7 @@ function game_flappy_repair_equipped(int $userId, array $equipped): bool
 /** Effektive Looks eines Nutzers: nur ausgerüstete und besessene Artikel. */
 function game_cosmetic_state(string $gameKey, ?int $userId = null): array
 {
-    $state = ['palette' => [], 'css' => [], 'flags' => [], 'tone' => ''];
+    $state = ['palette' => [], 'css' => [], 'flags' => [], 'tone' => '', 'effect' => ''];
     if ($userId === null) {
         $user = current_user();
         $userId = $user ? (int)$user['id'] : 0;
@@ -2087,6 +2234,8 @@ function game_cosmetic_state(string $gameKey, ?int $userId = null): array
         }
         $tone = (string)($item['tone'] ?? '');
         if (in_array($tone, ['light', 'dark'], true)) $state['tone'] = $tone;
+        $effect = game_cosmetic_effect_id($item);
+        if ($effect !== '') $state['effect'] = $effect;
     }
     return $state;
 }
@@ -2111,6 +2260,7 @@ function game_cosmetic_attrs(string $gameKey, ?int $userId = null): string
     $state = game_cosmetic_state($gameKey, $userId);
     $attrs = ' data-look-game="' . e($gameKey) . '"';
     if ($state['tone'] !== '') $attrs .= ' data-look-tone="' . e($state['tone']) . '"';
+    if ($state['effect'] !== '') $attrs .= ' data-look-effect="' . e($state['effect']) . '"';
     $json = $state['palette'];
     foreach ($state['flags'] as $name => $value) $json[$name] = $value;
     if ($json) {
@@ -2151,7 +2301,7 @@ function game_cosmetic_preview_type(array $item): string
         'crowns' => 'crowns', 'tracks' => 'tracks', 'pieces' => 'pieces',
         'tokens' => 'tokens', 'discs' => 'discs', 'cards' => 'cards',
         'marks' => 'marks', 'keyboard' => 'keyboard', 'flags' => 'flags',
-        'paddles' => 'paddles', 'ball' => 'ball',
+        'paddles' => 'paddles', 'ball' => 'ball', 'effect' => 'effect',
         default => 'board',
     };
 }

@@ -208,17 +208,21 @@ if ($rewardFiltered) {
 $lookGames = [];
 foreach (game_cosmetic_games() as $gameKey => $gameInfo) {
     if (!in_array($gameKey, $activeGameKeys, true)) continue;
-    $lookItems = array_filter(
+    $lookAll = array_filter(
         game_cosmetic_items_for_game($gameKey, false),
         static function (array $item) use ($owned): bool {
             if (($item['is_active'] ?? true)) return true;
             return isset($owned[(string)($item['key'] ?? '')]);
         }
     );
+    // Effekt-Artikel stehen im eigenen Abschnitt „Effekte“; Sets bleiben Farb-Looks.
+    $lookItems = array_filter($lookAll, static fn(array $item): bool => (string)($item['slot'] ?? '') !== 'effect');
+    $lookEffects = array_filter($lookAll, static fn(array $item): bool => (string)($item['slot'] ?? '') === 'effect');
     $lookEarned = game_cosmetic_earned_items($gameKey);
     $lookSets = store_active_game_sets($gameKey);
-    if (!$lookItems && !$lookEarned && !$lookSets) continue;
+    if (!$lookItems && !$lookEffects && !$lookEarned && !$lookSets) continue;
     $gameInfo['items'] = $lookItems;
+    $gameInfo['effects'] = $lookEffects;
     $gameInfo['earned'] = $lookEarned;
     $gameInfo['sets'] = $lookSets;
     $gameInfo['access_error'] = store_game_look_access_error($userId, ['kind' => 'cosmetic', 'game_key' => $gameKey]);
@@ -331,6 +335,87 @@ function shop_look_try_link(array $item, array $current): string
     return '<a class="btn btn-ghost btn-sm looks-try-link" href="' . e(shop_look_try_url($blocksKey, $skyKey)) . '"'
         . ' data-try-slot="' . e($slot) . '" data-try-item="' . e($key) . '"'
         . ' aria-label="Anprobe: ' . e((string)($item['name'] ?? '')) . '">Anprobe</a>';
+}
+
+/**
+ * Karte für einen kaufbaren Look (Farb-Look oder Effekt) mit Kaufen, Anlegen
+ * und Entfernen. Verwendet für „Einzelne Looks“ und „Effekte“.
+ */
+function shop_look_card(
+    string $gameKey,
+    array $gameInfo,
+    string $key,
+    array $item,
+    array $owned,
+    array $equipped,
+    int $userId,
+    int $level,
+    int $balance,
+    bool $gameLocked,
+    ?array $itemSet,
+    ?array $stackAnprobe
+): string {
+    $isOwned = isset($owned[$key]);
+    $isEquipped = shop_is_equipped($item, $equipped);
+    $visibilityError = ($isOwned && !$isEquipped && !$gameLocked)
+        ? store_flappy_visibility_error($userId, $item)
+        : null;
+    $locked = $level < (int)($item['min_level'] ?? 1);
+    $tooPoor = !$isOwned && $balance < (int)($item['price'] ?? 0);
+    $slotLabel = (string)($gameInfo['slots'][(string)($item['slot'] ?? '')] ?? '');
+    $tryLink = ($gameKey === 'stack' && $stackAnprobe !== null)
+        ? shop_look_try_link($item, $stackAnprobe['current'])
+        : '';
+    ob_start();
+    ?>
+        <article class="card looks-card<?= $isOwned ? ' is-owned' : '' ?><?= $isEquipped ? ' is-equipped' : '' ?>" id="item-<?= e($key) ?>">
+          <div class="looks-preview"><?= store_cosmetic_preview($item) ?></div>
+          <div class="looks-body">
+            <span class="looks-slot"><?= e($slotLabel) ?></span>
+            <h4><?= e((string)$item['name']) ?></h4>
+            <p class="text-muted"><?= e((string)$item['description']) ?></p>
+            <div class="looks-meta">
+              <span class="badge badge-cat">ab Level <?= (int)$item['min_level'] ?></span>
+              <?php if (!($item['is_active'] ?? true)): ?><span class="badge badge-cat">Nicht im Verkauf</span><?php endif; ?>
+              <?php if ($isEquipped): ?><span class="badge badge-ach"><?= icon('check', 10) ?> Angelegt</span><?php endif; ?>
+              <?php if ($visibilityError !== null): ?><span class="badge badge-boss">Zu wenig Kontrast</span><?php endif; ?>
+            </div>
+            <?php if ($visibilityError !== null): ?>
+            <p class="looks-warning"><?= e($visibilityError) ?><?php if ($itemSet !== null): ?> <a href="#set-<?= e($itemSet['key']) ?>">Zum <?= e($itemSet['name']) ?></a><?php endif; ?></p>
+            <?php endif; ?>
+            <div class="looks-actions">
+              <?php if ($isOwned): ?>
+                <?php if ($isEquipped): ?>
+                <form method="post" action="<?= url('shop.php') ?>">
+                  <?= csrf_field() ?>
+                  <input type="hidden" name="action" value="unequip">
+                  <input type="hidden" name="slot" value="<?= e(game_cosmetic_slot_key($item)) ?>">
+                  <button class="btn btn-ghost btn-sm" type="submit">Entfernen</button>
+                </form>
+                <?php else: ?>
+                <form method="post" action="<?= url('shop.php') ?>">
+                  <?= csrf_field() ?>
+                  <input type="hidden" name="action" value="equip">
+                  <input type="hidden" name="item" value="<?= e($key) ?>">
+                  <button class="btn btn-secondary btn-sm" type="submit"<?= $visibilityError !== null ? ' disabled' : '' ?>>Anlegen</button>
+                </form>
+                <?php endif; ?>
+              <?php else: ?>
+              <form method="post" action="<?= url('shop.php') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="buy">
+                <input type="hidden" name="item" value="<?= e($key) ?>">
+                <button class="btn btn-primary btn-sm" type="submit" <?= $gameLocked || $locked || $tooPoor ? 'disabled' : '' ?>>
+                  <?= $gameLocked ? 'Spiel freischalten' : ($locked ? 'Gesperrt' : ($tooPoor ? 'Zu wenig Punkte' : nf((int)$item['price']) . ' P.')) ?>
+                </button>
+              </form>
+              <?php endif; ?>
+              <?= $tryLink ?>
+            </div>
+          </div>
+        </article>
+    <?php
+    return (string)ob_get_clean();
 }
 
 /**
@@ -595,7 +680,7 @@ page_header([
 
     <?php if ($tab === 'looks'): ?>
     <section class="shop-note">
-      <strong>Spiel-Looks:</strong> Farben für Vogel, Röhren, Himmel und andere Spielelemente. Jedes Teil gibt es einzeln oder im Set. Verdiente Looks schaltest du nur über Boss-Siege, Erfolge oder Saison-Aktionen frei; Saison-Looks gibt es nur in ihrem Zeitfenster (Winter, Halloween, Sommer) und sie bleiben danach dauerhaft. Looks ändern nur Farben – nie die Spielregeln. Bei Stack Tower kannst du Block- und Himmel-Look vor dem Kauf in der Anprobe kombinieren und eine Kontrastwarnung sehen.
+      <strong>Spiel-Looks:</strong> Farben für Vogel, Röhren, Himmel und andere Spielelemente. Farb-Looks gibt es einzeln oder im Set, Effekte einzeln. Verdiente Looks schaltest du nur über Boss-Siege, Erfolge oder Saison-Aktionen frei; Saison-Looks gibt es nur in ihrem Zeitfenster (Winter, Halloween, Sommer) und sie bleiben danach dauerhaft. Looks ändern nur Farben und rein sichtbare Effekte – nie die Spielregeln. Bei Stack Tower kannst du Block- und Himmel-Look vor dem Kauf in der Anprobe kombinieren und eine Kontrastwarnung sehen.
     </section>
     <?php elseif ($tab === 'hints'): ?>
     <section class="shop-note">
@@ -651,7 +736,7 @@ page_header([
       <p class="text-muted looks-overview-hint">Jedes Spiel hat eigene Sets und Looks. Öffne ein Spiel, statt alle Listen zu durchsuchen.</p>
       <div class="looks-overview-grid">
         <?php foreach ($lookGames as $gameKey => $gameInfo):
-            $lookCount = count($gameInfo['items']) + count($gameInfo['earned']);
+            $lookCount = count($gameInfo['items']) + count($gameInfo['effects']) + count($gameInfo['earned']);
             $setCount = count($gameInfo['sets']);
             $setLabel = $setCount === 1 ? '1 Set' : $setCount . ' Sets';
         ?>
@@ -671,6 +756,7 @@ page_header([
     <?php else: ?>
     <?php foreach ([$lookGame => $lookGames[$lookGame]] as $gameKey => $gameInfo):
         $gameItems = $gameInfo['items'];
+        $gameEffects = $gameInfo['effects'];
         $gameEarned = $gameInfo['earned'];
         $gameSets = $gameInfo['sets'];
         $gameLocked = $gameInfo['access_error'] !== null;
@@ -768,66 +854,17 @@ page_header([
       <?php if ($gameItems): ?>
       <h3 class="looks-subtitle">Einzelne Looks <span><?= count($gameItems) ?></span></h3>
       <div class="looks-grid">
-        <?php foreach ($gameItems as $key => $item):
-            $isOwned = isset($owned[(string)$key]);
-            $isEquipped = shop_is_equipped($item, $equipped);
-            $visibilityError = ($isOwned && !$isEquipped && !$gameLocked)
-                ? store_flappy_visibility_error($userId, $item)
-                : null;
-            $itemSet = $setByItem[(string)$key] ?? null;
-            $locked = $level < (int)($item['min_level'] ?? 1);
-            $tooPoor = !$isOwned && $balance < (int)($item['price'] ?? 0);
-            $slotLabel = (string)($gameInfo['slots'][(string)($item['slot'] ?? '')] ?? '');
-            $tryLink = ($gameKey === 'stack' && $stackAnprobe !== null)
-                ? shop_look_try_link($item, $stackAnprobe['current'])
-                : '';
-        ?>
-        <article class="card looks-card<?= $isOwned ? ' is-owned' : '' ?><?= $isEquipped ? ' is-equipped' : '' ?>" id="item-<?= e((string)$key) ?>">
-          <div class="looks-preview"><?= store_cosmetic_preview($item) ?></div>
-          <div class="looks-body">
-            <span class="looks-slot"><?= e($slotLabel) ?></span>
-            <h4><?= e((string)$item['name']) ?></h4>
-            <p class="text-muted"><?= e((string)$item['description']) ?></p>
-            <div class="looks-meta">
-              <span class="badge badge-cat">ab Level <?= (int)$item['min_level'] ?></span>
-              <?php if (!($item['is_active'] ?? true)): ?><span class="badge badge-cat">Nicht im Verkauf</span><?php endif; ?>
-              <?php if ($isEquipped): ?><span class="badge badge-ach"><?= icon('check', 10) ?> Angelegt</span><?php endif; ?>
-              <?php if ($visibilityError !== null): ?><span class="badge badge-boss">Zu wenig Kontrast</span><?php endif; ?>
-            </div>
-            <?php if ($visibilityError !== null): ?>
-            <p class="looks-warning"><?= e($visibilityError) ?><?php if ($itemSet !== null): ?> <a href="#set-<?= e($itemSet['key']) ?>">Zum <?= e($itemSet['name']) ?></a><?php endif; ?></p>
-            <?php endif; ?>
-            <div class="looks-actions">
-              <?php if ($isOwned): ?>
-                <?php if ($isEquipped): ?>
-                <form method="post" action="<?= url('shop.php') ?>">
-                  <?= csrf_field() ?>
-                  <input type="hidden" name="action" value="unequip">
-                  <input type="hidden" name="slot" value="<?= e(game_cosmetic_slot_key($item)) ?>">
-                  <button class="btn btn-ghost btn-sm" type="submit">Entfernen</button>
-                </form>
-                <?php else: ?>
-                <form method="post" action="<?= url('shop.php') ?>">
-                  <?= csrf_field() ?>
-                  <input type="hidden" name="action" value="equip">
-                  <input type="hidden" name="item" value="<?= e((string)$key) ?>">
-                  <button class="btn btn-secondary btn-sm" type="submit"<?= $visibilityError !== null ? ' disabled' : '' ?>>Anlegen</button>
-                </form>
-                <?php endif; ?>
-              <?php else: ?>
-              <form method="post" action="<?= url('shop.php') ?>">
-                <?= csrf_field() ?>
-                <input type="hidden" name="action" value="buy">
-                <input type="hidden" name="item" value="<?= e((string)$key) ?>">
-                <button class="btn btn-primary btn-sm" type="submit" <?= $gameLocked || $locked || $tooPoor ? 'disabled' : '' ?>>
-                  <?= $gameLocked ? 'Spiel freischalten' : ($locked ? 'Gesperrt' : ($tooPoor ? 'Zu wenig Punkte' : nf((int)$item['price']) . ' P.')) ?>
-                </button>
-              </form>
-              <?php endif; ?>
-              <?= $tryLink ?>
-            </div>
-          </div>
-        </article>
+        <?php foreach ($gameItems as $key => $item): ?>
+        <?= shop_look_card($gameKey, $gameInfo, (string)$key, $item, $owned, $equipped, $userId, $level, $balance, $gameLocked, $setByItem[(string)$key] ?? null, $stackAnprobe) ?>
+        <?php endforeach; ?>
+      </div>
+      <?php endif; ?>
+
+      <?php if ($gameEffects): ?>
+      <h3 class="looks-subtitle">Effekte <span><?= count($gameEffects) ?></span></h3>
+      <div class="looks-grid">
+        <?php foreach ($gameEffects as $key => $item): ?>
+        <?= shop_look_card($gameKey, $gameInfo, (string)$key, $item, $owned, $equipped, $userId, $level, $balance, $gameLocked, null, null) ?>
         <?php endforeach; ?>
       </div>
       <?php endif; ?>

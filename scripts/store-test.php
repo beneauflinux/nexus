@@ -328,6 +328,7 @@ try {
     // -------------------------------------------------------------- 1. Katalog & Migration
     $stackRewardsMigration = 'migrate-store_104-stack-rewards.sql';
     $lookGapsMigration = 'migrate-store_109-look-gaps.sql';
+    $effectLookMigration = 'migrate-store_110-effect-looks.sql';
     $runMigrationFile($stackRewardsMigration);
     $runMigrationFile($stackRewardsMigration);
     $runMigrationFile('migrate-store_106-vitrine-achievements.sql');
@@ -1312,11 +1313,14 @@ try {
         // solange jeder Look einzeln bleibt und jedes Set 15–20 % spart.
         $buyable = array_filter(game_cosmetic_items_for_game($gameKey), fn($i) => empty($i['earned_only']));
         if (count($buyable) < 2 || count($buyable) > 12) $lookSlotsOk = false;
-        $buyableSlots = array_unique(array_column($buyable, 'slot'));
-        if (count($buyableSlots) < 2 || count($buyableSlots) > 3) $lookSlotsOk = false;
+        $buyableSlots = array_values(array_unique(array_column($buyable, 'slot')));
+        // Seit den Look-Effekten dürfen 2–3 Farb-Slots und optional ein Effekt-Slot vorkommen.
+        $colorSlots = array_values(array_diff($buyableSlots, ['effect']));
+        if (count($colorSlots) < 2 || count($colorSlots) > 3 || count($buyableSlots) > 4) $lookSlotsOk = false;
         foreach ($buyable as $item) {
             if ((int)$item['price'] < 150 || (int)$item['price'] > 800) $lookPricesOk = false;
             if ((int)$item['min_level'] < 3 || (int)$item['min_level'] > 30) $lookPricesOk = false;
+            if ((string)($item['slot'] ?? '') === 'effect' && game_cosmetic_effect_id($item) === '') $lookSlotsOk = false;
         }
         $sets = game_cosmetic_sets_for_game($gameKey);
         if (count($sets) < 1 || count($sets) > 4) {
@@ -1453,8 +1457,8 @@ try {
     $stackBuyable = array_filter($stackLooks, static fn(array $item): bool => empty($item['earned_only']));
     $stackEarned = array_filter($stackLooks, static fn(array $item): bool => !empty($item['earned_only']));
     $stackSets = game_cosmetic_sets_for_game('stack');
-    st_check('Stack Tower hat 15 Looks: 8 kaufbar, 7 verdient',
-        count($stackLooks) === 15 && count($stackBuyable) === 8 && count($stackEarned) === 7,
+    st_check('Stack Tower hat 18 Looks: 10 kaufbar, 8 verdient',
+        count($stackLooks) === 18 && count($stackBuyable) === 10 && count($stackEarned) === 8,
         count($stackLooks) . '/' . count($stackBuyable) . '/' . count($stackEarned));
     st_check('Stack Tower hat vier Sets mit Wald und Eis',
         count($stackSets) === 4
@@ -1543,6 +1547,8 @@ try {
     $runMigrationFile($stackRewardsMigration);
     $runMigrationFile($lookGapsMigration);
     $runMigrationFile($lookGapsMigration);
+    $runMigrationFile($effectLookMigration);
+    $runMigrationFile($effectLookMigration);
     $missingBackfill = [];
     foreach ($allEarnedByAchievement as $achKey => $earnedKeys) {
         foreach ($earnedKeys as $earnedKey) {
@@ -1555,6 +1561,10 @@ try {
     st_check('Look-Lücken-Migration trägt die neuen Slot-Looks nach',
         (string)db_val('SELECT item_key FROM user_entitlements WHERE user_id = ? AND item_key = "g2048_board_1024"', [$oldAll['id']]) === 'g2048_board_1024'
         && (string)db_val('SELECT item_key FROM user_entitlements WHERE user_id = ? AND item_key = "minesweeper_flags_gold"', [$oldAll['id']]) === 'minesweeper_flags_gold');
+    st_check('Effekt-Migration trägt die sechs verdienten Effekte nach',
+        (string)db_val('SELECT item_key FROM user_entitlements WHERE user_id = ? AND item_key = "pong_effect_aurora"', [$oldAll['id']]) === 'pong_effect_aurora'
+        && (string)db_val('SELECT item_key FROM user_entitlements WHERE user_id = ? AND item_key = "blockfill_effect_gold"', [$oldAll['id']]) === 'blockfill_effect_gold'
+        && (int)db_val('SELECT COUNT(*) FROM user_entitlements WHERE user_id = ? AND item_key IN ("pong_effect_aurora","snake_effect_stars","g2048_effect_gold","stack_effect_perfect","blockblast_effect_gold","blockfill_effect_gold")', [$oldAll['id']]) === 6);
 
     // Banner-Nachzahlung: alte Boss-Erfolge bekommen ihre sieben Banner,
     // wiederholbar und ohne automatisches Ausrüsten.

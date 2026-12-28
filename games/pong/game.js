@@ -84,6 +84,25 @@
     } catch (e) { return {}; }
   })());
 
+  // Effekt-Slot: rein sichtbare Leuchtspur am Ball. Puffer und Zustand liegen
+  // außerhalb von S und der Simulation (auch im lokalen 1v1 rein lokal).
+  const FX_IDS = ['trail', 'comet', 'aurora'];
+  const FX = {
+    trail: window.GameEffects ? window.GameEffects.createTrail(12) : null,
+    lastX: NaN,
+    lastY: NaN,
+  };
+
+  function effectActive() {
+    return window.GameEffects ? window.GameEffects.effectId(root, FX_IDS, 'pong') : '';
+  }
+
+  function clearEffectTrail() {
+    if (FX.trail) FX.trail.clear();
+    FX.lastX = NaN;
+    FX.lastY = NaN;
+  }
+
   const params = new URLSearchParams(window.location.search);
   const bossOwned = root.getAttribute('data-boss-owned') === '1';
   const bossTarget = Math.max(0, parseInt(root.getAttribute('data-boss-target') || '20', 10) || 20);
@@ -225,6 +244,7 @@
   // ---------------------------------------------------------------- Zustand
 
   function resetRound() {
+    clearEffectTrail();
     clearPauseTimers();
     S.pausedAt = 0;
     if (pauseCountdown) pauseCountdown.hidden = true;
@@ -395,6 +415,7 @@
 
   function pauseRound() {
     if (S.view !== 'bot' || S.phase !== 'running') return false;
+    clearEffectTrail();
     S.phase = 'paused';
     S.acc = 0;
     S.last = 0;
@@ -565,6 +586,7 @@
     S.pausedAt = 0;
     if (pauseCountdown) pauseCountdown.hidden = true;
     S.endReason = reason || 'manual';
+    clearEffectTrail();
     S.phase = 'over';
     S.acc = 0;
     S.last = 0;
@@ -850,6 +872,56 @@
     ctx.stroke();
   }
 
+  /** Zeichnet die Ballspur verblassend hinter dem Ball. Gibt true zurück, wenn sichtbar. */
+  function drawEffectTrail(effect, ballR) {
+    const trail = FX.trail;
+    if (!trail || trail.size() < 2) return false;
+    const glow = LOOKS.effect_glow || LOOKS.ball || '#f8fafc';
+    const core = LOOKS.effect_core || LOOKS.ball || '#f8fafc';
+    const maxAlpha = effect === 'comet' ? 0.5 : 0.45;
+    let drawn = false;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    let prevX = 0;
+    let prevY = 0;
+    let hasPrev = false;
+    trail.forEach(function (x, y, i, n) {
+      const k = (i + 1) / n;
+      if (hasPrev) {
+        ctx.globalAlpha = maxAlpha * k * 0.85;
+        ctx.strokeStyle = effect === 'aurora' && i % 3 === 0
+          ? '#a78bfa'
+          : (effect === 'comet' && i > n - 4 ? core : glow);
+        ctx.lineWidth = ballR * (effect === 'comet' ? 1.55 : 1.15) * (0.35 + 0.65 * k);
+        ctx.beginPath();
+        ctx.moveTo(prevX, prevY);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        drawn = true;
+      }
+      if (effect === 'comet' && i < n - 2 && i % 2 === 0) {
+        ctx.globalAlpha = maxAlpha * 0.75 * k;
+        ctx.fillStyle = core;
+        ctx.beginPath();
+        ctx.arc(x + Math.sin(i * 2.1) * ballR * 0.9, y + Math.cos(i * 1.7) * ballR * 0.9,
+          Math.max(0.8, ballR * 0.24), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (effect === 'aurora' && i % 2 === 1) {
+        ctx.globalAlpha = maxAlpha * 0.4 * k;
+        ctx.fillStyle = i % 4 === 1 ? glow : '#a78bfa';
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(1, ballR * 0.55 * k), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      prevX = x;
+      prevY = y;
+      hasPrev = true;
+    });
+    ctx.restore();
+    return drawn;
+  }
+
   function draw() {
     if (!ctx || !S.state) return;
     const dpr = S.dpr || 1;
@@ -888,6 +960,22 @@
     const bx = s.ball_x / SCALE;
     const by = s.ball_y / SCALE;
     const ballR = (Number(S.cfg.ball_r) || 7000) / SCALE;
+
+    // Leuchtspur: nur bei laufender Runde, bei Aufschlag/Punkt ohne alte Spur.
+    const effect = effectActive();
+    if (effect && S.phase === 'running' && FX.trail) {
+      if (Number.isFinite(FX.lastX) && Math.hypot(bx - FX.lastX, by - FX.lastY) > 120) FX.trail.clear();
+      FX.trail.push(bx, by, 2);
+      FX.lastX = bx;
+      FX.lastY = by;
+      const shown = drawEffectTrail(effect, ballR);
+      if (shown) window.GameEffects.markApplied(root, effect);
+      else window.GameEffects.markApplied(root, '');
+    } else {
+      clearEffectTrail();
+      if (window.GameEffects) window.GameEffects.markApplied(root, '');
+    }
+
     ctx.beginPath();
     ctx.arc(bx, by, ballR, 0, Math.PI * 2);
     ctx.fillStyle = LOOKS.ball;

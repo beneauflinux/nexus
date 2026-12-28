@@ -42,6 +42,50 @@
     const tilesEl = $('tiles');
     const boardEl = $('board');
 
+    // ------------------------------------------------------------- Effekt-Slot
+    // Funken beim Verschmelzen: reine Anzeige, eigener Layer außerhalb der
+    // Kacheln und außerhalb von S (kein Einfluss auf Züge, Timer oder Speichern).
+    const FX_IDS = ['sparks', 'stars', 'gold'];
+    let sparkLayer = null;
+
+    function effectActive() {
+        return window.GameEffects ? window.GameEffects.effectId(root, FX_IDS, GAME_KEY) : '';
+    }
+
+    function ensureSparkLayer() {
+        if (sparkLayer && sparkLayer.parentNode) return sparkLayer;
+        if (!boardEl) return null;
+        let layer = boardEl.querySelector('.gp-sparks');
+        if (!layer) {
+            layer = document.createElement('div');
+            layer.className = 'gp-sparks';
+            layer.setAttribute('aria-hidden', 'true');
+            boardEl.appendChild(layer);
+        }
+        sparkLayer = layer;
+        return layer;
+    }
+
+    function mergeSparks(positions) {
+        if (!window.GameEffects) return;
+        const effect = effectActive();
+        if (!effect || !positions.length) {
+            window.GameEffects.markApplied(root, '');
+            return;
+        }
+        const layer = ensureSparkLayer();
+        if (!layer) return;
+        const created = window.GameEffects.burst(layer, positions, {
+            perPoint: 6,
+            max: 24,
+            lifeMs: 400,
+            kind: effect === 'stars' ? 'star' : 'spark',
+            gameKey: GAME_KEY,
+            allowed: true,
+        });
+        if (created > 0) window.GameEffects.markApplied(root, effect);
+    }
+
     // ------------------------------------------------------------- Hilfen
 
     function emptyCells() {
@@ -208,6 +252,15 @@
                     setTimeout(showWin, Platform.motionMs ? Platform.motionMs(GAME_KEY, 300, 80) : 300);
                 }
             });
+            // Funken genau im Verschmelzungszeitpunkt (nicht während des Gleitens).
+            if (mergedThisMove.length) {
+                const points = [];
+                mergedThisMove.forEach(id => {
+                    const t = S.tiles.get(id);
+                    if (t) points.push({ r: t.r, c: t.c });
+                });
+                mergeSparks(points);
+            }
             // Höchste Kachel tracken
             S.tiles.forEach(t => { if (t.value > maxTile) maxTile = t.value; });
             S.maxTile = maxTile;
@@ -326,6 +379,10 @@
     // ------------------------------------------------------------- Spielsteuerung
 
     function clearBoard() {
+        if (window.GameEffects) {
+            if (sparkLayer) window.GameEffects.clearLayer(sparkLayer);
+            window.GameEffects.markApplied(root, '');
+        }
         tilesEl.innerHTML = '';
         S.tiles.clear();
         S.grid = new Array(16).fill(0);

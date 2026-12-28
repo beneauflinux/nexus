@@ -11,13 +11,13 @@ store_require_game_access($game);
 page_header([
     'title' => 'Blockfill – Nexus Arcade',
     'css'   => ['games/blockfill/style.css'],
-    'js'    => ['assets/js/daily.js', 'games/blockfill/game.js'],
+    'js'    => ['assets/js/daily.js', 'assets/js/game-effects.js', 'games/blockfill/game.js'],
     'nav'   => 'games',
 ]);
 ?>
 <main>
   <div class="container game-shell gp-blockfill" id="blockfill-root"
-       data-game-key="<?= e($gameKey) ?>" <?= game_cosmetic_attrs($gameKey) ?>>
+       data-game-key="<?= e($gameKey) ?>" data-e2e="<?= getenv('NEXUS_E2E') === '1' ? '1' : '0' ?>" <?= game_cosmetic_attrs($gameKey) ?>>
     <?= game_tools_bar($gameKey) ?>
 
     <?php if (!current_user()): ?>
@@ -83,6 +83,7 @@ page_header([
           <span class="bf-progress-fill" id="bf-progress-fill"></span>
           <span class="bf-progress-label" id="bf-progress-label">0 / 0 Felder</span>
         </div>
+        <div class="bf-fx" id="bf-fx" aria-hidden="true"></div>
       </div>
 
       <aside class="bf-side">

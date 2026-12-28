@@ -12,12 +12,13 @@ $blastBest = $blastUser ? game_personal_best((int)$blastUser['id'], 'blockblast'
 page_header([
     'title' => 'Block Blast – Nexus Arcade',
     'css'   => ['games/block-blast/style.css'],
-    'js'    => ['games/block-blast/game.js'],
+    'js'    => ['assets/js/game-effects.js', 'games/block-blast/game.js'],
     'nav'   => 'games',
 ]);
 ?>
 <main>
   <div class="container game-shell gp-blast" id="blast-root" data-game-key="<?= e($gameKey) ?>"
+       data-e2e="<?= getenv('NEXUS_E2E') === '1' ? '1' : '0' ?>"
        data-best="<?= (int)$blastBest ?>" <?= game_cosmetic_attrs($gameKey) ?>>
     <?= game_tools_bar($gameKey) ?>
 
@@ -49,6 +50,7 @@ page_header([
     <div class="blast-stage">
       <div class="blast-board-wrap">
         <div class="blast-board" id="blast-board" role="application" aria-label="Block-Blast-Spielfeld, 8 mal 8"></div>
+        <div class="blast-fx" id="blast-fx" aria-hidden="true"></div>
         <div class="blast-float-layer" id="blast-floats" aria-hidden="true"></div>
       </div>
 

@@ -22,7 +22,7 @@ if (!in_array($snakeInitialDifficulty, ['easy', 'medium', 'hard'], true)
 page_header([
     'title' => $game['name'] . ' – Nexus Arcade',
     'css'   => ['games/snake/style.css'],
-    'js'    => ['assets/js/daily.js', 'games/snake/game.js'],
+    'js'    => ['assets/js/daily.js', 'assets/js/game-effects.js', 'games/snake/game.js'],
     'nav'   => 'games',
 ]);
 ?>

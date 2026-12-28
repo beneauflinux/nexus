@@ -5898,6 +5898,40 @@ body.consent-open { overflow: hidden; }
   box-shadow: 0 0 0 2px var(--p2, #0b1220);
 }
 
+/* Effekt-Vorschau: Punkt mit Schweif/Funken, statisch und ohne Animation. */
+.look-preview-effect .look-preview-art {
+  inset: 26% 16%;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.look-preview-effect .look-preview-art::before {
+  content: '';
+  position: absolute;
+  left: 4%;
+  top: 50%;
+  width: 66%;
+  height: 22%;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--p1, #fbbf24) 55%, var(--p2, #fef3c7));
+  box-shadow: 0 0 12px var(--p1, #fbbf24);
+}
+
+.look-preview-effect .look-preview-art::after {
+  content: '';
+  position: absolute;
+  right: 2%;
+  top: 50%;
+  width: 26%;
+  aspect-ratio: 1;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff 0 18%, var(--p2, #fef3c7) 42%, var(--p3, #f59e0b) 100%);
+  box-shadow: 0 0 0 2px var(--p1, #fbbf24);
+}
+
 .look-preview-flags .look-preview-art {
   inset: 24% 30% 24% 34%;
   border-radius: 0;

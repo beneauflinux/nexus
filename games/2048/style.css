@@ -117,6 +117,64 @@
                               calc(var(--r) * (100% + var(--gap)))) scale(1); }
 }
 
+/* ------------------------------------------------ Effekt: Funken beim Verschmelzen */
+
+.gp-sparks {
+  position: absolute;
+  inset: var(--gap);
+  pointer-events: none;
+  z-index: 4;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.gp-sparks .fx-particle {
+  --cs: calc((100% - 3 * var(--gap)) / 4);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--cs);
+  height: var(--cs);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  transform: translate(calc(var(--c) * (100% + var(--gap))),
+                       calc(var(--r) * (100% + var(--gap))));
+}
+
+.gp-sparks .fx-particle::before {
+  content: '';
+  width: 34%;
+  height: 34%;
+  border-radius: 50%;
+  background: var(--look-effect-color, #fbbf24);
+  box-shadow: 0 0 8px var(--look-effect-color, #fbbf24);
+  opacity: 0;
+  animation: gp-fx-spark var(--fx-life, 400ms) ease-out forwards;
+}
+
+.gp-sparks .fx-particle:nth-child(2n)::before {
+  background: var(--look-effect-color-2, #fef3c7);
+  box-shadow: 0 0 8px var(--look-effect-color-2, #fef3c7);
+}
+
+.gp-sparks .fx-particle.fx-star::before {
+  border-radius: 2px;
+}
+
+@keyframes gp-fx-spark {
+  0%   { opacity: .5; transform: translate(0, 0) scale(.45); }
+  45%  { opacity: .5; }
+  100% { opacity: 0; transform: translate(var(--dx, 8px), var(--dy, 8px)) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gp-sparks .fx-particle::before { animation: none; opacity: 0; }
+}
+
+html.reduce-motion .gp-sparks .fx-particle::before { animation: none !important; opacity: 0; }
+html.calm-mode .gp-sparks .fx-particle::before { animation: none !important; opacity: 0 !important; }
+
 /* ---------------------------------------------------------------- D-Pad */
 
 .gp-dpad {

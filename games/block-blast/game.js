@@ -25,6 +25,73 @@
   const DRAG_STEP = 27;  // 24px Kachel + 3px Abstand im schwebenden Block
   const DRAG_LIFT = 76;  // Abstand des Blocks über dem Finger
 
+  // Effekt-Slot: Staub beim Linienräumen. Die DOM-Ebene und alle Teilchen
+  // liegen außerhalb von S; keine Spielregel und kein gespeicherter Zustand
+  // hängt davon ab.
+  const FX_IDS = ['dust', 'ember', 'gold'];
+
+  function effectActive() {
+    return window.GameEffects ? window.GameEffects.effectId(root, FX_IDS, GAME_KEY) : '';
+  }
+
+  function clearBlastFx() {
+    const layer = $('blast-fx');
+    if (window.GameEffects) {
+      if (layer) window.GameEffects.clearLayer(layer);
+      window.GameEffects.markApplied(root, '');
+    }
+  }
+
+  /** Staub an den geräumten Zellen (nur bei aktivem Effekt und ohne reduzierte Bewegung). */
+  function blastDust(indices) {
+    if (!window.GameEffects) return;
+    const effect = effectActive();
+    if (!effect || !Array.isArray(indices) || !indices.length) {
+      window.GameEffects.markApplied(root, '');
+      return;
+    }
+    const layer = $('blast-fx');
+    const board = $('blast-board');
+    if (!layer || !board) return;
+    const layerRect = layer.getBoundingClientRect();
+    const points = [];
+    const seen = {};
+    for (let i = 0; i < indices.length && points.length < 24; i++) {
+      const idx = parseInt(indices[i], 10);
+      if (!Number.isFinite(idx) || idx < 0 || idx >= N * N || seen[idx]) continue;
+      seen[idx] = true;
+      const cell = S.cells[idx];
+      if (!cell || typeof cell.getBoundingClientRect !== 'function') continue;
+      const r = cell.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) continue;
+      points.push({
+        x: r.left - layerRect.left + r.width / 2,
+        y: r.top - layerRect.top + r.height / 2,
+      });
+    }
+    if (!points.length) return;
+    const created = window.GameEffects.burst(layer, points, {
+      perPoint: 1,
+      max: 24,
+      lifeMs: effect === 'ember' ? 380 : 450,
+      kind: effect,
+      gameKey: GAME_KEY,
+      allowed: true,
+    });
+    if (created > 0) window.GameEffects.markApplied(root, effect);
+  }
+
+  // Nur auf dem Testserver: Staub-Auslöser für den Browser-Test.
+  if (root.getAttribute('data-e2e') === '1') {
+    window.__blastE2E = {
+      dust: function (indices) {
+        blastDust(indices);
+        return root.getAttribute('data-effect-applied') || '';
+      },
+      clear: function () { clearBlastFx(); },
+    };
+  }
+
   // ------------------------------------------------------------------ Formen
 
   // Alle Koordinaten sind bereits auf (0,0) normalisiert.
@@ -516,6 +583,7 @@
       cleared.forEach(function (idx) {
         if (S.cells[idx]) S.cells[idx].classList.add('is-clearing');
       });
+      blastDust(cleared);
 
       setTimeout(function () {
         S.board = realBoard;
@@ -530,6 +598,7 @@
     (opts.placed || []).forEach(function (idx) {
       if (S.cells[idx]) S.cells[idx].classList.add('is-drop');
     });
+    if (cleared.length) blastDust(cleared);
     finishVisuals();
   }
 
@@ -654,6 +723,7 @@
 
       // Zustand sofort leeren, DOM für die Animation stehen lassen
       clearedSet.forEach((idx) => { S.board[idx] = null; S.cells[idx].classList.add('is-clearing'); });
+      blastDust(Array.from(clearedSet));
       showFloat('+' + fmt(gained));
     } else {
       S.streak = 0;
@@ -863,6 +933,7 @@
     S.token = null;
 
     Result.hide();
+    clearBlastFx();
 
     renderBoard();
     renderTray();

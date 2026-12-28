@@ -12,7 +12,7 @@ $g2048Best = $g2048User ? game_personal_best((int)$g2048User['id'], 'g2048') : 0
 page_header([
     'title' => '2048 – Nexus Arcade',
     'css'   => ['games/2048/style.css'],
-    'js'    => ['games/2048/game.js'],
+    'js'    => ['assets/js/game-effects.js', 'games/2048/game.js'],
     'nav'   => 'games',
 ]);
 ?>

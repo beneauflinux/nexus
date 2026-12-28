@@ -303,19 +303,26 @@ try {
     $pongItems = array_filter(game_cosmetic_items(), static fn($item) => ($item['game_key'] ?? '') === 'pong');
     $buyable = array_filter($pongItems, static fn($item) => empty($item['earned_only']));
     $earned = array_filter($pongItems, static fn($item) => !empty($item['earned_only']));
-    pr_check('Pong hat 10 Looks: 6 kaufbar, 4 verdient',
-        count($pongItems) === 10 && count($buyable) === 6 && count($earned) === 4,
+    $pongColorBuyable = array_filter($buyable, static fn($item) => (string)($item['slot'] ?? '') !== 'effect');
+    $pongEffectBuyable = array_filter($buyable, static fn($item) => (string)($item['slot'] ?? '') === 'effect');
+    pr_check('Pong hat 13 Looks: 8 kaufbar, 5 verdient',
+        count($pongItems) === 13 && count($buyable) === 8 && count($earned) === 5,
         count($pongItems) . '/' . count($buyable) . '/' . count($earned));
-    pr_check('Kaufbare Looks kosten 200–300 Punkte ab Level 4–7',
-        count(array_filter($buyable, static fn($item) => (int)$item['price'] >= 200 && (int)$item['price'] <= 300
-            && (int)$item['min_level'] >= 4 && (int)$item['min_level'] <= 7)) === 6);
+    pr_check('Kaufbare Farb-Looks kosten 200–300 Punkte ab Level 4–7, Effekte 250–350 ab Level 6–12',
+        count($pongColorBuyable) === 6
+        && count(array_filter($pongColorBuyable, static fn($item) => (int)$item['price'] >= 200 && (int)$item['price'] <= 300
+            && (int)$item['min_level'] >= 4 && (int)$item['min_level'] <= 7)) === 6
+        && count($pongEffectBuyable) === 2
+        && count(array_filter($pongEffectBuyable, static fn($item) => (int)$item['price'] >= 250 && (int)$item['price'] <= 350
+            && (int)$item['min_level'] >= 6 && (int)$item['min_level'] <= 12)) === 2);
     $earnedMap = [];
     foreach ($earned as $key => $item) $earnedMap[$key] = (string)($item['unlock_achievement'] ?? '');
     pr_check('Verdiente Looks hängen an den richtigen Erfolgen',
         ($earnedMap['pong_ball_gold'] ?? '') === 'pong_50'
         && ($earnedMap['pong_board_master'] ?? '') === 'pong_all'
         && ($earnedMap['pong_ball_ace'] ?? '') === 'pong_rally'
-        && ($earnedMap['pong_paddles_boss'] ?? '') === 'boss_pong',
+        && ($earnedMap['pong_paddles_boss'] ?? '') === 'boss_pong'
+        && ($earnedMap['pong_effect_aurora'] ?? '') === 'pong_10',
         json_encode($earnedMap));
     $setCourt = store_set_item('set_pong_court');
     $setSlate = store_set_item('set_pong_slate');
@@ -331,7 +338,8 @@ try {
         && in_array('pong_ball_gold', game_cosmetic_reward_keys('pong_50'), true)
         && in_array('pong_board_master', game_cosmetic_reward_keys('pong_all'), true)
         && in_array('pong_ball_ace', game_cosmetic_reward_keys('pong_rally'), true)
-        && in_array('pong_paddles_boss', game_cosmetic_reward_keys('boss_pong'), true));
+        && in_array('pong_paddles_boss', game_cosmetic_reward_keys('boss_pong'), true)
+        && in_array('pong_effect_aurora', game_cosmetic_reward_keys('pong_10'), true));
     pr_check('Pong-Standardpalette ist vollständig',
         array_keys(game_cosmetic_default_palette('pong')) === ['board_bg', 'board_line', 'board_edge', 'paddle_left', 'paddle_right', 'paddle_edge', 'ball', 'ball_edge']);
     $styleCss = (string)file_get_contents(APP_ROOT . '/assets/css/style.css');

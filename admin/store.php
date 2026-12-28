@@ -599,7 +599,7 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
     <div class="card admin-store-card" id="spiel-looks">
         <div class="admin-card-head">
             <h2><?= icon('spark', 16) ?> Spiel-Looks</h2>
-            <span class="text-muted admin-store-caption">Farben pro Spiel · verdiente Looks bleiben schreibgeschützt</span>
+            <span class="text-muted admin-store-caption">Farben und Effekte pro Spiel · verdiente Looks bleiben schreibgeschützt</span>
         </div>
         <?php foreach ($gameCosmeticGroups as $gameKey => $gameSlots):
             $gameInfo = game_cosmetic_games()[$gameKey] ?? null;

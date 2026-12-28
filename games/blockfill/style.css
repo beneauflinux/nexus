@@ -73,10 +73,71 @@
 }
 
 .gp-blockfill .bf-board-wrap {
+  position: relative;
   flex: 0 1 520px;
   width: min(94vw, 520px);
   max-width: 100%; /* 94vw reicht bei schmalen Displays 1 px über die Containerbreite */
 }
+
+/* Effekt: Staub, wenn die Linie vollständig ist (nur aus Katalogfarben). */
+.gp-blockfill .bf-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+}
+
+.gp-blockfill .bf-fx .fx-particle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  pointer-events: none;
+}
+
+.gp-blockfill .bf-fx .fx-particle::before {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--look-effect-color, #e7e5e4);
+  box-shadow: 0 0 7px var(--look-effect-color, #e7e5e4);
+  opacity: 0;
+  animation: bf-fx-dust var(--fx-life, 440ms) ease-out forwards;
+}
+
+.gp-blockfill .bf-fx .fx-particle:nth-child(2n)::before {
+  background: var(--look-effect-color-2, #ffffff);
+  box-shadow: 0 0 7px var(--look-effect-color-2, #ffffff);
+}
+
+.gp-blockfill .bf-fx .fx-particle.fx-ember {
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+}
+
+.gp-blockfill .bf-fx .fx-particle.fx-gold {
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+}
+
+@keyframes bf-fx-dust {
+  0%   { opacity: .5; transform: translate(0, 0) scale(.5); }
+  45%  { opacity: .5; }
+  100% { opacity: 0; transform: translate(var(--dx, 10px), var(--dy, -10px)) scale(1.25); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gp-blockfill .bf-fx .fx-particle::before { animation: none; opacity: 0; }
+}
+
+html.reduce-motion .gp-blockfill .bf-fx .fx-particle::before { animation: none !important; opacity: 0; }
+html.calm-mode .gp-blockfill .bf-fx .fx-particle::before { animation: none !important; opacity: 0 !important; }
 
 .gp-blockfill .bf-levelbar {
   display: flex;

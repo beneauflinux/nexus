@@ -20,7 +20,7 @@ $stackHardBest = (int)($stackBests['hard'] ?? 0);
 page_header([
     'title' => $game['name'] . ' – Nexus Arcade',
     'css'   => ['games/stack/style.css'],
-    'js'    => ['assets/js/daily.js', 'games/stack/game.js'],
+    'js'    => ['assets/js/daily.js', 'assets/js/game-effects.js', 'games/stack/game.js'],
     'nav'   => 'games',
 ]);
 ?>

@@ -5,7 +5,7 @@
  * Startet einen PHP-Dev-Server auf einem freien Port und führt nacheinander
  * die Ablauftests aus:
  *
- * Der Lauf umfasst 67 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
+ * Der Lauf umfasst 70 Gruppen: zuerst die internen Anker, die Block-Blast-Formen,
  * die Quest-Rotation, der Serien-Hinweis (HTTP und Browser), die
  * Spiele-Bibliothek (HTTP und Browser), das eigene Dashboard (HTTP und Browser),
  * Minesweeper, die Spiele-Einstellungen
@@ -21,6 +21,8 @@
  *     Freundesliste und 1v1 (Helfer, globale Styles, APIs, Seiten und Browser),
  *   - Saison-Looks (Winter, Halloween, Sommer): Zeitfenster, Verdienst über
  *     Tages-Serie oder Aktionen, Shop-Karten und Tages-Streifen,
+ *   - Look-Effekte: Katalog, Zustand, Attribute, Kauf, Migration und Shop
+ *     (Helfer, JS-Selbsttest und Browser),
  *   - Kronendoku, Gleiswerk und ihre Belohnungspfade,
  *   - Block Blast: Formen, Drehungen und Gleichstand mit dem Client,
  *   - Snake-Simulation und Snake-E2E,
@@ -230,6 +232,7 @@ $tests = [
     ['Ruhiger Modus (Browser)', 'scripts/calm-mode-browser-test.php'],
     ['Pong (JS)',           'scripts/pong-js-selftest.mjs'],
     ['Look-Anprobe (JS)',   'scripts/look-preview-js-selftest.mjs'],
+    ['Spiel-Effekte (JS)',  'scripts/game-effects-js-selftest.mjs'],
     ['Extra-Chancen-Replay', 'scripts/revive-replay-selftest.php'],
     ['Smoke (Kernabläufe)', 'scripts/smoke.php'],
     ['Schnellstart (Browser)', 'scripts/quick-start-browser-test.php'],
@@ -261,12 +264,14 @@ $tests = [
     ['Spielzeit',           'scripts/playtime-test.php'],
     ['Shop-Fokus (Browser)', 'scripts/store-focus-browser-test.php'],
     ['Look-Anprobe (Browser)', 'scripts/look-try-browser-test.php'],
+    ['Look-Effekte (Browser)', 'scripts/look-effects-browser-test.php'],
     ['Profil-Kosmetik (Browser)', 'scripts/profile-cosmetics-browser-test.php'],
     ['Profil-Looks',        'scripts/profile-looks-test.php'],
     ['Profil-Looks (Browser)', 'scripts/profile-looks-browser-test.php'],
     ['Mini-Vitrine (Browser)', 'scripts/mini-showcase-browser-test.php'],
     ['Look-Kontrast',       'scripts/look-contrast-test.php'],
     ['Saison-Looks',        'scripts/season-looks-test.php'],
+    ['Look-Effekte',        'scripts/look-effects-test.php'],
     ['Kosmetik-Assets',     'scripts/cosmetics-assets-test.php'],
     ['Newsletter',          'scripts/newsletter-test.php'],
     ['Kronendoku',          'scripts/meowdoku-selftest.php'],

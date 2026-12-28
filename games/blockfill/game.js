@@ -76,6 +76,68 @@
     gen: 0,
   };
 
+  // Effekt-Slot: Staub, wenn die Linie vollständig ist. Die DOM-Ebene und
+  // alle Teilchen liegen außerhalb von S und ändern keine Spielregel.
+  const FX_IDS = ['dust', 'ember', 'gold'];
+
+  function effectActive() {
+    return window.GameEffects ? window.GameEffects.effectId(root, FX_IDS, GAME_KEY) : '';
+  }
+
+  function clearFillFx() {
+    const layer = $('bf-fx');
+    if (window.GameEffects) {
+      if (layer) window.GameEffects.clearLayer(layer);
+      window.GameEffects.markApplied(root, '');
+    }
+  }
+
+  /** Staub entlang der fertigen Linie (nur bei aktivem Effekt und ohne reduzierte Bewegung). */
+  function lineDust(indices) {
+    if (!window.GameEffects) return 0;
+    const effect = effectActive();
+    if (!effect || !Array.isArray(indices) || indices.length < 1) {
+      window.GameEffects.markApplied(root, '');
+      return 0;
+    }
+    const layer = $('bf-fx');
+    if (!layer) return 0;
+    const layerRect = layer.getBoundingClientRect();
+    const points = [];
+    const stepEvery = Math.max(1, Math.ceil(indices.length / 24));
+    for (let i = 0; i < indices.length && points.length < 24; i += stepEvery) {
+      const cell = S.els[indices[i]];
+      if (!cell || typeof cell.getBoundingClientRect !== 'function') continue;
+      const r = cell.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) continue;
+      points.push({
+        x: r.left - layerRect.left + r.width / 2,
+        y: r.top - layerRect.top + r.height / 2,
+      });
+    }
+    if (!points.length) return 0;
+    const created = window.GameEffects.burst(layer, points, {
+      perPoint: 1,
+      max: 24,
+      lifeMs: effect === 'ember' ? 380 : 450,
+      kind: effect,
+      gameKey: GAME_KEY,
+      allowed: true,
+    });
+    if (created > 0) window.GameEffects.markApplied(root, effect);
+    return created;
+  }
+
+  // Nur auf dem Testserver: Abschluss für den Browser-Test auslösen.
+  if (root.getAttribute('data-e2e') === '1') {
+    window.__blockfillE2E = {
+      complete: function () {
+        completePuzzle();
+        return !!S.completed;
+      },
+    };
+  }
+
   // ------------------------------------------------------------------ Helfer
 
   function rowOf(idx) { return Math.floor(idx / S.n); }
@@ -658,6 +720,7 @@
     S.endCell = -1;
     S.levelTime = 0;
     S.gen++;
+    clearFillFx();
 
     setPath([S.start]);
     buildBoard();
@@ -736,14 +799,28 @@
 
     stopTimer();
     paintBoard();
+    const dustShown = lineDust(S.path);
     updateProgress();
     updateHud();
     updateMessage();
     saveCompleted();
 
+    // Der Ergebnis-Dialog wartet kurz, damit der Staub über der fertigen
+    // Linie sichtbar ist, bevor die Abdunklung davor liegt. Ohne Staub
+    // (Effekt aus, ruhiger Modus, reduzierte Bewegung) erscheint er sofort.
+    const gen = S.gen;
+    const reveal = (fn) => {
+      const delay = dustShown > 0 && P.motionMs ? P.motionMs(GAME_KEY, 380, 0) : 0;
+      if (delay > 0) {
+        setTimeout(() => { if (gen === S.gen) fn(); }, delay);
+        return;
+      }
+      fn();
+    };
+
     // Daily: nach dem letzten Level automatisch werten.
     if (S.daily && S.solved >= S.dailyLevels) {
-      finishRound('daily');
+      reveal(() => { finishRound('daily'); });
       return;
     }
 
@@ -756,21 +833,23 @@
       actions.push({ label: 'Runde beenden', onClick: () => finishRound('manual') });
     }
 
-    Result.show({
-      gameKey: GAME_KEY,
-      difficulty: S.difficulty,
-      tone: 'win',
-      kicker: 'Level geschafft',
-      title: 'Level ' + completedLevel + ' gelöst!',
-      subtitle: 'Die Linie ist vollständig und endet in einer Sackgasse.',
-      stats: [
-        { label: 'Sterne', value: repeatStars(stars) },
-        { label: 'Felder', value: S.cells.length },
-        { label: 'Züge', value: S.moves },
-        { label: 'Zeit', value: P.formatTime(S.levelTime) },
-      ],
-      actions: actions,
-      autoActions: false,
+    reveal(() => {
+      Result.show({
+        gameKey: GAME_KEY,
+        difficulty: S.difficulty,
+        tone: 'win',
+        kicker: 'Level geschafft',
+        title: 'Level ' + completedLevel + ' gelöst!',
+        subtitle: 'Die Linie ist vollständig und endet in einer Sackgasse.',
+        stats: [
+          { label: 'Sterne', value: repeatStars(stars) },
+          { label: 'Felder', value: S.cells.length },
+          { label: 'Züge', value: S.moves },
+          { label: 'Zeit', value: P.formatTime(S.levelTime) },
+        ],
+        actions: actions,
+        autoActions: false,
+      });
     });
   }
 
