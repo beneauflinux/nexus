@@ -40,8 +40,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'message' => (string)($result['message'] ?? $result['error'] ?? 'Aktion fehlgeschlagen.'),
         ];
         $setItem = store_set_item($itemKey);
-        $setGame = (string)($setItem['game_key'] ?? '');
-        redirect('shop.php?tab=' . ($setGame !== '' ? 'looks' : 'style')
+        $setGameKeys = (array)($setItem['game_keys'] ?? []);
+        $setGame = count($setGameKeys) === 1 ? (string)$setGameKeys[0] : '';
+        redirect('shop.php?tab=' . ($setGameKeys !== [] ? 'looks' : 'style')
             . ($setGame !== '' ? '&game=' . rawurlencode($setGame) : '')
             . '&focus=set#set-' . rawurlencode($itemKey));
     }
@@ -60,7 +61,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!empty($item['set_only'])) {
             foreach (store_set_catalog() as $setKey => $setDef) {
                 if (in_array($itemKey, (array)($setDef['items'] ?? []), true)) {
-                    redirect('shop.php?tab=style#set-' . rawurlencode((string)$setKey));
+                    $resolvedSet = store_set_item((string)$setKey);
+                    $ownerGameKeys = (array)($resolvedSet['game_keys'] ?? []);
+                    $ownerGame = count($ownerGameKeys) === 1 ? (string)$ownerGameKeys[0] : '';
+                    redirect('shop.php?tab=' . ($ownerGameKeys !== [] ? 'looks' : 'style')
+                        . ($ownerGame !== '' ? '&game=' . rawurlencode($ownerGame) : '')
+                        . '#set-' . rawurlencode((string)$setKey));
                 }
             }
         }
@@ -164,6 +170,12 @@ $sets = store_active_sets();
 // Spiel-Looks: nur aktive Spiele, getrennt nach Set, Einzelteilen und
 // verdienten Belohnungen. Der globale Style-Tab bleibt unverändert.
 $activeGameKeys = store_active_game_keys();
+// Spiele-übergreifende Pakete erscheinen in der Looks-Übersicht, sofern alle
+// enthaltenen Spiele aktiv sind.
+$lookPackages = array_filter(
+    store_active_game_packages(),
+    static fn(array $set): bool => !array_diff((array)($set['game_keys'] ?? []), $activeGameKeys)
+);
 // Looks inaktiver Spiele bleiben aus der Belohnungsliste heraus.
 $earnedCosmetics = array_filter($earnedCosmetics, static function (array $item) use ($activeGameKeys): bool {
     $gameKey = (string)($item['game_key'] ?? '');
@@ -432,6 +444,9 @@ function shop_set_card(array $set, int $userId, array $equipped, int $level, int
     $setKey = (string)($set['key'] ?? '');
     if ($setKey === '') return '';
 
+    $isPackage = !empty($set['is_package']);
+    // Pakete enthalten mehrere Spiele; gesperrt ist das Set, sobald eines fehlt.
+    $gameLocked = $gameLocked || store_game_look_access_error($userId, $set) !== null;
     $setState = store_set_purchase_state($userId, $set);
     $setEquipped = shop_set_is_equipped($set, $equipped);
     $ownedParts = $setState['owned'];
@@ -481,7 +496,11 @@ function shop_set_card(array $set, int $userId, array $equipped, int $level, int
             <div class="shop-set-head">
               <h3 id="set-title-<?= e($setKey) ?>"><?= e((string)$set['name']) ?></h3>
               <span class="shop-set-tags">
+                <?php if ($isPackage): ?>
+                <span class="badge badge-cat">Paket · <?= count((array)($set['game_keys'] ?? [])) ?> Spiele</span>
+                <?php else: ?>
                 <span class="badge badge-cat">Set</span>
+                <?php endif; ?>
                 <span class="badge badge-level">ab Level <?= (int)$set['min_level'] ?></span>
               </span>
             </div>
@@ -494,9 +513,13 @@ function shop_set_card(array $set, int $userId, array $equipped, int $level, int
               <ul class="shop-set-items">
                 <?php foreach ($set['items'] as $setItem):
                     $partOwned = isset($ownedParts[(string)$setItem['key']]);
+                    $partGameKey = (string)($setItem['game_key'] ?? '');
+                    $partGameName = $isPackage && $partGameKey !== ''
+                        ? (string)(game_cosmetic_games()[$partGameKey]['name'] ?? $partGameKey)
+                        : '';
                 ?>
                 <li class="<?= $partOwned ? 'is-owned' : '' ?>">
-                  <span><?= e((string)($setItem['icon'] ?? '•')) ?> <?= e((string)$setItem['name']) ?></span>
+                  <span><?= e((string)($setItem['icon'] ?? '•')) ?> <?= e((string)$setItem['name']) ?><?php if ($partGameName !== ''): ?> (<?= e($partGameName) ?>)<?php endif; ?></span>
                   <span><?= $partOwned ? icon('check', 11) . ' Dabei' : (!empty($setItem['set_only']) ? 'Nur im Set' : nf((int)$setItem['price']) . ' P.') ?></span>
                 </li>
                 <?php endforeach; ?>
@@ -679,6 +702,18 @@ page_header([
         <p class="text-muted season-sets-hint">Zeitlich begrenzte Looks: Erreiche in der Saison eine Tages-Serie von <?= (int)GAME_SEASON_STREAK_DAYS ?> Tagen oder erfülle alle Saison-Aktionen. Das Set bleibt danach dauerhaft.</p>
       </div>
       <?= game_season_render_cards($seasonCards) ?>
+    </section>
+    <?php endif; ?>
+
+    <?php if ($lookPackages): ?>
+    <section class="shop-sets looks-packages" id="shop-packages" aria-labelledby="shop-packages-title">
+      <div class="shop-set-heading">
+        <div>
+          <h2 id="shop-packages-title">Pakete <span><?= count($lookPackages) ?></span></h2>
+          <p class="text-muted">Looks für mehrere Spiele zusammen – günstiger als einzeln. Bereits gekaufte Teile werden angerechnet.</p>
+        </div>
+      </div>
+      <?= shop_set_shelf($lookPackages, $userId, $equipped, $level, $balance, $focusSet, false, $notice !== '' || $error !== '') ?>
     </section>
     <?php endif; ?>
 

@@ -11,8 +11,9 @@
  * zwei bis drei. Sechs Spiele (Pong, Schlange, 2048, Stack Tower, Block Blast,
  * Blockfill) haben zusätzlich den Slot „Effekt“ für rein sichtbare Effekte.
  * Jeder Slot hat mindestens zwei kaufbare Looks und einen verdienten Look;
- * jedes Spiel bündelt zwei bis vier Sets. Sets bündeln nur kaufbare Farb-Teile
- * desselben Spiels. Verdiente Looks tragen earned_only und nennen den Erfolg
+ * jedes Spiel bündelt zwei bis vier Sets. Sets bündeln kaufbare Farb-Teile
+ * eines Spiels; spieleübergreifende Pakete führen Teile aus mehreren Spielen
+ * in `games`. Verdiente Looks tragen earned_only und nennen den Erfolg
  * in unlock_achievement; sie sind nie käuflich.
  *
  * Looks ändern ausschließlich das Aussehen: Farben und rein sichtbare Effekte.
@@ -1841,7 +1842,7 @@ function game_stack_warning_matrix(array $blocksPalettes, array $skyPalettes): a
     return $warnings;
 }
 
-/** Sets der Spiel-Looks. Jedes Set enthält nur kaufbare Teile eines Spiels. */
+/** Sets und Pakete der Spiel-Looks. Sets enthalten kaufbare Teile eines Spiels, Pakete über `games` auch mehrere Spiele. */
 function game_cosmetic_sets(): array
 {
     return [
@@ -2085,6 +2086,17 @@ function game_cosmetic_sets(): array
             'discount' => 140, 'icon' => '🪨',
             'items' => ['pong_board_slate', 'pong_paddles_ice', 'pong_ball_ember'],
         ],
+        // Spiele-übergreifendes Paket: Looks aus mehreren Spielen. Die Liste
+        // `games` legt die erlaubten Spiele fest; `store_set_item()` prüft,
+        // dass jedes davon mindestens ein Teil beisteuert.
+        'set_winter' => [
+            'key' => 'set_winter', 'kind' => 'set',
+            'games' => ['snake', 'stack', 'sudoku', 'chess', 'reversi'],
+            'name' => 'Winter-Paket',
+            'description' => 'Fünf frostige Looks für fünf Spiele: Eis-Schlange, Eis-Blöcke, Eis-Zahlen, Eis-Figuren und Eisbrett.',
+            'discount' => 300, 'icon' => '❄️',
+            'items' => ['snake_skin_ice', 'stack_blocks_ice', 'sudoku_numbers_ice', 'chess_pieces_ice', 'reversi_board_ice'],
+        ],
     ];
 }
 
@@ -2127,7 +2139,7 @@ function game_cosmetic_earned_items(string $gameKey): array
     return $out;
 }
 
-/** Sets eines Spiels mit aufgelösten Teilen. */
+/** Sets eines Spiels mit aufgelösten Teilen (ohne spieleübergreifende Pakete). */
 function game_cosmetic_sets_for_game(string $gameKey): array
 {
     $out = [];

@@ -897,7 +897,7 @@ function store_global_set_catalog(): array
     ];
 }
 
-/** Alle Sets: globale Profil-Sets plus Spiel-Sets. */
+/** Alle Sets: globale Profil-Sets plus Spiel-Sets und Pakete. */
 function store_set_catalog(): array
 {
     return store_global_set_catalog() + game_cosmetic_sets();
@@ -1060,18 +1060,29 @@ function store_is_game_cosmetic(array $item): bool
 }
 
 /**
- * Gemeinsames Zugriffsgate für Spiel-Looks und Spiel-Sets.
- * Gibt null zurück, wenn der Artikel keinem Spiel gehört oder das Spiel
- * freigeschaltet ist; sonst die Fehlermeldung für Kauf und Ausrüsten.
+ * Gemeinsames Zugriffsgate für Spiel-Looks, Spiel-Sets und Pakete.
+ * Gibt null zurück, wenn der Artikel zu keinem Spiel gehört oder alle
+ * beteiligten Spiele freigeschaltet sind; sonst die Fehlermeldung.
  */
 function store_game_look_access_error(int $userId, array $item): ?string
 {
     if (!in_array((string)($item['kind'] ?? ''), ['cosmetic', 'set'], true)) return null;
+    $gameKeys = [];
+    foreach (['game_keys', 'games'] as $field) {
+        foreach ((array)($item[$field] ?? []) as $gameKey) {
+            $gameKey = trim((string)$gameKey);
+            if ($gameKey !== '') $gameKeys[] = $gameKey;
+        }
+    }
     $gameKey = trim((string)($item['game_key'] ?? ''));
-    if ($gameKey === '') return null;
-    $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$gameKey]);
-    if (!$game) return 'Dieses Spiel ist nicht mehr verfügbar.';
-    if (!store_game_unlocked($userId, $game)) return 'Schalte zuerst das Spiel frei.';
+    if ($gameKey !== '') $gameKeys[] = $gameKey;
+    $gameKeys = array_values(array_unique($gameKeys));
+    if ($gameKeys === []) return null;
+    foreach ($gameKeys as $key) {
+        $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$key]);
+        if (!$game) return 'Dieses Spiel ist nicht mehr verfügbar.';
+        if (!store_game_unlocked($userId, $game)) return 'Schalte zuerst das Spiel frei.';
+    }
     return null;
 }
 
@@ -1158,21 +1169,34 @@ function store_earned_cosmetic_href(array $item): ?string
 }
 
 /**
- * Ein Set mit aufgelösten Einzelartikeln und berechneten Werten.
+ * Ein Set oder Paket mit aufgelösten Einzelartikeln und berechneten Werten.
  * Gibt null zurück, wenn ein Teil fehlt, kein Cosmetic ist, verdient wird oder
- * zu einem anderen Spiel gehört. Inaktive Teile bleiben enthalten, setzen aber
- * is_active auf false.
+ * nicht zur erlaubten Spiel-Menge gehört. Ein Spiel-Set nennt sein Spiel in
+ * `game_key`; ein Paket listet mehrere Spiele in `games`. Inaktive Teile
+ * bleiben enthalten, setzen aber is_active auf false.
  */
 function store_set_item(string $setKey): ?array
 {
     $set = store_set_catalog()[$setKey] ?? null;
     if ($set === null) return null;
 
+    $setGame = trim((string)($set['game_key'] ?? ''));
+    $packageGames = [];
+    foreach ((array)($set['games'] ?? []) as $packageGame) {
+        $packageGame = trim((string)$packageGame);
+        if ($packageGame !== '') $packageGames[] = $packageGame;
+    }
+    $isPackage = $setGame === '' && $packageGames !== [];
+    if ($packageGames !== [] && $setGame !== '') return null;
+    if ($isPackage && (count($packageGames) < 2 || count(array_unique($packageGames)) !== count($packageGames))) {
+        return null;
+    }
+
     $items = [];
     $value = 0;
     $minLevel = 1;
     $active = true;
-    $setGame = (string)($set['game_key'] ?? '');
+    $itemGames = [];
     foreach ((array)($set['items'] ?? []) as $itemKey) {
         $item = store_static_item((string)$itemKey);
         if ($item === null
@@ -1180,9 +1204,15 @@ function store_set_item(string $setKey): ?array
             || !empty($item['earned_only'])) {
             return null;
         }
-        if ($setGame === '') {
+        $itemGame = (string)($item['game_key'] ?? '');
+        if ($isPackage) {
+            if (!store_is_game_cosmetic($item) || !in_array($itemGame, $packageGames, true)) {
+                return null;
+            }
+            if (!in_array($itemGame, $itemGames, true)) $itemGames[] = $itemGame;
+        } elseif ($setGame === '') {
             if (store_is_game_cosmetic($item)) return null;
-        } elseif ((string)($item['game_key'] ?? '') !== $setGame) {
+        } elseif ($itemGame !== $setGame) {
             return null;
         }
         $items[] = $item;
@@ -1191,6 +1221,7 @@ function store_set_item(string $setKey): ?array
         if (empty($item['is_active'])) $active = false;
     }
     if (!$items) return null;
+    if ($isPackage && array_diff($packageGames, $itemGames) !== []) return null;
 
     // Der Rabatt ist die einzige Preisquelle; der Setpreis folgt den aktuellen
     // Einzelpreisen. So kann eine Admin-Preisänderung das Set niemals teurer
@@ -1199,6 +1230,9 @@ function store_set_item(string $setKey): ?array
     $price = max(1, $value - $discount);
     $savings = max(0, $value - $price);
 
+    $set['game_key'] = $setGame;
+    $set['game_keys'] = $isPackage ? $packageGames : ($setGame !== '' ? [$setGame] : []);
+    $set['is_package'] = $isPackage;
     $set['items'] = $items;
     $set['value'] = $value;
     $set['price'] = $price;
@@ -1223,15 +1257,28 @@ function store_active_sets(): array
     return $out;
 }
 
-/** Sets eines Spiels oder alle Spiel-Sets (ohne globale Profil-Sets). */
+/** Sets eines Spiels oder alle Spiel-Sets (ohne globale Profil-Sets und Pakete). */
 function store_active_game_sets(?string $gameKey = null): array
 {
     $out = [];
     foreach (array_keys(game_cosmetic_sets()) as $setKey) {
         $set = store_set_item((string)$setKey);
-        if ($set === null || empty($set['is_active'])) continue;
+        if ($set === null || empty($set['is_active']) || !empty($set['is_package'])) continue;
         if ($gameKey !== null && (string)($set['game_key'] ?? '') !== $gameKey) continue;
         $out[(string)$setKey] = $set;
+    }
+    return $out;
+}
+
+/** Alle aktiven Pakete: Sets mit Teilen aus mehreren Spielen. */
+function store_active_game_packages(): array
+{
+    $out = [];
+    foreach (array_keys(game_cosmetic_sets()) as $setKey) {
+        $set = store_set_item((string)$setKey);
+        if ($set !== null && !empty($set['is_active']) && !empty($set['is_package'])) {
+            $out[(string)$setKey] = $set;
+        }
     }
     return $out;
 }
@@ -2577,11 +2624,17 @@ function store_flappy_visibility_error(int $userId, array $item): ?string
     };
 }
 
-/** Warnt, wenn ein ganzes Flappy-Set zu schlecht sichtbar wäre; null = lesbar. */
+/** Warnt, wenn Flappy-Teile eines Sets oder Pakets zu schlecht sichtbar wären; null = lesbar. */
 function store_set_visibility_error(int $userId, array $set): ?string
 {
-    if ((string)($set['game_key'] ?? '') !== 'flappy') return null;
-    $visibility = game_flappy_visibility(store_flappy_candidate_palette($userId, (array)($set['items'] ?? [])));
+    $flappyParts = [];
+    foreach ((array)($set['items'] ?? []) as $item) {
+        if ((string)($item['game_key'] ?? '') !== 'flappy') continue;
+        if (!in_array((string)($item['slot'] ?? ''), ['bird', 'pipes', 'sky'], true)) continue;
+        $flappyParts[] = $item;
+    }
+    if (!$flappyParts) return null;
+    $visibility = game_flappy_visibility(store_flappy_candidate_palette($userId, $flappyParts));
     return $visibility['ok'] ? null : 'Dieses Set wäre auf dem Flattervogel-Himmel zu schlecht sichtbar (unter 3:1).';
 }
 

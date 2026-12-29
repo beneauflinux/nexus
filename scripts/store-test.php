@@ -1485,6 +1485,50 @@ try {
     st_check('Sets mischen keine Spiele',
         store_set_item('set_flappy_night') !== null
         && array_column(store_set_item('set_flappy_night')['items'], 'game_key') === ['flappy', 'flappy', 'flappy']);
+    $winterItems = ['snake_skin_ice', 'stack_blocks_ice', 'sudoku_numbers_ice', 'chess_pieces_ice', 'reversi_board_ice'];
+    $winterGames = ['snake', 'stack', 'sudoku', 'chess', 'reversi'];
+    $winterPackage = store_set_item('set_winter');
+    st_check('Winter-Paket bündelt fünf Looks aus fünf Spielen mit Rabatt',
+        $winterPackage !== null
+        && !empty($winterPackage['is_package'])
+        && (string)($winterPackage['game_key'] ?? '') === ''
+        && array_column($winterPackage['items'], 'key') === $winterItems
+        && array_column($winterPackage['items'], 'game_key') === $winterGames
+        && ($winterPackage['game_keys'] ?? []) === $winterGames
+        && (int)$winterPackage['value'] === 1550
+        && (int)$winterPackage['price'] === 1250
+        && (int)$winterPackage['savings'] === 300
+        && (int)$winterPackage['min_level'] === 14
+        && !empty($winterPackage['is_active']),
+        $winterPackage === null ? 'fehlt' : json_encode([
+            'value' => $winterPackage['value'] ?? null, 'price' => $winterPackage['price'] ?? null,
+            'savings' => $winterPackage['savings'] ?? null, 'min_level' => $winterPackage['min_level'] ?? null,
+        ]));
+    $packageAsGameSet = false;
+    foreach (array_keys(game_cosmetic_games()) as $gameKey) {
+        if (isset(game_cosmetic_sets_for_game((string)$gameKey)['set_winter'])) $packageAsGameSet = true;
+    }
+    st_check('Pakete erscheinen nicht als Spiel-Sets oder Profil-Sets',
+        !$packageAsGameSet
+        && !isset(store_active_game_sets()['set_winter'])
+        && !isset(store_active_sets()['set_winter'])
+        && isset(store_active_game_packages()['set_winter']));
+    $mixedSetProblems = [];
+    foreach (game_cosmetic_sets() as $setKey => $setDef) {
+        $isPackageDef = isset($setDef['games']);
+        $setGame = (string)($setDef['game_key'] ?? '');
+        $gamesInSet = [];
+        foreach ((array)($setDef['items'] ?? []) as $partKey) {
+            $partGame = (string)($gameCosmetics[$partKey]['game_key'] ?? '');
+            if (!$isPackageDef && $partGame !== $setGame) $mixedSetProblems[] = $setKey;
+            if ($partGame !== '') $gamesInSet[$partGame] = true;
+        }
+        if ($isPackageDef && array_keys($gamesInSet) !== array_values((array)$setDef['games'])) {
+            $mixedSetProblems[] = $setKey;
+        }
+    }
+    st_check('Nur Pakete mischen Spiele und führen genau ihre gelisteten Spiele',
+        $mixedSetProblems === [], implode(', ', $mixedSetProblems));
     $gameMigrationPos = array_search('migrate-store_999999-game-cosmetics.sql', $migrationFiles, true);
     $bossMigrationPos = array_search('migrate-store_99999-boss-cosmetics.sql', $migrationFiles, true);
     $meisterMigrationPos = array_search('migrate-store_9999999-meister-cosmetics.sql', $migrationFiles, true);
@@ -1624,6 +1668,101 @@ try {
         && st_spent($stackLookUser['id']) === 590
         && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "stack.blocks"', [$stackLookUser['id']]) === 'stack_blocks_forest'
         && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "stack.sky"', [$stackLookUser['id']]) === 'stack_sky_forest',
+        json_encode($r));
+
+    // Spiele-übergreifendes Paket: Ein gesperrtes Spiel blockiert Kauf und
+    // Anlegen; mit allen fünf Spielen wird das Paket in allen Spielen angelegt.
+    $winterGameRows = [];
+    foreach ($winterGames as $winterGameKey) {
+        $winterGameRow = db_row('SELECT * FROM games WHERE game_key = ?', [$winterGameKey]);
+        if ($winterGameRow !== null) $winterGameRows[$winterGameKey] = $winterGameRow;
+    }
+    $winterUser = st_user('winterpkg', 10000, 30);
+    $createdIds[] = $winterUser['id'];
+    $chessRow = $winterGameRows['chess'] ?? null;
+    try {
+        if ($chessRow === null) throw new RuntimeException('Schach fehlt in der Datenbank.');
+        dbq('UPDATE games SET is_premium = 1, unlock_price = 500, unlock_min_level = 1 WHERE id = ?', [(int)$chessRow['id']]);
+        $r = store_buy_set(st_fetch($winterUser['id']), 'set_winter');
+        st_check('Paket-Kauf mit einem gesperrten Spiel abgelehnt',
+            empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'Schalte zuerst das Spiel frei')
+            && st_spent($winterUser['id']) === 0);
+        foreach (['snake', 'stack', 'sudoku', 'reversi'] as $freeKey) {
+            dbq(
+                'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, ?, "game", 0, NOW())',
+                [$winterUser['id'], 'game:' . (int)$winterGameRows[$freeKey]['id']]
+            );
+        }
+        $r = store_buy_set(st_fetch($winterUser['id']), 'set_winter');
+        st_check('Paket-Kauf prüft jedes Spiel im Paket',
+            empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'Schalte zuerst das Spiel frei')
+            && st_spent($winterUser['id']) === 0);
+        dbq(
+            'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, ?, "game", 0, NOW())',
+            [$winterUser['id'], 'game:' . (int)$chessRow['id']]
+        );
+        $r = store_buy_set(st_fetch($winterUser['id']), 'set_winter');
+        st_check('Winter-Paket wird gekauft und in fünf Spielen angelegt',
+            !empty($r['ok']) && (int)($r['price'] ?? 0) === 1250
+            && (int)($r['saved'] ?? 0) === 300 && st_spent($winterUser['id']) === 1250
+            && count(store_owned($winterUser['id'], 'cosmetic')) === 5
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "snake.skin"', [$winterUser['id']]) === 'snake_skin_ice'
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "stack.blocks"', [$winterUser['id']]) === 'stack_blocks_ice'
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "sudoku.numbers"', [$winterUser['id']]) === 'sudoku_numbers_ice'
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "chess.pieces"', [$winterUser['id']]) === 'chess_pieces_ice'
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "reversi.board"', [$winterUser['id']]) === 'reversi_board_ice',
+            json_encode($r));
+        $r = store_unequip_set(st_fetch($winterUser['id']), 'set_winter');
+        st_check('Winter-Paket lässt sich in einem Schritt ablegen',
+            !empty($r['ok']) && count(store_equipped($winterUser['id'])) === 0);
+        $r = store_equip_set(st_fetch($winterUser['id']), 'set_winter');
+        st_check('Winter-Paket lässt sich erneut anlegen',
+            !empty($r['ok'])
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "snake.skin"', [$winterUser['id']]) === 'snake_skin_ice'
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "reversi.board"', [$winterUser['id']]) === 'reversi_board_ice');
+
+        $winterClient = new StoreClient($baseUrl);
+        st_check('Login Winter-Paket-Konto', $winterClient->login($winterUser['username'], $winterUser['password']), $winterClient->error());
+        $winterOverview = $winterClient->request('GET', '/shop.php?tab=looks')['body'];
+        $winterCard = st_shop_card($winterOverview, 'set_winter', 'set-');
+        st_check('Angelegtes Winter-Paket steht in der Looks-Übersicht',
+            $winterCard !== ''
+            && str_contains($winterCard, 'Winter-Paket')
+            && str_contains($winterCard, 'Paket · 5 Spiele')
+            && str_contains($winterCard, 'Eis-Schlange (Schlange)')
+            && str_contains($winterCard, 'Eisbrett (Reversi)')
+            && str_contains($winterCard, 'Alle 5 Teile sind angelegt')
+            && str_contains($winterCard, 'value="unequip_set"'));
+        $winterUnequip = $winterClient->request('POST', '/shop.php', ['action' => 'unequip_set', 'item' => 'set_winter'], false, false);
+        st_check('Paket-Aktion bleibt in der Looks-Übersicht',
+            str_contains((string)$winterUnequip['location'], 'tab=looks&focus=set#set-set_winter')
+            && !str_contains((string)$winterUnequip['location'], 'game='),
+            (string)$winterUnequip['location']);
+        $winterAfterUnequip = $winterClient->request('GET', '/shop.php?tab=looks')['body'];
+        $winterCardAfter = st_shop_card($winterAfterUnequip, 'set_winter', 'set-');
+        st_check('Paket-Karte bietet nach dem Ablegen wieder „Set anlegen“',
+            $winterCardAfter !== '' && str_contains($winterCardAfter, 'Set anlegen')
+            && !str_contains($winterCardAfter, 'shop-set-state'));
+    } finally {
+        if ($chessRow !== null) {
+            dbq('UPDATE games SET is_premium = ?, unlock_price = ?, unlock_min_level = ? WHERE id = ?', [
+                (int)$chessRow['is_premium'], (int)$chessRow['unlock_price'], (int)$chessRow['unlock_min_level'], (int)$chessRow['id'],
+            ]);
+        }
+        store_clear_cache();
+    }
+    $winterPartUser = st_user('winterpart', 10000, 30);
+    $createdIds[] = $winterPartUser['id'];
+    dbq(
+        'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, ?, "game", 0, NOW())',
+        [$winterPartUser['id'], 'game:' . (int)($winterGameRows['chess']['id'] ?? 0)]
+    );
+    $r = store_buy_entitlement(st_fetch($winterPartUser['id']), 'reversi_board_ice');
+    st_check('Einzelnes Paket-Teil vorher gekauft', !empty($r['ok']) && st_spent($winterPartUser['id']) === 250);
+    $r = store_buy_set(st_fetch($winterPartUser['id']), 'set_winter');
+    st_check('Paket-Kauf rechnet das vorhandene Teil an',
+        !empty($r['ok']) && (int)($r['price'] ?? 0) === 1000
+        && (int)($r['saved'] ?? 0) === 300 && st_spent($winterPartUser['id']) === 1250,
         json_encode($r));
 
     // Anprobe für Stack Tower: echte Vorschau vor dem Kauf samt Warnmatrix.
@@ -1901,7 +2040,19 @@ try {
         && str_contains($lookOverview, 'Spiel wählen')
         && !str_contains($lookOverview, 'class="looks-game"')
         && !str_contains($lookOverview, 'id="look-flappy"'));
+    $lookOverviewPackage = st_shop_card($lookOverview, 'set_winter', 'set-');
+    st_check('Looks-Übersicht zeigt das Winter-Paket mit fünf Spielen',
+        $lookOverviewPackage !== ''
+        && str_contains($lookOverviewPackage, 'Winter-Paket')
+        && str_contains($lookOverviewPackage, 'Paket · 5 Spiele')
+        && str_contains($lookOverviewPackage, 'value="buy_set"')
+        && str_contains($lookOverviewPackage, 'value="set_winter"')
+        && str_contains($lookOverviewPackage, 'Eis-Schlange (Schlange)')
+        && str_contains($lookOverviewPackage, 'Eis-Figuren (Schach)'),
+        $lookOverviewPackage === '' ? 'Paket-Karte fehlt' : 'Paket-Karte unvollständig');
     $lookFiltered = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
+    st_check('Winter-Paket erscheint nicht auf einer Spielseite',
+        !str_contains($lookFiltered, 'id="set-set_winter"'));
     st_check('Looks-Filter zeigt genau ein Spiel',
         substr_count($lookFiltered, 'class="looks-game"') === 1
         && str_contains($lookFiltered, 'id="look-flappy"')
@@ -3312,6 +3463,10 @@ try {
         && str_contains($adminPage['body'], 'id="sets"')
         && str_contains($adminPage['body'], 'Kupfer-Set')
         && str_contains($adminPage['body'], 'Setpreis'));
+    st_check('Admin-Shop kennzeichnet das Winter-Paket',
+        str_contains($adminPage['body'], 'set_winter')
+        && str_contains($adminPage['body'], 'Winter-Paket')
+        && str_contains($adminPage['body'], 'Paket · 5 Spiele'));
 
     st_check('Admin-Shop zeigt neue Sets und Profil-Deko aus der Registry',
         str_contains($adminPage['body'], 'Profil-Deko')

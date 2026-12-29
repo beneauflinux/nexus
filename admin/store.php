@@ -538,7 +538,9 @@ page_header(['title' => 'Shop-Einstellungen – Admin – ' . APP_NAME, 'nav' =>
                         <td data-label="Set">
                             <strong><?= e((string)$set['name']) ?></strong>
                             <span class="admin-store-key"><?= e((string)$setKey) ?></span>
-                            <?php if ((string)($set['game_key'] ?? '') !== ''): ?>
+                            <?php if (!empty($set['is_package'])): ?>
+                            <span class="badge badge-cat">Paket · <?= count((array)($set['game_keys'] ?? [])) ?> Spiele</span>
+                            <?php elseif ((string)($set['game_key'] ?? '') !== ''): ?>
                             <span class="badge badge-cat">Spiel-Set · <?= e((string)$set['game_key']) ?></span>
                             <?php endif; ?>
                         </td>
