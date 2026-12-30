@@ -2097,6 +2097,22 @@ function game_cosmetic_sets(): array
             'discount' => 300, 'icon' => '❄️',
             'items' => ['snake_skin_ice', 'stack_blocks_ice', 'sudoku_numbers_ice', 'chess_pieces_ice', 'reversi_board_ice'],
         ],
+        'set_night' => [
+            'key' => 'set_night', 'kind' => 'set',
+            'games' => ['sudoku', 'minesweeper', 'chess', 'wordle', 'memory'],
+            'name' => 'Nacht-Paket',
+            'description' => 'Fünf dunkle Looks für fünf Spiele: Mitternachts-Gitter, Nacht-Feld, Mitternachtsbrett, Nacht-Kacheln und Nachttisch.',
+            'discount' => 250, 'icon' => '🌙',
+            'items' => ['sudoku_grid_midnight', 'minesweeper_board_night', 'chess_board_midnight', 'wordle_tiles_night', 'memory_table_night'],
+        ],
+        'set_paper' => [
+            'key' => 'set_paper', 'kind' => 'set',
+            'games' => ['sudoku', 'minesweeper', 'blockfill', 'tic-tac-toe', 'wordle'],
+            'name' => 'Papier-Paket',
+            'description' => 'Fünf Looks im Papier- und Tintenstil für fünf Spiele: Papier-Gitter, Papier-Feld, Papier-Steine, Kreidezeichen und Creme-Tastatur.',
+            'discount' => 250, 'icon' => '📜',
+            'items' => ['sudoku_grid_parchment', 'minesweeper_board_paper', 'blockfill_blocks_paper', 'tic_tac_toe_marks_chalk', 'wordle_keyboard_cream'],
+        ],
     ];
 }
 

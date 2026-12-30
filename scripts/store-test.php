@@ -1485,34 +1485,58 @@ try {
     st_check('Sets mischen keine Spiele',
         store_set_item('set_flappy_night') !== null
         && array_column(store_set_item('set_flappy_night')['items'], 'game_key') === ['flappy', 'flappy', 'flappy']);
-    $winterItems = ['snake_skin_ice', 'stack_blocks_ice', 'sudoku_numbers_ice', 'chess_pieces_ice', 'reversi_board_ice'];
-    $winterGames = ['snake', 'stack', 'sudoku', 'chess', 'reversi'];
-    $winterPackage = store_set_item('set_winter');
-    st_check('Winter-Paket bündelt fünf Looks aus fünf Spielen mit Rabatt',
-        $winterPackage !== null
-        && !empty($winterPackage['is_package'])
-        && (string)($winterPackage['game_key'] ?? '') === ''
-        && array_column($winterPackage['items'], 'key') === $winterItems
-        && array_column($winterPackage['items'], 'game_key') === $winterGames
-        && ($winterPackage['game_keys'] ?? []) === $winterGames
-        && (int)$winterPackage['value'] === 1550
-        && (int)$winterPackage['price'] === 1250
-        && (int)$winterPackage['savings'] === 300
-        && (int)$winterPackage['min_level'] === 14
-        && !empty($winterPackage['is_active']),
-        $winterPackage === null ? 'fehlt' : json_encode([
-            'value' => $winterPackage['value'] ?? null, 'price' => $winterPackage['price'] ?? null,
-            'savings' => $winterPackage['savings'] ?? null, 'min_level' => $winterPackage['min_level'] ?? null,
-        ]));
-    $packageAsGameSet = false;
-    foreach (array_keys(game_cosmetic_games()) as $gameKey) {
-        if (isset(game_cosmetic_sets_for_game((string)$gameKey)['set_winter'])) $packageAsGameSet = true;
+    $packageSpecs = [
+        'set_winter' => [
+            'name' => 'Winter-Paket',
+            'games' => ['snake', 'stack', 'sudoku', 'chess', 'reversi'],
+            'items' => ['snake_skin_ice', 'stack_blocks_ice', 'sudoku_numbers_ice', 'chess_pieces_ice', 'reversi_board_ice'],
+            'value' => 1550, 'price' => 1250, 'savings' => 300, 'min_level' => 14,
+        ],
+        'set_night' => [
+            'name' => 'Nacht-Paket',
+            'games' => ['sudoku', 'minesweeper', 'chess', 'wordle', 'memory'],
+            'items' => ['sudoku_grid_midnight', 'minesweeper_board_night', 'chess_board_midnight', 'wordle_tiles_night', 'memory_table_night'],
+            'value' => 1200, 'price' => 950, 'savings' => 250, 'min_level' => 9,
+        ],
+        'set_paper' => [
+            'name' => 'Papier-Paket',
+            'games' => ['sudoku', 'minesweeper', 'blockfill', 'tic-tac-toe', 'wordle'],
+            'items' => ['sudoku_grid_parchment', 'minesweeper_board_paper', 'blockfill_blocks_paper', 'tic_tac_toe_marks_chalk', 'wordle_keyboard_cream'],
+            'value' => 1100, 'price' => 850, 'savings' => 250, 'min_level' => 6,
+        ],
+    ];
+    $winterGames = $packageSpecs['set_winter']['games'];
+    $nightGames = $packageSpecs['set_night']['games'];
+    $paperGames = $packageSpecs['set_paper']['games'];
+    foreach ($packageSpecs as $packageKey => $packageSpec) {
+        $package = store_set_item($packageKey);
+        st_check($packageSpec['name'] . ' bündelt fünf Looks aus fünf Spielen mit Rabatt',
+            $package !== null
+            && !empty($package['is_package'])
+            && (string)($package['game_key'] ?? '') === ''
+            && (string)$package['name'] === $packageSpec['name']
+            && array_column($package['items'], 'key') === $packageSpec['items']
+            && array_column($package['items'], 'game_key') === $packageSpec['games']
+            && ($package['game_keys'] ?? []) === $packageSpec['games']
+            && (int)$package['value'] === $packageSpec['value']
+            && (int)$package['price'] === $packageSpec['price']
+            && (int)$package['savings'] === $packageSpec['savings']
+            && (int)$package['min_level'] === $packageSpec['min_level']
+            && !empty($package['is_active']),
+            $package === null ? 'fehlt' : json_encode([
+                'value' => $package['value'] ?? null, 'price' => $package['price'] ?? null,
+                'savings' => $package['savings'] ?? null, 'min_level' => $package['min_level'] ?? null,
+            ]));
+        $packageAsGameSet = false;
+        foreach (array_keys(game_cosmetic_games()) as $gameKey) {
+            if (isset(game_cosmetic_sets_for_game((string)$gameKey)[$packageKey])) $packageAsGameSet = true;
+        }
+        st_check($packageSpec['name'] . ' erscheint nicht als Spiel-Set oder Profil-Set',
+            !$packageAsGameSet
+            && !isset(store_active_game_sets()[$packageKey])
+            && !isset(store_active_sets()[$packageKey])
+            && isset(store_active_game_packages()[$packageKey]));
     }
-    st_check('Pakete erscheinen nicht als Spiel-Sets oder Profil-Sets',
-        !$packageAsGameSet
-        && !isset(store_active_game_sets()['set_winter'])
-        && !isset(store_active_sets()['set_winter'])
-        && isset(store_active_game_packages()['set_winter']));
     $mixedSetProblems = [];
     foreach (game_cosmetic_sets() as $setKey => $setDef) {
         $isPackageDef = isset($setDef['games']);
@@ -1764,6 +1788,93 @@ try {
         !empty($r['ok']) && (int)($r['price'] ?? 0) === 1000
         && (int)($r['saved'] ?? 0) === 300 && st_spent($winterPartUser['id']) === 1250,
         json_encode($r));
+
+    // Nacht- und Papier-Paket: Ein gesperrtes Spiel blockiert den Kauf;
+    // mit allen Spielen werden beide Pakete gekauft, angelegt und angezeigt.
+    $themeGames = array_values(array_unique(array_merge($nightGames, $paperGames)));
+    $themeGameRows = [];
+    foreach ($themeGames as $themeGameKey) {
+        $themeGameRow = db_row('SELECT * FROM games WHERE game_key = ?', [$themeGameKey]);
+        if ($themeGameRow !== null) $themeGameRows[$themeGameKey] = $themeGameRow;
+    }
+    $themeUser = st_user('themepkg', 10000, 30);
+    $createdIds[] = $themeUser['id'];
+    $memoryRow = $themeGameRows['memory'] ?? null;
+    try {
+        if ($memoryRow === null) throw new RuntimeException('Memory fehlt in der Datenbank.');
+        dbq('UPDATE games SET is_premium = 1, unlock_price = 500, unlock_min_level = 1 WHERE id = ?', [(int)$memoryRow['id']]);
+        foreach ($nightGames as $nightGameKey) {
+            if ($nightGameKey === 'memory') continue;
+            dbq(
+                'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, ?, "game", 0, NOW())',
+                [$themeUser['id'], 'game:' . (int)$themeGameRows[$nightGameKey]['id']]
+            );
+        }
+        $r = store_buy_set(st_fetch($themeUser['id']), 'set_night');
+        st_check('Nacht-Paket verlangt jedes enthaltene Spiel',
+            empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'Schalte zuerst das Spiel frei')
+            && st_spent($themeUser['id']) === 0);
+        dbq(
+            'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, ?, "game", 0, NOW())',
+            [$themeUser['id'], 'game:' . (int)$memoryRow['id']]
+        );
+        $r = store_buy_set(st_fetch($themeUser['id']), 'set_night');
+        st_check('Nacht-Paket wird gekauft und in fünf Spielen angelegt',
+            !empty($r['ok']) && (int)($r['price'] ?? 0) === 950
+            && (int)($r['saved'] ?? 0) === 250 && st_spent($themeUser['id']) === 950
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "sudoku.grid"', [$themeUser['id']]) === 'sudoku_grid_midnight'
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "minesweeper.board"', [$themeUser['id']]) === 'minesweeper_board_night'
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "chess.board"', [$themeUser['id']]) === 'chess_board_midnight'
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "wordle.tiles"', [$themeUser['id']]) === 'wordle_tiles_night'
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "memory.table"', [$themeUser['id']]) === 'memory_table_night',
+            json_encode($r));
+        foreach (['blockfill', 'tic-tac-toe'] as $paperGameKey) {
+            dbq(
+                'INSERT INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at) VALUES (?, ?, "game", 0, NOW())',
+                [$themeUser['id'], 'game:' . (int)$themeGameRows[$paperGameKey]['id']]
+            );
+        }
+        $r = store_buy_set(st_fetch($themeUser['id']), 'set_paper');
+        st_check('Papier-Paket wird gekauft und in fünf Spielen angelegt',
+            !empty($r['ok']) && (int)($r['price'] ?? 0) === 850
+            && (int)($r['saved'] ?? 0) === 250 && st_spent($themeUser['id']) === 1800
+            && !empty($r['ok'])
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "sudoku.grid"', [$themeUser['id']]) === 'sudoku_grid_parchment'
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "minesweeper.board"', [$themeUser['id']]) === 'minesweeper_board_paper'
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "blockfill.blocks"', [$themeUser['id']]) === 'blockfill_blocks_paper'
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "tic-tac-toe.marks"', [$themeUser['id']]) === 'tic_tac_toe_marks_chalk'
+            && (string)db_val('SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = "wordle.keyboard"', [$themeUser['id']]) === 'wordle_keyboard_cream',
+            json_encode($r));
+
+        $themeClient = new StoreClient($baseUrl);
+        st_check('Login Themen-Paket-Konto', $themeClient->login($themeUser['username'], $themeUser['password']), $themeClient->error());
+        $themeOverview = $themeClient->request('GET', '/shop.php?tab=looks')['body'];
+        $nightCard = st_shop_card($themeOverview, 'set_night', 'set-');
+        $paperCard = st_shop_card($themeOverview, 'set_paper', 'set-');
+        st_check('Nacht- und Papier-Paket stehen in der Looks-Übersicht',
+            $nightCard !== '' && str_contains($nightCard, 'Nacht-Paket')
+            && str_contains($nightCard, 'Paket · 5 Spiele')
+            && str_contains($nightCard, 'Mitternachts-Gitter (Sudoku)')
+            && str_contains($nightCard, 'Nachttisch (Memory)')
+            && str_contains($nightCard, 'Alle 5 Teile freigeschaltet')
+            && $paperCard !== '' && str_contains($paperCard, 'Papier-Paket')
+            && str_contains($paperCard, 'Paket · 5 Spiele')
+            && str_contains($paperCard, 'Papier-Gitter (Sudoku)')
+            && str_contains($paperCard, 'Creme-Tastatur (Wörtle)')
+            && str_contains($paperCard, 'Alle 5 Teile sind angelegt'));
+        $nightUnequip = $themeClient->request('POST', '/shop.php', ['action' => 'unequip_set', 'item' => 'set_night'], false, false);
+        st_check('Nacht-Paket-Aktion bleibt in der Looks-Übersicht',
+            str_contains((string)$nightUnequip['location'], 'tab=looks&focus=set#set-set_night')
+            && !str_contains((string)$nightUnequip['location'], 'game='),
+            (string)$nightUnequip['location']);
+    } finally {
+        if ($memoryRow !== null) {
+            dbq('UPDATE games SET is_premium = ?, unlock_price = ?, unlock_min_level = ? WHERE id = ?', [
+                (int)$memoryRow['is_premium'], (int)$memoryRow['unlock_price'], (int)$memoryRow['unlock_min_level'], (int)$memoryRow['id'],
+            ]);
+        }
+        store_clear_cache();
+    }
 
     // Anprobe für Stack Tower: echte Vorschau vor dem Kauf samt Warnmatrix.
     $stackClient = new StoreClient($baseUrl);
