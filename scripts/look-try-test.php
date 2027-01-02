@@ -543,6 +543,18 @@ try {
         && str_contains($paperCard, 'try_grid=' . rawurlencode($setParts['grid']) . '&amp;try_numbers=' . rawurlencode($setParts['numbers']) . '#anprobe')
         && str_contains($paperCard, 'aria-label="Anprobe: ' . e((string)$paperSet['name']) . '"'),
         json_encode($setParts));
+    $snakeHtml = $warnGameHtml['snake'] ?? '';
+    $winterPackageCard = lt_card($snakeHtml, 'set-set_winter');
+    lt_check('HTTP: Spielseite zeigt das passende Paket mit Teil-Anprobe',
+        str_contains($snakeHtml, 'Pakete mit Schlange')
+        && $winterPackageCard !== ''
+        && str_contains($winterPackageCard, 'shop-set-part-try')
+        && str_contains($winterPackageCard, 'game=snake&amp;try_skin=snake_skin_ice#anprobe'),
+        'Paket-Karte auf der Spielseite fehlt');
+    $partTry = $client->request('GET', '/shop.php?tab=looks&game=snake&try_skin=snake_skin_ice');
+    lt_check('HTTP: Paket-Teil-Anprobe wählt den Look in der Spiel-Anprobe',
+        str_contains(lt_section($partTry['body']), '<option value="snake_skin_ice" selected>Eis-Schlange</option>'),
+        'Auswahl fehlt');
     $pongHtml = $warnGameHtml['pong'] ?? '';
     $effectCard = lt_card($pongHtml, 'item-pong_effect_trail');
     lt_check('HTTP: Effektkarte hat keinen Anprobe-Link',

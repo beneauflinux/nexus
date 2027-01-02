@@ -1504,6 +1504,18 @@ try {
             'items' => ['sudoku_grid_parchment', 'minesweeper_board_paper', 'blockfill_blocks_paper', 'tic_tac_toe_marks_chalk', 'wordle_keyboard_cream'],
             'value' => 1100, 'price' => 850, 'savings' => 250, 'min_level' => 6,
         ],
+        'set_neon' => [
+            'name' => 'Neon-Paket',
+            'games' => ['flappy', 'snake', 'stack', 'minesweeper', 'maze'],
+            'items' => ['flappy_bird_neon', 'snake_skin_neon', 'stack_blocks_neon', 'minesweeper_tiles_neon', 'maze_walls_neon'],
+            'value' => 1350, 'price' => 1100, 'savings' => 250, 'min_level' => 8,
+        ],
+        'set_glut' => [
+            'name' => 'Glut-Paket',
+            'games' => ['stack', 'blockblast', 'connect-four', 'reversi', 'tic-tac-toe'],
+            'items' => ['stack_blocks_sunset', 'blockblast_blocks_ember', 'connect_four_tokens_ember', 'reversi_discs_ember', 'tic_tac_toe_marks_ember'],
+            'value' => 1350, 'price' => 1100, 'savings' => 250, 'min_level' => 8,
+        ],
     ];
     $winterGames = $packageSpecs['set_winter']['games'];
     $nightGames = $packageSpecs['set_night']['games'];
@@ -1547,12 +1559,68 @@ try {
             if (!$isPackageDef && $partGame !== $setGame) $mixedSetProblems[] = $setKey;
             if ($partGame !== '') $gamesInSet[$partGame] = true;
         }
-        if ($isPackageDef && array_keys($gamesInSet) !== array_values((array)$setDef['games'])) {
+        $foundGames = array_keys($gamesInSet);
+        $listedGames = array_values(array_unique((array)$setDef['games']));
+        sort($foundGames);
+        sort($listedGames);
+        if ($isPackageDef && $foundGames !== $listedGames) {
             $mixedSetProblems[] = $setKey;
         }
     }
     st_check('Nur Pakete mischen Spiele und führen genau ihre gelisteten Spiele',
         $mixedSetProblems === [], implode(', ', $mixedSetProblems));
+    // Allgemeine Paketregeln für jedes Paket im Katalog: So prüfen neue Pakete
+    // automatisch mit, ohne nur auf die festen Spezifikationen zu bauen.
+    $packageCatalogKeys = [];
+    foreach (game_cosmetic_sets() as $setKey => $setDef) {
+        if (isset($setDef['games'])) $packageCatalogKeys[] = (string)$setKey;
+    }
+    $activePackageKeys = array_keys(store_active_game_packages());
+    sort($packageCatalogKeys);
+    sort($activePackageKeys);
+    $genericPackageProblems = [];
+    if ($packageCatalogKeys !== $activePackageKeys) {
+        $genericPackageProblems[] = 'aktiv: ' . implode(',', $activePackageKeys);
+    }
+    foreach (store_active_game_packages() as $pkgKey => $pkgSet) {
+        $games = (array)($pkgSet['game_keys'] ?? []);
+        $items = (array)($pkgSet['items'] ?? []);
+        $usedGames = [];
+        $itemLevel = 1;
+        $itemValue = 0;
+        if (count($games) < 2 || count(array_unique($games)) !== count($games)) {
+            $genericPackageProblems[] = $pkgKey . ': Spiele';
+        }
+        foreach ($items as $pkgItem) {
+            $itemKey = (string)($pkgItem['key'] ?? '');
+            $itemGame = (string)($pkgItem['game_key'] ?? '');
+            if (($pkgItem['kind'] ?? '') !== 'cosmetic' || !empty($pkgItem['earned_only']) || !store_is_game_cosmetic($pkgItem)) {
+                $genericPackageProblems[] = $pkgKey . ': Teil ' . $itemKey;
+            }
+            if (!in_array($itemGame, $games, true)) $genericPackageProblems[] = $pkgKey . ': fremdes Spiel ' . $itemGame;
+            $usedGames[$itemGame] = true;
+            $itemLevel = max($itemLevel, (int)($pkgItem['min_level'] ?? 1));
+            $itemValue += (int)($pkgItem['price'] ?? 0);
+        }
+        $usedGameKeys = array_keys($usedGames);
+        $sortedGames = $games;
+        sort($usedGameKeys);
+        sort($sortedGames);
+        if ($usedGameKeys !== $sortedGames) $genericPackageProblems[] = $pkgKey . ': Spiele nicht gedeckt';
+        if ($itemValue !== (int)$pkgSet['value'] || (int)$pkgSet['value'] - (int)$pkgSet['price'] !== (int)$pkgSet['savings']) {
+            $genericPackageProblems[] = $pkgKey . ': Preis';
+        }
+        if ((int)$pkgSet['savings'] <= 0 || (int)$pkgSet['value'] <= 0
+            || (int)$pkgSet['savings'] / (int)$pkgSet['value'] < .15
+            || (int)$pkgSet['savings'] / (int)$pkgSet['value'] > .25) {
+            $genericPackageProblems[] = $pkgKey . ': Rabatt';
+        }
+        if ((int)$pkgSet['min_level'] !== $itemLevel) $genericPackageProblems[] = $pkgKey . ': Level';
+        if ((string)($pkgSet['icon'] ?? '') === '' || (string)($pkgSet['description'] ?? '') === '') {
+            $genericPackageProblems[] = $pkgKey . ': Text';
+        }
+    }
+    st_check('Jedes Paket erfüllt die allgemeinen Paketregeln', $genericPackageProblems === [], implode('; ', $genericPackageProblems));
     $gameMigrationPos = array_search('migrate-store_999999-game-cosmetics.sql', $migrationFiles, true);
     $bossMigrationPos = array_search('migrate-store_99999-boss-cosmetics.sql', $migrationFiles, true);
     $meisterMigrationPos = array_search('migrate-store_9999999-meister-cosmetics.sql', $migrationFiles, true);
@@ -1810,6 +1878,16 @@ try {
                 [$themeUser['id'], 'game:' . (int)$themeGameRows[$nightGameKey]['id']]
             );
         }
+        $themeLackClient = new StoreClient($baseUrl);
+        st_check('Login Themen-Paket-Konto ohne Memory', $themeLackClient->login($themeUser['username'], $themeUser['password']), $themeLackClient->error());
+        $themeLackOverview = $themeLackClient->request('GET', '/shop.php?tab=looks')['body'];
+        $nightLackCard = st_shop_card($themeLackOverview, 'set_night', 'set-');
+        st_check('Gesperrtes Paket nennt das fehlende Spiel mit Link',
+            $nightLackCard !== ''
+            && str_contains($nightLackCard, 'Fehlt noch:')
+            && str_contains($nightLackCard, 'freischalten.')
+            && preg_match('/Fehlt noch: <a href="[^"]*memory[^"]*"[^>]*>Memory<\/a> freischalten\./u', $nightLackCard) === 1,
+            $nightLackCard === '' ? 'Karte fehlt' : 'Hinweis fehlt');
         $r = store_buy_set(st_fetch($themeUser['id']), 'set_night');
         st_check('Nacht-Paket verlangt jedes enthaltene Spiel',
             empty($r['ok']) && str_contains((string)($r['error'] ?? ''), 'Schalte zuerst das Spiel frei')
@@ -1867,6 +1945,48 @@ try {
             str_contains((string)$nightUnequip['location'], 'tab=looks&focus=set#set-set_night')
             && !str_contains((string)$nightUnequip['location'], 'game='),
             (string)$nightUnequip['location']);
+        st_check('Teilweise geändertes Paket zählt die angelegten Teile',
+            $nightCard !== '' && str_contains($nightCard, 'Alle 5 Teile freigeschaltet. 3 von 5 Teilen sind angelegt.'));
+        $sudokuTab = $themeClient->request('GET', '/shop.php?tab=looks&game=sudoku')['body'];
+        $sudokuWinterCard = st_shop_card($sudokuTab, 'set_winter', 'set-');
+        $sudokuNightCard = st_shop_card($sudokuTab, 'set_night', 'set-');
+        $sudokuPaperCard = st_shop_card($sudokuTab, 'set_paper', 'set-');
+        $sudokuSetCard = st_shop_card($sudokuTab, 'set_sudoku_paper', 'set-');
+        $sudokuGridCard = st_shop_card($sudokuTab, 'sudoku_grid_parchment');
+        st_check('Spielseite zeigt die passenden Pakete unter „Pakete mit …“',
+            str_contains($sudokuTab, 'Pakete mit Sudoku')
+            && $sudokuWinterCard !== '' && $sudokuNightCard !== '' && $sudokuPaperCard !== ''
+            && st_shop_card($sudokuTab, 'set_neon', 'set-') === ''
+            && st_shop_card($sudokuTab, 'set_glut', 'set-') === ''
+            && str_contains($sudokuTab, 'aria-label="Vorherige Pakete"')
+            && str_contains($sudokuTab, 'aria-label="Nächste Pakete"')
+            && str_contains($sudokuTab, 'role="group" aria-label="Pakete"')
+            && $sudokuNightCard !== '' && str_contains($sudokuNightCard, 'name="return_game" value="sudoku"')
+            && !isset(store_active_game_sets('sudoku')['set_paper'])
+            && !isset(store_active_game_sets('sudoku')['set_night'])
+            && !isset(store_active_game_sets('sudoku')['set_winter']),
+            'Paket-Abschnitt auf der Spielseite fehlt');
+        st_check('Paket-Teile, Set-Karte und Look-Karte verweisen auf das Paket',
+            $sudokuPaperCard !== '' && str_contains($sudokuPaperCard, 'shop-set-part-try')
+            && str_contains($sudokuPaperCard, 'game=sudoku&amp;try_grid=sudoku_grid_parchment#anprobe')
+            && str_contains($sudokuPaperCard, 'aria-label="Anprobe: Papier-Gitter"')
+            && $sudokuSetCard !== '' && str_contains($sudokuSetCard, 'shop-set-in-package')
+            && str_contains($sudokuSetCard, '1 Teil auch im <a href="#set-set_paper">Papier-Paket</a>')
+            && !str_contains($sudokuSetCard, 'Im Paket: Papier-Paket')
+            && $sudokuGridCard !== '' && str_contains($sudokuGridCard, 'looks-package-link')
+            && str_contains($sudokuGridCard, 'href="#set-set_paper"')
+            && str_contains($sudokuGridCard, '>Im Papier-Paket</a>')
+            && !str_contains($sudokuGridCard, 'aria-label="Im Paket'),
+            'Paket-Verweis fehlt');
+        $returnEquip = $themeClient->request('POST', '/shop.php', ['action' => 'equip_set', 'item' => 'set_night', 'return_game' => 'sudoku'], false, false);
+        st_check('Paket-Aktion von der Spielseite kehrt zur Spielseite zurück',
+            str_contains((string)$returnEquip['location'], 'tab=looks&game=sudoku&focus=set#set-set_night'),
+            (string)$returnEquip['location']);
+        $returnForeign = $themeClient->request('POST', '/shop.php', ['action' => 'unequip_set', 'item' => 'set_night', 'return_game' => 'flappy'], false, false);
+        st_check('Fremdes Rückkehr-Spiel wird bei Paket-Aktionen verworfen',
+            str_contains((string)$returnForeign['location'], 'tab=looks&focus=set#set-set_night')
+            && !str_contains((string)$returnForeign['location'], 'game='),
+            (string)$returnForeign['location']);
     } finally {
         if ($memoryRow !== null) {
             dbq('UPDATE games SET is_premium = ?, unlock_price = ?, unlock_min_level = ? WHERE id = ?', [
@@ -1875,6 +1995,53 @@ try {
         }
         store_clear_cache();
     }
+
+    // Neon- und Glut-Paket: kaufen, anlegen, ablegen, erneut anlegen.
+    $newPkgUser = st_user('newpkg', 10000, 30);
+    $createdIds[] = $newPkgUser['id'];
+    dbq(
+        'INSERT IGNORE INTO user_entitlements (user_id, item_key, kind, price_paid, acquired_at)
+         SELECT ?, CONCAT("game:", id), "game", 0, NOW() FROM games',
+        [$newPkgUser['id']]
+    );
+    $pkgBuyProblems = [];
+    foreach (['set_neon' => 1100, 'set_glut' => 1100] as $pkgKey => $pkgExpectedPrice) {
+        $pkgDef = store_set_item($pkgKey);
+        if ($pkgDef === null) { $pkgBuyProblems[] = $pkgKey . ': fehlt'; continue; }
+        $r = store_buy_set(st_fetch($newPkgUser['id']), $pkgKey);
+        if (empty($r['ok']) || (int)($r['price'] ?? 0) !== $pkgExpectedPrice || (int)($r['saved'] ?? 0) !== 250) {
+            $pkgBuyProblems[] = $pkgKey . ': Kauf ' . json_encode($r);
+            continue;
+        }
+        foreach ($pkgDef['items'] as $pkgItem) {
+            $pkgItemKey = (string)$pkgItem['key'];
+            if (!user_owns((int)$newPkgUser['id'], $pkgItemKey)) $pkgBuyProblems[] = $pkgKey . ': Besitz ' . $pkgItemKey;
+            $equippedNow = (string)db_val(
+                'SELECT item_key FROM user_cosmetic_equipment WHERE user_id = ? AND slot = ?',
+                [$newPkgUser['id'], game_cosmetic_slot_key($pkgItem)]
+            );
+            if ($equippedNow !== $pkgItemKey) $pkgBuyProblems[] = $pkgKey . ': angelegt ' . $pkgItemKey;
+        }
+        $r = store_unequip_set(st_fetch($newPkgUser['id']), $pkgKey);
+        if (empty($r['ok'])) $pkgBuyProblems[] = $pkgKey . ': ablegen ' . json_encode($r);
+        $r = store_equip_set(st_fetch($newPkgUser['id']), $pkgKey);
+        if (empty($r['ok'])) $pkgBuyProblems[] = $pkgKey . ': anlegen ' . json_encode($r);
+    }
+    st_check('Neon- und Glut-Paket werden gekauft, angelegt und abgelegt', $pkgBuyProblems === [], implode('; ', $pkgBuyProblems));
+
+    // Schmal-Konto: fehlendes Level und fehlende Punkte stehen an der Karte.
+    $poorPkgUser = st_user('poorpkg', 0, 1);
+    $createdIds[] = $poorPkgUser['id'];
+    $poorPkgClient = new StoreClient($baseUrl);
+    st_check('Login Schmal-Konto', $poorPkgClient->login($poorPkgUser['username'], $poorPkgUser['password']), $poorPkgClient->error());
+    $poorOverview = $poorPkgClient->request('GET', '/shop.php?tab=looks')['body'];
+    $poorWinterCard = st_shop_card($poorOverview, 'set_winter', 'set-');
+    st_check('Gesperrte Paket-Karte nennt fehlendes Level und fehlende Punkte',
+        $poorWinterCard !== ''
+        && str_contains($poorWinterCard, 'shop-set-note is-locked')
+        && str_contains($poorWinterCard, 'Du brauchst Level 14, du hast Level 1.')
+        && str_contains($poorWinterCard, 'Dir fehlen noch ' . nf(1250) . ' Punkte.'),
+        $poorWinterCard === '' ? 'Karte fehlt' : 'Hinweis fehlt');
 
     // Anprobe für Stack Tower: echte Vorschau vor dem Kauf samt Warnmatrix.
     $stackClient = new StoreClient($baseUrl);
@@ -2161,9 +2328,27 @@ try {
         && str_contains($lookOverviewPackage, 'Eis-Schlange (Schlange)')
         && str_contains($lookOverviewPackage, 'Eis-Figuren (Schach)'),
         $lookOverviewPackage === '' ? 'Paket-Karte fehlt' : 'Paket-Karte unvollständig');
+    st_check('Paket-Teile in der Übersicht bieten eine Anprobe',
+        $lookOverviewPackage !== ''
+        && str_contains($lookOverviewPackage, 'shop-set-part-try')
+        && str_contains($lookOverviewPackage, 'game=snake&amp;try_skin=snake_skin_ice#anprobe')
+        && str_contains($lookOverviewPackage, 'aria-label="Anprobe: Eis-Schlange"')
+        && str_contains($lookOverviewPackage, 'aria-label="Anprobe: Eis-Figuren"'),
+        'Anprobe-Link an Paket-Teilen fehlt');
     $lookFiltered = $lookClient->request('GET', '/shop.php?tab=looks&game=flappy')['body'];
+    $flappyNeonLook = st_shop_card($lookFiltered, 'flappy_bird_neon');
     st_check('Winter-Paket erscheint nicht auf einer Spielseite',
         !str_contains($lookFiltered, 'id="set-set_winter"'));
+    st_check('Flappy-Seite zeigt das Neon-Paket und verlinkt es auf der Karte',
+        str_contains($lookFiltered, 'Pakete mit Flattervogel')
+        && st_shop_card($lookFiltered, 'set_neon', 'set-') !== ''
+        && str_contains(st_shop_card($lookFiltered, 'set_neon', 'set-'), 'name="return_game" value="flappy"')
+        && $flappyNeonLook !== ''
+        && str_contains($flappyNeonLook, 'looks-package-link')
+        && str_contains($flappyNeonLook, 'href="#set-set_neon"')
+        && str_contains($flappyNeonLook, '>Im Neon-Paket</a>')
+        && !str_contains($flappyNeonLook, 'aria-label="Im Paket'),
+        'Neon-Paket fehlt auf der Flappy-Seite');
     st_check('Looks-Filter zeigt genau ein Spiel',
         substr_count($lookFiltered, 'class="looks-game"') === 1
         && str_contains($lookFiltered, 'id="look-flappy"')

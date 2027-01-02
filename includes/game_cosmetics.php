@@ -2113,6 +2113,22 @@ function game_cosmetic_sets(): array
             'discount' => 250, 'icon' => '📜',
             'items' => ['sudoku_grid_parchment', 'minesweeper_board_paper', 'blockfill_blocks_paper', 'tic_tac_toe_marks_chalk', 'wordle_keyboard_cream'],
         ],
+        'set_neon' => [
+            'key' => 'set_neon', 'kind' => 'set',
+            'games' => ['flappy', 'snake', 'stack', 'minesweeper', 'maze'],
+            'name' => 'Neon-Paket',
+            'description' => 'Fünf leuchtende Looks für fünf Spiele: Neon-Vogel, Neon-Schlange, Neon-Blöcke, Neon-Kacheln und Neon-Wände.',
+            'discount' => 250, 'icon' => '🌃',
+            'items' => ['flappy_bird_neon', 'snake_skin_neon', 'stack_blocks_neon', 'minesweeper_tiles_neon', 'maze_walls_neon'],
+        ],
+        'set_glut' => [
+            'key' => 'set_glut', 'kind' => 'set',
+            'games' => ['stack', 'blockblast', 'connect-four', 'reversi', 'tic-tac-toe'],
+            'name' => 'Glut-Paket',
+            'description' => 'Fünf warme Looks für fünf Spiele: Sonnenuntergangs-Blöcke, Glut-Blöcke, Glut-Steine, Glut-Scheiben und Glut-Zeichen.',
+            'discount' => 250, 'icon' => '🔥',
+            'items' => ['stack_blocks_sunset', 'blockblast_blocks_ember', 'connect_four_tokens_ember', 'reversi_discs_ember', 'tic_tac_toe_marks_ember'],
+        ],
     ];
 }
 

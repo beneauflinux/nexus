@@ -4378,9 +4378,13 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .shop-set-parts[open] summary { margin-bottom: 8px; }
 .shop-set-parts .shop-set-items { margin: 0; }
 .shop-set-items { display: grid; gap: 5px; margin: 0 0 12px; padding: 0; list-style: none; }
-.shop-set-items li { display: flex; justify-content: space-between; gap: 10px; color: var(--text-dim); font-size: 0.76rem; }
-.shop-set-items li span:last-child { flex: none; color: var(--muted); white-space: nowrap; }
-.shop-set-items li.is-owned span:last-child { color: var(--green); }
+.shop-set-items li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; color: var(--text-dim); font-size: 0.76rem; }
+.shop-set-item-name { min-width: 0; }
+.shop-set-item-meta { display: inline-flex; flex: 0 1 auto; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 2px 8px; min-width: 0; color: var(--muted); }
+.shop-set-item-price { white-space: nowrap; }
+.shop-set-items li.is-owned .shop-set-item-price { color: var(--green); }
+.shop-set-part-try { color: var(--accent); font-weight: 600; white-space: nowrap; text-decoration: underline; text-underline-offset: 2px; }
+.shop-set-part-try:hover { color: var(--text); }
 .shop-set-price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .shop-set-value { color: var(--muted); font-size: 0.76rem; text-decoration: line-through; }
 .shop-set-value.is-exclusive { text-decoration: none; color: #f9a8d4; font-weight: 600; }
@@ -4389,6 +4393,11 @@ button.vs-pick:disabled { opacity: 0.5; cursor: progress; }
 .shop-set-note { margin: 10px 0 0; color: var(--text-dim); font-size: 0.76rem; }
 .shop-set-exclusive { display: flex; align-items: center; gap: 5px; margin: 0 0 10px; color: #f9a8d4; font-size: 0.76rem; font-weight: 600; }
 .shop-set-note.is-complete { display: flex; align-items: center; gap: 5px; color: var(--green); }
+.shop-set-note.is-locked { display: flex; align-items: flex-start; gap: 5px; color: var(--amber); }
+.shop-set-note.is-locked .icon { flex: none; margin-top: 1px; }
+.shop-set-note.is-locked a { color: var(--accent); font-weight: 600; }
+.shop-set-in-package { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; color: var(--text-dim); font-size: 0.76rem; }
+.shop-set-in-package a { color: var(--accent); font-weight: 600; }
 .shop-set-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 /* Angelegtes Set: Zustand statt Knopf, damit klar ist, dass nichts mehr zu tun ist. */
 .shop-set-state { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-soft); color: var(--text-dim); font-size: 0.8rem; font-weight: 700; }
@@ -5649,6 +5658,9 @@ body.consent-open { overflow: hidden; }
 .looks-actions form { margin: 0; }
 .looks-actions .btn { width: 100%; padding-inline: 8px; }
 .looks-actions .looks-try-link { margin-top: 6px; }
+.looks-meta .looks-package-link { text-decoration: none; }
+.looks-meta .looks-package-link:hover { border-color: rgba(217, 138, 79, 0.55); color: var(--text); }
+.looks-packages-hint { margin: -4px 0 10px; font-size: 0.8rem; }
 .shop-set-actions .shop-set-try { flex: 0 0 auto; }
 
 /* Anprobe: Stack Tower mit Block- und Himmel-Look im echten Spielbild.

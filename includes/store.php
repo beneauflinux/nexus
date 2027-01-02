@@ -1066,7 +1066,17 @@ function store_is_game_cosmetic(array $item): bool
  */
 function store_game_look_access_error(int $userId, array $item): ?string
 {
-    if (!in_array((string)($item['kind'] ?? ''), ['cosmetic', 'set'], true)) return null;
+    foreach (store_game_look_locked_games($userId, $item) as $lockedGame) {
+        return !empty($lockedGame['active'])
+            ? 'Schalte zuerst das Spiel frei.'
+            : 'Dieses Spiel ist nicht mehr verfügbar.';
+    }
+    return null;
+}
+
+/** Spiel-Schlüssel eines Artikels, Sets oder Pakets (leer für globale Artikel). */
+function store_game_look_game_keys(array $item): array
+{
     $gameKeys = [];
     foreach (['game_keys', 'games'] as $field) {
         foreach ((array)($item[$field] ?? []) as $gameKey) {
@@ -1076,14 +1086,32 @@ function store_game_look_access_error(int $userId, array $item): ?string
     }
     $gameKey = trim((string)($item['game_key'] ?? ''));
     if ($gameKey !== '') $gameKeys[] = $gameKey;
-    $gameKeys = array_values(array_unique($gameKeys));
-    if ($gameKeys === []) return null;
-    foreach ($gameKeys as $key) {
-        $game = db_row('SELECT * FROM games WHERE game_key = ? AND is_active = 1', [$key]);
-        if (!$game) return 'Dieses Spiel ist nicht mehr verfügbar.';
-        if (!store_game_unlocked($userId, $game)) return 'Schalte zuerst das Spiel frei.';
+    return array_values(array_unique($gameKeys));
+}
+
+/**
+ * Spiele eines Sets oder Pakets, die der Nutzer nicht nutzen kann.
+ *
+ * Liefert je Spiel Schlüssel, Namen und ob das Spiel noch aktiv ist. Für
+ * globale Sets und Artikel ohne Spiel ist die Liste leer.
+ *
+ * @return list<array{key:string,name:string,active:bool}>
+ */
+function store_game_look_locked_games(int $userId, array $item): array
+{
+    if (!in_array((string)($item['kind'] ?? ''), ['cosmetic', 'set'], true)) return [];
+    $out = [];
+    foreach (store_game_look_game_keys($item) as $key) {
+        $game = db_row('SELECT * FROM games WHERE game_key = ?', [$key]);
+        if (!$game || empty($game['is_active']) || !store_game_unlocked($userId, $game)) {
+            $out[] = [
+                'key' => $key,
+                'name' => (string)($game['name'] ?? $key),
+                'active' => $game !== null && !empty($game['is_active']),
+            ];
+        }
     }
-    return null;
+    return $out;
 }
 
 /**

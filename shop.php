@@ -42,8 +42,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $setItem = store_set_item($itemKey);
         $setGameKeys = (array)($setItem['game_keys'] ?? []);
         $setGame = count($setGameKeys) === 1 ? (string)$setGameKeys[0] : '';
+        // Paket-Aktionen von einer Spielseite kehren dorthin zurück.
+        $returnGame = trim((string)($_POST['return_game'] ?? ''));
+        if ($returnGame !== '' && (!in_array($returnGame, $setGameKeys, true) || !store_game_is_active($returnGame))) {
+            $returnGame = '';
+        }
+        $targetGame = $setGame !== '' ? $setGame : $returnGame;
         redirect('shop.php?tab=' . ($setGameKeys !== [] ? 'looks' : 'style')
-            . ($setGame !== '' ? '&game=' . rawurlencode($setGame) : '')
+            . ($targetGame !== '' ? '&game=' . rawurlencode($targetGame) : '')
             . '&focus=set#set-' . rawurlencode($itemKey));
     }
 
@@ -330,6 +336,50 @@ function shop_set_is_equipped(array $set, array $equipped): bool
     return true;
 }
 
+/** Anzahl der Teile eines Sets, die gerade angelegt sind. */
+function shop_set_equipped_count(array $set, array $equipped): int
+{
+    $count = 0;
+    foreach ((array)($set['items'] ?? []) as $item) {
+        if (shop_is_equipped((array)$item, $equipped)) $count++;
+    }
+    return $count;
+}
+
+/** Kurztext, wie viele Teile eines vollständig gekauften Sets angelegt sind. */
+function shop_set_equipped_note(int $equippedCount, int $partCount): string
+{
+    if ($equippedCount <= 0) return 'Kein Teil ist angelegt.';
+    if ($equippedCount === 1) return '1 von ' . $partCount . ' Teilen ist angelegt.';
+    if ($equippedCount >= $partCount) return 'Alle ' . $partCount . ' Teile sind angelegt.';
+    return $equippedCount . ' von ' . $partCount . ' Teilen sind angelegt.';
+}
+
+/**
+ * Klartext-Hinweise, warum ein Set oder Paket gerade nicht gekauft werden kann.
+ *
+ * @param list<array{key:string,name:string,active:bool}> $lockedGames
+ * @return list<string> sichere HTML-Schnipsel (Namen escaped, Links erlaubt)
+ */
+function shop_set_lock_parts(int $level, int $balance, int $effectivePrice, array $lockedGames, bool $setLocked, bool $setTooPoor, int $minLevel): array
+{
+    $parts = [];
+    $activeLinks = [];
+    $inactiveNames = [];
+    foreach ($lockedGames as $lockedGame) {
+        if (!empty($lockedGame['active'])) {
+            $activeLinks[] = '<a href="' . e(url(game_path((string)$lockedGame['key']))) . '">' . e((string)$lockedGame['name']) . '</a>';
+        } else {
+            $inactiveNames[] = (string)$lockedGame['name'];
+        }
+    }
+    if ($activeLinks) $parts[] = 'Fehlt noch: ' . implode(', ', $activeLinks) . ' freischalten.';
+    if ($inactiveNames) $parts[] = 'Nicht mehr verfügbar: ' . e(implode(', ', $inactiveNames)) . '.';
+    if ($setLocked) $parts[] = 'Du brauchst Level ' . $minLevel . ', du hast Level ' . $level . '.';
+    if ($setTooPoor) $parts[] = 'Dir fehlen noch ' . nf(max(0, $effectivePrice - $balance)) . ' Punkte.';
+    return $parts;
+}
+
 /** URL der Anprobe eines Spiels mit der Auswahl je Slot (leer = Standard). */
 function shop_look_try_url(string $gameKey, array $selection): string
 {
@@ -369,7 +419,8 @@ function shop_look_card(
     int $balance,
     bool $gameLocked,
     ?array $itemSet,
-    ?array $lookTry
+    ?array $lookTry,
+    array $itemPackages = []
 ): string {
     $isOwned = isset($owned[$key]);
     $isEquipped = shop_is_equipped($item, $equipped);
@@ -393,6 +444,9 @@ function shop_look_card(
               <?php if (!($item['is_active'] ?? true)): ?><span class="badge badge-cat">Nicht im Verkauf</span><?php endif; ?>
               <?php if ($isEquipped): ?><span class="badge badge-ach"><?= icon('check', 10) ?> Angelegt</span><?php endif; ?>
               <?php if ($visibilityError !== null): ?><span class="badge badge-boss">Zu wenig Kontrast</span><?php endif; ?>
+              <?php foreach ($itemPackages as $pkgRef): ?>
+              <a class="badge badge-cat looks-package-link" href="#set-<?= e((string)($pkgRef['key'] ?? '')) ?>">Im <?= e((string)($pkgRef['name'] ?? '')) ?></a>
+              <?php endforeach; ?>
             </div>
             <?php if ($visibilityError !== null): ?>
             <p class="looks-warning"><?= e($visibilityError) ?><?php if ($itemSet !== null): ?> <a href="#set-<?= e($itemSet['key']) ?>">Zum <?= e($itemSet['name']) ?></a><?php endif; ?></p>
@@ -439,26 +493,49 @@ function shop_look_card(
  * Seite wächst nicht mit jedem neuen Set. Der Kauf- und Ausrüstweg bleibt
  * unverändert: ein Formular mit dem Set-Schlüssel.
  */
-function shop_set_card(array $set, int $userId, array $equipped, int $level, int $balance, bool $focusSet, bool $gameLocked, bool $hasFlash, ?array $lookTry = null): string
+function shop_set_card(array $set, int $userId, array $equipped, int $level, int $balance, bool $focusSet, bool $gameLocked, bool $hasFlash, ?array $lookTry = null, array $itemPackages = [], string $returnGame = ''): string
 {
     $setKey = (string)($set['key'] ?? '');
     if ($setKey === '') return '';
 
     $isPackage = !empty($set['is_package']);
     // Pakete enthalten mehrere Spiele; gesperrt ist das Set, sobald eines fehlt.
-    $gameLocked = $gameLocked || store_game_look_access_error($userId, $set) !== null;
+    $lockedGames = store_game_look_locked_games($userId, $set);
+    $gameLocked = $gameLocked || $lockedGames !== [];
     $setState = store_set_purchase_state($userId, $set);
     $setEquipped = shop_set_is_equipped($set, $equipped);
     $ownedParts = $setState['owned'];
     $ownedCount = count($ownedParts);
     $partCount = count((array)$set['items']);
     $allOwned = $setState['all_owned'];
+    $equippedCount = $allOwned ? shop_set_equipped_count($set, $equipped) : 0;
     $effectivePrice = (int)$setState['price'];
     // Exklusive Sets haben keine Einzelpreise; dort wird kein Rabatt behauptet.
     $savedNow = !empty($set['exclusive']) ? 0 : (int)$setState['saved'];
     $setLocked = $level < (int)$set['min_level'];
     $setTooPoor = !$allOwned && $balance < $effectivePrice;
     $visualKey = str_starts_with($setKey, 'set_') ? substr($setKey, 4) : $setKey;
+    // Ein Spiel-Set kann Teile enthalten, die auch in einem Paket stecken.
+    $setPackageRefs = [];
+    if (!$isPackage) {
+        foreach ((array)($set['items'] ?? []) as $setPart) {
+            foreach ((array)($itemPackages[(string)($setPart['key'] ?? '')] ?? []) as $pkgRef) {
+                $pkgKey = (string)($pkgRef['key'] ?? '');
+                if ($pkgKey === '') continue;
+                if (!isset($setPackageRefs[$pkgKey])) {
+                    $setPackageRefs[$pkgKey] = ['name' => (string)($pkgRef['name'] ?? $pkgKey), 'count' => 0];
+                }
+                $setPackageRefs[$pkgKey]['count']++;
+            }
+        }
+    }
+    $setPackageHtml = '';
+    foreach ($setPackageRefs as $pkgKey => $pkgRef) {
+        if ($setPackageHtml !== '') $setPackageHtml .= ', ';
+        $setPackageHtml .= ((int)$pkgRef['count'] === 1 ? '1 Teil' : (int)$pkgRef['count'] . ' Teile')
+            . ' auch im <a href="#set-' . e((string)$pkgKey) . '">' . e((string)$pkgRef['name']) . '</a>';
+    }
+    $returnInput = $returnGame !== '' ? '<input type="hidden" name="return_game" value="' . e($returnGame) . '">' : '';
     $tryLink = '';
     $setGameKey = (string)($set['game_key'] ?? '');
     if ($lookTry !== null) {
@@ -508,19 +585,33 @@ function shop_set_card(array $set, int $userId, array $equipped, int $level, int
             <?php if (!empty($set['exclusive'])): ?>
             <p class="shop-set-exclusive"><?= icon('lock', 11) ?> Diese Teile gibt es nur im Set, nicht einzeln.</p>
             <?php endif; ?>
+            <?php if ($setPackageHtml !== ''): ?>
+            <p class="shop-set-in-package"><?= icon('spark', 11) ?> <span><?= $setPackageHtml ?></span></p>
+            <?php endif; ?>
             <details class="shop-set-parts">
               <summary>Teile ansehen <span><?= $ownedCount ?>/<?= $partCount ?></span></summary>
               <ul class="shop-set-items">
                 <?php foreach ($set['items'] as $setItem):
                     $partOwned = isset($ownedParts[(string)$setItem['key']]);
+                    $partKey = (string)($setItem['key'] ?? '');
+                    $partSlot = (string)($setItem['slot'] ?? '');
                     $partGameKey = (string)($setItem['game_key'] ?? '');
                     $partGameName = $isPackage && $partGameKey !== ''
                         ? (string)(game_cosmetic_games()[$partGameKey]['name'] ?? $partGameKey)
                         : '';
+                    // Anprobe je Paket-Teil: öffnet die Spiel-Anprobe mit diesem Look.
+                    $partTryUrl = '';
+                    if ($isPackage && $partKey !== '' && $partSlot !== '' && $partSlot !== 'effect'
+                        && game_look_try_supported($partGameKey)) {
+                        $partTryUrl = shop_look_try_url($partGameKey, [$partSlot => $partKey]);
+                    }
                 ?>
                 <li class="<?= $partOwned ? 'is-owned' : '' ?>">
-                  <span><?= e((string)($setItem['icon'] ?? '•')) ?> <?= e((string)$setItem['name']) ?><?php if ($partGameName !== ''): ?> (<?= e($partGameName) ?>)<?php endif; ?></span>
-                  <span><?= $partOwned ? icon('check', 11) . ' Dabei' : (!empty($setItem['set_only']) ? 'Nur im Set' : nf((int)$setItem['price']) . ' P.') ?></span>
+                  <span class="shop-set-item-name"><?= e((string)($setItem['icon'] ?? '•')) ?> <?= e((string)$setItem['name']) ?><?php if ($partGameName !== ''): ?> (<?= e($partGameName) ?>)<?php endif; ?></span>
+                  <span class="shop-set-item-meta">
+                    <span class="shop-set-item-price"><?= $partOwned ? icon('check', 11) . ' Dabei' : (!empty($setItem['set_only']) ? 'Nur im Set' : nf((int)$setItem['price']) . ' P.') ?></span>
+                    <?php if ($partTryUrl !== ''): ?><a class="shop-set-part-try" href="<?= e($partTryUrl) ?>" aria-label="Anprobe: <?= e((string)$setItem['name']) ?>">Anprobe</a><?php endif; ?>
+                  </span>
                 </li>
                 <?php endforeach; ?>
               </ul>
@@ -532,10 +623,19 @@ function shop_set_card(array $set, int $userId, array $equipped, int $level, int
               <span class="shop-set-saving">Du sparst <?= nf($savedNow) ?> P.</span>
               <?php endif; ?>
             </div>
+            <?php
+            // Klar nennen, was für den Kauf fehlt: Spiel, Level, Punkte.
+            $lockParts = $allOwned
+                ? []
+                : shop_set_lock_parts($level, $balance, $effectivePrice, $lockedGames, $setLocked, $setTooPoor, (int)$set['min_level']);
+            ?>
+            <?php if ($lockParts): ?>
+            <p class="shop-set-note is-locked"><?= icon('lock', 12) ?> <span><?= implode(' ', $lockParts) ?></span></p>
+            <?php endif; ?>
             <?php if ($ownedCount > 0 && !$allOwned): ?>
             <p class="shop-set-note"><?= $ownedCount ?> von <?= $partCount ?> Teilen hast du schon. Für den Rest zahlst du <strong><?= nf($effectivePrice) ?> Punkte</strong>.</p>
             <?php elseif ($allOwned): ?>
-            <p class="shop-set-note is-complete"><?= icon('check', 12) ?> <?= $setEquipped ? 'Alle ' . $partCount . ' Teile sind angelegt.' : 'Alle ' . $partCount . ' Teile freigeschaltet.' ?></p>
+            <p class="shop-set-note is-complete"><?= icon('check', 12) ?> <?= e($setEquipped ? 'Alle ' . $partCount . ' Teile sind angelegt.' : 'Alle ' . $partCount . ' Teile freigeschaltet. ' . shop_set_equipped_note($equippedCount, $partCount)) ?></p>
             <?php endif; ?>
             <div class="shop-set-actions">
               <?php if ($allOwned): ?>
@@ -543,6 +643,7 @@ function shop_set_card(array $set, int $userId, array $equipped, int $level, int
               <span class="shop-set-state"><?= icon('check', 12) ?> Angelegt</span>
               <form method="post" action="<?= url('shop.php') ?>">
                 <?= csrf_field() ?>
+                <?= $returnInput ?>
                 <input type="hidden" name="action" value="unequip_set">
                 <input type="hidden" name="item" value="<?= e($setKey) ?>">
                 <button class="btn btn-ghost btn-sm" type="submit">Set entfernen</button>
@@ -550,6 +651,7 @@ function shop_set_card(array $set, int $userId, array $equipped, int $level, int
               <?php else: ?>
               <form method="post" action="<?= url('shop.php') ?>">
                 <?= csrf_field() ?>
+                <?= $returnInput ?>
                 <input type="hidden" name="action" value="equip_set">
                 <input type="hidden" name="item" value="<?= e($setKey) ?>">
                 <button class="btn btn-primary btn-sm" type="submit">Set anlegen</button>
@@ -558,6 +660,7 @@ function shop_set_card(array $set, int $userId, array $equipped, int $level, int
               <?php else: ?>
               <form method="post" action="<?= url('shop.php') ?>">
                 <?= csrf_field() ?>
+                <?= $returnInput ?>
                 <input type="hidden" name="action" value="buy_set">
                 <input type="hidden" name="item" value="<?= e($setKey) ?>">
                 <button class="btn btn-primary btn-sm" type="submit" <?= $gameLocked || $setLocked || $setTooPoor ? 'disabled' : '' ?>>
@@ -581,22 +684,27 @@ function shop_set_card(array $set, int $userId, array $equipped, int $level, int
  * einer Zeile. Die Leiste hält die Seitenhöhe konstant; die Pfeile sind nur
  * eine Zugabe für Maus und Tastatur, Scrollen funktioniert auch ohne Skript.
  */
-function shop_set_shelf(array $sets, int $userId, array $equipped, int $level, int $balance, bool $focusSet, bool $gameLocked, bool $hasFlash, ?array $lookTry = null): string
+function shop_set_shelf(array $sets, int $userId, array $equipped, int $level, int $balance, bool $focusSet, bool $gameLocked, bool $hasFlash, ?array $lookTry = null, array $itemPackages = [], string $returnGame = ''): string
 {
     if (!$sets) return '';
     $cards = '';
+    $allPackages = true;
+    foreach ($sets as $shelfSet) {
+        if (empty($shelfSet['is_package'])) { $allPackages = false; break; }
+    }
+    $noun = $allPackages ? 'Pakete' : 'Sets';
     foreach ($sets as $set) {
-        $cards .= shop_set_card($set, $userId, $equipped, $level, $balance, $focusSet, $gameLocked, $hasFlash, $lookTry);
+        $cards .= shop_set_card($set, $userId, $equipped, $level, $balance, $focusSet, $gameLocked, $hasFlash, $lookTry, $itemPackages, $returnGame);
     }
     if (count($sets) <= 2) {
         return '<div class="shop-set-grid">' . $cards . '</div>';
     }
     return '<div class="set-shelf" data-set-shelf>'
         . '<div class="set-shelf-nav" data-set-nav hidden>'
-        . '<button class="btn btn-ghost btn-sm" type="button" data-set-step="-1" aria-label="Vorherige Sets">' . icon('arrow-left', 13) . ' Zurück</button>'
-        . '<button class="btn btn-ghost btn-sm" type="button" data-set-step="1" aria-label="Nächste Sets">Weiter ' . icon('arrow-right', 13) . '</button>'
+        . '<button class="btn btn-ghost btn-sm" type="button" data-set-step="-1" aria-label="Vorherige ' . e($noun) . '">' . icon('arrow-left', 13) . ' Zurück</button>'
+        . '<button class="btn btn-ghost btn-sm" type="button" data-set-step="1" aria-label="Nächste ' . e($noun) . '">Weiter ' . icon('arrow-right', 13) . '</button>'
         . '</div>'
-        . '<div class="set-shelf-track">' . $cards . '</div>'
+        . '<div class="set-shelf-track" role="group" aria-label="' . e($noun) . '">' . $cards . '</div>'
         . '</div>';
 }
 
@@ -758,6 +866,22 @@ page_header([
                 }
             }
         }
+        // Pakete, die einen Look dieses Spiels enthalten, erscheinen auch hier.
+        $gamePackages = array_filter(
+            $lookPackages,
+            static fn(array $pkg): bool => in_array($gameKey, (array)($pkg['game_keys'] ?? []), true)
+        );
+        // Für Hinweise auf Einzel- und Set-Karten: Teil → Pakete dieses Spiels.
+        $packagesByItem = [];
+        foreach ($gamePackages as $pkgKey => $pkgSet) {
+            foreach ((array)($pkgSet['items'] ?? []) as $pkgPart) {
+                if ((string)($pkgPart['game_key'] ?? '') !== $gameKey) continue;
+                $packagesByItem[(string)($pkgPart['key'] ?? '')][] = [
+                    'key' => (string)$pkgKey,
+                    'name' => (string)($pkgSet['name'] ?? $pkgKey),
+                ];
+            }
+        }
     ?>
     <section class="looks-game" id="look-<?= e($gameKey) ?>">
       <div class="looks-game-head">
@@ -780,14 +904,20 @@ page_header([
 
       <?php if ($gameSets): ?>
       <h3 class="looks-subtitle">Sets <span><?= count($gameSets) ?></span></h3>
-      <?= shop_set_shelf($gameSets, $userId, $equipped, $level, $balance, $focusSet, $gameLocked, $notice !== '' || $error !== '', $lookAnprobe) ?>
+      <?= shop_set_shelf($gameSets, $userId, $equipped, $level, $balance, $focusSet, $gameLocked, $notice !== '' || $error !== '', $lookAnprobe, $packagesByItem, $gameKey) ?>
+      <?php endif; ?>
+
+      <?php if ($gamePackages): ?>
+      <h3 class="looks-subtitle">Pakete mit <?= e((string)$gameInfo['name']) ?> <span><?= count($gamePackages) ?></span></h3>
+      <p class="text-muted looks-packages-hint">Enthalten einen Look für <?= e((string)$gameInfo['name']) ?> und Looks für weitere Spiele – zusammen günstiger als einzeln. Die Teileliste bietet zu jedem Teil eine Anprobe.</p>
+      <?= shop_set_shelf($gamePackages, $userId, $equipped, $level, $balance, $focusSet, $gameLocked, $notice !== '' || $error !== '', null, $packagesByItem, $gameKey) ?>
       <?php endif; ?>
 
       <?php if ($gameItems): ?>
       <h3 class="looks-subtitle">Einzelne Looks <span><?= count($gameItems) ?></span></h3>
       <div class="looks-grid">
         <?php foreach ($gameItems as $key => $item): ?>
-        <?= shop_look_card($gameKey, $gameInfo, (string)$key, $item, $owned, $equipped, $userId, $level, $balance, $gameLocked, $setByItem[(string)$key] ?? null, $lookAnprobe) ?>
+        <?= shop_look_card($gameKey, $gameInfo, (string)$key, $item, $owned, $equipped, $userId, $level, $balance, $gameLocked, $setByItem[(string)$key] ?? null, $lookAnprobe, $packagesByItem[(string)$key] ?? []) ?>
         <?php endforeach; ?>
       </div>
       <?php endif; ?>
